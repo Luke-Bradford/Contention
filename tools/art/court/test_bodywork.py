@@ -1,5 +1,9 @@
 """Portable checks of geometry partitioning, timing and the public kit index."""
+import hashlib
 import json
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+import bodywork_review
 from pathlib import Path
 import unittest
 
@@ -42,6 +46,33 @@ class Bodywork(unittest.TestCase):
         for bad in ({}, dict(tracks, door=tracks['door'][:-1])):
             with self.assertRaises(ValueError):
                 check(bad)
+
+    def test_review_refresh_requires_the_whole_release(self):
+        with TemporaryDirectory() as folder:
+            saved = Path(folder)
+            site = saved/'Art'
+            site.mkdir()
+            (site/'index.html').write_bytes(b'home')
+            root = saved/'Court/Organic/Bodywork'
+            media = root/'review'
+            media.mkdir(parents=True)
+            records = {}
+            for name in ['truck.mp4']+[f'{z}-{i}.webp' for z in (40, 150) for i in bodywork_review.FRAMES]:
+                data = b'0000ftyp' if name.endswith('mp4') else b'RIFF0000WEBP'
+                (media/name).write_bytes(data)
+                records[name] = hashlib.sha256(data).hexdigest()
+            (saved/'bodywork_review.json').write_text(json.dumps(records))
+            (saved/'bodywork_review.html').write_bytes((bodywork_review.HERE/'bodywork_review.html').read_bytes())
+            with patch.object(bodywork_review, 'HERE', saved), patch.object(bodywork_review, 'validate'):
+                bodywork_review.publish(root)
+                out = site/'bodywork.html'
+                good = out.read_bytes()
+                self.assertNotIn(b'__MEDIA__', good)
+                self.assertIn(b'150-120.webp', good)
+                (media/'40-1.webp').write_bytes(b'RIFF0000WEBPwrong')
+                with self.assertRaisesRegex(ValueError, 'Wrong review'):
+                    bodywork_review.publish(root)
+                self.assertEqual(out.read_bytes(), good)
 
     def test_manifest(self):
         doc = json.loads(Path(__file__).with_name('bodywork.json').read_bytes())

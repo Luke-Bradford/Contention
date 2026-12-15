@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bodywork · Brodek Vale</title>
+<style>
+*{box-sizing:border-box}
+body{background:#101311;color:#f5f4ed;margin:0 auto;padding:0 clamp(12px,4vw,58px) 28px;max-width:1600px;font:16px/1.45 "Segoe UI",sans-serif}
+header,nav,.top,footer,.tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header,.top,footer{justify-content:space-between}
+header{padding:16px 0;border-bottom:1px solid #353c37;font-size:14px}
+a{color:#edc17b;text-underline-offset:4px}
+a:hover,button:hover{color:white}
+small{font:600 12px Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;color:#edc17b}
+.top{padding:18px 0}
+h1{font:normal clamp(26px,3vw,40px) Georgia,serif;letter-spacing:-.025em;margin:3px 0}
+button{font:600 14px "Segoe UI",sans-serif;background:transparent;color:#ced2cd;border:1px solid #444c45;cursor:pointer;padding:8px 15px;border-radius:5px}
+button[aria-pressed=true]{color:#111612;background:#eabe70;border-color:#eabe70}
+:focus-visible{outline:2px solid #f8d18c;outline-offset:3px}
+#view{background:#080908;display:grid;place-items:center;height:clamp(230px,calc(100svh - 325px),min(50vw,785px));overflow:hidden}
+video,img{height:100%;width:100%;object-fit:contain;min-height:0;min-width:0;grid-area:1/1}
+[hidden]{display:none!important}
+.tools{padding:12px 0;gap:7px}
+.tools button{padding:7px 12px}
+output{font:13px Consolas,monospace;color:#edc17b;margin-left:auto}
+p{font-size:16px;margin:2px 0 14px;color:#c7ccc6}
+footer{color:#b9bdb6;font-size:14px;border-top:1px solid #343a35;padding-top:13px}
+@media(max-width:760px){#view{height:52vw}.tools button,button{font-size:13px;padding:8px 10px}header{font-size:12px}.top{padding:12px 0}p{font-size:14px}}
+</style>
+</head>
+<body>
+<header><a href="index.html">← Art gallery</a><span>Brodek Vale &nbsp; / &nbsp; 15 December 2026</span></header>
+<div class="top">
+ <div><small>Blender study · No HUD · Silent</small><h1>Breaking up the cab</h1></div>
+ <nav aria-label="Camera">
+  <button data-view="close" aria-pressed="true">Close film</button>
+  <button data-view="40" aria-pressed="false">40 m</button>
+  <button data-view="150" aria-pressed="false">150 m</button>
+ </nav>
+</div>
+<div id="view">
+ <video controls playsinline muted preload="metadata" aria-label="Staged truck damage in the village"></video>
+ <img hidden alt="Truck on the Vale road">
+</div>
+<div class="tools">
+ <button id="play">Play 1×</button><button id="slow">Slow ¼×</button>
+ <button data-f="1">Intact</button><button data-f="22">Glass</button><button data-f="42">Arch</button>
+ <button data-f="58">Door</button><button data-f="75">Landing</button><button data-f="120">After</button>
+ <output aria-live="polite"></output>
+</div>
+<p id="read"></p>
+<footer><span>Staged impacts on a stationary cargo truck. No live game or performance result.</span><a href="index.html">Back to gallery ↑</a></footer>
+<script>
+const $=s=>document.querySelector(s);
+const film=$('video'), still=$('img'), frames=[...document.querySelectorAll('[data-f]')];
+const root='../Court/Organic/Bodywork/review/';
+const media=__MEDIA__;
+let view='close',frame=1;
+const src=name=>root+name+'?v='+media[name].slice(0,16);
+const notes={
+ close:'Watch the mirror tumble away and the door swing, drop and slide. The wheel arch lands on the verge. Pause on After to inspect the open cab without fire or smoke.',
+ 40:'Six stills at the game camera. Follow the truck in the middle of the road. The roof folds and the doorway opens. The foreground tree hides some debris.',
+ 150:'Six stills at the game camera. The truck is in the centre. The change in the cab is hard to read at this height. Damage readability is still open.'
+};
+function mark(f){
+ frame=f;
+ frames.forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.f===f)));
+ $('output').textContent='Frame '+f+' / 120';
+}
+function go(f){
+ film.pause();mark(f);
+ if(view==='close'){film.currentTime=(f-.65)/24}
+ else {
+  still.alt='Truck at '+view+' m, frame '+f;
+  still.src=src(view+'-'+f+'.webp');
+ }
+}
+function camera(id){
+ film.pause();
+ view=id;
+ document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
+ film.hidden=$('#play').hidden=$('#slow').hidden=id!=='close';
+ still.hidden=!film.hidden;
+ $('#read').textContent=notes[id];
+ const nearest=frames.map(b=>+b.dataset.f).reduce((a,b)=>Math.abs(a-frame)<=Math.abs(b-frame)?a:b);
+ go(nearest);
+}
+function error(){ $('#read').textContent='Media unavailable. Return to the gallery and refresh the local review.' }
+film.onerror=still.onerror=error;
+film.src=src('truck.mp4');
+frames.forEach(b=>b.onclick=()=>go(+b.dataset.f));
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>camera(b.dataset.view));
+async function play(speed){
+ film.playbackRate=speed;
+ film.currentTime=0;
+ try{await film.play()}catch(e){if(e.name!=='AbortError')error()}
+}
+$('#play').onclick=()=>play(1);
+$('#slow').onclick=()=>play(.25);
+film.ontimeupdate=()=>{if(view==='close')mark(Math.min(120,1+Math.floor(film.currentTime*24)))};
+mark(1);
+$('#read').textContent=notes.close;
+</script>
+</body>
+</html>
