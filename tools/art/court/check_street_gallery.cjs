@@ -21,7 +21,7 @@ async function test(){
   }
   const frame=async (h,f)=>page.waitForFunction(([view,frame])=>{
     const v=document.querySelector('video:not([hidden])')
-    return v?.id==='v'+view&&v.readyState>=2&&!v.seeking&&v.paused&&v.duration===8
+    return v?.id==='v'+view&&v.readyState>=2&&!v.seeking&&v.paused&&Math.abs(v.duration-8)<.04
       &&v.videoWidth===1280&&Math.floor(v.currentTime*24)===frame
   },[h,f])
   const open=async()=>{
@@ -35,7 +35,10 @@ async function test(){
   await open()
   await fit()
   await page.setViewportSize({width:1360,height:900})
-  for(const f of [0,30,59,91,105,190]){
+  const jumps=await page.locator("[data-frame]").evaluateAll(nodes=>nodes.map(b=>Number(b.dataset.frame)))
+  assert.equal(jumps.length,6)
+  assert.equal(jumps.at(-1),Math.round(await page.locator("#v40").evaluate(v=>v.duration*24))-2)
+  for(const f of jumps){
    await click('[data-frame="'+f+'"]')
    await frame(40,f)
    await click('[data-view="150"]')

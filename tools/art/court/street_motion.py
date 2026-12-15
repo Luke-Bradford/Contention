@@ -27,7 +27,8 @@ TABLE = "T_Vale_Fragments.exr"
 def sample(sc):
     pose = fragments(sc)
     groups = [
-        [o for o in sc.objects if o["event"] == event] for event in range(len(BEATS))
+        [o for o in sc.objects if o.get("event") == event]
+        for event in range(len(BEATS))
     ]
     total = sum(map(len, groups))
     if total * 8 > WIDTH * ROWS or SAMPLES * ROWS > HEIGHT:

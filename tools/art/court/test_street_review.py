@@ -78,3 +78,5 @@ class Links(TestCase):
                 )
                 self.assertEqual(page.count('href="index.html"'), 2)
                 self.assertNotIn("__FPS__", page)
+                self.assertNotIn("__AFTER__", page)
+                self.assertIn(f'data-frame="{review.FRAMES - 2}"', page)

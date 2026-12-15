@@ -48,7 +48,7 @@ footer{margin-top:20px;border-top:1px solid var(--line);padding-top:15px}
 <button id="slow" aria-pressed="false">½ speed</button>
 </div>
 <div class="actions" role="group" aria-label="Inspect a still">
-<button data-frame="0">Before</button><button data-frame="30">Road</button><button data-frame="59">Verge</button><button data-frame="91">Wall</button><button data-frame="105">Roof</button><button data-frame="190">After</button>
+<button data-frame="0">Before</button><button data-frame="30">Road</button><button data-frame="59">Verge</button><button data-frame="91">Wall</button><button data-frame="105">Roof</button><button data-frame="__AFTER__">After</button>
 </div>
 </div>
 <p>Press play for sound. This study uses the game’s audio clips, mixed by hand. The firing source is off screen.</p>
@@ -67,7 +67,7 @@ function mark(){
  const f=Math.floor((target??active.currentTime)*rate);
  for(const b of beats)b.setAttribute('aria-pressed',String(!playing&&Number(b.dataset.frame)===f));
 }
-function atEnd(){return active.ended||active.currentTime>=190/rate}
+function atEnd(){return active.ended||active.currentTime>=__AFTER__/rate}
 function message(text){
  problem.textContent=text;
  problem.hidden=!text;

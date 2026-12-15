@@ -56,7 +56,7 @@ def mix(root):
         sources[stem] = hashlib.sha256(path.read_bytes()).hexdigest()
         at = round((BEATS.get(beat, 0) / FPS + offset) * RATE)
         start = max(at, 0)
-        sound = data[start - at :][: LENGTH - start]
+        sound = data[start - at :][: LENGTH - start].copy()
         # Short ramps also cover the rush cropped by the start of the film.
         fade = min(len(sound) // 2, 144)
         if not fade:

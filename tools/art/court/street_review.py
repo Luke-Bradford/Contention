@@ -69,6 +69,8 @@ def movie(root, dest, height, sound, ffmpeg):
         ]
         stream = "[out]"
     path = dest / f"{height}.mp4"
+    if path.exists():
+        raise FileExistsError(path)
     args += [
         "-map",
         stream,
@@ -165,10 +167,16 @@ def publish(root):
     if pins != json.loads((HERE / "street_review.json").read_bytes()):
         raise ValueError("Changed review media")
     template = (HERE / "street_review.html").read_text(encoding="utf8")
-    if template.count("__MEDIA__") != 1 or template.count("__FPS__") != 1:
+    if (
+        template.count("__MEDIA__") != 1
+        or template.count("__FPS__") != 1
+        or template.count("__AFTER__") != 2
+    ):
         raise ValueError("Wrong template")
-    page = template.replace("__MEDIA__", json.dumps(pins, sort_keys=True)).replace(
-        "__FPS__", str(FPS)
+    page = (
+        template.replace("__MEDIA__", json.dumps(pins, sort_keys=True))
+        .replace("__FPS__", str(FPS))
+        .replace("__AFTER__", str(FRAMES - 2))
     )
     path = site / "street-damage.html"
     temp = None

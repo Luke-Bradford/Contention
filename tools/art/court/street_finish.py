@@ -73,7 +73,9 @@ def rubble(far):
     pose = fragments(sc)
     pose(HOLD - 1)
     objects = [
-        o for o in sc.objects if o["event"] >= 2 and (not far or max(o.scale) > 0.34)
+        o
+        for o in sc.objects
+        if o.get("event", -1) in (2, 3) and (not far or max(o.scale) > 0.34)
     ]
     transforms = [(o.location.copy(), o.rotation_euler.copy()) for o in objects]
     pose(FRAMES - 1)
