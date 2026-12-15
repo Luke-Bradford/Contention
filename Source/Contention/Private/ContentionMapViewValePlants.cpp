@@ -68,6 +68,11 @@ void AContentionMapView::BuildValePlants()
 			continue;
 		}
 		const TArray<FName> Meshes = ContentionValePlants::MeshesFor(P.Kind);
+		if (Meshes.IsEmpty())
+		{
+			++Missing;
+			continue;
+		}
 		const FName Name = Meshes[(ContentionValePlants::PlaceHash(P) >> 8) % Meshes.Num()];
 		FBatch* B = Batches.Find(Name);
 		if (!B)
@@ -101,7 +106,8 @@ void AContentionMapView::BuildValePlants()
 			continue;
 		}
 		// Cosmetic (rule 3): no collision, so a click goes through to the ground; shadows only from the trees, as the cover
-		// clumps cast none. The mesh's own material dithers it out between the two distances like the cover.
+		// clumps cast none. The cull distances remove whole clusters; the dressing meshes' materials (the cover's fade) may
+		// dither between the two, the trees' may not, so a far plant can pop at its end distance.
 		UHierarchicalInstancedStaticMeshComponent* Hism = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
 		Hism->SetStaticMesh(B.Mesh);
 		Hism->SetCollisionEnabled(ECollisionEnabled::NoCollision);

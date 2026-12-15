@@ -8,6 +8,9 @@ namespace ContentionValePlants
 {
 namespace
 {
+constexpr float MaxCoordM = 100000.f; // far beyond any map; keeps the placement maths finite
+constexpr float MaxSizeM = 100.f;     // a plant's height or radius
+
 bool KindOf(const FString& Name, EKind& Out)
 {
 	static const TCHAR* const Names[] = {TEXT("grass"), TEXT("rush"), TEXT("scrub"), TEXT("fruit"), TEXT("alder")};
@@ -68,6 +71,13 @@ bool Parse(const FString& Json, TArray<FPlant>& Out, FString& Error)
 		P.YawRad = static_cast<float>(Yaw);
 		P.Radius = static_cast<float>(Radius);
 		P.HeightM = static_cast<float>(Height);
+		// a finite double can still be inf as a float: check what is stored, and keep a plant inside the map's scale
+		if (!FMath::IsFinite(P.X) || !FMath::IsFinite(P.Y) || !FMath::IsFinite(P.YawRad) || !FMath::IsFinite(P.Radius) || !FMath::IsFinite(P.HeightM)
+			|| FMath::Abs(P.X) > MaxCoordM || FMath::Abs(P.Y) > MaxCoordM || P.Radius > MaxSizeM || P.HeightM > MaxSizeM)
+		{
+			Error = FString::Printf(TEXT("plant %d is out of range"), I);
+			return false;
+		}
 		Out.Add(P);
 	}
 	return true;

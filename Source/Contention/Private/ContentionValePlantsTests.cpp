@@ -25,6 +25,7 @@ bool FContentionValePlantsTest::RunTest(const FString&)
 	TestFalse(TEXT("unknown kind"), Parse(TEXT("{\"instances\":[{\"kind\":\"lupin\",\"x\":1,\"y\":1,\"yaw\":0,\"radius\":1,\"height\":1}]}"), Plants, Error));
 	TestFalse(TEXT("missing field"), Parse(TEXT("{\"instances\":[{\"kind\":\"grass\",\"x\":1}]}"), Plants, Error));
 	TestFalse(TEXT("zero height"), Parse(TEXT("{\"instances\":[{\"kind\":\"grass\",\"x\":1,\"y\":1,\"yaw\":0,\"radius\":1,\"height\":0}]}"), Plants, Error));
+	TestFalse(TEXT("a finite double that is inf as a float"), Parse(TEXT("{\"instances\":[{\"kind\":\"grass\",\"x\":1,\"y\":1,\"yaw\":0,\"radius\":1,\"height\":1e39}]}"), Plants, Error));
 	TestFalse(TEXT("not JSON"), Parse(TEXT("nope"), Plants, Error));
 	TestFalse(TEXT("no instances"), Parse(TEXT("{}"), Plants, Error));
 

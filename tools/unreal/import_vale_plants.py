@@ -28,9 +28,11 @@ def map_hashes():
 
 
 def main():
-    info = json.loads(SRC.read_text())
+    info = json.loads(SRC.read_text(encoding="utf-8"))
     if info.get("map_sha256") not in map_hashes():
         sys.exit(f"{SRC}: map_sha256 {info.get('map_sha256')} is not the hash of {MAP}")
+    if not info.get("instances"):
+        sys.exit(f"{SRC}: no instances")
     for i, p in enumerate(info["instances"]):
         if p.get("kind") not in KINDS:
             sys.exit(f"plant {i}: unknown kind {p.get('kind')!r}")
