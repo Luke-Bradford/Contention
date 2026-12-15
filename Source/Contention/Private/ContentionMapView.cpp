@@ -55,6 +55,7 @@ TAutoConsoleVariable<int32> CVarRuinKit(TEXT("Contention.RuinKit"), 1,
 const TCHAR* const DressingDir = TEXT("/Game/Environment/Dressing");
 } // namespace
 
+const TCHAR* const ValeStreetPath = TEXT("/Game/Environment/Vale/SM_ValeStreet.SM_ValeStreet"); // Brodek Vale only (#915)
 const TCHAR* const AContentionMapView::TerrainMaterialPath = TEXT("/Game/Environment/Ground/M_Terrain.M_Terrain");
 
 AContentionMapView::AContentionMapView()
@@ -99,6 +100,7 @@ void AContentionMapView::BeginPlay()
 		BuildTrim();
 	}
 	BuildBuildings();
+	BuildValeStreet();
 	BuildStartZones();
 	UE_LOG(LogContention, Display, TEXT("Map view: %hs drawn in %.0f ms"), Sim->GetMap()->id.c_str(),
 		(FPlatformTime::Seconds() - Start) * 1000.0);
@@ -328,6 +330,31 @@ void AContentionMapView::BuildFeatures()
 	}
 }
 
+void AContentionMapView::BuildValeStreet()
+{
+	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
+	if (!Sim || !Sim->GetMap() || Sim->GetMap()->id != TCHAR_TO_UTF8(ContentionBuildingModel::ValeMapId))
+	{
+		return;
+	}
+	// Mounted at the plan's centre (500, 500 m) = (50000, -50000) cm, identity rotation, scale 1 (VALE.md): the surface is baked
+	// with the heights. No collision: the sim decides movement and cover. The tracks and planting on its footprint are kept off
+	// by the map's own dressing plan, so there is no second asphalt overlay.
+	UStaticMesh* Street = LoadObject<UStaticMesh>(nullptr, ValeStreetPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Street)
+	{
+		UE_LOG(LogContention, Warning, TEXT("Map view: %s is not imported (tools/unreal/import_vale.py); Vale draws without its street surface"), ValeStreetPath);
+		return;
+	}
+	UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(this, TEXT("ValeStreet"));
+	Component->SetStaticMesh(Street);
+	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Component->SetupAttachment(RootComponent);
+	Component->SetWorldTransform(FTransform(FRotator::ZeroRotator, FVector(50000.0, -50000.0, 0.0)));
+	Component->RegisterComponent();
+	UE_LOG(LogContention, Display, TEXT("Map view: Vale street %s mounted"), ValeStreetPath);
+}
+
 void AContentionMapView::BuildBuildings()
 {
 	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
@@ -392,8 +419,15 @@ UStaticMeshComponent* AContentionMapView::GetBuildingModel(int32 Index) const
 	return BuildingDraws.IsValidIndex(Index) ? BuildingDraws[Index].Model.Get() : nullptr;
 }
 
-UStaticMesh* AContentionMapView::BuildingModel(const FString& Id, int32 State)
+FString AContentionMapView::ModelIdOf(const FString& BuildingId) const
 {
+	const UContentionSimSubsystem* Sim = GetWorld() ? GetWorld()->GetSubsystem<UContentionSimSubsystem>() : nullptr;
+	return Sim && Sim->GetMap() ? ContentionBuildingModel::ModelId(UTF8_TO_TCHAR(Sim->GetMap()->id.c_str()), BuildingId) : BuildingId;
+}
+
+UStaticMesh* AContentionMapView::BuildingModel(const FString& BuildingId, int32 State)
+{
+	const FString Id = ModelIdOf(BuildingId); // Vale's plots share models: one cache entry per model, not per plot
 	const FString Key = State > 0 ? FString::Printf(TEXT("%s_s%d"), *Id, State) : Id; // the asset name, so each state caches on its own
 	if (const TObjectPtr<UStaticMesh>* Found = BuildingModels.Find(Key))
 	{

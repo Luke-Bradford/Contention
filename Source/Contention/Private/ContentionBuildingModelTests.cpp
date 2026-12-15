@@ -3,6 +3,7 @@
 
 #include "ContentionCoords.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshSocket.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 #if WITH_EDITOR
@@ -129,6 +130,67 @@ bool FContentionBuildingModelMap01Test::RunTest(const FString&)
 	// Without Content/ (CI) nothing is checked: say so in the log, so a skip is visible (the model tests run on the machine that has it).
 	AddInfo(FString::Printf(TEXT("%d of %d buildings have an imported model%s"), Checked, static_cast<int32>(Map.map->buildings.size()),
 		Checked == 0 ? TEXT(" (skipped: tools/unreal/setup_buildings_r20.py not run here)") : TEXT("")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionBuildingModelValeTest, "Contention.BuildingModel.Vale",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionBuildingModelValeTest::RunTest(const FString&)
+{
+	TestEqual(TEXT("map 01 keeps its own ids"), ModelId(TEXT("greybox_01"), TEXT("west_0")), FString(TEXT("west_0")));
+	TestEqual(TEXT("Vale's church has its own model"), ModelId(ValeMapId, TEXT("church")), FString(TEXT("church")));
+	TestEqual(TEXT("a Vale plot uses a map 01 model"), ModelId(ValeMapId, TEXT("vale_shop")), FString(TEXT("village_shop")));
+	const FString DataDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("data")));
+	const simcore::DataLoadResult Data = simcore::loadDataDirectory(TCHAR_TO_UTF8(*DataDir));
+	const simcore::MapLoadResult Map = simcore::loadMapFile(
+		TCHAR_TO_UTF8(*FPaths::Combine(DataDir, TEXT("maps"), ValeMapId, TEXT("map.json"))), Data.tables.terrain);
+	if (!TestTrue(TEXT("data and the Vale map load"), Data.ok() && Map.ok()))
+	{
+		return false;
+	}
+	TestEqual(TEXT("Vale has 45 buildings"), static_cast<int32>(Map.map->buildings.size()), 45);
+	// The table covers exactly the map's plots but the church: a renamed or added plot fails here, not silently as a procedural house.
+	int32 Aliased = 0;
+	for (const simcore::MapBuilding& B : Map.map->buildings)
+	{
+		const FString Id = UTF8_TO_TCHAR(B.id.c_str());
+		const bool bChurch = Id == TEXT("church");
+		TestEqual(*FString::Printf(TEXT("%s is aliased unless it is the church"), *Id), ModelId(ValeMapId, Id) != Id, !bChurch);
+		Aliased += ModelId(ValeMapId, Id) != Id ? 1 : 0;
+	}
+	TestEqual(TEXT("every table entry is a Vale plot"), ValeModelCount(), Aliased);
+	int32 Checked = 0;
+	bool bChurchChecked = false;
+	for (const simcore::MapBuilding& B : Map.map->buildings)
+	{
+		const FString Id = UTF8_TO_TCHAR(B.id.c_str());
+		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *MeshPath(ModelId(ValeMapId, Id)), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!Mesh)
+		{
+			continue; // not imported on this machine (the cottage and the village barn have no shared model)
+		}
+		TArray<FVector2f> Polygon;
+		for (const simcore::MapPoint& P : B.polygon)
+		{
+			Polygon.Emplace(static_cast<float>(P.x), static_cast<float>(P.y));
+		}
+		TOptional<FBox> Footprint;
+		const UStaticMeshSocket* Min = Mesh->FindSocket(FootprintMinSocket);
+		const UStaticMeshSocket* Max = Mesh->FindSocket(FootprintMaxSocket);
+		if (Min && Max)
+		{
+			Footprint = FBox(Min->RelativeLocation, Max->RelativeLocation);
+		}
+		TestTrue(*FString::Printf(TEXT("%s fits its polygon"), *Id), FitsModel(Polygon, Mesh->GetBoundingBox(), Footprint));
+		++Checked;
+		bChurchChecked |= Id == TEXT("church");
+	}
+	if (Checked > 0) // Content is here (tools/unreal/import_vale.py ran): the Vale-specific model must be among those checked
+	{
+		TestTrue(TEXT("SM_church is imported and fits the church plot"), bChurchChecked);
+	}
+	AddInfo(FString::Printf(TEXT("%d of 45 Vale buildings have an imported model"), Checked));
 	return true;
 }
 
