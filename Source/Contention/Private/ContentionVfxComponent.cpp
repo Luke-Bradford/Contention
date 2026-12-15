@@ -20,6 +20,9 @@
 #include "Containers/Ticker.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "simcore/data.h"
 #include "simcore/grid.h"
 #include "simcore/los.h"
@@ -38,6 +41,7 @@ const TCHAR* const GlowPath = TEXT("/Game/Vfx/MI_VfxGlow.MI_VfxGlow");
 const TCHAR* const FlashPath = TEXT("/Game/Vfx/MI_VfxFlash.MI_VfxFlash");
 const TCHAR* const StreakPath = TEXT("/Game/Vfx/MI_VfxStreak.MI_VfxStreak");
 const TCHAR* const ScorchPath = TEXT("/Game/Vfx/M_VfxScorch.M_VfxScorch");
+const TCHAR* const ShellImpactPath = TEXT("/Game/Fx/NS_FxShellImpact.NS_FxShellImpact"); // #904, build_vfx.py
 
 // Look tuning (not balance: nothing here is in vfx.json because it is about the renderer, not the design). The
 // additive sprites' material divides by the eye adaptation (setup_vfx.py), so these are screen brightness: 1 is about
@@ -178,6 +182,30 @@ FAutoConsoleCommandWithWorldAndArgs FrameWindowCommand(TEXT("Contention.FrameWin
 TAutoConsoleVariable<float> CVarGlowScale(TEXT("Contention.VfxGlowScale"), 1.f,
 	TEXT("Look-dev: multiplies the brightness of every glowing effect (flashes, fireballs, tracers, sparks)."));
 
+// #904: 1 = blasts on open ground play the layered Niagara shell impact; 0 = the old quad blast (for before/after shots).
+TAutoConsoleVariable<int32> CVarFxNiagara(TEXT("Contention.FxNiagara"), 1,
+	TEXT("1: blasts on open ground use the Niagara shell impact (/Game/Fx, tools/unreal/build_vfx.py); 0: the old sprite blast."));
+
+#if !UE_BUILD_SHIPPING
+FAutoConsoleCommandWithWorldAndArgs FxImpactCommand(TEXT("Contention.FxImpact"),
+	TEXT("Contention.FxImpact <weapon id> <x> <y>: look-dev only, that weapon's blast at the sim point (metres), now (#904)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		FVector2f At;
+		if (Args.Num() != 3 || !LexTryParseString(At.X, *Args[1]) || !LexTryParseString(At.Y, *Args[2]))
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.FxImpact <weapon id> <x> <y>"));
+			return;
+		}
+		for (TObjectIterator<UContentionVfxComponent> It; It; ++It)
+		{
+			if (It->GetWorld() == World)
+			{
+				It->DebugBlast(Args[0], At, World->GetTimeSeconds());
+			}
+		}
+	}));
+#endif
+
 TAutoConsoleVariable<int32> CVarVfx(TEXT("Contention.Vfx"), 1,
 	TEXT("Combat effects (#223): 1 draws them (default), 0 hides them. The debug lines are `Contention.Overlay shots`."));
 } // namespace
@@ -201,6 +229,19 @@ bool UContentionVfxComponent::Init(UContentionSimSubsystem* InSubsystem, AConten
 	UMaterialInterface* FlashMat = LoadObject<UMaterialInterface>(nullptr, FlashPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	UMaterialInterface* StreakMat = LoadObject<UMaterialInterface>(nullptr, StreakPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	ScorchMaterial = LoadObject<UMaterialInterface>(nullptr, ScorchPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	ShellImpactFx = LoadObject<UNiagaraSystem>(nullptr, ShellImpactPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+#if WITH_EDITORONLY_DATA
+	// Uncooked runs compile the system's scripts on load; wait here, or the first blast plays late (0.65 s on 2026-12-15).
+	if (ShellImpactFx)
+	{
+		ShellImpactFx->WaitForCompilationComplete(true, false);
+	}
+#endif
+	if (!ShellImpactFx)
+	{
+		UE_LOG(LogContention, Warning, TEXT("Combat effects: %s missing (run tools/unreal/build_vfx.py); blasts use the old sprites"),
+			ShellImpactPath);
+	}
 	if (!Plane || !PuffMat || !GlowMat || !FlashMat || !StreakMat || !ScorchMaterial)
 	{
 		UE_LOG(LogContention, Error,
@@ -732,6 +773,24 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 	const float ColumnCm = B.ColumnM * CmPerMetre * ColumnMul;
 	const float Grow = FMath::Max(1.f, PxToCm(At, Config.BlastColumnMinPx) / FMath::Max(1.f, ColumnCm));
 	const FVector Base = At + FVector(0, 0, 30.f);
+
+	// #904: on open ground the layered Niagara impact replaces layers 1-3c below (flash, light, fireball, column, debris, dust,
+	// lingering smoke); the scorch decal and the camera shake stay. Water and buildings keep the old look for now.
+	if (ShellImpactFx && CVarFxNiagara.GetValueOnGameThread() != 0 && !bWater && !bBuilding)
+	{
+		// Thrown-up subsoil is darker and wetter than the surface it came through (reference stills: brown-black columns), so the
+		// surface colour is darkened here rather than lifted toward pale dust as the old sprites needed (#341).
+		constexpr float SubsoilShade = 0.45f;
+		FLinearColor Subsoil = Ground.Colour * SubsoilShade;
+		Subsoil.A = 1.f; // FLinearColor * float scales alpha too
+		PendingFx.Add({Time, At, Subsoil});
+		PendingDecals.Add({Time, At, B.DecalM, B.DecalS, Seed});
+		if (B.Shake > 0.f)
+		{
+			Shakes.Add({Time, At, B});
+		}
+		return;
+	}
 
 	// 1. Flash: a white-orange fireball, 0.1 s, then a dull orange glow fading; a light of 8 x flash_m.
 	Add(EKind::Glow, Base + FVector(0, 0, FlashCm * 0.3f), Time, 0.1f, FlashCm * 1.3f, FlashCm * 1.6f, FLinearColor(1.f, 0.7f, 0.4f) * FireballGlow, Id);
@@ -1788,6 +1847,39 @@ void UContentionVfxComponent::DebugBurst(float Now)
 	AddTracer(Gun, F + Side * 0.5 + FVector(0, 0, 100), Now, Now + 0.3f, 900.f, 6.f, FLinearColor(1.f, 0.25f, 0.1f) * TracerGlow, 0);
 }
 
+void UContentionVfxComponent::DebugBlast(const FString& WeaponId, FVector2f At, float Now)
+{
+	if (!bReady)
+	{
+		return;
+	}
+	UE_LOG(LogContention, Display, TEXT("Contention.FxImpact %s at (%.1f, %.1f)"), *WeaponId, At.X, At.Y);
+	Blast(WeaponId, Ground(At), Now, HashCombine(GetTypeHash(WeaponId), GetTypeHash(At)));
+}
+
+void UContentionVfxComponent::SpawnPendingFx(float Now)
+{
+	for (int32 I = PendingFx.Num() - 1; I >= 0; --I)
+	{
+		const FPendingFx P = PendingFx[I];
+		if (Now < P.Time)
+		{
+			continue;
+		}
+		PendingFx.RemoveAtSwap(I);
+		// Pooled, auto-released: the component returns to the world's pool when the system finishes.
+		UNiagaraComponent* C = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), ShellImpactFx, P.At, FRotator::ZeroRotator,
+			FVector::OneVector, true, false, ENCPoolMethod::AutoRelease);
+		if (C)
+		{
+			C->SetVariableLinearColor(TEXT("User.SoilColour"), P.Soil);
+			// #341's distance read: the blast's share of ReadScale at the camera's distance now (1 close up).
+			C->SetVariableFloat(TEXT("User.ReadScale"), FMath::Lerp(1.f, ReadScaleAt(P.At), Config.ReadBlast));
+			C->Activate(true);
+		}
+	}
+}
+
 void UContentionVfxComponent::FlushInstances(UInstancedStaticMeshComponent* Ism, TArray<FTransform>& Xf, TArray<float>& Data,
 	int32 Floats)
 {
@@ -1915,6 +2007,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	}
 	UpdateView();
 	EmitBurning(Now);
+	SpawnPendingFx(Now);
 	const float GlowScale = CVarGlowScale.GetValueOnGameThread();
 	TArray<FTransform> PuffXf, GlowXf, FlashXf, StreakXf;
 	TArray<float> PuffData, GlowData, FlashData, StreakData, PuffDist;
