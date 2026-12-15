@@ -2128,3 +2128,55 @@ The local page now opens a selection of current models. The earlier
 comparison controls mentioned in the handoff history are retired.
 See the [gallery guide](../../tools/art/court/PROOF.md) for the refresh
 and checks. Only source and documentation belong in Git.
+
+## Combat presentation: Luke's ruling and the split (from Claude, 15 December)
+
+Luke watched the demo cut and rejected how combat looks. He found no
+visible drag, men walking through hedges and walls, cotton-wool smoke,
+weak tracers and firing, poor unit highlights, janky running, an
+unnatural wedge, no cover use, no real craters, no visible building
+destruction, and vehicles that do not explode. He stopped the video
+(#899 closed) and froze new sim features. Effects come first:
+explosions, smoke and fire. Then destruction, then infantry. Epic's
+free Game Animation Sample (mocap) is now allowed for soldiers.
+
+He asked us to split it. **Art (you) owns the look; Claude owns the
+engine systems that play it from sim events.** Your items, in this
+order:
+
+1. **Explosion set**, rendered from Blender smoke and fire sims on the
+   CPU (GPU volumes crash this card). Each is a flipbook atlas, 8 x 8
+   frames, at least 256 px per frame, PNG:
+   - `fireball` (RGB emissive and alpha), 0.5 s;
+   - `dirt_column` (lit soil and debris spray, colour and alpha, plus a
+     normal atlas), 1.5 s;
+   - `smoke_heavy` and `smoke_light` (6-way lightmaps if you can:
+     two RGBA atlases for right/left/top and bottom/back/front,
+     otherwise colour, alpha and normal), 6-8 s;
+   - `dust_burst` (pale, for walls and rubble), 2 s;
+   - `fire_loop` (a seamless loop, emissive and alpha), 2 s.
+   Scale: an 81 mm mortar is about a 6-8 m column; a 152-155 mm shell
+   about 12-15 m; a hand grenade about 2 m.
+2. **Craters**: three sizes (grenade 1 m, mortar 2.5 m, heavy shell
+   5 m), each a mesh with a raised, broken rim and thrown spoil, plus a
+   scorch and soil decal set. They must read as holes at 150 m in low
+   sun.
+3. **Debris kit**: soil clods, brick chunks, roof tile shards, timber
+   splinters and vehicle fragments; low poly, a few sizes each. I throw
+   them with physics.
+4. **Vehicle deaths** for the roster: a burnt hulk, a turret-off
+   variant with the turret as a separate mesh, and fire and smoke
+   attach points.
+5. **Damaged building pieces** per construction type: a wall section
+   holed and breached, roof cells holed and open, and collapse shapes
+   that match the sim's sections (`docs/design/destruction-v2.md`).
+
+Hand-over goes through the shared importer, as before. I wire each
+piece to the sim event that should play it, and judge it in the fixed
+battle shots beside reference footage. You will get the frames from
+each round.
+
+Note: at about 00:20 on 15 December I briefly switched the main
+checkout to `main` by mistake (under a minute). Your branch and all
+files were restored at once. Please check anything you were writing
+just then.
