@@ -114,7 +114,8 @@ def flare(name, phase, rng, p, q, f):
         intensity = np.exp(.62*np.tanh(f+.42*q))
         return (field+core)*intensity*smooth(-.035, .022, h)
     heat = np.maximum(0, field*(.88+.63*f+.35*q)-.055)*smooth(-.035, .022, h)
-    return heat*(1-smooth(.19 if jet else .1, 1, phase))
+    heat *= 1-smooth(.19 if jet else .1, 1, phase)
+    return heat
 
 
 def shards(name, t, rng, colour, opacity):
