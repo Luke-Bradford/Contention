@@ -75,6 +75,36 @@ def trim(ob, predicate):
     bm.free()
 
 
+def trim_tracks(ob):
+    # One continuous strip has a single use. Classify the whole strip so
+    # width jitter at bends cannot leave isolated track faces over the bake.
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    remove = []
+    for face in bm.faces:
+        if face.tag:
+            continue
+        name = ob.data.materials[face.material_index].name
+        if name != 'Field | track':
+            if name not in ('road', 'Worn paint'):
+                remove.append(face)
+            continue
+        group = [face]
+        face.tag = True
+        for f in group:
+            for edge in f.edges:
+                for other in edge.link_faces:
+                    if not other.tag and other.material_index == face.material_index:
+                        group.append(other)
+                        other.tag = True
+        widths = [(f.verts[0].co-f.verts[1].co).length for f in group]
+        if np.median(widths) > 1.62:
+            remove.extend(group)
+    bmesh.ops.delete(bm, geom=remove, context='FACES')
+    bm.to_mesh(ob.data)
+    bm.free()
+
+
 def apply(folder):
     rec = json.loads((folder/'edges.json').read_text(encoding='utf-8'))
     source = Path(bpy.data.filepath).parent/'maps/brodek_vale/map.json'
@@ -96,15 +126,7 @@ def apply(folder):
             if m.name != 'Pond':
                 mesh.materials[i] = mat
     # Keep the street and narrow pedestrian links, retire the old broad ribbons.
-    legacy = sc.objects['Headlands and lanes']
-
-    def redundant(f):
-        name = legacy.data.materials[f.material_index].name
-        if name == 'Field | track':
-            return (f.verts[0].co-f.verts[1].co).length > 1.62
-        return name not in ('road', 'Worn paint')
-
-    trim(legacy, redundant)
+    trim_tracks(sc.objects['Headlands and lanes'])
 
     def crossing(f):
         x, y, _ = f.calc_center_median()
@@ -112,6 +134,7 @@ def apply(folder):
 
     trim(sc.objects['Churchyard and gardens'], crossing)
     sc.collection.children['Shelter belts'].hide_render = True
+    sc.collection.children['Shelter belts'].hide_viewport = True
     assets = {tree: [m for m in bpy.data.meshes if m.name.startswith(prefix)]
               for tree, prefix in ((True, 'Autumn crown'), (False, 'Thorn and hazel'))}
     group = bpy.data.collections.new('Banks and hedges')
