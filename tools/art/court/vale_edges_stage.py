@@ -82,6 +82,8 @@ def trim_tracks(ob):
     bm.from_mesh(ob.data)
     remove = []
     for face in bm.faces:
+        face.tag = False
+    for face in bm.faces:
         if face.tag:
             continue
         name = ob.data.materials[face.material_index].name
@@ -97,7 +99,13 @@ def trim_tracks(ob):
                     if not other.tag and other.material_index == face.material_index:
                         group.append(other)
                         other.tag = True
-        widths = [(f.verts[0].co-f.verts[1].co).length for f in group]
+        # The private Lanes.ribbon builder appends a complete cross section
+        # at each station. Each call owns its vertices, even at intersections.
+        # Both cross edges of each quad join consecutive vertex indices.
+        widths = [e.calc_length() for f in group for e in f.edges
+                  if abs(e.verts[0].index-e.verts[1].index) == 1]
+        if len(widths) != 2*len(group):
+            raise ValueError('Expected private Vale ribbon topology')
         if np.median(widths) > 1.62:
             remove.extend(group)
     bmesh.ops.delete(bm, geom=remove, context='FACES')
