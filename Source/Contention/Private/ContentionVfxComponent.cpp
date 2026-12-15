@@ -190,6 +190,40 @@ TAutoConsoleVariable<float> CVarGlowScale(TEXT("Contention.VfxGlowScale"), 1.f,
 TAutoConsoleVariable<int32> CVarFxNiagara(TEXT("Contention.FxNiagara"), 1,
 	TEXT("1: blasts on open ground use the Niagara shell impact (/Game/Fx, tools/unreal/build_vfx.py); 0: the old sprite blast."));
 
+// #904: 1 = muzzle flashes and bullet impact puffs play Codex's flipbooks (EKind::Flip); 0 = the old quads (before/after shots).
+TAutoConsoleVariable<int32> CVarFxFlip(TEXT("Contention.FxFlip"), 1,
+	TEXT("1: muzzle flashes and impact puffs use Codex's flipbooks (/Game/Fx/M_FxFlip_*, build_vfx.py); 0: the old quads."));
+
+// Codex's follow-up flipbooks (Saved/Court/Combat/Followup/followup.json), in EBook order: material, clip length (s), sort priority.
+struct FBookArt
+{
+	const TCHAR* Material;
+	float ClipS;
+	int32 Sort;
+};
+const FBookArt BookArt[] = {
+	{TEXT("/Game/Fx/M_FxFlip_flash_rifle.M_FxFlip_flash_rifle"), 0.10f, 3},
+	{TEXT("/Game/Fx/M_FxFlip_flash_mg.M_FxFlip_flash_mg"), 0.09f, 3},
+	{TEXT("/Game/Fx/M_FxFlip_flash_tank.M_FxFlip_flash_tank"), 0.24f, 3},
+	{TEXT("/Game/Fx/M_FxFlip_puff_dirt.M_FxFlip_puff_dirt"), 0.59f, 1},
+	{TEXT("/Game/Fx/M_FxFlip_puff_brick.M_FxFlip_puff_brick"), 0.64f, 1},
+	{TEXT("/Game/Fx/M_FxFlip_puff_wood.M_FxFlip_puff_wood"), 0.56f, 1},
+	{TEXT("/Game/Fx/M_FxFlip_puff_metal.M_FxFlip_puff_metal"), 0.38f, 1},
+};
+// The clips' foot (ground pivot) sits this far below the tile's centre, as a fraction of the tile (pivot v 0.9609375).
+constexpr float FlipFootDrop = 0.4609375f;
+// An impact puff is held a little longer than its clip so a burst's fall of shot reads in a still (the clip is 0.4-0.6 s).
+constexpr float FlipPuffHoldX = 1.6f;
+// HDR gain on the flash clips (linear emissive atlases, already flash-coloured).
+constexpr float FlipFlashGain = 0.3f; // 3 and 1 burnt the tank flash to a white triangle (fire2, fire4)
+
+#if !UE_BUILD_SHIPPING
+// Look-dev: turns every flipbook quad about the camera axis, to find which way the tile's up lies on the plane mesh.
+TAutoConsoleVariable<float> CVarFlipRoll(TEXT("Contention.FxFlipRoll"), 0.f, TEXT("Look-dev: extra roll (degrees) of flipbook quads."));
+// Look-dev: plays flipbook clips this many times slower, so a still catches a 0.1 s muzzle flash.
+TAutoConsoleVariable<float> CVarFlipSlow(TEXT("Contention.FxFlipSlow"), 1.f, TEXT("Look-dev: muzzle flash clips play this many times slower."));
+#endif
+
 #if !UE_BUILD_SHIPPING
 FAutoConsoleCommandWithWorldAndArgs FxImpactCommand(TEXT("Contention.FxImpact"),
 	TEXT("Contention.FxImpact <weapon id> <x> <y>: look-dev only, that weapon's blast at the sim point (metres), now (#904)."),
@@ -205,6 +239,25 @@ FAutoConsoleCommandWithWorldAndArgs FxImpactCommand(TEXT("Contention.FxImpact"),
 			if (It->GetWorld() == World)
 			{
 				It->DebugBlast(Args[0], At, World->GetTimeSeconds());
+			}
+		}
+	}));
+FAutoConsoleCommandWithWorldAndArgs FxFireCommand(TEXT("Contention.FxFire"),
+	TEXT("Contention.FxFire <weapon id> <x> <y> <tx> <ty>: look-dev only, that weapon's muzzle at (x, y) firing at (tx, ty) and its "
+		 "impact there, now (sim metres, #904)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		FVector2f From, To;
+		if (Args.Num() != 5 || !LexTryParseString(From.X, *Args[1]) || !LexTryParseString(From.Y, *Args[2])
+			|| !LexTryParseString(To.X, *Args[3]) || !LexTryParseString(To.Y, *Args[4]))
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.FxFire <weapon id> <x> <y> <tx> <ty>"));
+			return;
+		}
+		for (TObjectIterator<UContentionVfxComponent> It; It; ++It)
+		{
+			if (It->GetWorld() == World)
+			{
+				It->DebugFire(Args[0], From, To, World->GetTimeSeconds());
 			}
 		}
 	}));
@@ -274,6 +327,28 @@ bool UContentionVfxComponent::Init(UContentionSimSubsystem* InSubsystem, AConten
 	Glows = MakeIsm(GlowMat, 3, 2);
 	Flashes = MakeIsm(FlashMat, 3, 3);
 	Streaks = MakeIsm(StreakMat, 3, 2);
+	// Codex's flipbooks (#904): all or none, so a half-built set never mixes looks. Custom data: R, G, B, alpha, age 0-1.
+	static_assert(UE_ARRAY_COUNT(BookArt) == static_cast<int32>(EBook::Num), "one BookArt row per EBook");
+	TArray<UMaterialInterface*> BookMats;
+	for (const FBookArt& B : BookArt)
+	{
+		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, B.Material, nullptr, LOAD_NoWarn | LOAD_Quiet))
+		{
+			BookMats.Add(M);
+		}
+	}
+	if (BookMats.Num() == UE_ARRAY_COUNT(BookArt))
+	{
+		for (int32 I = 0; I < BookMats.Num(); ++I)
+		{
+			Flips.Add(MakeIsm(BookMats[I], 5, BookArt[I].Sort));
+		}
+	}
+	else
+	{
+		UE_LOG(LogContention, Warning, TEXT("Combat effects: %d of %d flipbook materials (run tools/unreal/build_vfx.py --flip-only); "
+			"muzzle flashes and impact puffs use the old quads"), BookMats.Num(), UE_ARRAY_COUNT(BookArt));
+	}
 	for (int32 I = 0; I < MuzzleLightPool + BlastLightPool; ++I)
 	{
 		UPointLightComponent* L = NewObject<UPointLightComponent>(GetOwner());
@@ -381,6 +456,23 @@ void UContentionVfxComponent::Evict(uint32 Id)
 
 // --- Spawning ---
 
+bool UContentionVfxComponent::FlipsReady() const { return Flips.Num() > 0 && CVarFxFlip.GetValueOnGameThread() != 0; }
+
+UContentionVfxComponent::FParticle& UContentionVfxComponent::AddFlip(EBook Book, const FVector& At, const FVector& Axis, float Time,
+	float Life, float Size0, float Size1, const FLinearColor& Colour, uint32 Effect)
+{
+#if !UE_BUILD_SHIPPING
+	if (Book < EBook::PuffDirt) // flashes only: the puffs read at their own pace
+	{
+		Life *= FMath::Max(1.f, CVarFlipSlow.GetValueOnGameThread());
+	}
+#endif
+	FParticle& P = Add(EKind::Flip, At, Time, Life, Size0, Size1, Colour, Effect);
+	P.Book = Book;
+	P.Axis = Axis.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+	return P;
+}
+
 UContentionVfxComponent::FParticle& UContentionVfxComponent::Add(EKind Kind, const FVector& Pos, float Born, float Life,
 	float Size0, float Size1, const FLinearColor& Colour, uint32 Effect)
 {
@@ -448,10 +540,27 @@ void UContentionVfxComponent::Muzzle(const FWeaponClass& Class, const FVector& A
 	++NumFlashes;
 	FRandomStream R(static_cast<int32>(Seed));
 	const FVector Tip = At + Dir * M.FlashM * 40.f;
+	// Codex's flash clips (#904): the rifle's, the machine gun's, or the big gun's star of jets. Rockets, missiles and rocket
+	// artillery keep the round flash (their look is the motor and the backblast).
+	const FString& C = Class.Name;
+	const bool bRifle = C == TEXT("rifle") || C == TEXT("agl");
+	const bool bMg = C == TEXT("mg") || C == TEXT("hmg");
+	const bool bBig = C == TEXT("autocannon") || C == TEXT("tank_gun") || C == TEXT("mortar") || C == TEXT("howitzer");
+	const bool bFlip = FlipsReady() && (bRifle || bMg || bBig);
+	const EBook Book = bRifle ? EBook::FlashRifle : bMg ? EBook::FlashMg : EBook::FlashTank;
 	for (int32 K = 0; K < Class.VisualRounds; ++K)
 	{
 		const float T = Time + BurstGapS * K;
 		const float Size = M.FlashM * CmPerMetre * R.FRandRange(0.8f, 1.2f);
+		if (bFlip)
+		{
+			// The clip's tile is a little longer than the flame (its foot sits near the bottom edge): flash_m is the flame.
+			FParticle& F = AddFlip(Book, At, Dir, T, BookArt[static_cast<int32>(Book)].ClipS, Size * 1.1f, Size * 1.1f,
+				FLinearColor(FlipFlashGain, FlipFlashGain, FlipFlashGain), Id);
+			F.MinPx = Config.FlashMinPx;
+			F.Read = Config.ReadPrimary;
+			continue;
+		}
 		FParticle& F = Add(EKind::Flash, Tip, T, M.FlashS, Size, Size * 0.7f, WarmFlash * FlashGlow, Id);
 		F.Roll = R.FRandRange(0.f, 360.f);
 		F.MinPx = Config.FlashMinPx;
@@ -531,6 +640,25 @@ void UContentionVfxComponent::ImpactPuff(const FString& Surface, float Scale, co
 	++NumImpacts;
 	FRandomStream R(static_cast<int32>(Seed));
 	const float Size = SizeM * CmPerMetre;
+	// Codex's impact clips (#904) by the surface's look; the tint shifts the brick clip toward grey stone and concrete.
+	const bool bFlip = FlipsReady() && S.Look != TEXT("water");
+	if (bFlip)
+	{
+		const FString& L = S.Look;
+		const bool bMetal = L == TEXT("metal");
+		const bool bLeaf = L == TEXT("foliage");
+		const bool bMasonry = L == TEXT("stone") || L == TEXT("concrete") || L == TEXT("asphalt") || L == TEXT("plaster");
+		const EBook Book = bMetal ? EBook::PuffMetal : bLeaf ? EBook::PuffWood : bMasonry ? EBook::PuffBrick : EBook::PuffDirt;
+		const FLinearColor Tint = bLeaf ? FLinearColor(0.85f, 0.95f, 0.7f)
+			: L == TEXT("plaster")     ? FLinearColor(1.f, 0.95f, 0.9f)
+			: bMasonry                 ? FLinearColor(0.75f, 0.82f, 0.9f)
+									   : FLinearColor::White;
+		// The clip's tile holds the whole puff with a margin: twice the data's puff size across.
+		const float Across = Size * 2.f * R.FRandRange(0.85f, 1.15f);
+		FParticle& P = AddFlip(Book, At, FVector::UpVector, Time, BookArt[static_cast<int32>(Book)].ClipS * FlipPuffHoldX, Across,
+			Across, Tint, Id);
+		P.Read = Config.ReadPrimary;
+	}
 	if (S.Look == TEXT("metal"))
 	{
 		Sparks(At, 6 + static_cast<int32>(Scale * 2.f), 700.f, 6.f * FMath::Sqrt(Scale), Time, Id, R);
@@ -552,7 +680,7 @@ void UContentionVfxComponent::ImpactPuff(const FString& Surface, float Scale, co
 	// The puff grows with its drawn size (ReadScale), so it is thrown up as far in proportion (#341).
 	const float Spread = FMath::Sqrt(ReadScaleAt(At));
 	const FLinearColor Dust = ImpactDust(S.Colour, Config);
-	const int32 PuffCount = Scale >= 3.f ? 5 : 3;
+	const int32 PuffCount = bFlip ? 0 : Scale >= 3.f ? 5 : 3; // the clip is the puff
 	for (int32 K = 0; K < PuffCount; ++K)
 	{
 		FParticle& P = Add(EKind::Puff, At + RandomUnit(R) * Size * 0.15f, Time, S.LifeS * R.FRandRange(0.8f, 1.2f),
@@ -1859,6 +1987,23 @@ void UContentionVfxComponent::DebugBurst(float Now)
 	AddTracer(Gun, F + Side * 0.5 + FVector(0, 0, 100), Now, Now + 0.3f, 900.f, 6.f, FLinearColor(1.f, 0.25f, 0.1f) * TracerGlow, 0);
 }
 
+void UContentionVfxComponent::DebugFire(const FString& WeaponId, FVector2f From, FVector2f To, float Now)
+{
+	if (!bReady)
+	{
+		return;
+	}
+	const FWeaponClass& Class = Config.ClassOf(WeaponId);
+	const FVector Muzzle0 = Ground(From, 120.f);
+	const FVector End = Ground(To, 20.f);
+	const FString Surface = SurfaceAt(Subsystem->GetGrid(), To);
+	UE_LOG(LogContention, Display, TEXT("Contention.FxFire %s (%s) from (%.1f, %.1f) at (%.1f, %.1f) on %s"), *WeaponId, *Class.Name, From.X,
+		From.Y, To.X, To.Y, Surface.IsEmpty() ? TEXT("open") : *Surface);
+	const uint32 Seed = HashCombine(GetTypeHash(WeaponId), HashCombine(GetTypeHash(From), GetTypeHash(To)));
+	Muzzle(Class, Muzzle0, (End - Muzzle0).GetSafeNormal(), Now, Seed);
+	ImpactPuff(Surface.IsEmpty() ? FString(TEXT("open")) : Surface, Class.ImpactScale, End, Now, ContentionVfx::ERung::HitPuff, Seed);
+}
+
 void UContentionVfxComponent::DebugBlast(const FString& WeaponId, FVector2f At, float Now)
 {
 	if (!bReady)
@@ -2026,6 +2171,13 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	const float GlowScale = CVarGlowScale.GetValueOnGameThread();
 	TArray<FTransform> PuffXf, GlowXf, FlashXf, StreakXf;
 	TArray<float> PuffData, GlowData, FlashData, StreakData, PuffDist;
+	TArray<FTransform> FlipXf[static_cast<int32>(EBook::Num)];
+	TArray<float> FlipData[static_cast<int32>(EBook::Num)];
+#if !UE_BUILD_SHIPPING
+	const float FlipRoll = CVarFlipRoll.GetValueOnGameThread();
+#else
+	const float FlipRoll = 0.f;
+#endif
 	Particles.RemoveAllSwap([Now](const FParticle& P) { return P.Born < 0.f || Now > P.Born + P.Life; });
 	PeakParticles = FMath::Max(PeakParticles, Particles.Num());
 	LingerLive = 0;
@@ -2049,6 +2201,23 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		const float Size = FMath::Max(P.Read > 0.f ? ReadSize(Real, ReadScaleAt(P.Pos), P.Read) : Real, PxToCm(P.Pos, P.MinPx));
 		// A puff's billboard stands on its point rather than straddling it: a cloud born on the ground would otherwise
 		// be half under it (and the soft-depth fade eats the rest).
+		if (P.Kind == EKind::Flip)
+		{
+			// The clip grows from its foot along Axis: turn the quad so the tile's up follows Axis on screen and slide it so the
+			// foot sits on Pos. Axis seen end-on (straight at the camera) falls back to screen up.
+			const float Sx = static_cast<float>(FVector::DotProduct(P.Axis, CameraView.Right));
+			const float Sy = static_cast<float>(FVector::DotProduct(P.Axis, CameraView.Up));
+			const float Deg = Sx * Sx + Sy * Sy > 0.01f ? FMath::RadiansToDegrees(FMath::Atan2(Sy, Sx)) : 90.f;
+			const FVector OnScreen = CameraView.Right * FMath::Cos(FMath::DegreesToRadians(Deg)) + CameraView.Up * FMath::Sin(FMath::DegreesToRadians(Deg));
+			const float In = P.FadeIn > 0.f ? FMath::Min(1.f, T / P.FadeIn) : 1.f;
+			const int32 B = static_cast<int32>(P.Book);
+			// Slid toward the camera by half its size: a quad turned down the screen (a shot toward the camera) otherwise reaches
+			// below the ground, which cuts it off in a straight line (calib2: flat-bottomed flashes).
+			const FVector Centre = P.Pos + OnScreen * (Size * FlipFootDrop) - CameraView.Forward * (Size * 0.5f);
+			FlipXf[B].Add(Billboard(Centre, Size, Deg - 90.f + FlipRoll));
+			FlipData[B].Append({P.Colour.R, P.Colour.G, P.Colour.B, P.Alpha0 * In, T});
+			continue;
+		}
 		const FVector Draw = P.Kind == EKind::Puff ? P.Pos + FVector(0, 0, Size * PuffLift) : P.Pos;
 		const FTransform Xf = Billboard(Draw, Size, P.Roll + P.Spin * (Now - P.Born));
 		if (P.Kind == EKind::Puff)
@@ -2176,6 +2345,10 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	FlushInstances(Glows, GlowXf, GlowData, 3);
 	FlushInstances(Flashes, FlashXf, FlashData, 3);
 	FlushInstances(Streaks, StreakXf, StreakData, 3);
+	for (int32 B = 0; B < Flips.Num(); ++B)
+	{
+		FlushInstances(Flips[B], FlipXf[B], FlipData[B], 5);
+	}
 	if (!bOn)
 	{
 		LightRequests.Reset();

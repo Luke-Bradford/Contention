@@ -20,7 +20,11 @@ Assets (Content/ is Perforce, never git), all under /Game/Fx:
   NS_FxShellImpact          the layered shell impact on open ground: flash and light, fireball, dirt column, debris (mesh, collides
                             with the ground), ground dust, lingering smoke. User.SoilColour (linear) tints the debris from the
                             ground the shell hit; User.Scale = the weapon's size (vfx.json column_m / 8 m) x the far-camera read (both set by the C++).
-The effect is cosmetic and plays from the sim's Impact event (ContentionVfxComponent::Blast); nothing here feeds a rule.
+  Textures/T_FxFlip_*, M_FxFlip_*
+                            Codex's follow-up flipbooks (--flip-dir): muzzle flashes (rifle, MG, big gun; unlit) and impact puffs
+                            (dirt, brick, wood, metal; lit, round-masked). Never streamed. Instanced quads, not Niagara: per-instance
+                            custom data R, G, B, alpha, age 0-1 picks the frame. `--flip-only` rebuilds just these (editor running).
+The effects are cosmetic and play from the sim's events (ContentionVfxComponent::Blast, Muzzle, ImpactPuff); nothing here feeds a rule.
 fx_interim_textures.py made the placeholder atlas used before #906; kept for tests without the art checkout.
 """
 import argparse
@@ -44,6 +48,14 @@ TEXTURES = {
     "T_FxFireLoop": ("fire_loop.png", False),     # linear emissive, loops
 }
 PIVOT = {"x": 0.5, "y": 0.9609375}
+# Codex's follow-up flipbooks (Saved/Court/Combat/Followup): key -> (file in --flip-dir, emissive). Same 8 x 8 layout and ground
+# pivot. Drawn by ContentionVfxComponent as instanced camera-facing quads (EKind::Flip), not Niagara: small arms fire hundreds
+# of these a second, and one instanced mesh per book draws them all in one call. Per-instance custom data: R, G, B, alpha, age 0-1.
+FLIPBOOKS = {
+    "flash_rifle": ("flash_rifle.png", True), "flash_mg": ("flash_mg.png", True), "flash_tank": ("flash_tank.png", True),
+    "puff_dirt": ("puff_dirt.png", False), "puff_brick": ("puff_brick.png", False), "puff_wood": ("puff_wood.png", False),
+    "puff_metal": ("puff_metal.png", False),
+}
 GLOW_TEXTURE = "/Game/Vfx/Textures/T_VfxGlow.T_VfxGlow"   # setup_vfx.py's self-made round glow
 DEBRIS_MESH = "/Game/Bench/Court/Combat/Debris/SM_fragment_clod_2.SM_fragment_clod_2"  # Codex #906 clod, 13 cm (combat_import.py)
 
@@ -158,6 +170,75 @@ def fire_flipbook(name, tex):
     m.link(m.mul(atlas, "A", pc, "A"), "", fade, "Opacity")
     m.out(fade, "", "MP_Opacity")
     return m.finish()
+
+
+def flip_material(key, tex, emissive):
+    """An instanced quad playing one of Codex's 8 x 8 flipbooks by its per-instance age (custom data 4, 0-1): frame = floor(age x 64),
+    UV = (quad UV + (frame mod 8, floor(frame / 8))) / 8. Flashes: unlit, emissive = colour (HDR) x the linear atlas. Puffs: lit
+    translucent like the shell impact's dust. Opacity = atlas alpha x alpha (custom data 3), soft at the ground."""
+    props = dict(BlendMode="BLEND_Translucent", bUsedWithInstancedStaticMeshes=True)
+    props.update(ShadingModel="MSM_Unlit") if emissive else props.update(
+        ShadingModel="MSM_DefaultLit", TranslucencyLightingMode="TLM_VolumetricPerVertexNonDirectional")
+    m = Mat(f"M_FxFlip_{key}", **props)
+    cd = [m.node("PerInstanceCustomData", DataIndex=i, ConstDefaultValue=1.0 if i < 4 else 0.0) for i in range(5)]
+    rg = m.node("AppendVector")
+    m.link(cd[0], "", rg, "A")
+    m.link(cd[1], "", rg, "B")
+    rgb = m.node("AppendVector")
+    m.link(rg, "", rgb, "A")
+    m.link(cd[2], "", rgb, "B")
+    frame = m.node("Floor")
+    m.link(m.mul(cd[4], "", m.node("Constant", R=63.99), ""), "", frame, "")
+    col = m.node("Fmod")
+    m.link(frame, "", col, "A")
+    m.link(m.node("Constant", R=8.0), "", col, "B")
+    row = m.node("Floor")
+    m.link(m.mul(frame, "", m.node("Constant", R=0.125), ""), "", row, "")
+    cell = m.node("AppendVector")
+    m.link(col, "", cell, "A")
+    m.link(row, "", cell, "B")
+    uv = m.node("Add")
+    m.link(m.node("TextureCoordinate"), "", uv, "A")
+    m.link(cell, "", uv, "B")
+    atlas = m.node("TextureSampleParameter2D", ParameterName="Atlas", Texture=tex)
+    m.link(m.mul(uv, "", m.node("Constant", R=0.125), ""), "", atlas, "UVs")
+    m.out(m.mul(atlas, "RGB", rgb, ""), "", "MP_EmissiveColor" if emissive else "MP_BaseColor")
+    alpha = m.mul(atlas, "A", cd[3], "")
+    if not emissive:
+        # Codex's later puff frames grow past their tile, so the atlas alpha ends on the tile's straight edges (fire4: brown
+        # boxes). A soft round mask over the quad hides the cut: 1 inside 0.3 of the centre, 0 at 0.5.
+        centre = m.node("Constant2Vector", R=0.5, G=0.55)
+        d = m.node("Distance")
+        m.link(m.node("TextureCoordinate"), "", d, "A")
+        m.link(centre, "", d, "B")
+        edge = m.node("Subtract")
+        m.link(m.node("Constant", R=0.5), "", edge, "A")
+        m.link(d, "", edge, "B")
+        mask = m.node("Saturate")
+        m.link(m.mul(edge, "", m.node("Constant", R=5.0), ""), "", mask, "")
+        alpha = m.mul(alpha, "", mask, "")
+    fade = m.node("DepthFade", FadeDistanceDefault=40.0)
+    m.link(alpha, "", fade, "Opacity")
+    m.out(fade, "", "MP_Opacity")
+    if not emissive:
+        m.out(m.node("Constant", R=1.0), "", "MP_Roughness")
+        m.out(m.node("Constant", R=0.0), "", "MP_Specular")
+    return m.finish()
+
+
+def build_flipbooks(flip_dir):
+    for key, (file, emissive) in FLIPBOOKS.items():
+        delete_if_exists(f"{ROOT}/M_FxFlip_{key}")   # users first, as in main
+        name = f"T_FxFlip_{key}"
+        delete_if_exists(f"{ROOT}/Textures/{name}")
+        src = os.path.abspath(os.path.join(flip_dir, file))
+        call(f"{TEX_TS}.import_file", folder_path=f"{ROOT}/Textures", asset_name=name, source_file=src.replace("\\", "/"))
+        # Never streamed: a flash lives 0.1 s, far too short to wait for its mips; streamed in a short run it drew from a 32 px mip,
+        # where the tiles bleed into each other (blurred blocks and a white triangle, fire3).
+        set_props(obj(f"{ROOT}/Textures/{name}"), SRGB=not emissive, NeverStream=True, LODGroup="TEXTUREGROUP_Effects")
+        call(f"{ASSET_TS}.save_assets", asset_paths=[f"{ROOT}/Textures/{name}"])
+        flip_material(key, obj(f"{ROOT}/Textures/{name}"), emissive)
+        print(f"flipbook {key}: built")
 
 
 def build_materials(tex):
@@ -430,8 +511,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tex-dir", default="Saved/Court/Combat/Import/Textures")  # Codex's package (CONTENTION_COMBAT)
     ap.add_argument("--skip-materials", action="store_true")
+    ap.add_argument("--flip-dir", default="Saved/Court/Combat/Followup/Textures")  # Codex's follow-up pack
+    ap.add_argument("--flip-only", action="store_true", help="build only the instanced flipbook materials (muzzle flashes, puffs)")
     args = ap.parse_args()
     ue_mcp.connect()
+    if args.flip_only:
+        build_flipbooks(args.flip_dir)
+        return
     # Codex's crater material (#906 staging, combat_import.py) lacks the instanced-mesh usage flag; the map view draws craters as
     # instances, so without it the game falls back to the default material (grey craters, r12 barrage). Set it here until the
     # importer does.
@@ -458,6 +544,8 @@ def main():
         mats = {k: obj(f"{ROOT}/{n}") for k, n in MATERIALS.items()}
     else:
         mats = build_materials(textures)
+    if not args.skip_materials:
+        build_flipbooks(args.flip_dir)
     state, issues = build_system(mats)
     print(f"compile: {state.get('aggregateStatus')}, errors {state.get('bHasErrors')}, warnings {state.get('bHasWarnings')}")
     errors = 0

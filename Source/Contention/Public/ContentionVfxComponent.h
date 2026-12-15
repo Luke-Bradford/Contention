@@ -56,13 +56,17 @@ public:
 	void DebugBurst(float Now);
 	// Look-dev only (`Contention.FxImpact <weapon> <x> <y>`, #904): the blast of this weapon at a sim point (metres), now.
 	void DebugBlast(const FString& WeaponId, FVector2f At, float Now);
+	// Look-dev (Contention.FxFire, #904): a weapon's muzzle at From firing at To and its impact there, now (sim metres).
+	void DebugFire(const FString& WeaponId, FVector2f From, FVector2f To, float Now);
 	// "N tracers, M flashes, ..." for the -ContentionSeconds summary line.
 	FString Summary() const;
 	// Live particles now (the `Contention.FrameWindow` measurement, #819).
 	int32 LiveParticles() const { return Particles.Num(); }
 
 private:
-	enum class EKind : uint8 { Puff, Glow, Flash, Streak };
+	enum class EKind : uint8 { Puff, Glow, Flash, Streak, Flip };
+	// Codex's follow-up flipbooks (#904, build_vfx.py FLIPBOOKS), one instanced mesh each: EKind::Flip particles name theirs.
+	enum class EBook : uint8 { FlashRifle, FlashMg, FlashTank, PuffDirt, PuffBrick, PuffWood, PuffMetal, Num };
 	enum class EPool : uint8 { Tracers, Flashes, Impacts, Blasts, None };
 
 	struct FParticle
@@ -86,6 +90,8 @@ private:
 		bool bLinger = false; // smoke left hanging after a blast or along a streak (#819): outside the pools, capped by LingerCap
 		EKind Kind = EKind::Puff;
 		uint8 Cell = 0; // puff atlas cell 0..3
+		EBook Book = EBook::PuffDirt; // EKind::Flip: which flipbook
+		FVector Axis = FVector::UpVector; // EKind::Flip: the world direction the clip grows along (its tile's up), from its foot at Pos
 	};
 
 	struct FTracer
@@ -228,6 +234,11 @@ private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Glows;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Flashes;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Streaks;
+	UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> Flips; // by EBook; empty when the flipbook materials are missing
+	bool FlipsReady() const;
+	// A flipbook quad: its foot at At, growing along Axis; Size0/Size1 across the tile (cm).
+	FParticle& AddFlip(EBook Book, const FVector& At, const FVector& Axis, float Time, float Life, float Size0, float Size1,
+		const FLinearColor& Colour, uint32 Effect);
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Lights;
 	UPROPERTY() TArray<TObjectPtr<UDecalComponent>> Decals;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ScorchMaterial;
