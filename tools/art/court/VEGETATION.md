@@ -29,7 +29,11 @@ unchanged for repeat comparisons.
 ## Field rows and wood margins
 
 The separate delivery is `Saved/Court/Organic/Copse/copse.json`.
-Verify the file digest against vale_copse_release.json. This layer adds
+Run `python tools/art/court/vale_copse.py Saved/Court/Organic/Copse --verify`
+against the supplied files to check the digest and counts. Independent
+regeneration can differ at rounding boundaries across math libraries.
+Keep the original release in place and use a new sibling for trials.
+This layer adds
 311 canopy trees and 439 low shrubs, grouped around 24 of the 32 surveyed
 field oaks and the five woods. The original #935 plants.json stays
 unchanged. Only the new placements are in this file.
@@ -45,7 +49,7 @@ Run the following from the repository root with the original private
 plants.json and ValeOrganic.blend in Saved/Court/Organic.
 
 ```powershell
-$out = 'Saved/Court/Organic/Copse'
+$out = 'Saved/Court/Organic/CopseCheck'
 python tools/art/court/vale_copse.py $out
 blender -b --factory-startup --disable-autoexec Saved/Court/Organic/ValeOrganic.blend --python-exit-code 1 -P tools/art/court/vale_copse_stage.py -- $out
 ```

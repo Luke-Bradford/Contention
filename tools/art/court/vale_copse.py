@@ -5,7 +5,6 @@ import json
 import math
 from pathlib import Path
 from random import Random
-import sys
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -131,5 +130,24 @@ def export(folder):
     print(Counter(r['group'] for r in rows))
 
 
+def verify_delivery(folder):
+    """Pin the bytes of the actual private release, independent of regeneration."""
+    doc = (folder/'copse.json').read_bytes()
+    release = json.loads((HERE/'vale_copse_release.json').read_bytes())
+    if hashlib.sha256(doc).hexdigest() != release['sha256']:
+        raise ValueError('Different copse delivery')
+    data = json.loads(doc)
+    counts = Counter(r['asset'] for r in data['instances'])
+    if (counts != release['counts'] or data['map_sha256_lf'] != release['map_sha256_lf']
+            or data['plants_sha256'] != release['plants_sha256']):
+        raise ValueError('Different planting inputs or counts')
+    print('Verified copse delivery', counts)
+
+
 if __name__ == '__main__':
-    export(Path(sys.argv[1]).resolve())
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('folder', type=Path)
+    parser.add_argument('--verify', action='store_true')
+    args = parser.parse_args()
+    (verify_delivery if args.verify else export)(args.folder.resolve())
