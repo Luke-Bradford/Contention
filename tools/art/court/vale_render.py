@@ -24,6 +24,7 @@ def shoot(sc,name,quick=False):
     bpy.ops.render.render(write_still=True)
 def build():
     sc=setup()
+    sc.cycles.device='CPU'
     sc.view_settings.exposure=.397
     sc.cycles.max_bounces=2
     sc.cycles.transparent_max_bounces=7

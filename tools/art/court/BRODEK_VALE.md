@@ -119,6 +119,7 @@ and the private Bracken project available, run the following in PowerShell.
 
 ```powershell
 $art = "tools/art/court"
+$env:CONTENTION_CC0 = "D:/Contention/tools/cc0/ambientcg"
 $folder = "Saved/Court/Field/BrodekVale"
 python "$art/vale_plan.py"
 python "$art/test_vale.py"

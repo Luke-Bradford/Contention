@@ -82,18 +82,7 @@ def paint(key,tint,shade,rows=False):
         if n.type=='NORMAL_MAP':n.inputs[0].default_value=.43
     return m
 
-def obj(name,v,f,materials,indices=None,uv=None):
-    mesh=bpy.data.meshes.new(name)
-    mesh.from_pydata(v,[],f)
-    for m in materials:mesh.materials.append(m)
-    if indices is not None:mesh.polygons.foreach_set('material_index',np.asarray(indices,dtype='i').reshape(-1))
-    if uv is not None:
-        layer=mesh.uv_layers.new(name='Parcel')
-        layer.data.foreach_set('uv',np.asarray(uv,dtype='f').reshape(-1))
-    mesh.update()
-    ob=bpy.data.objects.new(name,mesh)
-    bpy.context.scene.collection.objects.link(ob)
-    return ob
+from vale_geometry import obj
 
 def mask(poly,x,y):
     inside=np.zeros_like(x,dtype=bool)
@@ -248,7 +237,7 @@ def roadwork(world,layout):
         elif 'line' in t:
             p=t['line']
             if t['class']=='road':
-                from vale_street import PATH
+                from vale_plan import PATH
                 p=PATH
                 r.ribbon(p,'edge',10.3,.053,.431)
                 r.ribbon(p,'dirt',7.14,.088,.153)

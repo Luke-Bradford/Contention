@@ -7,15 +7,15 @@ from vale_surfaces import coat,finish
 IRON=(.039,.034,.029)
 BLACK=(.009,.008,.006)
 LEAD=(.075,.079,.081)
-GLASS=(.017,.023,.024)
+GLASS=coat('LeadedGlass',(.038,.058,.064))
 LIMESTONE=coat('Dress',(.946,.889,.759))
 OAK=coat('Joinery',(.327,.236,.174))
-SLATE=coat('Slate',(.361,.449,.512))
-def ashlar(k=1):return coat('Stone',(.665,.712,.773),k)
+SLATE=coat('RoofSlate',(.85,.92,.98))
+def ashlar(k=1):return coat('RubbleStone',(.78,.792,.828),k)
 def trim(k=1):return coat('Binder',(.913,.896,.753),k)
 
 def parish(world):
-    from vale_homes import Batch
+    from vale_geometry import Batch
     m=Batch([])
     rng=Random(803)
     # X and Y are local to the original 30 x 10 m surveyed footprint.
@@ -52,7 +52,7 @@ def parish(world):
                 for q in range(rows):
                     coords=[(l+(r-l)*(a+du)/cols,b+(t-b)*(q+dv)/rows)
                             for du,dv in ((0,0),(1,0),(1,1),(0,1))]
-                    m.face([p(*pt) for pt in coords],('Stone',[wash(*pt) for pt in coords]))
+                    m.face([p(*pt) for pt in coords],('RubbleStone',[wash(*pt) for pt in coords]))
             for a,c in [((l,b),(r,b)),((r,b),(r,t)),((r,t),(l,t)),((l,t),(l,b))]:
                 m.face([p(*a),p(*c),p(*c,-.273),p(*a,-.273)],ashlar(.74))
         def bar(a,b,w,c,d=.038,sides=6):
@@ -174,7 +174,7 @@ def parish(world):
                     pigment=(.367,.419,.48)
                     if moss>1.09: pigment=(.388,.448,.311)
                     if -5.4<u<-3.74 and 3.31<bot<4.79:pigment=(.191,.266,.318)
-                    colour=coat('Slate',pigment,shade)
+                    colour=coat('RoofSlate',pigment,shade*2.06)
                     t1=bot+rng.uniform(-.016,.029)
                     t2=bot+rng.uniform(-.023,.032)
                     if rng.random()<.027:t2-=rng.uniform(.05,.121)

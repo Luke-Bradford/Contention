@@ -5,22 +5,16 @@ from pathlib import Path
 from math import cos,sin,pi,tau,hypot
 from random import Random
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from vale_plan import MAIN,OUT,MAP,height,checks,read,pairs
+from vale_plan import OUT,MAP,height,checks,read,pairs,centre
 from vale_steeple import steeple,CAP,COPPER,GRIT,LEAD,STONE,INK
 import bpy
 from vale_surfaces import coat,finish
-from vale_homes import Batch
+from vale_geometry import Batch
 from vale_parish import parish
 
 NAME='SM_ValeStreet'
 ROOT=OUT/'Street'
 CENTRE=(500,500,0)
-PATH=[(x//2*2+1,y//2*2+1) for x,y in MAIN]
-def centre(y):
-    for (x1,y1),(x2,y2) in pairs(PATH):
-        if y1<=y<=y2:return x1+(y-y1)*(x2-x1)/(y2-y1)
-    raise ValueError(y)
-
 def ground(world):
     # Match the game's two original height triangles in each 2 m square.
     terrain=checks.terrain_lookup(world)
@@ -113,14 +107,25 @@ def frontage(m,g,world,layout):
         y=rng.uniform(266,717)
         a=rng.choice([-1,1])*rng.uniform(.9,2.52)
         w=rng.uniform(.309,1.06)
-        for i in range(rng.randint(2,9)):
-            slab(y+.56*i,y+.56*(i+1),a-w*.5,a+w*.5,.069,coat('Metalling',(.53,.54,.56),.77+(j%5)*.106),.054)
+        # Flush repair with broken margins. A raised box left a black line
+        # round the edge and a hard right angle across each wheel path.
+        count=rng.randint(3,10)
+        prev=None
+        for i in range(count+1):
+            row=[]
+            for sign in (-1,1):
+                v=y+.5*i+.123*sin(5*j+i+sign)
+                t=a+sign*w*(.32 if i in (0,count) else .53)+.044*sin(i*7.3+j+sign)
+                (x,v,h),_=asphalt(v,t,1.)
+                row.append((x,v,h+.007))
+            if prev:m.face(prev+row[::-1],coat('Metalling',(.49,.507,.524),.84+(j%4)*.071))
+            prev=row
     for y in range(321,658):
         def elev(v):return .104+.108*ramp(v,1)
         if ramp(y+.5,1)>0:
             shade=rng.uniform(.757,1.02)
             slab(y,y+.987,3.015,3.196,lambda v:elev(v)+.008,coat('Binder',(.734,.789,.848),shade),.317)
-            slab(y,y+1,3.196,4.99,elev,coat('Setts',(.416,.446,.481),rng.uniform(.934,1.011)),.376)
+            slab(y,y+1,3.196,4.99,elev,coat('Setts',(.29,.28,.257),rng.uniform(.87,1.03)),.376)
             slab(y,y+.986,4.99,5.083,lambda v:elev(v)+.006,coat('Binder',(.572,.61,.64),shade),.267)
             slab(y,y+1,2.891,3.031,.085,coat('Binder',(.192,.199,.187),shade))
             if y%22==0:
@@ -153,6 +158,19 @@ def frontage(m,g,world,layout):
             slab(y,y+1,lo,hi,.048 if c==DRAIN else .103,tint(c,rng.uniform(.57,1.07)),.17)
     for index,p in enumerate(layout['plots']):
         key=p['key']
+        if key+'_drive' in strips:
+            # A worn turning head ties the wheel marks to a court or parking bay.
+            a,b=strips[key+'_drive'][-1]
+            rim=[]
+            wide=p['style'] in ('shop','farm','tall','gable')
+            for i in range(21):
+                u=tau*i/21
+                r=1+.094*sin(5*u+index)+.041*cos(7*u)
+                x=a+(4.35 if wide else 2.86)*r*cos(u)
+                y=b+2.79*r*sin(u)
+                rim.append((x,y,g(x,y)+.032))
+            for i,v in enumerate(rim):
+                m.face([(a,b,g(a,b)+.058),rim[i-1],v],('Shoulder',[(.327,.278,.208),(.555,.476,.348),(.555,.476,.348)]))
         if p['style'] in ('shop','church'):continue
         s=p['side']
         y=p['y']
@@ -173,7 +191,8 @@ def frontage(m,g,world,layout):
             if pier:
                 col=coat('Dress',(.968,.53,.361) if index%2 else (.639,.638,.65))
                 m.box(a,b,z+.624,.418,.418,1.46,col)
-                for k in (0.16,1.27,1.416):m.box(a,b,z+k,.496,.496,.092,KERB)
+                for k in (0.16,1.27,1.416):
+                    m.box(a,b,z+k,.481,.481,.081,coat('Binder',(.444,.424,.381),.79+.14*sin(v)))
                 m.box(a,b,z+1.355,.439,.439,.08,col)
             else:m.box(a,b,z+.505,.119,.119,1.323,colour)
         def fence(start,end):
@@ -276,22 +295,31 @@ def churchyard(m,g):
     # A gently splayed pedestrian path, continuous through the gate.
     path=[(centre(533)-3.,533),(494.7,533),(493.46,531.44),(492.31,524.55),
           (491.28,523.12),(476.06,523.12),(475,524.52),(475,527.27)]
-    left=None
+    # Round corners and share the cross section at a bend. Finish with
+    # gravel feathered into the lawn, avoiding an exposed vertical skirt.
+    for _ in range(2):
+        path=[path[0]]+[(x+(u-x)*t,y+(v-y)*t) for (x,y),(u,v) in pairs(path)
+                        for t in (.23,.77)]+[path[-1]]
+    points=[]
     for (x,y),(u,v) in pairs(path):
+        n=math.ceil(hypot(u-x,v-y)/.47)
+        points.extend((x+(u-x)*j/n,y+(v-y)*j/n) for j in range(n))
+    points.append(path[-1])
+    left=None
+    for j,(a,b) in enumerate(points):
+        x,y=points[max(0,j-1)]
+        u,v=points[min(j+1,len(points)-1)]
         d=hypot(u-x,v-y)
-        n=math.ceil(d/.627)
-        for j in range(n+1):
-            if left and not j:continue
-            a,b=x+(u-x)*j/n,y+(v-y)*j/n
-            w=.94+rng.uniform(-.061,.079)
-            side=[]
-            for s in (-1,1):
-                i,k=a+(v-y)*w*s/d,b-(u-x)*w*s/d
-                side.append((i,k,g(i,k)+.076))
-            if left:
-                m.prism([(i,k,h-.35) for i,k,h in left+side[::-1]],(0,0,.35),
-                        coat('Setts',(.402,.377,.294),rng.uniform(.767,1.093)))
-            left=side
+        w=.885+.037*sin(.7*j)
+        side=[]
+        for t in (-w-.233,-w,w,w+.233):
+            i,k=a+(v-y)*t/d,b-(u-x)*t/d
+            side.append((i,k,g(i,k)+(.042 if abs(t)<=w else -.008)))
+        if left:
+            for k in range(3):
+                c=coat('Setts',(.257,.232,.19),rng.uniform(.81,1.08)) if k==1 else coat('Shoulder',(.381,.28,.188))
+                m.face([left[k],left[k+1],side[k+1],side[k]],c)
+        left=side
     # Weathered headstones share an orientation, with family groups, gaps,
     # rounded shoulders and a few older iron crosses.
     for x,y,count in [(441,518,8),(446,517,9),(451,517,7),(456,519,6),
@@ -320,23 +348,17 @@ def build(world,layout,game=False):
     g=ground(world) if game else lambda x,y:height(x,y)+.106
     frontage(street,g,world,layout)
     signs(street,g)
-    churchyard(street,g)
+    churchyard(street,g if game else lambda x,y:height(x,y)+.011)
     if '--clock' in sys.argv:steeple(street,world)
     return finish(street,NAME,CENTRE)
 
 def export_mesh(ob):
-    bpy.ops.object.select_all(action='DESELECT')
-    ob.location=(0,0,0)
-    ob.select_set(True)
-    bpy.context.view_layer.objects.active=ob
-    path=ROOT/(ob.name+'.fbx')
-    bpy.ops.export_scene.fbx(filepath=str(path),use_selection=True,mesh_smooth_type='FACE',
-        axis_forward='-Y',axis_up='Z',apply_scale_options='FBX_SCALE_NONE',bake_anim=False,
-        embed_textures=False,path_mode='STRIP',colors_type='LINEAR')
-    ob.data.calc_loop_triangles()
-    return dict(name=ob.name,triangles=len(ob.data.loop_triangles),
-                slots=[s.material.name for s in ob.material_slots],
-                file=hashlib.sha256(path.read_bytes()).hexdigest())
+    from court_fbx import write_fbx,save_json
+    from vale_surfaces import SETS
+    rec=write_fbx(ob,ROOT,**({'footprint_m':[30,10]} if ob.name=='SM_church' else {}))
+    rec.update(file=rec['sha256'],surfaces={k:SETS[k] for k in rec['slots']})
+    save_json(ROOT/(ob.name+'.json'),rec)
+    return rec
 
 def export():
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -346,5 +368,5 @@ def export():
     if '--clock' not in sys.argv:report['parish']=export_mesh(parish(world))
     report.update(centre=CENTRE,plan=hashlib.sha256((MAP/'map.json').read_bytes()).hexdigest())
     print(report)
-    (ROOT/'road.json').write_text(json.dumps(report,indent=1))
+    (ROOT/'road.json').write_text(json.dumps(report,indent=1)+'\n',encoding='utf8')
 if __name__=='__main__':export()

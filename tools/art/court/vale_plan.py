@@ -27,6 +27,12 @@ def road_x(y):
 
 MAIN=[[469,0],[480,84],[504,178],[521,283],[522,353],[517,431],[512,500],
       [505,563],[495,612],[480,671],[463,736],[457,804],[465,864],[496,950],[515,1023]]
+PATH=[(x//2*2+1,y//2*2+1) for x,y in MAIN]
+def centre(y):
+    for (x1,y1),(x2,y2) in pairs(PATH):
+        if y1<=y<=y2:return x1+(y-y1)*(x2-x1)/(y2-y1)
+    raise ValueError(y)
+
 WEST=[[504,178],[392,191],[319,212],[249,257],[217,321],[206,384],[218,449],[193,516],
       [205,581],[233,628],[243,684],[276,739],[349,784],[457,804]]
 MILL=[[193,516],[267,494],[338,485],[392,491],[457,502],[512,500]]
@@ -201,7 +207,9 @@ def build():
         if style=='shop':offset=21
         if style=='barn':offset=27
         setback=8 if s==1 else 6
-        pts=[(road_x(v)+s*k,v) for v,k in [(y-w//2,setback),(y-w//2,depth),(y+w//2,depth-4),(y+w//2,setback)]]
+        rake=(0,5,-4,8,-3,2,-7,4,6)[n]*s if not church else 0
+        pts=[(road_x(v)+s*k,v) for v,k in [(y-w//2,setback),(y-w//2,depth-rake),
+              (y+w//2,depth-4+rake),(y+w//2,setback)]]
         area(name+'_plot','urban' if not church else 'open',pts)
         model='village_'+(west_models if s<0 else east_models)[n]
         if model!='village_cottage':offset=max(22,offset)
@@ -209,11 +217,19 @@ def build():
         building(bid,model,x+s*offset,y)
         back=x+s*(depth-12)
         if not church:
-            end=x+s*min(depth-12,46)
-            lane(name+'_drive',[(road_x(drive),drive),(x+s*11,drive),(end,drive+1)])
+            # The turn-in is level with the yard, with short parking bays at
+            # smaller houses. Keep the first metre beside the existing gate.
+            court=style in ('farm','tall','gable','shop')
+            length=offset+((29 if style=='gable' else 24) if court else 5)
+            end=x+s*length
+            line=[(road_x(drive),drive),(x+s*11,drive),(x+s*(length-4),drive+1)]
+            line.append((end,y-5 if court else drive+2))
+            lane(name+'_drive',line)
+            area(name+'_turn','urban',rect(end,line[-1][1],9 if court else 6,6))
         art['plots'].append(dict(key=name,x=x,y=y,side=s,depth=depth,width=w,style=style,drive=drive))
         if church:
-            features.append(dict(id='wall_churchyard',type='wall',line=pts+[pts[0]]))
+            # Leave the gate open between the two stone gateposts.
+            features.append(dict(id='wall_churchyard',type='wall',line=[(503,530)]+pts+[(503,536)]))
             for u,v in [(13,13),(64,15),(59,-15),(49,11),(71,-12)]:
                 tree_queue.append(('tree_lime_avenue',x-u,y+v))
         else:
@@ -226,7 +242,7 @@ def build():
                 area(name+'_court','urban',rect(bx,y-3,20,20))
                 building(name+'_store','village_barn' if style in ('farm','gable') else 'farm_shed',bx,y+4)
             if style in ('farm','cottage') or style=='tall' and n%2:
-                field(name+'_beds','ploughed',rect(back,y-1,10,w-15))
+                field(name+'_beds','ploughed',rect(back,y-1+(n%4-2)*2,8+2*(n%3),w-13-2*(n%4)))
             if style in ('farm','cottage','tall','gable'):
                 for dx in (20,29):
                     for dy in (8,15) if w>=38 else (9,):

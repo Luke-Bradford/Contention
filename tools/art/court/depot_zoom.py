@@ -1,41 +1,19 @@
 """Flat-ground RTS framing from the same zoom bands as ContentionCameraPawn."""
 import math
-import re
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from game_camera import config, framing, CONFIG
 
-CONFIG=Path(__file__).resolve().parents[3]/'Config/DefaultGame.ini'
 VIEWS={'Closest':'close','Side view':'angle','40 m':'middle','Start':'start','4K detail':'detail'}
 # The centre two teams are inside the native-pixel 4K crop.
 GROUPS=(('adc_mg_team',-8.22),('adc_guided_mortar',-2.4),
         ('edp_mg_team',2.35),('edp_mortar_team',8.16))
 
 
-def config():
-    section=CONFIG.read_text(encoding='utf-8-sig').split('[/Script/Contention.ContentionCameraSettings]')[1].split('\n[')[0]
-    bands=[(float(h),-float(p)) for h,p in re.findall(r'HeightMetres=([.\d]+),PitchDegrees=(-[.\d]+)',section)]
-    def number(key):
-        return float(re.search('^'+key+r'=([.\d]+)',section,re.M)[1])
-    return bands,number('StartHeightMetres'),number('FieldOfView')
-
-
-def framing(height,bands,fov,width=1920):
-    if not bands[0][0]<=height<=bands[-1][0]:raise ValueError(height)
-    for (low,a),(high,b) in zip(bands,bands[1:]):
-        if height<=high:
-            t=math.log(height/low)/math.log(high/low)
-            pitch=math.radians(a+(b-a)*t*t*(3-2*t))
-            break
-    d=height/math.sin(pitch)
-    focal=.5/math.tan(math.radians(fov*.5))
-    # Exact perspective projection of a standing reference at the focus.
-    pixels=width*focal*1.8*math.cos(pitch)/(d-1.8*math.sin(pitch))
-    return height/math.tan(pitch),36*focal,pixels
-
-
 def render():
-    import bpy,sys
+    import bpy
     from mathutils import Matrix
-    sys.path.insert(0,str(Path(__file__).resolve().parent))
     from depot_parts import scene,ROOT,aim,photograph
     from patrol_export import field_edges
     sc=scene(1920,1080,12,True)

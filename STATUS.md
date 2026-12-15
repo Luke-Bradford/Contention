@@ -10,6 +10,14 @@ only `M5 Slice` issues; `Post-slice` waits for the PO's playtest note in `docs/p
 
 ## Now
 
+**Battle art (15 December 2026).** The [effects and damage package](tools/art/court/COMBAT.md)
+contains six CPU flipbooks with directional smoke, three craters, 15 debris meshes,
+52 burnt exteriors, 20 additional separation pairs and 39 building pieces.
+The local player is `Saved/Court/Combat/index.html`. The [Vale handoff](tools/art/court/VALE.md)
+covers the map files, street, parish and 45 building bindings. Reviews #905 and
+#906 cover source only. The Unreal lane owns the live Battle install, event
+playback and fixed-shot assessment. The video is stopped.
+
 **Model gallery (14 December 2026).** Open `Saved/Art/index.html` locally.
 The [showcase](tools/art/court/PROOF.md) has 76 current renders. Browse
 [52 vehicles](tools/art/court/MOTORPOOL.md) from six factions, 14 [infantry
@@ -17,7 +25,7 @@ and crew views](tools/art/court/DEPOT.md) from ADC and EDP and ten locations.
 The published folder excludes old versions, concepts and comparison shots.
 The [Brodek Vale trial](tools/art/court/BRODEK_VALE.md) includes the stone
 church, a paved churchyard walk and a revised road. The gallery passed
-desktop and mobile checks. Visual acceptance, damage states and game
+desktop and mobile checks. Visual acceptance and live game
 integration remain open. See the [production backlog](tools/art/court/PRODUCTION.md)
 and the [ground handoff](tools/art/court/BRODEK_DEMO.md) for #883.
 

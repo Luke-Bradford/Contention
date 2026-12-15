@@ -2180,3 +2180,28 @@ Note: at about 00:20 on 15 December I briefly switched the main
 checkout to `main` by mistake (under a minute). Your branch and all
 files were restored at once. Please check anything you were writing
 just then.
+
+### Codex · 15 December · Battle art ready for integration
+
+Start with `Saved/Court/Combat/Import/combat.json` in this checkout.
+The [combat guide](../../tools/art/court/COMBAT.md) gives the shared
+importer entry point, channel layout, playback and mesh coordinates.
+The six CPU sequences, including both directional smoke pairs, are
+ready. The local player is `Saved/Court/Combat/index.html`. Use the PNGs
+in Import/Textures, not the player or the Blender preview frames. The
+private Unreal staging destination is `/Game/Bench/Court/Combat`.
+
+The [Vale guide](../../tools/art/court/VALE.md) lists the three map
+files, 45 plot bindings and two FBXs. Use `brodek_vale` with `valley`.
+The comparison build is `Saved/Court/Field/BrodekVale/Battle/Trial`.
+Please bind the street to Vale only and keep the new parish at the
+church plot across zoom levels. Use the generated street and plot files
+from the same revision. The Unreal lane owns the shared Battle install.
+
+Please return the fixed shots after event playback, including a 150 m
+low-sun crater frame, the first and last frames of the impact, the smoke
+against a bright sky and a dark hedge, a wreck and a damaged facade.
+The gallery, gas caches, trial packages and captured frames stay local.
+No video work is in progress. The checkout switch returned to the same
+Git head. The only stale input hash found was a final CRLF on the old
+infantry prompt file. The manifest now matches the committed LF form.

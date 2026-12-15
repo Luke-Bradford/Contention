@@ -3,7 +3,6 @@ from pathlib import Path
 import os,math
 from functools import lru_cache
 
-LIBRARY=Path(os.getenv('CONTENTION_CC0',r'D:\Contention\tools\cc0\ambientcg'))
 # material, source, repeat width / height in metres
 SETS={
     'Metalling':('Road013A',6.8,7.8),
@@ -11,15 +10,19 @@ SETS={
     'Shoulder':('Gravel043',2.5,2.5),
     'Binder':('Concrete049',1.9,1.9),
     'Setts':('PavingStones151',2.46,2.46),
-    'Stone':('Bricks113A',3.68,2.38),
+    'RubbleStone':('Rock064',1.87,1.32),
     'Dress':('Bricks108A',2.73,2.38),
-    'Slate':('Concrete049',1.74,1.74),
+    'RoofSlate':('RoofingTiles013A',4.67,4.19),
+    'LeadedGlass':(None,1.,1.),
     'Joinery':('Wood098',1.8,2.5),
     'Fittings':(None,1.,1.)}
 
 def file_for(name,kind):
     key=SETS[name][0]
-    return LIBRARY/key/f'{key}_2K-JPG_{kind}.jpg'
+    library=os.environ.get('CONTENTION_CC0')
+    if not library:
+        raise RuntimeError('Set CONTENTION_CC0 to the ambientCG library described in VALE.md')
+    return Path(library)/key/f'{key}_2K-JPG_{kind}.jpg'
 
 def coat(name,rgb,k=1.):
     return (name,*(min(1.,x*k) for x in rgb))
@@ -36,7 +39,7 @@ def paint(name):
     vc.layer_name='Paint'
     p=t.nodes['Principled BSDF']
     colour=vc.outputs['Color']
-    p.inputs['Roughness'].default_value=.768
+    p.inputs['Roughness'].default_value=.21 if name=='LeadedGlass' else .768
     if SETS[name][0]:
         def texture(kind):
             n=node('ShaderNodeTexImage')
@@ -57,7 +60,7 @@ def paint(name):
     return mat
 
 def finish(batch,name,loc):
-    from vale_land import obj
+    from vale_geometry import obj
     import numpy as np
     from mathutils import Vector
     keys=[]
@@ -75,7 +78,7 @@ def finish(batch,name,loc):
         axis=max(range(3),key=lambda k:abs(normal[k]))
         for j,(x,y,z) in enumerate(pts):
             if key in ('Metalling','Aggregate','Shoulder','Setts') and axis==2:
-                from vale_street import centre
+                from vale_plan import centre
                 u,v=x-centre(y),y
             elif axis==2:u,v=x,y
             else:u,v=(y if axis==0 else x),z

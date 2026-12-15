@@ -1,7 +1,6 @@
 """CPU orthographic volume renderer for Blender's baked gas grids. No GPU context."""
 from pathlib import Path
 import json
-import math
 import struct
 import sys
 import zlib
@@ -21,7 +20,7 @@ CAMERA = {
     'smoke_heavy': (.56, .64, 37),
     'smoke_light': (.53, .57, 12),
     'dust_burst': (.85, .54, 18),
-    'fire_loop': (.53, .42, 15),
+    'fire_loop': (.58, .36, 15),
 }
 
 
@@ -158,6 +157,11 @@ def shade(name, k, res, directory):
     if name.startswith('smoke'):
         wx -= t*wz*.095
         wz -= 40*t*t
+    if loop:
+        # Split the flame tips into tongues but keep the fuel bed continuous.
+        h = np.clip(wz/N,0,1)
+        wx += (wx-128)*h*.87 + h*14*q
+        wz += h*(27*f+12*p)
     sample = bilinear(raw,(.5+(wx-128)*width/N)*res-lo[0],wz*height/N*res-lo[2])
     edge = smooth(3,18,np.minimum.reduce((X,Y,N-1-X,N-1-Y)))
     age = 1 if loop else 1-smooth(.44 if fire else .54,1,t)
@@ -169,7 +173,9 @@ def shade(name, k, res, directory):
         colour = (.32+.71*top+.21*left+.11*front+.09*f)[...,None]*rgb
         layers = {'':colour, '_rlt':light[...,:3], '_bbf':light[...,3:]}
     elif fire:
-        hot = sample[...,7]*np.exp(1.08*f)*(.26 if loop else .51)
+        hot = sample[...,7]*np.exp(1.08*f)*(.115 if loop else .51)
+        if loop:
+            hot *= smooth(-1.02,.42,p+.67*f+.65-h)
         hot = np.maximum(hot-.027,0)
         rgb = np.stack([1-np.exp(-hot*2.8),1-np.exp(-hot*.49),1-np.exp(-hot*.09)],-1)
         ash = (.14 + .14*top + .05*f)[...,None]*np.array([1,.91,.82])

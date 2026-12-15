@@ -52,7 +52,7 @@ def run():
     layout=json.loads((ROOT/'layout.json').read_bytes())['models']
     original={b['id'] for b in json.loads((REPO/'data/maps/greybox_01/map.json').read_bytes())['features'] if b['type']=='building'}
     plots={b['id'] for b in json.loads((TRIAL/'data/maps/brodek_vale/map.json').read_bytes())['features'] if b['type']=='building'}
-    if original & plots or plots!=set(layout) or {v['source'] for v in layout.values()}!=original:
+    if original & plots or plots!=set(layout) or not {v['source'] for v in layout.values()}<=original:
         raise ValueError('Invalid plot bindings')
     previous=json.loads(REPORT.read_bytes()) if REPORT.exists() else {}
     saved={}

@@ -30,38 +30,7 @@ def finish(name,col,rough=.817):
     t.links.new(a.outputs[0],p.inputs[0])
     return m
 
-class Batch:
-    def __init__(self,mats):
-        self.mats=mats
-        self.v,self.f,self.k=[],[],[]
-    def face(self,pts,c):
-        i=len(self.v)
-        self.v.extend(pts)
-        self.f.append(tuple(range(i,len(self.v))))
-        self.k.append(c)
-    def box(self,x,y,z,w,d,h,k):
-        a,b,c=w/2,d/2,h/2
-        self.prism([(x-a,y-b,z-c),(x+a,y-b,z-c),(x+a,y+b,z-c),(x-a,y+b,z-c)],(0,0,h),k)
-    def prism(self,pts,offset,k):
-        dx,dy,dz=offset
-        p=[(x+dx,y+dy,z+dz) for x,y,z in pts]
-        self.face(pts[::-1],k)
-        self.face(p,k)
-        for i in range(len(p)):self.face([pts[i-1],pts[i],p[i],p[i-1]],k)
-    def rod(self,p,q,r,c,end=None,sides=5):
-        a,b=Vector(p),Vector(q)
-        v=(b-a).normalized()
-        u=v.orthogonal().normalized()
-        w=v.cross(u)
-        vec=[u*cos(i*tau/sides)+w*sin(i*tau/sides) for i in range(sides)]
-        lo=[a+r*x for x in vec]
-        hi=[b+(r if end is None else end)*x for x in vec]
-        for j in range(sides):self.face([lo[j-1],lo[j],hi[j],hi[j-1]],c)
-        self.face(hi,c)
-    def make(self,name):
-        ob=obj(name,self.v,self.f,self.mats,self.k)
-        self.v,self.f,self.k=[],[],[]
-        return ob
+from vale_geometry import Batch
 
 def buildings(world,layout):
     # Original Brodek GLBs have the map orientation baked into their vertices.
