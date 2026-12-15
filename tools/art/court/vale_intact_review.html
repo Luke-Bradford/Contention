@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Brodek Vale · Intact buildings</title>
+<style>
+*{box-sizing:border-box}
+body{margin:clamp(12px,3vw,56px) auto;padding:0 3vw;max-width:1920px;background:#172321;color:#eceadd;font:16px/1.45 system-ui,sans-serif}
+a{color:#c6d3bc;text-underline-offset:4px}
+h1,h2{font:normal clamp(30px,4vw,66px)/1.15 Georgia,serif;margin:.25em 0}
+h2{font-size:clamp(22px,2.1vw,34px)}
+p,figcaption{color:#bdc7be}
+header{display:flex;align-items:center;justify-content:space-between;gap:1em;flex-wrap:wrap}
+header span{text-transform:uppercase;letter-spacing:.14em;font-size:.8em;color:#edc990}
+section{display:grid;grid-template-columns:2fr 1fr;gap:2vw;border-top:1px solid #40534d;padding:22px 0}
+figure{margin:0;min-width:0}
+img{width:100%;display:block}
+.view{position:relative}
+.old{position:absolute;inset:0;clip-path:inset(0 72% 0 0)}
+.line{position:absolute;inset:0 auto 0 28%;width:2px;background:#ffe5b2;box-shadow:0 0 3px #000}
+label{display:grid;grid-template-columns:auto 1fr auto;gap:12px;margin:12px 0;align-items:center}
+input{accent-color:#edc990;width:100%;min-width:0;cursor:ew-resize}
+figcaption{font-size:.92em;margin:12px 0}
+@media(max-width:820px){section{grid-template-columns:100%}label{font-size:.88em}}
+</style>
+<header><span>Contention · 916 · Blender study</span><a href="../index.html">Battle baseline and earlier passes</a></header>
+<h1>Brodek Vale</h1>
+<p>Drag the divider to compare the previous study with the exported weather layer at the same camera. The photos show other villages.</p>
+<section>
+<figure><h2>40 m · Street front</h2>
+<div class="view"><img src="preview/plots-40.png" alt="Exported weather layer at 40 m · Street front">
+<img class="old" src="../buildings-full/plots-40.png" alt="Previous Blender treatment">
+<span class="line"></span></div>
+<label>Previous<input type="range" value="28" aria-label="Previous treatment share at 40 m · Street front">Exported</label>
+<figcaption><a href="../buildings-full/plots-40.png">Previous full size</a> · <a href="preview/plots-40.png">Exported full size</a></figcaption></figure>
+<figure><h2>Village photograph</h2><a href="@plots-40-image@"><img src="@plots-40-image@" alt="Village reference for 40 m · Street front"></a>
+<figcaption><a href="@plots-40-source@">@plots-40-author@</a> · <a href="@plots-40-rights@">@plots-40-license@</a></figcaption>
+<p>Follow the tiles down to the eaves and check where water stains the plaster.</p></figure>
+</section>
+<section>
+<figure><h2>150 m · Village</h2>
+<div class="view"><img src="preview/village-150.png" alt="Exported weather layer at 150 m · Village">
+<img class="old" src="../buildings-full/village-150.png" alt="Previous Blender treatment">
+<span class="line"></span></div>
+<label>Previous<input type="range" value="28" aria-label="Previous treatment share at 150 m · Village">Exported</label>
+<figcaption><a href="../buildings-full/village-150.png">Previous full size</a> · <a href="preview/village-150.png">Exported full size</a></figcaption></figure>
+<figure><h2>Village photograph</h2><a href="@village-150-image@"><img src="@village-150-image@" alt="Village reference for 150 m · Village"></a>
+<figcaption><a href="@village-150-source@">@village-150-author@</a> · <a href="@village-150-rights@">@village-150-license@</a></figcaption>
+<p>Compare the colour of adjacent roofs and the rhythm of barns, gardens and tree cover.</p></figure>
+</section>
+<script>
+for(const input of document.querySelectorAll('input')){
+ const figure=input.closest('figure')
+ function update(){
+  figure.querySelector('.old').style.clipPath='inset(0 '+(100-input.value)+'% 0 0)'
+  figure.querySelector('.line').style.left=input.value+'%'
+ }
+ input.addEventListener('input',update)
+ update()
+}
+</script>
+</html>

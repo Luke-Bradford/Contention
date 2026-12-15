@@ -1,9 +1,13 @@
 """Numerical checks for the Vale finish. No editor or private files required."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
 
 from vale_intact import atlas, centroid, charts, spill
+from vale_intact_review import review
 
 
 class IntactTests(unittest.TestCase):
@@ -11,6 +15,20 @@ class IntactTests(unittest.TestCase):
         self.record = dict(axis=0, bounds_m=[[-5, -3, 0], [5, 3, 8]],
                            wash=.84, phase=3.13, gap_m=.5,
                            gutters=[[[-5, 3, 6], [0, 3.09, 5.74]], [[.5, 3, 6], [5, 3, 6]]])
+
+    def test_published_set(self):
+        root = Path(__file__).resolve().parent
+        release = json.loads((root/'vale_intact_release.json').read_bytes())
+        self.assertEqual(len(release), 45)
+        self.assertEqual(sum(item['broken'] for item in release.values()), 7)
+        for key, item in release.items():
+            self.assertEqual(item['mesh'], 'SM_Vale_'+key)
+            self.assertEqual(set(item), {'mesh', 'sha256', 'record', 'texture', 'broken'})
+        for field in ('sha256', 'record', 'texture'):
+            hashes = {item[field] for item in release.values()}
+            self.assertEqual(len(hashes), 45)
+            for digest in hashes:
+                self.assertRegex(digest, r'^[0-9a-f]{64}$')
 
     def test_l_shaped_pivot(self):
         points = [[498, 372], [508, 372], [508, 384], [488, 384], [488, 378], [498, 378]]
@@ -34,14 +52,41 @@ class IntactTests(unittest.TestCase):
         record = self.record
         self.assertIsNotNone(spill(record))
         wet = atlas('west_1', record, False)
-        dry = atlas('west_1', dict(record, gutters=[]), False)
+        dry = atlas('west_1', dict(record, gap_m=0), False)
         # Gutter damage on the positive Y wall must not stain the opposite wall or roof.
         self.assertTrue(np.any(wet[:128, 256:] < dry[:128, 256:]))
         np.testing.assert_array_equal(wet[:128, :256], dry[:128, :256])
         np.testing.assert_array_equal(wet[128:], dry[128:])
         record['gutters'][0][-1][1] = -3
         self.assertIsNone(spill(record))
-        np.testing.assert_array_equal(atlas('west_1', record, False), dry)
+        np.testing.assert_array_equal(atlas('west_1', record, False),
+                                      atlas('west_1', dict(record, gap_m=0), False))
+        self.assertFalse(np.array_equal(dry, atlas('west_1', dict(record, gutters=[]), False)))
+
+    def test_local_comparison(self):
+        with TemporaryDirectory() as temp:
+            base = Path(temp)
+            folder = base/'Intact'
+            (folder/'preview').mkdir(parents=True)
+            (folder/'intact.json').write_text('{}')
+            (base/'buildings-full').mkdir()
+            for directory in (base/'buildings-full', folder/'preview'):
+                for frame in ('village-150.png', 'plots-40.png'):
+                    (directory/frame).touch()
+            rows = [dict(id=key, author='A & B', photo='photo.jpg',
+                         source='https://example.org/a', license='CC BY 4.0',
+                         license_url='https://example.org/b') for key in ('town-1', 'village-1')]
+            (base/'credits.json').write_text(json.dumps(rows))
+            (base/'photo.jpg').touch()
+            review(folder, base)
+            page = (folder/'index.html').read_text(encoding='utf8')
+            self.assertEqual(page.count('A &amp; B'), 2)
+            self.assertNotIn('@plots-40-', page)
+            self.assertNotIn('@village-150-', page)
+            (folder/'preview/plots-40.png').unlink()
+            with self.assertRaises(FileNotFoundError):
+                review(folder, base)
+            self.assertEqual((folder/'index.html').read_text(encoding='utf8'), page)
 
     def test_stable_per_plot(self):
         ref = atlas('byre', self.record, True)

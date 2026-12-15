@@ -100,12 +100,19 @@ def roof(rng, x, y, record, sheet):
     j = np.floor(v/.29)
     i = np.floor(u/(.82 if sheet else .216)+(0 if sheet else .5*(j % 2)))
     tone = noise(rng, i, np.zeros_like(j) if sheet else j)
-    replace = (noise(rng, np.floor(i/(2 if sheet else 6)), np.floor(j/5)) > .87)
+    # A repair has an irregular perimeter. Large rectangular swatches look
+    # like a second grid at the 40 m camera.
+    cluster = noise(rng, u*.75, v*.94)
+    repair = np.clip((cluster+.24*tone-.87)*4, 0, 1)
+    rivulets = noise(rng, u*5.9, v*.86)
+    joint = np.minimum((u/.216+.5*(j % 2)) % 1, (v/.29) % 1)
+    shadow = 0 if sheet else .19*np.clip(1-joint/.23, 0, 1)
     damp = (.25+.75*slope)*np.clip((.69-bloom)*2+.28*edge, 0, 1)
     moss = np.clip((.53-.56*bloom-.48*grain+.16*edge)*3.8, 0, 1)*slope
     tint = np.array([.51, .33, .23]) if sheet else np.array([.51, .24, .43])
-    light = .61+.38*patch+.26*(grain-.5)+.47*(tone-.5)-.26*damp
-    return light[..., None]-moss[..., None]*tint*.64+replace[..., None]*[.36, .25, .19]
+    light = (.73+.31*patch+.20*(grain-.5)+.27*(tone-.5)
+             -.20*damp-.17*(1-rivulets)-shadow)
+    return light[..., None]-moss[..., None]*tint*.43+repair[..., None]*[.24, .21, .18]
 
 
 def wall(rng, u, z, cell, record):
@@ -116,7 +123,16 @@ def wall(rng, u, z, cell, record):
     shaded = cell in (2, 3)
     foot = np.clip(1-z/(.55+1.15*broad+.5*columns), 0, 1)
     runs = np.clip((columns-.53)*2.7, 0, 1)*(.22+.78*broad)
-    wash = .76+.32*broad+.12*(flake-.5)-.32*runs
+    wash = .79+.34*broad+.16*(flake-.5)-.34*runs
+    # Rain collects under a real eave, with narrow tails down the plaster.
+    for line in record['gutters']:
+        axis = record['axis']
+        if cell != 1+2*axis+int(line[0][1-axis] > 0):
+            continue
+        points = np.asarray(line)
+        drop = np.interp(u, points[:, axis], points[:, 2])-z
+        inside = (u >= points[0, axis]) & (u <= points[-1, axis]) & (drop > 0)
+        wash -= inside*np.exp(-np.maximum(0, drop)/(.48+1.3*columns))*(.17+.30*runs)
     chips = np.clip((.73-flake-.68*broad)*3, 0, 1)*foot
     wet = .52*foot+.13*shaded*runs
     gap = spill(record)

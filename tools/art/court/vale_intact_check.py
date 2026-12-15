@@ -45,10 +45,12 @@ def readback(path, rec):
             raise ValueError('Check weather UVs on '+path.name)
 
 
-def check(folder):
+def check(folder, release):
     pins = json.loads((HERE/'vale_intact_inputs.json').read_bytes())
     plots = survey(folder.parent, pins)
     listing = json.loads((folder/'intact.json').read_bytes())
+    if release and listing != json.loads((HERE/'vale_intact_release.json').read_bytes()):
+        raise ValueError('Delivery differs from the published hashes')
     if set(listing) != {p['id'] for p, _, _ in plots}:
         raise ValueError('Incomplete Vale release')
     triangles = 0
@@ -76,4 +78,5 @@ def check(folder):
 
 
 if __name__ == '__main__':
-    check(Path(sys.argv[sys.argv.index('--')+1]).resolve())
+    args = sys.argv[sys.argv.index('--')+1:]
+    check(Path(args[0]).resolve(), '--release' in args)
