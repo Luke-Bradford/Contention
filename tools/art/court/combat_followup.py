@@ -38,7 +38,7 @@ def volume(name, phase, rng):
     smoke = name in SMOKE
     collapse = name == 'collapse_dust'
     grid = np.zeros((RES,)*3, 'f')
-    for j in range(68 if smoke else 48):
+    for _ in range(68 if smoke else 48):
         angle, speed, up, size, delay = rng.uniform(size=5)
         a = angle*np.pi*2
         age = (phase+delay) % 1 if smoke else max(0, phase-delay*.16)
@@ -164,7 +164,19 @@ def frame(name, index):
             for s, rgb in layers.items()}
 
 
+def publish(path, writer):
+    temp = path.with_suffix('.tmp')
+    try:
+        writer(temp)
+        digest = hashlib.sha256(temp.read_bytes()).hexdigest()
+        temp.replace(path)
+        return digest
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def export(folder):
+    html = player()
     textures = folder/'Textures'
     textures.mkdir(parents=True, exist_ok=True)
     records, hashes = [], {}
@@ -178,29 +190,28 @@ def export(folder):
                 sheets[suffix][y*N:(y+1)*N, x*N:(x+1)*N] = tile
         for suffix, sheet in sheets.items():
             path = textures/(name+suffix+'.png')
-            temp = path.with_suffix('.tmp')
-            png(temp, sheet)
-            hashes[path.name] = hashlib.sha256(temp.read_bytes()).hexdigest()
-            temp.replace(path)
+            hashes[path.name] = publish(path, lambda temp: png(temp, sheet))
         records.append(dict(name=name, duration_s=seconds, loop=name in LOOPS, frames=64,
                             grid=[8, 8], tile_px=N, pivot_uv=[.5, 246/N], alpha='straight',
                             order='row-major top left', colour='linear emissive' if emissive(name) else 'sRGB',
                             data_linear=[name+s+'.png' for s in sheets if s], texture=name+'.png'))
         print(name, flush=True)
-    temp = folder/'followup.tmp'
-    temp.write_text(json.dumps(dict(effects=records, sha256=hashes), indent=2)+'\n', encoding='utf-8')
-    temp.replace(folder/'followup.json')
-    player(folder)
+    doc = json.dumps(dict(effects=records, sha256=hashes), indent=2)+'\n'
+    publish(folder/'index.html', lambda temp: temp.write_text(html, encoding='utf-8'))
+    publish(folder/'followup.json', lambda temp: temp.write_text(doc, encoding='utf-8'))
 
 
-def player(folder):
+def player():
     template = Path(__file__).with_name('combat_preview.html').read_text(encoding='utf-8')
+    for token in ('const shots =', 'let running=', 'for(const [key,label]', 'const views=', 'Import/Textures/'):
+        if template.count(token) != 1:
+            raise ValueError(f'Update the follow-up player for changed combat_preview.html marker {token!r}')
     start, end = template.index('const shots ='), template.index('let running=')
     labels = [[k, k.replace('_', ' ').title(), v[0]] for k, v in CUES.items()]
     page = template[:start]+'const shots = '+json.dumps(labels)+'\n'+template[end:]
     page = page[:page.index('for(const [key,label]')] + page[page.index('const views='):]
     page = page.replace('Import/Textures/', 'Textures/').replace('Blender CPU volumes', 'CPU study')
-    (folder/'index.html').write_text(page, encoding='utf-8')
+    return page
 
 
 if __name__ == '__main__':

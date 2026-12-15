@@ -1,9 +1,46 @@
 import unittest
+import json
+import hashlib
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import numpy as np
 from combat_followup import CUES, SMOKE, LOOPS, frame
+from combat_followup import export, player, publish
 
 
 class Effects(unittest.TestCase):
+    def test_publish_and_player(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tile = np.zeros((256, 256, 4), 'uint8')
+            with patch.dict(CUES, {'oil_column': CUES['oil_column']}, clear=True), \
+                    patch('combat_followup.frame', return_value={'': tile, '_rlt': tile, '_bbf': tile}):
+                export(root)
+            rec = json.loads((root/'followup.json').read_text(encoding='utf-8'))
+            cue, = rec['effects']
+            self.assertEqual(cue['data_linear'], ['oil_column_rlt.png', 'oil_column_bbf.png'])
+            self.assertTrue(cue['loop'])
+            self.assertEqual(cue['pivot_uv'], [.5, .9609375])
+            for name in [cue['texture'], *cue['data_linear']]:
+                path = root/'Textures'/name
+                self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), rec['sha256'][name])
+            self.assertIn('oil_column', (root/'index.html').read_text(encoding='utf-8'))
+            with self.assertRaises(OSError):
+                def broken(temp):
+                    temp.write_bytes(b'bad')
+                    raise OSError()
+                publish(root/'followup.json', broken)
+            self.assertFalse((root/'followup.tmp').exists())
+            self.assertEqual(json.loads((root/'followup.json').read_text(encoding='utf-8')), rec)
+        html = player()
+        self.assertNotIn('Import/Textures/', html)
+        for name in CUES:
+            self.assertIn(name, html)
+        with patch.object(Path, 'read_text', return_value='broken'):
+            with self.assertRaisesRegex(ValueError, 'combat_preview.html'):
+                player()
+
     def test_clips_and_borders(self):
         self.assertEqual(set(CUES), {'flash_rifle', 'flash_mg', 'flash_tank', 'puff_dirt',
                          'puff_wood', 'puff_metal', 'puff_brick', 'collapse_dust', 'building_fire',
