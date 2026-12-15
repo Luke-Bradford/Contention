@@ -62,6 +62,9 @@ FLIPBOOKS = {
     "puff_wood": ("puff_wood.png", False, True), "puff_metal": ("puff_metal.png", False, True),
     "cookoff_jet": ("cookoff_jet.png", True, False), "building_fire": ("building_fire.png", True, False, True),
     "oil_column": ("oil_column.png", False, False), "building_smoke": ("building_smoke.png", False, False),
+    # #904, the tank gun's blast: the muzzle gas ahead of the barrel and the dust it lifts round the hull (a ground-hugging dome
+    # that sits on the tile's foot, so its base is faded rather than masked round).
+    "puff_dust": ("puff_dust.png", False, True), "collapse_dust": ("collapse_dust.png", False, False, True),
 }
 # Codex's six-way lighting maps for the lit smoke books (#904): linear, same grid; rlt = lit from the right, left, top; bbf = from
 # below, behind (through the thin edges), in front. Alpha = density, as the colour atlas.
