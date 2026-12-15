@@ -57,6 +57,8 @@ def sha(path_or_bytes):
 def verify():
     info = json.loads((SRC / "ground.json").read_text())
     for key in ("albedo", "substrate"):
+        if Path(info[key]["file"]).name != info[key]["file"]:
+            raise ValueError(f"ground.json names {info[key]['file']!r}: a file name beside ground.json is expected")
         got = sha(SRC / info[key]["file"])
         if got != info[key]["sha256"]:
             raise ValueError(f"{info[key]['file']}: sha256 {got} does not match ground.json {info[key]['sha256']}")
@@ -70,6 +72,8 @@ def verify():
 
 
 def import_texture(path, name, kind):
+    if not Path(path).is_file():
+        raise ValueError(f"missing texture {path} (CONTENTION_CC0 = the ambientCG folder with the 2K-JPG sets)")
     task = unreal.AssetImportTask()
     task.filename = str(path)
     task.destination_path = FOLDER
