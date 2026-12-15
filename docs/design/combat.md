@@ -80,7 +80,8 @@ opacity = Σ over intermediate cells c of:
 ```
 
 "Within k cells" always means **Chebyshev distance** `max(|cx − ex|, |cy − ey|) ≤ k`.
-Smoke adds one more term (section 6.6, #181, built #195). LOS is **clear** when `opacity < 1`. Opacity is not clamped for the test; for use as a multiplier,
+Smoke adds one more term (section 6.6, #181, built #195); weather and blast dust add theirs in
+`weather.md` §4-§5 (#913, designed, not built). LOS is **clear** when `opacity < 1`. Opacity is not clamped for the test; for use as a multiplier,
 `clear = 1 − min(opacity, 1)`.
 
 What blocks and what does not (values in `combat_rules.json`):
