@@ -4,7 +4,7 @@ In a fresh copy of the private BrodekVale.blend study with the survey in
 the adjacent maps folder, put tools/art/court on the Blender 5.3 Python
 path and call `vale_buildings_stage.apply(folder)` with an existing local
 pathlib.Path output directory. The script copies the 45 intact meshes
-in memory, splits spanning faces beneath the tiled roofs before bending
+in memory, splits spanning faces beneath tile and sheet roofs before bending
 them and adjusts the materials. Save a separate copy. Reopen the original
 for another run. The fitted roof details and weathering controls in
 wear.json are relative to each local mesh origin, in metres.

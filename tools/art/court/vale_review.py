@@ -27,7 +27,7 @@ def verify_wear(folder, plan):
     wear = json.loads((folder/'wear.json').read_bytes())
     if wear.get('map_sha256') not in (STUDY['map_sha256_crlf'], STUDY['map_sha256_lf']):
         raise ValueError('Unrecognized wear survey')
-    names = {r['id'] for r in world.get('features', []) if r['type']=='building'}
+    names = {r['id'] for r in world.get('features', []) if r.get('type')=='building'}
     if not names or names != set(wear.get('buildings', {})):
         raise ValueError('Mismatched building IDs')
     for name, art in wear['buildings'].items():
@@ -86,6 +86,7 @@ if __name__ == '__main__':
     if args.refs:
         verify(args.folder, args.map)
         gallery(args.folder, args.refs)
+        print('Verified the Vale release and built the local comparison')
     else:
         verify_wear(args.folder, args.map)
-    print('Verified Vale building controls')
+        print('Verified Vale building controls')

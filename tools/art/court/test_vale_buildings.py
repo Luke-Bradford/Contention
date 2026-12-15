@@ -8,7 +8,7 @@ from zipfile import ZipFile
 
 import numpy as np
 
-from vale_buildings import fit, deflection, profile
+from vale_buildings import fit, deflection, profile, spanning_roof
 from vale_review import STUDY, gallery, verify, verify_wear
 
 
@@ -39,6 +39,12 @@ class Buildings(unittest.TestCase):
         self.assertLess(ridge, end-.09)
         self.assertEqual(profile('west_3'), profile('west_3'))
         self.assertNotEqual(profile('west_3'), profile('west_7'))
+
+    def test_continuous_backing(self):
+        self.assertTrue(spanning_roof(False, ['Brick.002', 'Sheet.001']))
+        self.assertTrue(spanning_roof(False, ['ProfileSheet.003']))
+        self.assertTrue(spanning_roof(True, ['ClayTile']))
+        self.assertFalse(spanning_roof(False, ['RubbleStone', 'RoofSlate']))
 
     def test_unsuitable_roof(self):
         for tile in (self.tile[:0], self.tile[:6]):

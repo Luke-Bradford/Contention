@@ -7,7 +7,7 @@ import bpy
 import bmesh
 import numpy as np
 
-from vale_buildings import deflection, fit
+from vale_buildings import deflection, fit, spanning_roof
 
 
 def stain(mat, roof):
@@ -152,7 +152,9 @@ def apply(folder):
         instances[key] = rec
         ob['Weather'] = rec['wash']
         ob['Ridge'] = float(rec['axis'])
-        if tile:
+        # The sheet-metal stores also have a continuous underlay spanning
+        # the roof. Keep it registered to the ribs when the span bends.
+        if spanning_roof(bool(tile), (m.name for m in mesh.materials)):
             segment(mesh, rec)
             co = np.empty((len(mesh.vertices), 3), 'f')
             mesh.vertices.foreach_get('co', co.ravel())
