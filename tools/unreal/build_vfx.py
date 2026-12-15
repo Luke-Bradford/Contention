@@ -48,13 +48,20 @@ TEXTURES = {
     "T_FxFireLoop": ("fire_loop.png", False),     # linear emissive, loops
 }
 PIVOT = {"x": 0.5, "y": 0.9609375}
-# Codex's follow-up flipbooks (Saved/Court/Combat/Followup): key -> (file in --flip-dir, emissive). Same 8 x 8 layout and ground
-# pivot. Drawn by ContentionVfxComponent as instanced camera-facing quads (EKind::Flip), not Niagara: small arms fire hundreds
-# of these a second, and one instanced mesh per book draws them all in one call. Per-instance custom data: R, G, B, alpha, age 0-1.
+# Codex's follow-up flipbooks (Saved/Court/Combat/Followup): key -> (file in --flip-dir, emissive, round mask). Same 8 x 8 layout
+# and ground pivot. Drawn by ContentionVfxComponent as instanced camera-facing quads (EKind::Flip), not Niagara: small arms fire
+# hundreds of these a second, and one instanced mesh per book draws them all in one call. Per-instance custom data: R, G, B,
+# alpha, age 0-1. Round mask: the impact puffs' later frames outgrow their tile (fire4); the wreck clips (#907) stay inside
+# theirs (alpha 0 on every tile edge, measured) and are tall, so a round mask would cut their tops. An optional fourth flag, foot
+# fade: the fire's frames are solid flame down to the tile's foot (made to stand in a building), a hard flat base on a hull
+# deck or the ground (#907 w2), so the bottom eighth of the quad fades out.
 FLIPBOOKS = {
-    "flash_rifle": ("flash_rifle.png", True), "flash_mg": ("flash_mg.png", True), "flash_tank": ("flash_tank.png", True),
-    "puff_dirt": ("puff_dirt.png", False), "puff_brick": ("puff_brick.png", False), "puff_wood": ("puff_wood.png", False),
-    "puff_metal": ("puff_metal.png", False),
+    "flash_rifle": ("flash_rifle.png", True, False), "flash_mg": ("flash_mg.png", True, False),
+    "flash_tank": ("flash_tank.png", True, False),
+    "puff_dirt": ("puff_dirt.png", False, True), "puff_brick": ("puff_brick.png", False, True),
+    "puff_wood": ("puff_wood.png", False, True), "puff_metal": ("puff_metal.png", False, True),
+    "cookoff_jet": ("cookoff_jet.png", True, False), "building_fire": ("building_fire.png", True, False, True),
+    "oil_column": ("oil_column.png", False, False), "building_smoke": ("building_smoke.png", False, False),
 }
 GLOW_TEXTURE = "/Game/Vfx/Textures/T_VfxGlow.T_VfxGlow"   # setup_vfx.py's self-made round glow
 DEBRIS_MESH = "/Game/Bench/Court/Combat/Debris/SM_fragment_clod_2.SM_fragment_clod_2"  # Codex #906 clod, 13 cm (combat_import.py)
@@ -172,7 +179,7 @@ def fire_flipbook(name, tex):
     return m.finish()
 
 
-def flip_material(key, tex, emissive):
+def flip_material(key, tex, emissive, round_mask, foot_fade=False):
     """An instanced quad playing one of Codex's 8 x 8 flipbooks by its per-instance age (custom data 4, 0-1): frame = floor(age x 64),
     UV = (quad UV + (frame mod 8, floor(frame / 8))) / 8. Flashes: unlit, emissive = colour (HDR) x the linear atlas. Puffs: lit
     translucent like the shell impact's dust. Opacity = atlas alpha x alpha (custom data 3), soft at the ground."""
@@ -204,7 +211,7 @@ def flip_material(key, tex, emissive):
     m.link(m.mul(uv, "", m.node("Constant", R=0.125), ""), "", atlas, "UVs")
     m.out(m.mul(atlas, "RGB", rgb, ""), "", "MP_EmissiveColor" if emissive else "MP_BaseColor")
     alpha = m.mul(atlas, "A", cd[3], "")
-    if not emissive:
+    if round_mask:
         # Codex's later puff frames grow past their tile, so the atlas alpha ends on the tile's straight edges (fire4: brown
         # boxes). A soft round mask over the quad hides the cut: 1 inside 0.3 of the centre, 0 at 0.5.
         centre = m.node("Constant2Vector", R=0.5, G=0.55)
@@ -217,6 +224,15 @@ def flip_material(key, tex, emissive):
         mask = m.node("Saturate")
         m.link(m.mul(edge, "", m.node("Constant", R=5.0), ""), "", mask, "")
         alpha = m.mul(alpha, "", mask, "")
+    if foot_fade:
+        # V runs down the tile: 0 at the top, 1 at the foot; 1 above 7/8 of the way down, 0 at the foot.
+        v = m.node("ComponentMask", R=False, G=True, B=False, A=False)
+        m.link(m.node("TextureCoordinate"), "", v, "")
+        rest = m.node("OneMinus")
+        m.link(v, "", rest, "")
+        foot = m.node("Saturate")
+        m.link(m.mul(rest, "", m.node("Constant", R=8.0), ""), "", foot, "")
+        alpha = m.mul(alpha, "", foot, "")
     fade = m.node("DepthFade", FadeDistanceDefault=40.0)
     m.link(alpha, "", fade, "Opacity")
     m.out(fade, "", "MP_Opacity")
@@ -227,7 +243,7 @@ def flip_material(key, tex, emissive):
 
 
 def build_flipbooks(flip_dir):
-    for key, (file, emissive) in FLIPBOOKS.items():
+    for key, (file, emissive, round_mask, *foot) in FLIPBOOKS.items():
         delete_if_exists(f"{ROOT}/M_FxFlip_{key}")   # users first, as in main
         name = f"T_FxFlip_{key}"
         delete_if_exists(f"{ROOT}/Textures/{name}")
@@ -237,7 +253,7 @@ def build_flipbooks(flip_dir):
         # where the tiles bleed into each other (blurred blocks and a white triangle, fire3).
         set_props(obj(f"{ROOT}/Textures/{name}"), SRGB=not emissive, NeverStream=True, LODGroup="TEXTUREGROUP_Effects")
         call(f"{ASSET_TS}.save_assets", asset_paths=[f"{ROOT}/Textures/{name}"])
-        flip_material(key, obj(f"{ROOT}/Textures/{name}"), emissive)
+        flip_material(key, obj(f"{ROOT}/Textures/{name}"), emissive, round_mask, bool(foot and foot[0]))
         print(f"flipbook {key}: built")
 
 

@@ -409,6 +409,69 @@ bool FContentionVfxSimHitLookTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxWreckTest, "Contention.Vfx.Wreck",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionVfxWreckTest::RunTest(const FString&)
+{
+	// #907: a wreck's fire and smoke over its life.
+	FBrewUp Look;
+	Look.BurnS = 100.f;
+	Look.FadeS = 20.f;
+	Look.GreySpreadS = 10.f;
+	Look.GreyHoldS = 60.f;
+	Look.SmoulderS = 40.f;
+	Look.CatchS = 5.f;
+
+	// Brewed up (fire from 0): alight at once, no grey until the fire dies down, then a smoulder.
+	TestEqual(TEXT("brew-up: fire at once"), WreckLevels(0.f, 0.f, Look).Fire, 1.f);
+	TestEqual(TEXT("brew-up: no grey under full fire"), WreckLevels(50.f, 0.f, Look).Grey, 0.f);
+	const FWreckLevels Dying = WreckLevels(90.f, 0.f, Look); // half way through the fade
+	TestEqual(TEXT("brew-up: fire half down"), Dying.Fire, 0.5f, 1e-5f);
+	TestEqual(TEXT("brew-up: grey half back"), Dying.Grey, 0.5f, 1e-5f);
+	TestEqual(TEXT("brew-up: out at BurnS"), WreckLevels(100.f, 0.f, Look).Fire, 0.f);
+	TestEqual(TEXT("brew-up: smoulder starts full"), WreckLevels(100.f, 0.f, Look).Grey, 1.f);
+	TestEqual(TEXT("brew-up: smoulder half gone"), WreckLevels(120.f, 0.f, Look).Grey, 0.5f, 1e-5f);
+	TestEqual(TEXT("brew-up: ends"), WreckEndS(0.f, Look), 140.f);
+	TestEqual(TEXT("brew-up: nothing at the end"), WreckLevels(140.f, 0.f, Look).Grey, 0.f);
+
+	// Knocked out, catching at 20 s: grey thickens, the fire grows over CatchS, the grey giving way to it.
+	TestEqual(TEXT("ko: grey starts thin"), WreckLevels(0.f, 20.f, Look).Grey, 0.f);
+	TestEqual(TEXT("ko: grey half spread"), WreckLevels(5.f, 20.f, Look).Grey, 0.5f, 1e-5f);
+	TestEqual(TEXT("ko: no fire before it catches"), WreckLevels(19.f, 20.f, Look).Fire, 0.f);
+	const FWreckLevels Catching = WreckLevels(22.5f, 20.f, Look);
+	TestEqual(TEXT("ko: fire half grown"), Catching.Fire, 0.5f, 1e-5f);
+	TestEqual(TEXT("ko: grey half gone"), Catching.Grey, 0.5f, 1e-5f);
+	TestEqual(TEXT("ko: full fire"), WreckLevels(30.f, 20.f, Look).Fire, 1.f);
+	TestEqual(TEXT("ko: ends after its fire and smoulder"), WreckEndS(20.f, Look), 160.f);
+
+	// Knocked out, never catching: grey that hangs, then smoulders away.
+	TestEqual(TEXT("smoke only: no fire ever"), WreckLevels(30.f, -1.f, Look).Fire, 0.f);
+	TestEqual(TEXT("smoke only: full grey"), WreckLevels(30.f, -1.f, Look).Grey, 1.f);
+	TestEqual(TEXT("smoke only: thinning"), WreckLevels(80.f, -1.f, Look).Grey, 0.5f, 1e-5f);
+	TestEqual(TEXT("smoke only: ends"), WreckEndS(-1.f, Look), 100.f);
+	TestEqual(TEXT("smoke only: nothing at the end"), WreckLevels(100.f, -1.f, Look).Grey, 0.f);
+
+	// Bad input: nothing, and no division by zero.
+	TestEqual(TEXT("NaN age"), WreckLevels(NAN, 0.f, Look).Grey + WreckLevels(NAN, 0.f, Look).Fire, 0.f);
+	TestEqual(TEXT("NaN fire time"), WreckLevels(10.f, NAN, Look).Grey + WreckLevels(10.f, NAN, Look).Fire, 0.f);
+	TestEqual(TEXT("before death"), WreckLevels(-1.f, 0.f, Look).Grey, 0.f);
+	Look.SmoulderS = 0.f;
+	Look.GreySpreadS = 0.f;
+	Look.CatchS = 0.f;
+	TestEqual(TEXT("no smoulder: gone with the fire"), WreckLevels(100.f, 0.f, Look).Grey, 0.f);
+	TestEqual(TEXT("no spread time: grey at once"), WreckLevels(0.f, -1.f, Look).Grey, 1.f);
+	TestEqual(TEXT("no catch time: full at once"), WreckLevels(20.f, 20.f, Look).Fire, 1.f);
+
+	// Looping clips: the fraction through, offset by the phase, wrapped.
+	TestEqual(TEXT("loop start"), LoopAge(0.f, 2.f, 0.f), 0.f);
+	TestEqual(TEXT("loop half"), LoopAge(3.f, 2.f, 0.f), 0.5f, 1e-5f);
+	TestEqual(TEXT("loop phase wraps"), LoopAge(1.f, 2.f, 0.75f), 0.25f, 1e-5f);
+	TestEqual(TEXT("loop of no length"), LoopAge(1.f, 0.f, 0.f), 0.f);
+	TestEqual(TEXT("loop NaN"), LoopAge(NAN, 2.f, 0.f), 0.f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxBrewUpTest, "Contention.Vfx.BrewUp",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -460,6 +523,27 @@ bool FContentionVfxBrewUpTest::RunTest(const FString&)
 	TestEqual(TEXT("smoke_per_s capped"), Config.BrewUp.SmokePerS, 30.f);
 	TestEqual(TEXT("flames_per_s not negative"), Config.BrewUp.FlamesPerS, 0.f);
 	TestTrue(TEXT("smoke_life_s kept positive"), Config.BrewUp.SmokeLifeS > 0.f);
+
+	// #907's wreck keys: optional (the block above has none of them: defaults), read when given, and clamped where they
+	// enter. 1e300 casts to an infinite float: times are capped at an hour, a heading that is not finite keeps its default.
+	TestEqual(TEXT("no smoulder_s: default"), Config.BrewUp.SmoulderS, FBrewUp().SmoulderS);
+	TestEqual(TEXT("no wind_to_deg: default"), Config.BrewUp.WindToDeg, FBrewUp().WindToDeg);
+	TestTrue(TEXT("wreck keys parse"),
+		ParseConfig(TEXT("{\"weapon_classes\": {}, \"weapons\": {}, \"hits\": {\"brew_up\": {\"burn_s\": 1e300, "
+						 "\"smoulder_s\": 1e300, \"grey_hold_s\": -5, \"catch_s\": 4, \"ko_fire_chance\": 2, \"ko_fire_from_s\": 20, "
+						 "\"ko_fire_to_s\": 10, \"jets_per_s\": 1000, \"jet_m\": 0, \"wind_mps\": 99, \"wind_to_deg\": 1e300}}}"),
+			Config, Error));
+	TestEqual(TEXT("burn_s capped at an hour"), Config.BrewUp.BurnS, 3600.f);
+	TestEqual(TEXT("smoulder_s capped at an hour"), Config.BrewUp.SmoulderS, 3600.f);
+	TestEqual(TEXT("grey_hold_s not negative"), Config.BrewUp.GreyHoldS, 0.f);
+	TestEqual(TEXT("catch_s read"), Config.BrewUp.CatchS, 4.f);
+	TestEqual(TEXT("ko_fire_chance at most 1"), Config.BrewUp.KoFireChance, 1.f);
+	TestEqual(TEXT("ko_fire_to_s not before ko_fire_from_s"), Config.BrewUp.KoFireToS, 20.f);
+	TestEqual(TEXT("jets_per_s capped"), Config.BrewUp.JetsPerS, 30.f);
+	TestTrue(TEXT("jet_m kept positive"), Config.BrewUp.JetM > 0.f);
+	TestEqual(TEXT("wind_mps capped"), Config.BrewUp.WindMps, 30.f);
+	TestEqual(TEXT("wind_to_deg not finite: default"), Config.BrewUp.WindToDeg, FBrewUp().WindToDeg);
+	TestTrue(TEXT("the wreck still ends"), FMath::IsFinite(WreckEndS(0.f, Config.BrewUp)));
 	return true;
 }
 
