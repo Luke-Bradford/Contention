@@ -63,6 +63,10 @@ FLIPBOOKS = {
     "cookoff_jet": ("cookoff_jet.png", True, False), "building_fire": ("building_fire.png", True, False, True),
     "oil_column": ("oil_column.png", False, False), "building_smoke": ("building_smoke.png", False, False),
 }
+# Codex's six-way lighting maps for the lit smoke books (#904): linear, same grid; rlt = lit from the right, left, top; bbf = from
+# below, behind (through the thin edges), in front. Alpha = density, as the colour atlas.
+SIX_WAY = {"oil_column": ("oil_column_rlt.png", "oil_column_bbf.png"),
+           "building_smoke": ("building_smoke_rlt.png", "building_smoke_bbf.png")}
 GLOW_TEXTURE = "/Game/Vfx/Textures/T_VfxGlow.T_VfxGlow"   # setup_vfx.py's self-made round glow
 DEBRIS_MESH = "/Game/Bench/Court/Combat/Debris/SM_fragment_clod_2.SM_fragment_clod_2"  # Codex #906 clod, 13 cm (combat_import.py)
 
@@ -179,7 +183,69 @@ def fire_flipbook(name, tex):
     return m.finish()
 
 
-def flip_material(key, tex, emissive, round_mask, foot_fade=False):
+def six_way_shade(m, uv8, rlt_tex, bbf_tex):
+    """0..1: how much of the sun reaches this texel of the smoke, from Codex's six-way maps (#904). The sun's direction (toward it, the
+    sky atmosphere's light 0) in the quad's tangent space weights the six maps by how far it lies to each side; the weights are
+    divided by their sum so a sun on any axis gives that map alone. SixWayAxes (1, 1, 1) flips an axis if the quad's tangents run the
+    other way from the maps (right = +U, below = +V, front = toward the camera)."""
+    sun = m.node("Transform", TransformSourceType="TRANSFORMSOURCE_World", TransformType="TRANSFORM_Tangent")
+    m.link(m.node("SkyAtmosphereLightDirection"), "", sun, "")
+    axes = m.node("VectorParameter", ParameterName="SixWayAxes", DefaultValue={"R": 1.0, "G": 1.0, "B": 1.0, "A": 1.0})
+    lt = m.mul(sun, "", axes, "RGB")
+    pos = m.node("Saturate")
+    m.link(lt, "", pos, "")
+    neg = m.node("Saturate")
+    m.link(m.mul(lt, "", m.node("Constant", R=-1.0), ""), "", neg, "")
+
+    def pick(src, channel):
+        mask = m.node("ComponentMask", R=channel == "R", G=channel == "G", B=channel == "B", A=False)
+        m.link(src, "", mask, "")
+        return mask
+
+    def vec3(a, b, c):
+        ab = m.node("AppendVector")
+        m.link(a, "", ab, "A")
+        m.link(b, "", ab, "B")
+        abc = m.node("AppendVector")
+        m.link(ab, "", abc, "A")
+        m.link(c, "", abc, "B")
+        return abc
+
+    w_rlt = vec3(pick(pos, "R"), pick(neg, "R"), pick(neg, "G"))      # right (+U), left, top (-V)
+    w_bbf = vec3(pick(pos, "G"), pick(neg, "B"), pick(pos, "B"))      # below (+V), behind, front (+N, the camera side)
+    rlt = m.node("TextureSampleParameter2D", ParameterName="SixWayRLT", Texture=rlt_tex, SamplerType="SAMPLERTYPE_LinearColor")
+    bbf = m.node("TextureSampleParameter2D", ParameterName="SixWayBBF", Texture=bbf_tex, SamplerType="SAMPLERTYPE_LinearColor")
+    m.link(uv8, "", rlt, "UVs")
+    m.link(uv8, "", bbf, "UVs")
+    d1 = m.node("DotProduct")
+    m.link(rlt, "RGB", d1, "A")
+    m.link(w_rlt, "", d1, "B")
+    d2 = m.node("DotProduct")
+    m.link(bbf, "RGB", d2, "A")
+    m.link(w_bbf, "", d2, "B")
+    lit = m.node("Add")
+    m.link(d1, "", lit, "A")
+    m.link(d2, "", lit, "B")
+    absl = m.node("Abs")
+    m.link(lt, "", absl, "")
+    total = m.node("DotProduct")
+    m.link(absl, "", total, "A")
+    m.link(m.node("Constant3Vector", Constant={"R": 1.0, "G": 1.0, "B": 1.0, "A": 1.0}), "", total, "B")
+    safe = m.node("Max")
+    m.link(total, "", safe, "A")
+    m.link(m.node("Constant", R=0.001), "", safe, "B")
+    shade = m.node("Divide")
+    m.link(lit, "", shade, "A")
+    m.link(safe, "", shade, "B")
+    # Lerp(SixWayShadow, 1, shade): the shadowed side keeps the sky's share; the volumetric lighting still sets the overall level.
+    out = m.node("LinearInterpolate")
+    m.link(m.node("ScalarParameter", ParameterName="SixWayShadow", DefaultValue=0.3), "", out, "A")
+    m.link(m.node("Constant", R=1.0), "", out, "B")
+    m.link(shade, "", out, "Alpha")
+    return out
+
+
+def flip_material(key, tex, emissive, round_mask, foot_fade=False, six_way=None):
     """An instanced quad playing one of Codex's 8 x 8 flipbooks by its per-instance age (custom data 4, 0-1): frame = floor(age x 64),
     UV = (quad UV + (frame mod 8, floor(frame / 8))) / 8. Flashes: unlit, emissive = colour (HDR) x the linear atlas. Puffs: lit
     translucent like the shell impact's dust. Opacity = atlas alpha x alpha (custom data 3), soft at the ground."""
@@ -208,8 +274,12 @@ def flip_material(key, tex, emissive, round_mask, foot_fade=False):
     m.link(m.node("TextureCoordinate"), "", uv, "A")
     m.link(cell, "", uv, "B")
     atlas = m.node("TextureSampleParameter2D", ParameterName="Atlas", Texture=tex)
-    m.link(m.mul(uv, "", m.node("Constant", R=0.125), ""), "", atlas, "UVs")
-    m.out(m.mul(atlas, "RGB", rgb, ""), "", "MP_EmissiveColor" if emissive else "MP_BaseColor")
+    uv8 = m.mul(uv, "", m.node("Constant", R=0.125), "")
+    m.link(uv8, "", atlas, "UVs")
+    colour = m.mul(atlas, "RGB", rgb, "")
+    if six_way:
+        colour = m.mul(colour, "", six_way_shade(m, uv8, *six_way), "")
+    m.out(colour, "", "MP_EmissiveColor" if emissive else "MP_BaseColor")
     alpha = m.mul(atlas, "A", cd[3], "")
     if round_mask:
         # Codex's later puff frames grow past their tile, so the atlas alpha ends on the tile's straight edges (fire4: brown
@@ -253,7 +323,18 @@ def build_flipbooks(flip_dir):
         # where the tiles bleed into each other (blurred blocks and a white triangle, fire3).
         set_props(obj(f"{ROOT}/Textures/{name}"), SRGB=not emissive, NeverStream=True, LODGroup="TEXTUREGROUP_Effects")
         call(f"{ASSET_TS}.save_assets", asset_paths=[f"{ROOT}/Textures/{name}"])
-        flip_material(key, obj(f"{ROOT}/Textures/{name}"), emissive, round_mask, bool(foot and foot[0]))
+        six = None
+        if key in SIX_WAY:
+            six = []
+            for side, file6 in zip(("RLT", "BBF"), SIX_WAY[key]):
+                name6 = f"{name}_{side}"
+                delete_if_exists(f"{ROOT}/Textures/{name6}")
+                src6 = os.path.abspath(os.path.join(flip_dir, file6))
+                call(f"{TEX_TS}.import_file", folder_path=f"{ROOT}/Textures", asset_name=name6, source_file=src6.replace("\\", "/"))
+                set_props(obj(f"{ROOT}/Textures/{name6}"), SRGB=False, NeverStream=True, LODGroup="TEXTUREGROUP_Effects")
+                call(f"{ASSET_TS}.save_assets", asset_paths=[f"{ROOT}/Textures/{name6}"])
+                six.append(obj(f"{ROOT}/Textures/{name6}"))
+        flip_material(key, obj(f"{ROOT}/Textures/{name}"), emissive, round_mask, bool(foot and foot[0]), six)
         print(f"flipbook {key}: built")
 
 

@@ -1,4 +1,5 @@
 #include "ContentionFog.h"
+#include "ContentionMapMesh.h"
 #include "ContentionVfx.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
@@ -544,6 +545,18 @@ bool FContentionVfxBrewUpTest::RunTest(const FString&)
 	TestEqual(TEXT("wind_mps capped"), Config.BrewUp.WindMps, 30.f);
 	TestEqual(TEXT("wind_to_deg not finite: default"), Config.BrewUp.WindToDeg, FBrewUp().WindToDeg);
 	TestTrue(TEXT("the wreck still ends"), FMath::IsFinite(WreckEndS(0.f, Config.BrewUp)));
+
+	// #904: the grey smoke's colour, read like smoke_colour; one that is not a colour keeps the default.
+	FLinearColor Hex;
+	TestTrue(TEXT("the test colour parses"), ContentionMapMesh::ParseHexColour(TEXT("#606060"), Hex));
+	TestTrue(TEXT("grey_smoke_colour parses"),
+		ParseConfig(TEXT("{\"weapon_classes\": {}, \"weapons\": {}, \"hits\": {\"brew_up\": {\"grey_smoke_colour\": \"#606060\"}}}"),
+			Config, Error));
+	TestEqual(TEXT("grey_smoke_colour read"), Config.BrewUp.GreySmokeColour, Hex);
+	TestTrue(TEXT("a bad grey_smoke_colour parses"),
+		ParseConfig(TEXT("{\"weapon_classes\": {}, \"weapons\": {}, \"hits\": {\"brew_up\": {\"grey_smoke_colour\": \"grey\"}}}"),
+			Config, Error));
+	TestEqual(TEXT("a bad grey_smoke_colour keeps the default"), Config.BrewUp.GreySmokeColour, FBrewUp().GreySmokeColour);
 	return true;
 }
 
