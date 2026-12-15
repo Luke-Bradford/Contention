@@ -1,5 +1,7 @@
 """Apply the grade in memory to the existing private Vale study. Never save over it."""
 import hashlib
+import json
+from zipfile import ZipFile
 from pathlib import Path
 import sys
 
@@ -12,8 +14,9 @@ from vale_plan import OUT, read
 
 
 def apply(folder):
-    rec = read(folder/'grade.json')
-    raw = (folder/rec['file']).read_bytes()
+    with ZipFile(folder/'grade.zip') as bundle:
+        rec = json.loads(bundle.read('grade.json'))
+        raw = bundle.read('grade.rg32f')
     if hashlib.sha256(raw).hexdigest() != rec['sha256']:
         raise ValueError('Grade checksum mismatch')
     grid = np.frombuffer(raw, '<f4').reshape(rec['side'], rec['side'], 2)
@@ -28,6 +31,7 @@ def apply(folder):
 
     scene = bpy.context.scene
     water = bpy.data.materials['Pond']
+    substrate = bpy.data.materials['Field | open.003']
     for ob in scene.collection.objects:
         if not (ob.name.startswith('Land ') or ob.name in ('Headlands and lanes', 'Churchyard and gardens')):
             continue
@@ -39,10 +43,11 @@ def apply(folder):
         # Old pond faces become substrate below a separate level water surface.
         slot = mesh.materials.find(water.name)
         if ob.name.startswith('Land ') and slot >= 0:
-            mesh.materials[slot] = mesh.materials[5]
+            mesh.materials[slot] = substrate
         mesh.update()
     props = [o for o in scene.objects if o.type == 'MESH' and
-             (o.name.startswith(('SM_saloon_', 'SM_prop_')) or o.users_collection[0] != scene.collection)]
+             (o.name.startswith(('SM_saloon_', 'SM_prop_')) or
+              (o.users_collection and scene.collection not in o.users_collection))]
     xy = np.array([o.location[:2] for o in props], 'f')
     for ob, dz in zip(props, shift(*xy.T)):
         ob.location.z += float(dz)

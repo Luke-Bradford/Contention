@@ -1,8 +1,12 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+import json
 
 import numpy as np
 
-from vale_landform import bake, distance, sample, sculpt, survey
+from vale_landform import bake, distance, sample, sculpt, survey, publish
 from vale_plan import build, height
 
 
@@ -42,8 +46,22 @@ class Grade(unittest.TestCase):
         np.testing.assert_allclose(sample(grid, .375, .125), [1.5, .25])
         np.testing.assert_allclose(sample(grid, .125, .375), [2, .25])
         np.testing.assert_array_equal(sample(grid, .5, .5), [4, 1])
+        np.testing.assert_array_equal(sample(grid, .55, -.1), [1, 0])
         line = [(0, 0), (0, 1), (1, 1), (1, 0), (0, 0)]
         np.testing.assert_allclose(distance(np.array([.5, 2]), np.array([.5]), line, True), [-.5, 1])
+        np.testing.assert_allclose(distance(np.array([.5]), np.array([.5]), line+line[:1], True), [-.5])
+
+    def test_atomic_bundle(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            good = {'file': 'grade.rg32f'}
+            publish(root, good, b'first')
+            with self.assertRaises(TypeError):
+                publish(root, dict(good, invalid=object()), b'bad')
+            self.assertEqual(list(root.iterdir()), [root/'grade.zip'])
+            with ZipFile(root/'grade.zip') as bundle:
+                self.assertEqual(json.loads(bundle.read('grade.json')), good)
+                self.assertEqual(bundle.read(good['file']), b'first')
 
     def test_wrong_map(self):
         with self.assertRaises(ValueError):

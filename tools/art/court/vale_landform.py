@@ -1,6 +1,9 @@
 """Brodek Vale presentation heights. Map metres, rows run south to north."""
 import hashlib
 import json
+from tempfile import NamedTemporaryFile
+from pathlib import Path
+from zipfile import ZipFile
 
 import numpy as np
 
@@ -21,6 +24,8 @@ def distance(x, y, line, signed=False):
     inside = np.zeros_like(d, bool)
     for (a, b), (u, v) in zip(line, line[1:]):
         dx, dy = u-a, v-b
+        if dx == 0 and dy == 0:
+            continue
         t = np.clip(((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy), 0, 1)
         d = np.minimum(d, (x-a-t*dx)**2+(y-b-t*dy)**2)
         if signed and dy:
@@ -125,17 +130,25 @@ def export(folder, source):
     folder.mkdir(parents=True, exist_ok=True)
     raw = data.tobytes()
     digest = hashlib.sha256(raw).hexdigest()
-    path = folder / f'grade-{digest[:16]}.rg32f'
     record = dict(map_sha256=hashlib.sha256(plan).hexdigest(),
-                  file=path.name, sha256=digest, side=len(data), spacing_m=STEP,
+                  file='grade.rg32f', sha256=digest, side=len(data), spacing_m=STEP,
                   origin_m=[0, 0], rows='+Y', columns='+X', water_m=0,
                   channels=['target_m', 'weight'])
-    temp = folder / 'grade.tmp'
-    temp.write_bytes(raw)
-    temp.replace(path)
-    temp.write_text(json.dumps(record, indent=2)+'\n', encoding='utf-8')
-    temp.replace(folder/'grade.json')
+    publish(folder, record, raw)
     return record
+
+
+def publish(folder, record, raw):
+    # A reader sees the complete old or new pair, even on an interrupted bake.
+    with NamedTemporaryFile(dir=folder, delete=False) as handle:
+        temp = Path(handle.name)
+    try:
+        with ZipFile(temp, 'w') as bundle:
+            bundle.writestr(record['file'], raw)
+            bundle.writestr('grade.json', json.dumps(record, indent=2)+'\n')
+        temp.replace(folder/'grade.zip')
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 if __name__ == '__main__':

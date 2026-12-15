@@ -2,7 +2,7 @@
 
 Run `python tools/art/court/vale_plan.py` and then
 `python tools/art/court/vale_landform.py` with NumPy installed. The result in
-`Saved/Court/Field/BrodekVale/Organic` contains grade.json and a little-endian
+`Saved/Court/Field/BrodekVale/Organic/grade.zip` contains grade.json and a little-endian
 float32 pair per sample. Check both SHA-256 values against the input map and
 the raw file. The first row runs east from the southwest corner. Each row
 moves north half a metre. The last row and column include the far boundary.
