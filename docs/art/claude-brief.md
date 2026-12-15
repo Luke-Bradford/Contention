@@ -2,7 +2,7 @@
 
 ## Terrain request for #916
 
-Please capture #915 unchanged first. For Vale only, read the
+Keep the five original #915 shots as the baseline. For Vale only, read the
 [grade study](../../tools/art/court/LANDFORM.md) after confirming the plan
 and payload hashes. The local art handoff is under Saved/Court/Organic.
 Sample the two floats at all four corners of each 0.5 m square, mix the
@@ -61,3 +61,28 @@ The separate #922 player and followup.json are under
 Saved/Court/Combat/Followup. Textures contains the twelve colour
 atlases and two directional pairs. This leaves the #906 package and
 live effects untouched.
+
+## After the first #915 capture
+
+The first run at D:/Contention/work/915/a has 32 named models and
+13 fallback plots. Use these additional inputs from Saved/Court/Organic
+in the art checkout. Please keep the original capture and shared
+import sources for the comparison.
+
+1. Use Homes/SM_village_cottage and Homes/SM_village_barn from #925.
+   Each has an FBX, a JSON for the shared importer and two adjacent
+   weather masks. Use the original mesh names and bind slots by name
+   as described in BUILDINGS.md. Check 9 by 7 m and 12 by 8 m wall
+   sockets respectively, with all four cottage and nine barn placements.
+   Keep the entrance offsets in the models. Check map 01 as well.
+2. For the replacement SM_ValeStreet in #921, use StreetPass as
+   CONTENTION_VALE. The church file is unchanged. At the shop the old
+   west ramp was dark and grass penetrated it. Exclude grass across the
+   entire gravel fan. Retain the game's gravel parking and bus shelter.
+3. Check the straight churchyard wall and repeated roof shapes against
+   the village photograph at 150 m. Repeat all five #915 poses. The names containing 5m use CameraHeight
+   and clamp to the 12 m minimum. Keep those for comparison. If a true
+   5 m inspection is needed, add a separate CameraMatch shot. The gallery
+   follows the original settings. The Blender lighting differs, especially
+   from the low sun. Please return the log, frame times and new captures
+   before deciding on the look.
