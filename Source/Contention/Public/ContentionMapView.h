@@ -136,6 +136,7 @@ private:
 	void BuildFeatures();
 	void BuildProps(); // map props (#307): dressed meshes, or grey blocks and fence panels
 	void BuildBuildings();
+	void BuildValeStreet(); // Brodek Vale only (#915): the one street mesh with its footway, signs and churchyard path
 	void DrawBuilding(int32 Index, int32 State); // (re)draws one building in a damage state
 	// The ruin kit's pieces and decals of a building in its drawn state (#633): false if the kit is not imported
 	// (tools/unreal/setup_ruins.py), when the caller draws the procedural ruin instead. Nothing is added then.
@@ -274,6 +275,7 @@ private:
 	UPROPERTY() TMap<FString, TObjectPtr<UStaticMesh>> BuildingModels; // run-20 models by building id (#683)
 	TSet<FString> BuildingModelsTried;
 	int32 BuildingModelsSeen = 1; // Contention.BuildingModels as last drawn: a change redraws the intact buildings
+	FString ModelIdOf(const FString& BuildingId) const; // the model a building is drawn with: Vale shares map 01's (#915)
 	UStaticMesh* BuildingModel(const FString& Id, int32 State); // SM_<id> (state 0) or SM_<id>_s<state>; null when not imported
 	bool DrawBuildingModel(int32 Index, int32 State); // the model of that state; false (nothing drawn) when not imported or not fitting the polygon
 	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Terrain;
