@@ -15,36 +15,63 @@ figure{margin:0}
 canvas{display:block;width:100%;background:linear-gradient(#939a9c 0%,#b5b6ac 61%,#74735d 62%,#58533a);margin-bottom:9px}
 body.dark canvas{background:#262924}
 button{border:1px solid #838475;background:transparent;font:inherit;color:inherit;padding:7px 14px;cursor:pointer}
-footer{margin-top:22px}
+footer{margin:22px 0 12px}
 input{flex:1;accent-color:#dfae69}
+nav{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:baseline;border-top:1px solid #71786a;padding-top:16px}
+nav[hidden]{display:none}
+a{color:#eadab8;text-underline-offset:.23em}
 </style>
 <header><h1>Effects review</h1><small>Blender CPU volumes · 64 frames each</small>
 <button onclick="document.body.classList.toggle('dark')">Switch background</button></header>
 <main></main>
-<footer><button id="toggle">Pause</button><input aria-label="Frame" type="range" min="0" max="63" value="0"></footer>
+<footer><button id="toggle">Pause</button><input aria-label="Compare at the same frame" type="range" min="0" max="63" value="0"><output>Live</output></footer>
+<nav hidden aria-label="Blender studies"></nav>
 <script>
 const shots = [
   ['fireball','Fireball',.5],['dirt_column','Dirt column',1.5],['dust_burst','Dust burst',2],
   ['smoke_heavy','Heavy smoke',8],['smoke_light','Light smoke',6],['fire_loop','Fire loop',2]
 ]
-let running=true, time=0, prev=performance.now()
+let running=true, prev=performance.now()
 const bar=document.querySelector('input'), button=document.getElementById('toggle')
+const readout=document.querySelector('output')
+const nav=document.querySelector('nav')
+
+for(const [key,label] of [['low_sun_150m','Craters at 150 m'],['low_sun_18m','Craters at 18 m'],
+                          ['sections','Building damage'],['hulks','Wrecks']]){
+  const link=document.createElement('a'), test=new Image()
+  link.href='Review/'+key+'.png'
+  link.textContent=label
+  link.hidden=true
+  nav.append(link)
+  test.onload=()=>{link.hidden=false;nav.hidden=false}
+  test.src=link.href
+}
 const views=shots.map(([key,title,duration])=>{
   const fig=document.createElement('figure')
   fig.innerHTML='<canvas width="256" height="256"></canvas><figcaption>'+title+'<span>'+duration+' s</span></figcaption>'
   document.querySelector('main').append(fig)
   const img=new Image()
   img.src='Import/Textures/'+key+'.png'
-  return {img,duration,ctx:fig.querySelector('canvas').getContext('2d')}
+  return {img,duration,frame:0,ctx:fig.querySelector('canvas').getContext('2d')}
 })
-function play(on){running=on;button.textContent=on?'Pause':'Play'}
+function play(on){
+  running=on
+  button.textContent=on?'Pause':'Play'
+  readout.textContent=on?'Live':'Paused'
+}
 button.onclick=()=>play(!running)
-bar.oninput=()=>play(false)
+bar.oninput=()=>{
+  play(false)
+  for(const v of views)v.frame=+bar.value
+  readout.textContent=(+bar.value+1)+' / 64'
+}
 function update(now){
-  if(running)time+=(now-prev)*.001
+  const elapsed=Math.max(0,now-prev)*.001
   prev=now
-  for(const {img,duration,ctx} of views){
-    const index=running?Math.floor((time/duration%1)*64):+bar.value
+  for(const v of views){
+    const {img,duration,ctx}=v
+    if(running)v.frame=(v.frame+elapsed*64/duration)%64
+    const index=Math.floor(v.frame)
     if(img.complete && img.naturalWidth){
       ctx.clearRect(0,0,256,256)
       ctx.drawImage(img,index%8*256,Math.floor(index/8)*256,256,256,0,0,256,256)
