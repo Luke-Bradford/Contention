@@ -1,0 +1,25 @@
+{
+  "survey": "brodek_vale",
+  "map_sha256_crlf": "bfcce11271ec48669e1ddd7369dfc8a7ac2992e3473f8e99657fce3329c359a0",
+  "map_sha256_lf": "b6d8f2dc63e19fdd6da7d4d717f287bd39e5ea2daf61c78a3561018eb9f425b4",
+  "grade_rg32f_sha256": "28769d3b2b67d145ff18fae528a91bec6b13dd5063d13873fe12dc6d27e06caa",
+  "records_sha256": {
+    "edges.json": "3253ab6179ebaf68b941cae50793db881c812225e4b780086cdb5ba8a9661ff2",
+    "ground.json": "ef498b8b8d01fdd008a07f65ffcc009fb51f744b683e8f5f0fc5e69371302031",
+    "plants.json": "fc5d12bb7d0449117e43570cd2b71363836c96aa4b6c5190572c2ee6e92b2273",
+    "wear.json": "2442c0b1df63acbe760038832e471d0f18118b9f2a58875e68af36c50932ab72"
+  },
+  "cameras": {
+    "plots-40": ["Street front · 40 m", "town-1", "Window shadows, roof courses, worn gateways and the shoulder beside the road."],
+    "village-150": ["Village · 150 m", "village-1", "Parcel size, spacing of tree groups, roof variation and garden boundaries."],
+    "cut-40": ["Mill Lane · 40 m", "context04", "Road cut, hedge gaps, ditch lip and soft field edges."],
+    "basin-150": ["Water meadow · 150 m", "context01", "Slope into wet ground, branching tree groups and the open intervals between them."]
+  },
+  "steps": {
+    "landform": "The lane now lies below two banks. The straight material boundary still outlines the meadow.",
+    "edges": "The crossing fence and painted stripes are gone. The new boundary wash is smooth and lacks fine surface detail.",
+    "ground": "Headlands and worn turning areas read across the plots. Some fine ruts merge at distance.",
+    "vegetation": "The crowns break up and reeds form stands. The banks still look dark, especially from above.",
+    "buildings": "Streaking and uneven courses are visible at 40 m. The repeated plans and long straight street still stand out at 150 m."
+  }
+}
