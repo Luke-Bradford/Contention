@@ -11,6 +11,7 @@ class UContentionSimSubsystem;
 class UDecalComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
+class UNiagaraSystem;
 class UPointLightComponent;
 class UStaticMesh;
 namespace simcore
@@ -49,8 +50,12 @@ public:
 	// (vfx.json brew_up burn_s), and a small puff of dust where a swap happened (Radius m across). Cosmetic, from sim events.
 	void AddFire(const FVector& At, float Now, uint32 Seed);
 	void SwapDust(const FVector& At, float RadiusM, float Time, uint32 Seed);
+	// True when open-ground blasts play the layered Niagara impact (#904), which carries its own soil dust.
+	bool ShellImpactActive() const;
 	// Look-dev only (`Contention.VfxTest`): one of each effect at the camera's focus, no sim event behind it.
 	void DebugBurst(float Now);
+	// Look-dev only (`Contention.FxImpact <weapon> <x> <y>`, #904): the blast of this weapon at a sim point (metres), now.
+	void DebugBlast(const FString& WeaponId, FVector2f At, float Now);
 	// "N tracers, M flashes, ..." for the -ContentionSeconds summary line.
 	FString Summary() const;
 	// Live particles now (the `Contention.FrameWindow` measurement, #819).
@@ -102,6 +107,15 @@ private:
 		bool bResolved = false;
 		uint32 Shooter = 0, Target = 0, Weapon = 0, ImpactTick = 0;
 		float TrailA = 0.f;
+	};
+
+	// #904: a Niagara blast waiting for its time (a shell still in flight); spawned by Render.
+	struct FPendingFx
+	{
+		float Time = 0.f;
+		FVector At = FVector::ZeroVector;
+		FLinearColor Soil = FLinearColor::Black;
+		float Size = 1.f; // the weapon's blast size relative to the size the system is built at
 	};
 
 	struct FLight
@@ -217,6 +231,8 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Lights;
 	UPROPERTY() TArray<TObjectPtr<UDecalComponent>> Decals;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ScorchMaterial;
+	// #904: the layered Niagara shell impact (tools/unreal/build_vfx.py); null = the old quad blast.
+	UPROPERTY() TObjectPtr<UNiagaraSystem> ShellImpactFx;
 	UPROPERTY() TObjectPtr<UContentionSimSubsystem> Subsystem;
 	UPROPERTY() TObjectPtr<AContentionBattleView> BattleView;
 
@@ -230,6 +246,8 @@ private:
 	TArray<FShake> Shakes;
 	TArray<FBurning> Burning;
 	TArray<FScheduledDecal> PendingDecals;
+	TArray<FPendingFx> PendingFx;
+	void SpawnPendingFx(float Now);
 	TArray<FLive> Live[static_cast<int32>(EPool::None)];
 	TMap<uint32, float> CloudRadius; // smoke cloud id -> drawn radius (m), eased (6)
 	TArray<float> ImpactTimes;       // spawn times in the last second (impacts_per_s)

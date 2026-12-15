@@ -238,6 +238,12 @@ void UContentionDestructionFxComponent::Present(TConstArrayView<simcore::CombatE
 		{
 			const FVector2f Mid = CellCentre(E.cell);
 			const bool bSolid = E.cellClass == simcore::DestructionClass::Wall || E.cellClass == simcore::DestructionClass::Fence;
+			// A ground cell is cratered by a blast whose Niagara impact already throws soil dust (#904); the grey plaster puff
+			// per cratered cell stacked into a white popcorn grid at each strike (r15-r17 barrage).
+			if (E.cellClass == simcore::DestructionClass::Ground && Vfx && Vfx->ShellImpactActive())
+			{
+				break;
+			}
 			FJob Dust;
 			Dust.Kind = EJob::Dust;
 			Dust.AtM = Mid;

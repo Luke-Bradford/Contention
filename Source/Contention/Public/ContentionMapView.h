@@ -390,6 +390,11 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMesh> CraterSmall;
 	UPROPERTY() TObjectPtr<UStaticMesh> CraterLarge;
 	bool bCraterTried = false;
+	// Rim diameter (m) of the loaded small / large crater mesh when it is one of Codex's #906 craters (scaled by rim); 0 = an
+	// older mesh, scaled by its bounds.
+	float CraterRimM[2] = {0.f, 0.f};
+	// Where craters were drawn: one crater per shell, not one per blasted cell (ContentionGroundDamage::FCraterSpacing).
+	ContentionGroundDamage::FCraterSpacing CraterSpacing;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> CraterIsmSmall;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> CraterIsmLarge;
 	TSet<FIntPoint> GapCells; // every cell of every breach drawn so far
