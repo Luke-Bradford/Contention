@@ -27,7 +27,11 @@ unchanged.
 | Vale #935 stills show a track meeting asphalt, a verge, a hedge, a long wall and houses in one view. No battle here in these shots. | Use this junction to expose any uniform ground response and to test damage across boundaries. |
 
 **Code baseline at `24046a4`.** Keep the layered impacts (#918), flashes
-and material puffs (#950), wreck playback (#956) and socket import (#964).
+and material puffs (#950) and wreck playback (#956). The first actual
+record import after #964 failed (#968). Before judging attachments, have
+Unreal verify the #969 fix on a real vehicle import and re-import. Check
+that each named point appears once on the intended mesh. The map 01
+volley and surface tests can proceed independently.
 The [renderer](../../Source/Contention/Private/ContentionVfxComponent.cpp)
 already distinguishes bounce and penetration. It starts wreck playback
 from a roof height and can add a cosmetic delayed fire after knockout.

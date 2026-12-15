@@ -6,8 +6,10 @@ Please follow the [combat roadmap](combat-roadmap.md) for #904 and #907.
 Unreal to repeat the #957 volley with the smoke and firing dust together,
 then capture one continuous engagement at the Vale churchyard junction at
 40 m and 150 m. Include sound, the event trace, the quiet aftermath and
-a separate frame profile. Art will check contact, light and damage against
-the same events at both heights before expanding the asset set.
+a separate frame profile. Before testing wreck attachments, please confirm
+a successful vehicle import and re-import after #968 / #969. Art will
+check contact, light and damage against the same events at both heights
+before expanding the asset set.
 
 Lead to scope the three open questions in the roadmap with design, sim
 and Unreal. Can we follow a hit on a moving model, retain its scars after
