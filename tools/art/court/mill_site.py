@@ -48,7 +48,7 @@ def fields(x, y):
     tracks = np.abs(w-(.78+.056*np.sin(x*.52)+.37*spread))
     tyre = smooth(.49+.15*spread, .055, tracks)
     earth = shoulder*(.53+.37*tyre+.1*np.sin(x*2.16+y*.39))
-    grit = smooth(496, 506, x)*shoulder
+    grit = .58*smooth(496, 506, x)*shoulder
     moisture = tyre*smooth(505, 500, x)*(.54+.36*np.sin(x*.87+y*.77))
     drain = 3.12+.21*np.sin(x*.49)+.23*np.sin(x*.77)
     moisture += smooth(.98, .19, np.abs(v-drain))*smooth(508, 501, x)
@@ -90,6 +90,6 @@ def roots():
             x, y = a+(b-a)*t/d+np.array([a[1]-b[1], b[0]-a[0]])*offset/d
             height = scale*rng.uniform(.65, 1.28)
             stock, angle = int(rng.integers(3, 6)), rng.uniform(0, 6.28)
-            if x < 509 and abs(y-lane(x)) < 2.15+.42*height:
+            if x < 509 and abs(y-lane(x)) <= max(2.8, 2.15+.42*height):
                 continue
             yield x, y, height, stock, angle

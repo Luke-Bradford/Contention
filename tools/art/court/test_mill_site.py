@@ -17,13 +17,17 @@ class MillLaneTests(unittest.TestCase):
 
     def test_roots(self):
         a = np.array(list(roots()))
+        self.assertEqual(len(a), 707)
         np.testing.assert_array_equal(a, np.array(list(roots())))
         x, y, height, variant, angle = a.T
+        self.assertTrue(((a[:, :2] >= LO) & (a[:, :2] <= HI)).all())
         self.assertTrue(np.isfinite(angle).all())
         self.assertTrue(((variant >= 0) & (variant < 6)).all())
         self.assertTrue(((height > 0) & (height <= 15)).all())
         self.assertTrue((np.abs(x-road(y)) > 4).all())
         self.assertTrue((np.abs(y-lane(x))[x < 509] > 2.8).all())
+        hedge = (x < 509) & (variant >= 3)
+        self.assertTrue((np.abs(y-lane(x))[hedge] > 2.15+.42*height[hedge]).all())
 
     def test_wheel_tracks_and_grade(self):
         x, y = np.meshgrid(np.arange(LO, HI+1), np.arange(LO, HI+1))

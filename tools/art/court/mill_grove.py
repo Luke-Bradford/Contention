@@ -58,11 +58,11 @@ def crown(idx, bark):
     bush = idx >= 3
     slim = idx == 2
     height = 2. if bush else 10.
-    base = [(.104, .204, .029), (.235, .31, .047), (.055, .16, .043),
+    base = [(.083, .16, .046), (.183, .233, .059), (.046, .121, .052),
             (.063, .132, .018), (.166, .239, .037), (.199, .128, .032)][idx]
     leaves = [surface('Leaf', np.array(base)*k, through=.31)
               for k in (.41, .68, .9, 1.14, 1.57)]
-    amber = (.39, .155, .027) if idx in (1, 5) else (.31, .302, .069)
+    amber = (.283, .131, .037) if idx in (1, 5) else (.25, .239, .079)
     leaves.append(surface('Turning leaf', amber, through=.38))
     tree = Batch([bark])
     buds = []
@@ -94,11 +94,11 @@ def crown(idx, bark):
     else:
         for k in range(7):
             a = 2.4*k
-            tree.rod((0, 0, .55), (.41*cos(a), .41*sin(a), -.26), .177, 0, .039)
+            tree.rod((0, 0, .38), (.39*cos(a), .39*sin(a), -.26), .113, 0, .024)
         for k in range(14):
             t = k/14
             p = Vector((.13*sin(k*.6), .17*sin(k*.5), .01+k*.63))
-            tree.rod(foot, p, .236-.191*t, 0, .218-.191*t, sides=10)
+            tree.rod(foot, p, .152-.122*t, 0, .143-.122*t, sides=10)
             if k >= 4:
                 a = k*2.4+rand(-.34, .34)
                 out = (.43 if slim else 1.)*(1-.48*t)
@@ -110,13 +110,13 @@ def crown(idx, bark):
     wood.hide_render = True
     # Every terminal twig carries a spray. A folded leaf has a bright and a
     # shaded half even under overcast light. Colour varies by spray and leaf.
-    n = 20 if bush else 39
+    n = 33 if bush else 82
     c = np.repeat(np.array(buds), n, axis=0)
     count = len(c)
     d = rng.normal(0, .127 if bush else .222, (count, 3))
     c += d
     a = rng.uniform(0, tau, count)
-    size = rand(.041, .107, (count, 1))*(.7 if bush else .91)
+    size = rand(.03, .083, (count, 1))*(.6 if bush else .61)
     mid = np.column_stack((np.cos(a), np.sin(a), rand(-.91, .68, count)))*size
     width = np.column_stack((-np.sin(a), np.cos(a), rand(-.9, .9, count)))*size*.56
     tip = c+mid
@@ -136,10 +136,10 @@ def grow(h):
     for x, y, height, stock, angle in roots():
         wood, leaf, nominal = library[stock]
         scale = height/nominal
-        span = scale*(1.22 if stock >= 3 else 1.39 if stock == 2 else 1.98)
+        span = scale*(1.22 if stock >= 3 else 1.41 if stock == 2 else 1.87)
         rise = scale*(1. if stock >= 3 else 1.22)
         for mesh in (wood, leaf):
-            instance(mesh, (x, y, elevations(h, x, y)-.13), (span, span, rise), angle)
+            instance(mesh, (x, y, elevations(h, x, y)-.18), (span, span, rise), angle)
 
 
 def verge(h):

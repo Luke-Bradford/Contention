@@ -1,8 +1,11 @@
 """Private Blender 5.3 study. Keep both #915 cameras and leave the source scene on disk."""
+import argparse
 import hashlib
+import json
 import math
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 
 import bpy
 from mathutils import Vector
@@ -10,10 +13,15 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from game_camera import config
+from game_camera import config, framing
 from mill_site import LO, HI, PLAN, fields, relief
 from mill_grove import grow, verge
+import mill_front
+import mill_finish
+import mill_court
 from vale_plan import height
+from vale_baseline import POSES
+from vale_proof import SHOTS
 from vale_vegetation import terrain_grid
 
 
@@ -148,20 +156,61 @@ def render(scene, folder, samples, width):
         scene.render.filepath = str(folder/(name+'.png'))
         bpy.ops.render.render(write_still=True)
 
+    # One separate 40 m oblique view of the gables, matching #925's street front.
+    x, y, yaw, metres = SHOTS['plots']
+    bands, _, fov = config()
+    distance, cam.data.lens, _ = framing(metres, bands, fov)
+    a = math.radians(yaw)
+    focus = Vector((x, y, height(x, y)))
+    cam.location = focus+Vector((-distance*math.cos(a), -distance*math.sin(a), metres))
+    cam.rotation_euler = (focus-cam.location).to_track_quat('-Z', 'Y').to_euler()
+    scene.render.filepath = str(folder/'plots-40.png')
+    bpy.ops.render.render(write_still=True)
+
 
 def main(out, scans, draft):
+    if not out.parent.is_dir():
+        raise FileNotFoundError(out.parent)
+    if out.exists() or out.is_symlink():
+        raise FileExistsError(out)
+    if any(tuple(pose) != POSES[name] for name, pose in PLAN['views'].items()):
+        raise ValueError('The study cameras differ from the Battle baseline')
     if hashlib.sha256(Path(bpy.data.filepath).read_bytes()).hexdigest() != PLAN['source_sha256']:
         raise ValueError('Open the original ValeOrganic.blend')
-    out.mkdir(exist_ok=False)
+    source = Path(bpy.data.filepath).parent
+    world = (source/'StreetPass/maps/brodek_vale/map.json').read_bytes()
+    study = json.loads((HERE/'vale_study.json').read_bytes())
+    if hashlib.sha256(world).hexdigest() not in (study['map_sha256_crlf'], study['map_sha256_lf']):
+        raise ValueError('Vale map differs from the study')
+    for name, record in json.loads((HERE/'mill_scans.json').read_bytes()).items():
+        path = scans/name/(name+'_2K-JPG_Color.jpg')
+        if hashlib.sha256(path.read_bytes()).hexdigest() != record['sha256']:
+            raise ValueError('Unexpected scan '+name)
     scene = bpy.context.scene
     h = sculpt(scene)
     ground(scans)
     light(scene)
     grow(h)
     verge(h)
-    render(scene, out, 5 if draft else 24, 1152 if draft else 1920)
+    mill_front.apply(scene, h, json.loads(world))
+    mill_finish.apply(scene, scans)
+    mill_court.front(h)
+    with TemporaryDirectory(dir=out.parent, prefix='.mill-') as scratch:
+        pending = Path(scratch)/'frames'
+        pending.mkdir()
+        render(scene, pending, 10 if draft else 36, 1440 if draft else 1920)
+        for name in (*PLAN['views'], 'plots-40'):
+            if not (pending/(name+'.png')).stat().st_size:
+                raise ValueError('Empty render '+name)
+        if out.exists() or out.is_symlink():
+            raise FileExistsError(out)
+        pending.rename(out)
 
 
 if __name__ == '__main__':
-    args = sys.argv[sys.argv.index('--')+1:]
-    main(Path(args[0]).resolve(), Path(args[1]).resolve(), '--draft' in args)
+    parser = argparse.ArgumentParser()
+    parser.add_argument('out', type=Path)
+    parser.add_argument('scans', type=Path)
+    parser.add_argument('--draft', action='store_true')
+    args = parser.parse_args(sys.argv[sys.argv.index('--')+1:])
+    main(args.out.absolute(), args.scans.resolve(), args.draft)
