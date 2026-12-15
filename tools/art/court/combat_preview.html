@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contention · Effects review</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:1140px;background:#161916;color:#eeeae0;font:15px system-ui;padding:30px}
+h1{font:normal 32px Georgia;margin:.4em 0}
+header,footer,figcaption{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{border-bottom:1px solid #71786a;margin-bottom:20px}
+small,span{color:#c4bfad;font-variant-numeric:tabular-nums}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(288px,100%),1fr));gap:20px}
+figure{margin:0}
+canvas{display:block;width:100%;background:linear-gradient(#939a9c 0%,#b5b6ac 61%,#74735d 62%,#58533a);margin-bottom:9px}
+body.dark canvas{background:#262924}
+button{border:1px solid #838475;background:transparent;font:inherit;color:inherit;padding:7px 14px;cursor:pointer}
+footer{margin-top:22px}
+input{flex:1;accent-color:#dfae69}
+</style>
+<header><h1>Effects review</h1><small>Blender CPU volumes · 64 frames each</small>
+<button onclick="document.body.classList.toggle('dark')">Switch background</button></header>
+<main></main>
+<footer><button id="toggle">Pause</button><input aria-label="Frame" type="range" min="0" max="63" value="0"></footer>
+<script>
+const shots = [
+  ['fireball','Fireball',.5],['dirt_column','Dirt column',1.5],['dust_burst','Dust burst',2],
+  ['smoke_heavy','Heavy smoke',8],['smoke_light','Light smoke',6],['fire_loop','Fire loop',2]
+]
+let running=true, time=0, prev=performance.now()
+const bar=document.querySelector('input'), button=document.getElementById('toggle')
+const views=shots.map(([key,title,duration])=>{
+  const fig=document.createElement('figure')
+  fig.innerHTML='<canvas width="256" height="256"></canvas><figcaption>'+title+'<span>'+duration+' s</span></figcaption>'
+  document.querySelector('main').append(fig)
+  const img=new Image()
+  img.src='Import/Textures/'+key+'.png'
+  return {img,duration,ctx:fig.querySelector('canvas').getContext('2d')}
+})
+function play(on){running=on;button.textContent=on?'Pause':'Play'}
+button.onclick=()=>play(!running)
+bar.oninput=()=>play(false)
+function update(now){
+  if(running)time+=(now-prev)*.001
+  prev=now
+  for(const {img,duration,ctx} of views){
+    const index=running?Math.floor((time/duration%1)*64):+bar.value
+    if(img.complete && img.naturalWidth){
+      ctx.clearRect(0,0,256,256)
+      ctx.drawImage(img,index%8*256,Math.floor(index/8)*256,256,256,0,0,256,256)
+    }
+  }
+  requestAnimationFrame(update)
+}
+requestAnimationFrame(update)
+</script>
+</html>
