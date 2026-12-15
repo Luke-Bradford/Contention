@@ -114,7 +114,7 @@ class Attach(unittest.TestCase):
                 R.check_record(dict(self.WRECK, attach_m=a))
 
     def test_a_point_outside_the_model_is_refused_on_every_side(self):
-        # Inside the slack on each face passes; just past it fails: the whole bounds box, not only its centre (lesson 7).
+        # Inside the slack on each face passes; just past it fails: the whole bounds box, not only its centre: each limit gets its own test (docs/review-lessons.md, item 7).
         lo, hi, s = [-2.0, -5.6, 0.0], [2.0, 3.8, 2.6], R.ATTACH_SLACK_M
         for axis in range(3):
             for edge, step in ((lo[axis], -1), (hi[axis], 1)):
