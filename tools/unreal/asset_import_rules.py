@@ -8,6 +8,9 @@ A record is the JSON the art side writes beside each FBX (docs/art/claude-brief.
     bounds_min_m / bounds_max_m, or bounds [[min], [max]]   optional, Blender axes: with them the pivot is checked as well as the size
     footprint_m   optional [x, y] metres: the wall-line footprint centred on the pivot (#760). The importer turns it into two sockets,
                   Footprint_Min and Footprint_Max, which the game tests against the map polygon instead of the mesh bounds.
+    attach_m      optional (#907): where a wreck's effects start, Blender axes in metres: {"fire": [x, y, z], "smoke": [x, y, z],
+                  "hatches": [[x, y, z], ...]} (any of the three). The importer turns them into sockets Fire, Smoke and Hatch_0..N,
+                  which the game's wreck fire reads. Each point lies within the record's bounds (ATTACH_SLACK_M outside at most).
 Blender (x, y, z) metres become Unreal (x, -y, z) * 100 with the export settings in the brief.
 """
 import json
@@ -15,6 +18,9 @@ import math
 import re
 
 SIZE_TOLERANCE_CM = 1.0
+ATTACH_KEYS = ("fire", "smoke", "hatches")
+MAX_HATCHES = 8
+ATTACH_SLACK_M = 0.5      # an attach point may sit this far outside the bounds (a flame starts just above a hatch)
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
 
 
@@ -50,10 +56,50 @@ def check_record(rec, source="record"):
         raise HandoffError(f"{name}: size must be positive")
     if ("bounds_min_m" in rec) != ("bounds_max_m" in rec):
         raise HandoffError(f"{name}: give both bounds_min_m and bounds_max_m or neither")
+    if "attach_m" in rec:
+        _check_attach(name, rec)
     slots = rec["slots"]
     if not (isinstance(slots, list) and slots and all(isinstance(s, str) and s for s in slots) and len(set(slots)) == len(slots)):
         raise HandoffError(f"{name}: slots must be a list of distinct, non-empty names")
     return rec
+
+
+def _is_point(v):
+    return isinstance(v, list) and len(v) == 3 and all(isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in v)
+
+
+def _check_attach(name, rec):
+    """attach_m is a dict of the known keys, each a point (hatches: up to MAX_HATCHES points), each within the bounds (or, with only
+    a size, within the size box about the pivot) plus ATTACH_SLACK_M."""
+    a = rec["attach_m"]
+    if not isinstance(a, dict) or not a or set(a) - set(ATTACH_KEYS):
+        raise HandoffError(f"{name}: 'attach_m' must be an object with some of {list(ATTACH_KEYS)}")
+    points = [a[k] for k in ("fire", "smoke") if k in a]
+    if "hatches" in a:
+        h = a["hatches"]
+        if not (isinstance(h, list) and 0 < len(h) <= MAX_HATCHES):
+            raise HandoffError(f"{name}: 'attach_m.hatches' must list 1 to {MAX_HATCHES} points")
+        points += h
+    if not all(_is_point(p) for p in points):
+        raise HandoffError(f"{name}: every 'attach_m' point must be three finite numbers")
+    if "bounds_min_m" in rec:     # check_record has already turned a 'bounds' pair into these
+        lo, hi = rec["bounds_min_m"], rec["bounds_max_m"]
+    else:
+        lo = [-rec["size"][0] / 2, -rec["size"][1] / 2, 0.0]
+        hi = [rec["size"][0] / 2, rec["size"][1] / 2, rec["size"][2]]
+    for p in points:
+        if any(c < l - ATTACH_SLACK_M or c > u + ATTACH_SLACK_M for c, l, u in zip(p, lo, hi)):
+            raise HandoffError(f"{name}: attach_m point {p} lies outside the model")
+
+
+def attach_sockets_cm(rec):
+    """[(socket name, (x, y, z) Unreal cm)] for the record's attach_m: Fire, Smoke, then Hatch_0.. in the record's order; [] when
+    it has none. Blender y becomes -y."""
+    a = rec.get("attach_m") or {}
+    named = [("Fire", a["fire"])] if "fire" in a else []
+    named += [("Smoke", a["smoke"])] if "smoke" in a else []
+    named += [(f"Hatch_{i}", p) for i, p in enumerate(a.get("hatches", []))]
+    return [(n, (p[0] * 100.0, -p[1] * 100.0, p[2] * 100.0)) for n, p in named]
 
 
 def read_record(path):
