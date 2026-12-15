@@ -71,6 +71,7 @@ bool Parse(const FString& Json, TArray<FPlant>& Out, FString& Error)
 		P.YawRad = static_cast<float>(Yaw);
 		P.Radius = static_cast<float>(Radius);
 		P.HeightM = static_cast<float>(Height);
+		P.Index = static_cast<uint32>(I);
 		// a finite double can still be inf as a float: check what is stored, and keep a plant inside the map's scale
 		if (!FMath::IsFinite(P.X) || !FMath::IsFinite(P.Y) || !FMath::IsFinite(P.YawRad) || !FMath::IsFinite(P.Radius) || !FMath::IsFinite(P.HeightM)
 			|| FMath::Abs(P.X) > MaxCoordM || FMath::Abs(P.Y) > MaxCoordM || P.Radius > MaxSizeM || P.HeightM > MaxSizeM)
@@ -111,7 +112,8 @@ uint32 PlaceHash(const FPlant& P)
 {
 	const uint32 Cx = static_cast<uint32>(FMath::RoundToInt(P.X * 100.f));
 	const uint32 Cy = static_cast<uint32>(FMath::RoundToInt(P.Y * 100.f));
-	uint32 H = Cx * 73856093u ^ Cy * 19349663u ^ (static_cast<uint32>(P.Kind) + 1u) * 83492791u;
+	// a negative coordinate wraps (well defined); the record index keeps two plants in one centimetre apart
+	uint32 H = Cx * 73856093u ^ Cy * 19349663u ^ (static_cast<uint32>(P.Kind) + 1u) * 83492791u ^ (P.Index + 1u) * 2654435761u;
 	H ^= H >> 16;
 	H *= 0x7feb352du;
 	H ^= H >> 15;

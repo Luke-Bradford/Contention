@@ -53,6 +53,15 @@ bool FContentionValePlantsTest::RunTest(const FString&)
 	TestTrue(TEXT("half keeps about half"), FMath::Abs(Half - N / 2) < N / 50);
 	TestTrue(TEXT("quarter keeps about a quarter"), FMath::Abs(Quarter - N / 4) < N / 50);
 	TestEqual(TEXT("a smaller budget is a subset"), QuarterNotInHalf, 0);
+	{
+		// two plants in one centimetre are decided independently
+		FPlant A, B;
+		A.X = B.X = 5.f;
+		A.Y = B.Y = 5.f;
+		A.Index = 1;
+		B.Index = 2;
+		TestTrue(TEXT("the index salts the hash"), PlaceHash(A) != PlaceHash(B));
+	}
 	TestEqual(TEXT("quality 3"), BudgetForQuality(3), 1.f);
 	TestEqual(TEXT("quality 0"), BudgetForQuality(0), 0.25f);
 	return true;
