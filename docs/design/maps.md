@@ -283,6 +283,42 @@ squads never land in a hedge.
 The M5 vertical-slice battle: ten unit types a side, three neutral points. Forces, objectives and why:
 `docs/design/slice.md`.
 
+## Map 02: Brodek Vale (`brodek_vale`, #914)
+A second 1024 × 1024 m layout of the same village kit: a curving north–south road village with a
+churchyard and shop at the bend, an orchard farm, a mill and a dairy on a west lane, a pond and water
+meadow to the east, ten ridges of relief and five woods. 45 buildings (the 44 map 01 building surveys
+moved by whole cells, plus the church), 60 hedges, one churchyard wall, 24 props, 361 trees outside the
+woods. The geo block is map 01's nominal one.
+
+**Generated, not hand-edited.** `tools/art/court/vale_plan.py` (the visual lane's, see
+`tools/art/court/VALE.md`) builds the three files from map 01's surveys and writes them to
+`Saved/Court/Field/BrodekVale/maps/brodek_vale/`; #914 copied that output into
+`data/maps/brodek_vale/` unchanged except for line ends (the generator writes CRLF on Windows, git
+stores LF). To change the map, change the generator, run it and its tests (`python -m unittest
+discover -s tools/art/court -p test_vale.py`), and copy the three files again. A hand edit here is
+lost at the next copy.
+
+**`scenario_valley.json`:** the slice rosters (13 ADC, 15 EDP units, the forces of
+`scenario_slice.json` in order) in rows across the south (ADC, y 47–85) and north (EDP, y 918–976)
+pastures; same start zones as the slice. No `victory` block: no points, tickets or automatic end. Two
+consequences: the opponent AI has nothing to take and stays put (`--ai 0,1`, seed 1, 12,000 ticks:
+0 shots), and a fight needs orders from a player or a test (`--advance-to`).
+
+**Reference run (#914, main 80bf993):** `simcli --seed 1 --data data --map-file
+data/maps/brodek_vale/map.json --scenario valley --ticks 1200` gives grid hash `7cac378a420a0357`,
+final hash `1e6f4087888fe95a` (no orders, so no shots).
+
+**Does it play (#914, main 80bf993, seeds 1–100, all seeds decided):** with both sides ordered to the
+village centre (`--advance-to 510,512`), ADC wins 90 of 100 (winner: the side with fewer dead at tick
+12,000, simcli's "dead by player"; seeds 1–50: 45, seeds 51–100: 45). Dead counts include crews that
+bailed out of vehicles, so they can pass the 62 and 58 men placed; the closest seed was an EDP win, 59 ADC
+dead to 43 EDP. Every battle is over by tick 6,000:
+the last death falls in the 600-tick window ending at tick 5,130 on mean (earliest 3,600, latest 6,000;
+20 Hz, so about 4 minutes). Mean dead: ADC 11.7, EDP 54.4. The same order on map 01 with the slice
+forces and its `victory` block removed (seeds 1–50, centre 512,520) gives ADC 43 of 50: the lopsided
+result belongs to the rosters meeting head-on in one place, not to this map. The slice's own balance
+(about 50 %) comes from its points and the opponent AI, which this scenario does not have.
+
 ## Tests the sim must pass (maps)
 - **T-MAP-1 (rule P):** the three polygon examples of section 5 give exactly those cells.
 - **T-MAP-2 (lines):** the line example gives exactly those 12 cells; a 1-cell line from (1,1) to
