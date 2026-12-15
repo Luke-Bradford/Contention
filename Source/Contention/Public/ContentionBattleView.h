@@ -208,6 +208,11 @@ private:
 		// The drag (drills.md 10, #840): a wounded man is drawn this far (sim metres) from where the sim has him, behind his
 		// dragger, from the first hauled step on (ContentionUnitArt::HaulOffset). Presentation only.
 		FVector2f HaulOffset = FVector2f::ZeroVector;
+		// Cover (#908): a halted man whose sim cell is a hedge, wall or fence is drawn CoverShift (sim metres) off it, on the
+		// side away from his squad's threat point, eased in and out so he steps there. CrossLiftCm: the hop over a wall
+		// cell while he crosses it. Presentation only.
+		FVector2f CoverShift = FVector2f::ZeroVector;
+		float CrossLiftCm = 0.f;
 	};
 	// A mortar team's tube (#812, ContentionMortar): baseplate, tube and bipod from engine shapes, on the ground while the
 	// team is deployed, on the gunner's back while it is carried.
