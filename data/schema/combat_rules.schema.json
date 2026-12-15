@@ -691,6 +691,78 @@
         }
       }
     },
+    "weather": {
+      "description": "Weather presets (#913). Rules, worked examples and tests: docs/design/weather.md sections 2-4. A scenario's optional weather block names a start preset and timed changes (scenario.schema.json); every value follows the schedule linearly (weather.md 3.2). Optional: absent = no preset (a scenario cannot name one). Read by the sim from S-WX1 (weather.md 11). Cross-file checks (validator L-WX): scenario weather.start and every changes[].to are keys of presets.",
+      "type": "object",
+      "required": ["doc", "presets"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"type": "string"},
+        "presets": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+          "additionalProperties": {
+            "type": "object",
+            "required": ["smoke_life_mult", "dust_life_mult"],
+            "additionalProperties": false,
+            "properties": {
+              "sight_m": {
+                "type": "number",
+                "minimum": 50,
+                "maximum": 20000,
+                "description": "Distance in metres at which the weather alone blocks sight: a ray of L metres gets opacity L / sight_m on top of the built terms (weather.md 4.1). Absent = no limit (opacity 0)."
+              },
+              "smoke_life_mult": {
+                "type": "number",
+                "minimum": 0.25,
+                "maximum": 4,
+                "description": "life_s and fade_s of every smoke cloud made while this preset holds are multiplied by this (not build_s; weather.md 4.3)."
+              },
+              "dust_life_mult": {
+                "type": "number",
+                "minimum": 0.25,
+                "maximum": 4,
+                "description": "The same for blast_dust clouds (weather.md 5.1)."
+              }
+            }
+          }
+        }
+      }
+    },
+    "blast_dust": {
+      "description": "Dust raised by indirect HE bursts (#913): a short cloud on the smoke rules with a lower peak density, its own cap and layer; the observed check ignores it. Rules, worked example and tests: docs/design/weather.md section 5. Optional: absent = no burst raises dust. Read by the sim from S-WX2 (weather.md 11). Cross-file checks (validator L-WX): weapons keys are he.weapons ids with delivery indirect; no_dust_terrain entries are terrain.csv ids; per weapon radius_m even and build_s + fade_s <= life_s (as smoke).",
+      "type": "object",
+      "required": ["doc", "density", "max_clouds", "no_dust_terrain", "weapons"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"type": "string"},
+        "density": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "description": "Peak density of a dust cloud (a smoke cloud's is 1); d(a) = density x min(fade, life - a) / fade (weather.md 5.2)."
+        },
+        "max_clouds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256,
+          "description": "Dust clouds alive or waiting at once; one more removes the lowest-id dust cloud. Separate from smoke.max_clouds (weather.md 5.1)."
+        },
+        "no_dust_terrain": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string"},
+          "description": "terrain.csv ids: a burst whose cell has one of these raises no dust."
+        },
+        "weapons": {
+          "type": "object",
+          "description": "he.weapons id of an indirect weapon -> the dust cloud its HE burst raises. Unlisted weapons raise none.",
+          "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+          "additionalProperties": {"$ref": "#/$defs/smokeCloud"}
+        }
+      }
+    },
     "optics": {
       "description": "Per-unit overrides of unit_classes spot_range_m and posture.stationary (#325). Rules, worked examples and tests: docs/design/combat.md sections 2.6-2.8. Cross-file checks (validator, #421): every units key a units.csv id whose class is not air. An override replaces the class value; it may be lower than it (combat.md 2.6). Read by the sim from #423; optional until then (absent = no unit listed).",
       "type": "object",
