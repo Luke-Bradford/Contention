@@ -1,5 +1,19 @@
 # Art handoff for Brodek Vale
 
+## Next combat review for #916
+
+Please follow the [combat roadmap](combat-roadmap.md) for #904 and #907.
+Unreal to repeat the #957 volley with the smoke and firing dust together,
+then capture one continuous engagement at the Vale churchyard junction at
+40 m and 150 m. Include sound, the event trace, the quiet aftermath and
+a separate frame profile. Art will check contact, light and damage against
+the same events at both heights before expanding the asset set.
+
+Lead to scope the three open questions in the roadmap with design, sim
+and Unreal. Can we follow a hit on a moving model, retain its scars after
+a camera change and distinguish cosmetic fire from ongoing damage?
+Keep the existing art paths and hashes for this test.
+
 ## Terrain request for #916
 
 Keep the five original #915 shots as the baseline. For Vale only, read the

@@ -1,0 +1,177 @@
+# What survives the fight at Brodek Vale
+
+**Review plan for #916 · 15 December 2026 · proposed order for the lead.**
+First prove one engagement on the lane beside the churchyard. Hold the camera
+after the firing stops. Can a player tell which vehicle can still move, which
+wall gave way and where the ground was torn up with the HUD off?
+
+**Spend the next art pass on contact, smoke and fire together.** Defer new
+vehicle families and full-map dressing until the street passes at game
+speed. Milestones, gameplay and [handoff](claude-brief.md) payloads stay
+unchanged.
+
+| Priority | Deliverable | Review gate |
+| --- | --- | --- |
+| 1 · Effects | One continuous in-game exchange, sound and smoke included | Follow the shot and name the result at 150 m. Inspect contact at 40 m. |
+| 2 · Damage | A survivor, a cold wreck, a burning wreck and a breached house | Identify the states without labels after the effects clear. |
+| 3 · Street | Surface damage, debris and broken cover | Return to the same corner and still read the fight. |
+| Every pass · Scale | Frame cost and a stress run | Protect the tactical camera under load. Record untested larger cases. |
+
+## What the existing shots tell us
+
+| Evidence from 15 December | Decision |
+| --- | --- |
+| Map 01, #957 run B versus #904 firing-dust study (`blast2`). Same demo, seed 1, 110 m, fixed 60 Hz capture. In frame 14 four near-identical flashes obscure the front row. By frame 29 the new ground dust makes the firing vehicles easier to pick out. At 80 s there are still strings of pale blobs and a flame with a straight lower edge. | Keep the ground response. Rework the repeated flash shape, white trails, flame contact and later smoke. Test wet road beside dry track. |
+| #904 column study (`col4`), 40 m and 150 m. The dark plume stands out over grass. At 40 m the bright base is cut off. These are debug fires in a field without hulls. | Check the sunlit and shaded sides through the full height of the plume. Require a moving-camera test on a real wreck before accepting the fire. |
+| #904 barrage (`r19barrage`), 150 m and 45 m. The craters read. Several dark plumes have the same rounded silhouette. The team's reference photographs show irregular streaks of earth and scattered fragments against the sky. | Keep the crater and debris layers. Vary the mass and breakup by surface. The photos are shape references only. Repeat at the actual 40 m camera. |
+| Vale #935 stills show a track meeting asphalt, a verge, a hedge, a long wall and houses in one view. No battle here in these shots. | Use this junction to expose any uniform ground response and to test damage across boundaries. |
+
+**Code baseline at `24046a4`.** Keep the layered impacts (#918), flashes
+and material puffs (#950), wreck playback (#956) and socket import (#964).
+The [renderer](../../Source/Contention/Private/ContentionVfxComponent.cpp)
+already distinguishes bounce and penetration. It starts wreck playback
+from a roof height and can add a cosmetic delayed fire after knockout.
+Verify attachment in battle. Ongoing fire damage needs its own rules.
+Check #965 and #967 together in a fresh Unreal build. The torn
+truck in #966 is an offline study. None of these studies is Vale acceptance.
+
+## In order
+
+### 1. Make one exchange readable at speed · M5 effects · #904, #907
+
+**First delivery from Unreal and art.** Rebuild the materials together and
+rerun the #957 volley as a control. Record one uninterrupted Vale take from
+intact street to aftermath, then replay the same events at the other height.
+Use a controlled encounter while the valley opponent can idle (#919).
+Include rapid fire, a heavy arrival, a damaged survivor and a wreck.
+Use a second event trace for the contrasting damage case.
+Retain the same lens, exposure, weather, time, seed, commands and camera
+path within each before/after pair. Keep a control with sound and HUD.
+
+- **Fast exchange.** Keep the flash and initial smoke at the moving source.
+  Let previous smoke drift independently. A burst leaves a thinning veil. At 40 m show
+  occasional tumbling brass where the model supports it, with a short bounce
+  and fade. At 150 m favour the rhythm of the burst and the answering chips
+  across the lane. Reject identical stars, continuous bright lines and a
+  separate white ball hanging in the air for every shot.
+- **Heavy arrival.** Follow one existing missile or large projectile event
+  from departure through visible travel to contact. Let the source disturb
+  its surroundings. Give the struck object a short, weight-appropriate
+  response, then let fragments land while dust is still clearing. The
+  impact, sound, local break and change of state must agree on the landing
+  moment. Keep the RTS camera controllable. Use the existing
+  [audio design](../design/combat-audio.md) for distance and overlapping reports.
+  Review at normal speed with sound, then muted. Log missing sets under #802
+  and data timing work under #832 for post-slice.
+- **Smoke.** Give hot smoke a rising core and ragged, translucent edges.
+  Let it roll, pick up light on one side, self-shade and break into thinning
+  wisps as it drifts. Ground dust stays lower and falls away sooner. Use
+  consistent scene wind. Check crosslight, backlight and a camera orbit for
+  square corners, repeated loops, flat black blankets or a visible join
+  between the lit base and the upper trail. Preserve unit readability.
+- **Fire.** Start the glow inside the damaged opening. Let the remaining
+  frame hide parts of the flame as the camera moves. Vary intensity across
+  openings, flicker light on adjacent material and ground, and leave soot
+  above the source. A few hot flecks can land, dim and disappear. Finish on
+  a darkened body with intermittent wisps. No light floating above the roof.
+
+**Stop and compare.** At 150 m the viewer can point to the firing group,
+the arrival and the changed object on first playback. At 40 m the same
+contact holds when paused and orbited. If placement fails, fix the binding
+first. Re-bake a clip only if its silhouette, edges or motion still fail
+when correctly anchored and lit.
+
+### 2. Show what broke · M5 destruction · #907, #713, #708, #616, #714
+
+**Unreal and art, with the lead checking events.** Reuse the
+[simulation events](../../simcore/include/simcore/world.h). Follow one hit
+through movement, another hit nearby, a change of detail level and a pan
+away and back. Preserve earlier damage on the same object.
+
+| Comparison to capture | At 40 m | At 150 m, after the flash |
+| --- | --- | --- |
+| Ricochet beside a damaging hit | Place the glancing streak and paint scrape on the struck face for a bounce. For a damaging hit, place chips, darkening and any authorised break at the same contact. | One vehicle carries on. The other shows the actual loss of function through behaviour or silhouette. A penetration alone need not disable it. |
+| Damaged survivor, knockout, burning wreck | Use matching intact and damaged parts. Keep scars fixed to the model. Distinguish a stopped, cold wreck from a burning one. Test a truck and an armoured vehicle separately. | Read continued motion or operation, disablement and burn state without a health bar. A heavier impact need not end in a fireball. |
+| Burning wreck with a leak, plus a dry control | If the state supports a leak, show an irregular dark wet trail below the body, reflected firelight, a few fading splashes and a scorched margin. | A broken silhouette, stain and char stay after the flame dies. The dry case stays dry. |
+| Same house, two different bays, then roof loss | Follow `BuildingHit`, `SectionDamaged`, `RoofDamaged` and `FloorLost`. Reveal wall layers, a dark interior and debris underneath the opening. | Keep the surviving roof pitch, footprint and colour. Read intact, breached and partially collapsed by the missing mass. |
+
+**Three follow-ups for the lead to scope.** Use existing events first.
+
+1. **Unreal, then sim if needed.** Trace two simultaneous hits on one moving
+   target. Record event tick, visible source, target, local contact, surface
+   and outcome. Check that neither mark migrates or triggers a second hit.
+   `VehicleDamaged` alone gives no panel contact. If association is ambiguous,
+   request a stable event link and local region. Keep cosmetic marks distinct
+   from authoritative component damage. The sim owns deflection outcomes.
+   Have design audit any missing angle-dependent cases before requesting
+   new rules. A cosmetic streak must never register a second impact.
+2. **Design and sim.** Specify whether an active vehicle can burn, lose more
+   function, leak, go out or leave a hazardous patch. Include a survivor,
+   extinction, no-leak and replay test. Coordinate building spread with #714.
+   Until rules exist, keep landing embers decorative. Never infer spread,
+   sight loss, follow-on damage or a new collision from a particle or decal.
+3. **Unreal and art.** Keep a bounded record of visible scars and changed
+   parts. Rebuild persistent damage from state when detail returns. Test
+   decal eviction, a late view of the fight and revisiting after burnout.
+   Keep effects consistent with the visibility rules for hidden units.
+
+### 3. Let the street carry the history · #916, #462, #665, #904
+
+**Art and Unreal.** Replay neighbouring impacts across the junction with
+the [surface data](../../data/vfx.json) and
+[destruction events](../design/destruction-v2.md). Check the material under
+the contact, especially where a verge crosses a cell boundary.
+
+| Surface | First response | After the air clears |
+| --- | --- | --- |
+| Dry track, grass, wet soil | Tan fines, torn turf or heavy dark clumps respectively. Stagger the landing of coarse fragments and the drift of fine dust. | Disturbed colour and crushed growth around the existing crater where one is recorded. |
+| Asphalt and masonry | Short grey grit, hard fragments, plaster revealing darker backing. | Chipped edges, exposed aggregate and debris against the kerb. No identical brown soil patch. |
+| Timber, hedge and fence | Splinters or shaken leaves shed from the contact. | A missing span only where the sim records the loss. Scuff nearby growth. |
+| Water | Spray, falling drops and a spreading disturbance. | Clear back to water without a dry scar. |
+
+Check the same corner after repeated hits. Keep damaged cover, openings,
+crater height and rubble consistent with the sim. Report ground or sight
+disagreements under #944. Once the exchange reads, return to infantry
+movement and use of cover (#908). Keep cumulative ruts (#854), weather
+and visibility changes (#937–#940) and prop fires (#671) in post-slice.
+
+## Large-map test from the first pass
+
+Profile separately from fixed-rate captures. Log hardware, resolution,
+upscaling, quality and build. The [combat VFX target](../design/combat-vfx.md)
+is 60 fps with at most 4 ms GPU for effects on its reference setup. Check
+the [gaming PC budget](look-bible.md) separately at 1440p with upscaling.
+It allocates 2 ms to units and VFX together, with a separate allowance
+for fog, smoke and translucency. Do not add the two budgets.
+
+1. Measure the quiet scene, 30 simultaneous impacts (#904), five active
+   wrecks (#907), then both together with sustained firing. Report frame
+   time median, p95 and p99, game/render/GPU time, VFX GPU delta, peak
+   memory, pool drops, overdraw and worst hitch. Repeat with effects off
+   and compare sim hashes at the same ticks.
+2. For the scale test (#15), repeat across two active villages and an urban
+   edge when a suitable map exists. Pan rapidly between them and return
+   after the smoke clears. Record any missing damage, pop-in, stale fire,
+   hidden-unit information or memory growth. Keep this test open if only
+   one junction was measured.
+3. Spend detail near the camera. Pool short effects, budget lights and
+   omit distant brass first. Combine distant cosmetic wisps, retain major
+   arrivals and state silhouettes, and follow the existing drop order and
+   visibility rules. Off-screen fires must return at their current age.
+
+## Acceptance record for each revision
+
+Keep one current comparison in the gallery. Label the map, build, date,
+camera and exact change. Put older runs behind the history link. Supply
+matching low-sun and overcast views at 40 m and 150 m, a reference still
+at comparable scale, the event trace and profile. Label any missing case
+**untested**. Use the #893 contact, armour and barrage controls separately.
+
+The lead watches the take and inspects contact frames. The PO watches at
+speed without labels, calls the states, then checks the event record.
+Record each misread and the next fix. Repeat with markers on to check
+legibility. Acceptance requires the live battle and the PO's verdict.
+
+| Build / run / map / seed | Camera / light | Expected → seen | Timing / cost | Lead / PO verdict | Owner of next fix |
+| --- | --- | --- | --- | --- | --- |
+| Pending Vale engagement | 40 m and 150 m | Untested | Unmeasured | Open | Unreal capture, art review |
