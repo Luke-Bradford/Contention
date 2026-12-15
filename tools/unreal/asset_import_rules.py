@@ -21,6 +21,7 @@ SIZE_TOLERANCE_CM = 1.0
 ATTACH_KEYS = ("fire", "smoke", "hatches")
 MAX_HATCHES = 8
 ATTACH_SLACK_M = 0.5      # an attach point may sit this far outside the bounds (a flame starts just above a hatch)
+ATTACH_SOCKET_NAMES = ("Fire", "Smoke") + tuple(f"Hatch_{i}" for i in range(MAX_HATCHES))   # every socket attach_m can make
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
 
 
