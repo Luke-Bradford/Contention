@@ -28,9 +28,21 @@ TAutoConsoleVariable<int32> CVarDestructionDebug(TEXT("Contention.DestructionDeb
 	ECVF_Default);
 
 // The craters, as the spec's "small, large" two meshes. Diameters on the ground (m): an 81 mm bomb to a 155 shell
-// (destruction.md 6: "3-5 m across").
+// (destruction.md 6: "3-5 m across"). For the older meshes this is the whole footprint (bounds).
 constexpr float SmallCraterM = 1.6f;
 constexpr float LargeCraterM = 3.8f;
+// Codex's craters (#906, tools/art/court/COMBAT.md): a torn rim with the spoil thrown outside it, sized by the rim. Small = the
+// 81-120 mm crater (rim about 1.8 m), large = the 152/155 mm one (about 4 m). Each mesh's own rim is its record's diameter_m.
+struct FCraterArt
+{
+	const TCHAR* Path;
+	float MeshRimM;
+	float TargetRimM;
+};
+const FCraterArt CodexCraters[2] = {
+	{TEXT("/Game/Bench/Court/Combat/Craters/SM_crater_medium.SM_crater_medium"), 2.5f, 1.8f},
+	{TEXT("/Game/Bench/Court/Combat/Craters/SM_crater_large.SM_crater_large"), 5.0f, 4.0f},
+};
 // vfx.json destruction.craters_live: past it no more crater meshes are drawn (the decal fallback is not built yet).
 constexpr int32 CratersLive = 2000;
 const FVector Hidden(KINDA_SMALL_NUMBER);
@@ -64,10 +76,19 @@ UStaticMesh* AContentionMapView::CraterMesh(bool bLarge)
 	if (!bCraterTried)
 	{
 		bCraterTried = true;
-		CraterSmall = LoadObject<UStaticMesh>(nullptr, *ContentionCivilFleet::MeshPath(TEXT("crater_soil_150")), nullptr, LOAD_NoWarn | LOAD_Quiet);
-		CraterLarge = LoadObject<UStaticMesh>(nullptr, *ContentionCivilFleet::MeshPath(TEXT("crater_soil_300")), nullptr, LOAD_NoWarn | LOAD_Quiet);
-		UE_LOG(LogContention, Display, TEXT("Map view: crater meshes small %s, large %s"), CraterSmall ? TEXT("loaded") : TEXT("MISSING"),
-			CraterLarge ? TEXT("loaded") : TEXT("MISSING"));
+		const TCHAR* const OldIds[2] = {TEXT("crater_soil_150"), TEXT("crater_soil_300")};
+		for (int32 I = 0; I < 2; ++I)
+		{
+			TObjectPtr<UStaticMesh>& Slot = I == 0 ? CraterSmall : CraterLarge;
+			Slot = LoadObject<UStaticMesh>(nullptr, CodexCraters[I].Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			CraterRimM[I] = Slot ? CodexCraters[I].MeshRimM : 0.f;
+			if (!Slot) // Codex's package not imported here: the older crater
+			{
+				Slot = LoadObject<UStaticMesh>(nullptr, *ContentionCivilFleet::MeshPath(OldIds[I]), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			}
+		}
+		auto Which = [this](const UStaticMesh* M, int32 I) { return !M ? TEXT("MISSING") : CraterRimM[I] > 0.f ? TEXT("Codex #906") : TEXT("older"); };
+		UE_LOG(LogContention, Display, TEXT("Map view: crater meshes small %s, large %s"), Which(CraterSmall, 0), Which(CraterLarge, 1));
 	}
 	return bLarge ? CraterLarge.Get() : CraterSmall.Get();
 }
@@ -297,7 +318,9 @@ bool AContentionMapView::ApplyCellState(FIntPoint Cell, simcore::DestructionClas
 			Ism->SetupAttachment(RootComponent);
 			Ism->RegisterComponent();
 		}
-		// The large crater replaces the small one of the cell: the small instance goes out of sight.
+		const int32 Size = bLarge ? 1 : 0;
+		// The large crater replaces the small one of the cell: the small instance goes out of sight, also when a large
+		// crater nearby stands for this one.
 		if (bLarge)
 		{
 			if (const int32* Small = CraterSmallIndex.Find(Cell))
@@ -310,9 +333,14 @@ bool AContentionMapView::ApplyCellState(FIntPoint Cell, simcore::DestructionClas
 				--CratersDrawn; // the replaced small crater no longer counts against the cap
 			}
 		}
+		if (!CraterSpacing.Claim(FVector2f(static_cast<float>(Mid.x), static_cast<float>(Mid.y)), bLarge))
+		{
+			break; // drawn: a crater nearby stands for this cell's (presentation only, the sim's cell keeps its state)
+		}
 		const FBoxSphereBounds B = Mesh->GetBounds();
 		const float Diameter = FMath::Max(static_cast<float>(B.BoxExtent.X + B.BoxExtent.Y), 1.f); // XY extent: sum of half sizes
-		const float S = (bLarge ? LargeCraterM : SmallCraterM) * CmPerMetre / Diameter;
+		const float S = CraterRimM[Size] > 0.f ? CodexCraters[Size].TargetRimM / CraterRimM[Size] // Codex art: by the rim
+											   : (bLarge ? LargeCraterM : SmallCraterM) * CmPerMetre / Diameter;
 		const float X = static_cast<float>(Mid.x) + R.FRandRange(-0.6f, 0.6f), Y = static_cast<float>(Mid.y) + R.FRandRange(-0.6f, 0.6f);
 		const FTransform At(FRotator(0.f, R.FRandRange(0.f, 360.f), 0.f),
 			ContentionCoords::ToWorld(X, Y, GroundM(Grid, X, Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm - 3.f), FVector(S, S, S));

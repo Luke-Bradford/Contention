@@ -45,7 +45,7 @@ TEXTURES = {
 }
 PIVOT = {"x": 0.5, "y": 0.9609375}
 GLOW_TEXTURE = "/Game/Vfx/Textures/T_VfxGlow.T_VfxGlow"   # setup_vfx.py's self-made round glow
-DEBRIS_MESH = "/Engine/BasicShapes/Cube.Cube"              # interim clod until the art debris kit arrives
+DEBRIS_MESH = "/Game/Bench/Court/Combat/Debris/SM_fragment_clod_2.SM_fragment_clod_2"  # Codex #906 clod, 13 cm (combat_import.py)
 
 SYS_TS = "NiagaraToolsets.NiagaraToolset_System"
 MAT_TS = "editor_toolset.toolsets.material.MaterialTools"
@@ -180,7 +180,9 @@ def build_materials(tex):
     # Debris: opaque, coloured per particle.
     m = Mat(MATERIALS["debris"], ShadingModel="MSM_DefaultLit", bUsedWithNiagaraMeshParticles=True, bUsedWithNiagaraSprites=True)
     pc = m.node("ParticleColor")
-    m.out(pc, "RGB", "MP_BaseColor")
+    # x0.4: freshly thrown subsoil is wet and dark, and a clod is mostly its shaded side; at the soil's own colour the sunlit
+    # clods read as pale grey flecks against the dark smoke (r14, r15), where the references show dark ones
+    m.out(m.mul(pc, "RGB", m.node("Constant", R=0.4), ""), "", "MP_BaseColor")
     m.out(m.node("Constant", R=0.95), "", "MP_Roughness")
     mats["debris"] = m.finish()
     return mats
@@ -357,7 +359,7 @@ def build_system(mats):
 
     # 1. Flash: one white-orange glow for 0.08 s and a light of ~8 m radius (the light renderer reads the sprite's colour).
     e = Emitter("Flash", "SimpleSpriteBurst")
-    e.burst(1).life(0.08, 0.08).colour((18.0, 9.0, 3.5, 1.0)).size(260.0, 260.0)
+    e.burst(1).life(0.06, 0.06).colour((4.0, 2.0, 0.8, 1.0)).size(150.0, 150.0)  # r12: 18,9,3.5 burnt a white disk close up; r15: 7,3.6,1.4 at 220 still a 3 m white disc on sunlit grass
     e.set(SPAWN, "InitializeParticle", "UsePositionOffset", True).set(SPAWN, "InitializeParticle", "Position Offset", (0.0, 0.0, 120.0))
     e.renderer(0, Material=ref(mats["glow"]))
     e.add_renderer("NiagaraLightRendererProperties")
@@ -370,7 +372,7 @@ def build_system(mats):
     # User.Scale (weapon size x far-camera read) scales them per blast. Lifetimes: the clip's own length (combat.json duration_s), a little spread.
     # 2. Fireball: two hot sprites, 0.5 s, a little apart so it is not one disc.
     e = Emitter("Fireball", "OmnidirectionalBurst")
-    e.burst(2).life(0.5, 0.6).size(950.0, 1150.0).colour((1.4, 0.75, 0.35, 0.9))  # x3 white clipped to a white ring in daylight (r9)
+    e.burst(2).life(0.3, 0.4).size(520.0, 640.0).colour((0.4, 0.2, 0.08, 0.8))  # 3-4 m fire at 81 mm; x3 white ring (r9), 15 m pink sheet (r13), white core at 45 m (r14): the atlas is bright on its own
     e.set(SPAWN, "ShapeLocation", "Sphere Radius", 60.0)
     e.grow([(0.0, 1.0), (1.0, 1.1)]).alpha([(0.0, 1.0), (1.0, 1.0)]).read_size()
     e.clip(mats["fireball"], 8.0)
@@ -392,8 +394,8 @@ def build_system(mats):
     e.set(SPAWN, "InitializeParticle", "Color Mode", COLOUR_DIRECT).colour(SOIL)
     # spawned above the crater lip: at ground height the depth collision stopped every clod on its first frame (r3)
     e.set(SPAWN, "InitializeParticle", "UsePositionOffset", True).set(SPAWN, "InitializeParticle", "Position Offset", (0.0, 0.0, 80.0))
-    # 5-9 cm cubes: at 40 m a speck, as the references' flecks; larger cubes read as boxes (r5, r8). Codex's clod meshes replace them.
-    e.set(SPAWN, "InitializeParticle", "Mesh Uniform Scale Min", 0.05).set(SPAWN, "InitializeParticle", "Mesh Uniform Scale Max", 0.09)
+    # Codex's 13 cm clod at 0.5-1.2: 6-16 cm lumps, specks at 40 m as the references' flecks (cubes read as boxes, r5 and r8)
+    e.set(SPAWN, "InitializeParticle", "Mesh Uniform Scale Min", 0.5).set(SPAWN, "InitializeParticle", "Mesh Uniform Scale Max", 1.2)
     e.set(SPAWN, "AddVelocity", "Cone Axis", (0.0, 0.0, 1.0))
     e.ranged_read(SPAWN, "AddVelocity", "Velocity Speed", 700.0, 2600.0).set(SPAWN, "AddVelocity", "Cone Angle", 55.0)
     e.set(UPDATE, "Drag", "Drag", 0.3)   # the template's drag kept the clods inside the column (r5); clods are flung wide
@@ -430,6 +432,14 @@ def main():
     ap.add_argument("--skip-materials", action="store_true")
     args = ap.parse_args()
     ue_mcp.connect()
+    # Codex's crater material (#906 staging, combat_import.py) lacks the instanced-mesh usage flag; the map view draws craters as
+    # instances, so without it the game falls back to the default material (grey craters, r12 barrage). Set it here until the
+    # importer does.
+    for m in ("/Game/Bench/Court/Combat/M_Loam",):
+        if call(f"{ASSET_TS}.exists", path=m):
+            set_props(obj(m), bUsedWithInstancedStaticMeshes=True)
+            call(f"{MAT_TS}.recompile", material_or_function=ref(obj(m)))
+            call(f"{ASSET_TS}.save_assets", asset_paths=[m])
     textures = {}
     if not args.skip_materials:
         # Users first: the editor refuses to delete a texture a material or the system still references (2026-12-15).

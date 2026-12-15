@@ -778,7 +778,7 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 
 	// #904: on open ground the layered Niagara impact replaces layers 1-3c below (flash, light, fireball, column, debris, dust,
 	// lingering smoke); the scorch decal and the camera shake stay. Water and buildings keep the old look for now.
-	if (ShellImpactFx && CVarFxNiagara.GetValueOnGameThread() != 0 && !bWater && !bBuilding)
+	if (ShellImpactActive() && !bWater && !bBuilding)
 	{
 		// Thrown-up subsoil is darker and wetter than the surface it came through (reference stills: brown-black columns), so the
 		// surface colour is darkened here rather than lifted toward pale dust as the old sprites needed (#341).
@@ -1036,6 +1036,8 @@ void UContentionVfxComponent::SwapDust(const FVector& At, float RadiusM, float T
 	// The same grey plaster dust as a building's first damage state, over the swapped thing's footprint.
 	BuildingDamaged(At, FMath::Max(1.f, RadiusM), 1, Time, Seed);
 }
+
+bool UContentionVfxComponent::ShellImpactActive() const { return ShellImpactFx && CVarFxNiagara.GetValueOnGameThread() != 0; }
 
 void UContentionVfxComponent::SmokeRound(const FString& WeaponId, const FVector& At, float Time, uint32 Seed)
 {

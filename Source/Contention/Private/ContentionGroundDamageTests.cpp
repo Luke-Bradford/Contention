@@ -206,4 +206,27 @@ bool FContentionGroundDamageBudgetTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionCraterSpacingTest, "Contention.GroundDamage.CraterSpacing",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionCraterSpacingTest::RunTest(const FString&)
+{
+	// One 81 mm shell marks a 2 x 2 block of 2 m cells: one crater, not four.
+	FCraterSpacing Shell;
+	TestTrue(TEXT("first cell of a blast: drawn"), Shell.Claim(FVector2f(101.f, 101.f), false));
+	TestFalse(TEXT("cell 2 m east: the first crater stands for it"), Shell.Claim(FVector2f(103.f, 101.f), false));
+	TestFalse(TEXT("cell 2 m north"), Shell.Claim(FVector2f(101.f, 103.f), false));
+	TestFalse(TEXT("diagonal cell, 2.8 m"), Shell.Claim(FVector2f(103.f, 103.f), false));
+	TestTrue(TEXT("a second shell past CraterMergeM: its own crater"), Shell.Claim(FVector2f(101.f + CraterMergeM + 1.f, 101.f), false));
+
+	// A large crater is not hidden by a small one; a small one yields to a large one.
+	FCraterSpacing Mixed;
+	TestTrue(TEXT("small"), Mixed.Claim(FVector2f(0.f, 0.f), false));
+	TestTrue(TEXT("large beside a small: drawn"), Mixed.Claim(FVector2f(2.f, 0.f), true));
+	TestFalse(TEXT("large beside a large: merged"), Mixed.Claim(FVector2f(4.f, 0.f), true));
+	TestFalse(TEXT("small beside a large: merged"), Mixed.Claim(FVector2f(2.f, 4.f), false));
+	TestTrue(TEXT("exactly CraterMergeM away: drawn"), Mixed.Claim(FVector2f(2.f + CraterMergeM, 0.f), true));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
