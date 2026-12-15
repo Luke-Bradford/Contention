@@ -10,6 +10,78 @@ FString MeshPath(const FString& Id, int32 State)
 	return FString::Printf(TEXT("%s/SM_%s.SM_%s"), MeshFolder, *Name, *Name);
 }
 
+namespace
+{
+// Brodek Vale's 45 plots, each drawn with one of map 01's models (VALE.md "Battle integration", layout.json "models"): the survey
+// offset is already in the polygon, so the model's own pivot is used as is. The church has a model of its own, SM_church.
+struct FModelAlias
+{
+	const TCHAR* Building;
+	const TCHAR* Model;
+};
+const FModelAlias ValeModels[] = {
+	{TEXT("west_0"), TEXT("village_cottage")},
+	{TEXT("west_1"), TEXT("village_house_3")},
+	{TEXT("west_1_store"), TEXT("village_barn")},
+	{TEXT("west_2"), TEXT("village_house_1")},
+	{TEXT("west_2_store"), TEXT("village_barn")},
+	{TEXT("west_3"), TEXT("village_house_2")},
+	{TEXT("west_3_store"), TEXT("farm_shed")},
+	{TEXT("west_4"), TEXT("village_cottage")},
+	{TEXT("west_6"), TEXT("village_house_3")},
+	{TEXT("west_6_store"), TEXT("village_barn")},
+	{TEXT("west_7"), TEXT("village_house_2")},
+	{TEXT("west_7_store"), TEXT("farm_shed")},
+	{TEXT("west_8"), TEXT("village_cottage")},
+	{TEXT("east_0"), TEXT("village_workshop")},
+	{TEXT("east_1"), TEXT("village_house_4")},
+	{TEXT("east_1_store"), TEXT("village_barn")},
+	{TEXT("east_2"), TEXT("village_house_5")},
+	{TEXT("east_2_store"), TEXT("farm_shed")},
+	{TEXT("east_3"), TEXT("village_house_4")},
+	{TEXT("vale_shop"), TEXT("village_shop")},
+	{TEXT("east_4_store"), TEXT("farm_shed")},
+	{TEXT("east_5"), TEXT("village_house_5")},
+	{TEXT("east_5_store"), TEXT("village_barn")},
+	{TEXT("east_6"), TEXT("village_house_4")},
+	{TEXT("east_6_store"), TEXT("farm_shed")},
+	{TEXT("east_7"), TEXT("village_house_5")},
+	{TEXT("east_7_store"), TEXT("village_barn")},
+	{TEXT("orchard_farm_barn"), TEXT("farm_barn")},
+	{TEXT("orchard_farm_home"), TEXT("farmhouse")},
+	{TEXT("orchard_farm_byre"), TEXT("village_workshop")},
+	{TEXT("orchard_farm_shed"), TEXT("farm_shed")},
+	{TEXT("dairy_barn"), TEXT("farm_barn")},
+	{TEXT("dairy_home"), TEXT("farmhouse")},
+	{TEXT("dairy_byre"), TEXT("farm_barn")},
+	{TEXT("dairy_shed"), TEXT("village_barn")},
+	{TEXT("mill_barn"), TEXT("farm_barn")},
+	{TEXT("mill_home"), TEXT("farmhouse")},
+	{TEXT("mill_byre"), TEXT("village_workshop")},
+	{TEXT("mill_shed"), TEXT("village_barn")},
+	{TEXT("south_fold_home"), TEXT("village_house_4")},
+	{TEXT("south_fold_stable"), TEXT("village_barn")},
+	{TEXT("north_fold_home"), TEXT("village_cottage")},
+	{TEXT("north_fold_stable"), TEXT("farm_barn")},
+	{TEXT("north_fold_lean"), TEXT("farm_shed")},
+};
+} // namespace
+
+FString ModelId(const FString& MapId, const FString& BuildingId)
+{
+	if (MapId == ValeMapId)
+	{
+		for (const FModelAlias& Alias : ValeModels)
+		{
+			if (BuildingId == Alias.Building)
+			{
+				return Alias.Model;
+			}
+		}
+	}
+	return BuildingId;
+}
+
 FVector2f PolygonCentroid(const TArray<FVector2f>& Polygon)
 {
 	double Area = 0.0, Cx = 0.0, Cy = 0.0;

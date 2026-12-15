@@ -17,6 +17,11 @@ inline constexpr TCHAR MeshFolder[] = TEXT("/Game/Environment/Buildings/Meshes")
 // is SM_<id>; a damage state N > 0 is SM_<id>_s<N> (#760), in the same folder, with the same pivot (the footprint centroid).
 FString MeshPath(const FString& Id, int32 State = 0);
 
+// Brodek Vale (#915): the map whose plots share map 01's models, and the model a building id is drawn with on a map (the id itself
+// everywhere else). Damage states follow the model: SM_<model>_s<N>.
+inline constexpr TCHAR ValeMapId[] = TEXT("brodek_vale");
+FString ModelId(const FString& MapId, const FString& BuildingId);
+
 // The socket names a model may carry for its wall-line footprint (mesh space, cm; the importer adds them from the record's
 // footprint_m, tools/unreal/asset_import.py). With both, FitsModel tests them instead of the mesh bounds, so steps, canopies and
 // balconies may overhang the polygon without a fixed margin.
