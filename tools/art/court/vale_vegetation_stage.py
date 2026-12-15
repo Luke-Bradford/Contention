@@ -95,6 +95,7 @@ def apply(folder):
     for kind in ('scrub', 'fruit'):
         for i, mesh in enumerate(stock[kind]):
             refine(mesh, 431+i)
+    # Both preview habitats instance the refined autumn crowns at different sizes.
     stock['alder'] = stock['fruit'][2:5]
     stock['grass'] = [tuft('Bent grass', 1), tuft('Sheep fescue', 2)]
     stock['rush'] = [tuft('Rush', 3)]

@@ -138,7 +138,18 @@ def terrain_grid(tiles):
         if np.any(abs(x-i)>.0001) or np.any(abs(y-j)>.0001):
             raise ValueError('Expected metre-spaced Vale tiles')
         ok = (i>=0) & (i<=1024) & (j>=0) & (j<=1024)
-        h[j[ok], i[ok]] = z[ok]
+        index = j[ok]*h.shape[1]+i[ok]
+        heights = z[ok].astype(h.dtype, copy=False)
+        if not np.isfinite(heights).all():
+            raise ValueError('Invalid Vale height samples')
+        # Check both shared borders and repeated vertices within one tile.
+        unique, first, inverse = np.unique(index, return_index=True, return_inverse=True)
+        samples = heights[first]
+        previous = h.flat[unique]
+        if (np.any(samples[inverse] != heights) or
+                np.any(np.isfinite(previous) & (previous != samples))):
+            raise ValueError('Conflicting Vale heights at a tile seam')
+        h.flat[unique] = samples
     if not np.isfinite(h).all():
         raise ValueError('Missing Vale height samples')
     return h

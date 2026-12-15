@@ -50,6 +50,16 @@ class Planting(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'metre-spaced'):
             terrain_grid([np.array([[.42, 3, 0]])])
         y, x = np.indices((1025, 1025), dtype='f')
-        grid = terrain_grid([np.stack((x, y, x-2*y), axis=-1).reshape(-1, 3)])
+        points = np.stack((x, y, x-2*y), axis=-1)
+        grid = terrain_grid([points[:513].reshape(-1, 3), points[512:].reshape(-1, 3)])
         self.assertEqual(grid[1024, 0], -2048)
         self.assertEqual(grid[0, 1024], 1024)
+        self.assertEqual(grid[512, 0], -1024)
+
+    def test_mismatched_seams(self):
+        left, right = np.array([[1, 5, 9]]), np.array([[1, 5, 10]])
+        for tiles in ([left, right], [right, left], [np.vstack((left, right))]):
+            with self.assertRaisesRegex(ValueError, 'tile seam'):
+                terrain_grid(tiles)
+        with self.assertRaisesRegex(ValueError, 'Invalid'):
+            terrain_grid([np.array([[1, 5, np.nan]]), left])
