@@ -23,6 +23,7 @@ public class Contention : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] { "ProceduralMeshComponent", "GeometryCore", "Json" });
 		// Combat audio (#353): the /Game/Audio file index.
 		PrivateDependencyModuleNames.Add("AssetRegistry");
+		PrivateDependencyModuleNames.Add("Niagara"); // #904: combat effects as Niagara systems
 
 		// The run-20 building models' tests read the imported meshes' source vertices (#683): editor only.
 		if (Target.bBuildEditor)

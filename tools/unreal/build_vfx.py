@@ -1,0 +1,475 @@
+"""Builds the Niagara combat effects (#904) by script, through the Unreal MCP server (CLAUDE.md rule 5: no hand-made graphs).
+This file is the whole definition of the look's engine side; the art is Codex's combat package (#906, tools/art/court/COMBAT.md).
+
+  Remove-Item <checkout>/Content/Fx -Recurse    # with the editor STOPPED: the editor will not delete an asset it has loaded
+  pwsh tools/unreal/start_mcp_editor.ps1 -Map /Game/Maps/LookDev -Project <checkout>/Contention.uproject   # editor + MCP
+  $env:UE_MCP_TIMEOUT = '600'                   # the start script leaves a short readiness timeout in the shell
+  python tools/unreal/build_vfx.py [--tex-dir <art checkout>/Saved/Court/Combat/Import/Textures]   # exits non-zero on stack errors
+  pwsh tools/unreal/start_mcp_editor.ps1 -Stop
+
+Assets (Content/ is Perforce, never git), all under /Game/Fx:
+  Textures/T_Fx*            Codex's six flipbooks: fireball, dirt column, heavy and light smoke, dust burst, fire loop (8 x 8 tiles,
+                            the whole clip grows inside each tile, ground pivot). Linear for the emissive pair, sRGB for the rest.
+  M_FxDirtColumn, M_FxSmokeHeavy, M_FxSmokeLight, M_FxDustBurst
+                            lit translucent sprites: base colour = particle colour x atlas, opacity = atlas alpha x particle alpha,
+                            soft where they meet the ground (depth fade), frames blended. (Six-way light from _rlt/_bbf: next.)
+  M_FxFireball, M_FxFireLoop
+                            unlit translucent: emissive = particle colour (HDR gain) x the linear atlas; the clip cools itself
+  M_FxGlow                  unlit additive round glow (the old T_VfxGlow sprite): the flash
+  M_FxDebris                opaque lit mesh particles: base colour = particle colour
+  NS_FxShellImpact          the layered shell impact on open ground: flash and light, fireball, dirt column, debris (mesh, collides
+                            with the ground), ground dust, lingering smoke. User.SoilColour (linear) tints the debris from the
+                            ground the shell hit; User.Scale = the weapon's size (vfx.json column_m / 8 m) x the far-camera read (both set by the C++).
+The effect is cosmetic and plays from the sim's Impact event (ContentionVfxComponent::Blast); nothing here feeds a rule.
+fx_interim_textures.py made the placeholder atlas used before #906; kept for tests without the art checkout.
+"""
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ue_mcp  # noqa: E402
+
+ROOT = "/Game/Fx"
+NS = f"{ROOT}/NS_FxShellImpact"
+# asset name -> (file in --tex-dir, sRGB). Codex's gas-sim flipbooks (#906, tools/art/court/COMBAT.md): 8 x 8 tiles of 256 px,
+# row-major from top left, the whole clip in each tile (it grows inside the tile), straight alpha, ground pivot (0.5, 0.9609375).
+TEXTURES = {
+    "T_FxFireball": ("fireball.png", False),      # linear emissive
+    "T_FxDirtColumn": ("dirt_column.png", True),
+    "T_FxSmokeHeavy": ("smoke_heavy.png", True),  # lit sRGB fallback; the six-way _rlt/_bbf pair comes next
+    "T_FxSmokeLight": ("smoke_light.png", True),
+    "T_FxDustBurst": ("dust_burst.png", True),
+    "T_FxFireLoop": ("fire_loop.png", False),     # linear emissive, loops
+}
+PIVOT = {"x": 0.5, "y": 0.9609375}
+GLOW_TEXTURE = "/Game/Vfx/Textures/T_VfxGlow.T_VfxGlow"   # setup_vfx.py's self-made round glow
+DEBRIS_MESH = "/Game/Bench/Court/Combat/Debris/SM_fragment_clod_2.SM_fragment_clod_2"  # Codex #906 clod, 13 cm (combat_import.py)
+
+SYS_TS = "NiagaraToolsets.NiagaraToolset_System"
+MAT_TS = "editor_toolset.toolsets.material.MaterialTools"
+OBJ_TS = "editor_toolset.toolsets.object.ObjectTools"
+ASSET_TS = "editor_toolset.toolsets.asset.AssetTools"
+TEX_TS = "editor_toolset.toolsets.texture.TextureTools"
+TEMPLATES = "/Niagara/DefaultAssets/Templates/Emitters"
+MOD = "/Niagara/Modules"
+
+
+def call(tool, **args):
+    toolset, _, name = tool.rpartition(".")
+    r = ue_mcp.tool("call_tool", {"toolset_name": toolset, "tool_name": name, "arguments": args})
+    text = "".join(c.get("text", "") for c in r.get("content", []))
+    if r.get("isError"):
+        raise RuntimeError(f"{name}: {text[:2000]}")
+    try:
+        return json.loads(text).get("returnValue")
+    except (ValueError, AttributeError):
+        return text
+
+
+def ref(path):
+    return {"refPath": path}
+
+
+def obj(path):
+    """/Game/Fx/M_X -> /Game/Fx/M_X.M_X"""
+    return path if "." in path.rsplit("/", 1)[-1] else f"{path}.{path.rsplit('/', 1)[-1]}"
+
+
+def delete_if_exists(path):
+    if call(f"{ASSET_TS}.exists", path=path):
+        call(f"{ASSET_TS}.delete", path=path)
+        if call(f"{ASSET_TS}.exists", path=path):   # a referenced asset is not deleted, silently
+            raise RuntimeError(f"{path} could not be deleted (still referenced?)")
+
+
+# ---------------------------------------------------------------------------------------------------------------- materials
+
+def set_props(path, **values):
+    call(f"{OBJ_TS}.set_properties", instance=ref(path), values=json.dumps(values))
+
+
+class Mat:
+    def __init__(self, name, **props):
+        self.path = f"{ROOT}/{name}"
+        delete_if_exists(self.path)
+        call(f"{MAT_TS}.create_material", folder_path=ROOT, asset_name=name)
+        self.obj = obj(self.path)
+        set_props(self.obj, **props)
+        self.n = 0
+
+    def node(self, cls, **props):
+        e = call(f"{MAT_TS}.add_expression", material_or_function=ref(self.obj),
+                 expression_class=ref(f"/Script/Engine.MaterialExpression{cls}"), x=-400 - 250 * (self.n % 4), y=200 * (self.n // 4))
+        self.n += 1
+        path = e["refPath"]
+        if props:
+            set_props(path, **props)
+        return path
+
+    def link(self, src, out, dst, pin):
+        call(f"{MAT_TS}.connect_expressions", from_expression=ref(src), from_output_name=out, to_expression=ref(dst), to_input_name=pin)
+
+    def out(self, src, out, prop):
+        call(f"{MAT_TS}.connect_to_output", expression=ref(src), output_name=out, material_property=prop)
+
+    def mul(self, a, a_out, b, b_out):
+        m = self.node("Multiply")
+        self.link(a, a_out, m, "A")
+        self.link(b, b_out, m, "B")
+        return m
+
+    def finish(self):
+        call(f"{MAT_TS}.layout_expressions", material_or_function=ref(self.obj))
+        call(f"{MAT_TS}.recompile", material_or_function=ref(self.obj))
+        call(f"{ASSET_TS}.save_assets", asset_paths=[self.path])
+        return self.obj
+
+
+# material key -> asset name (--skip-materials reuses them)
+MATERIALS = {"dirt": "M_FxDirtColumn", "smoke_heavy": "M_FxSmokeHeavy", "smoke_light": "M_FxSmokeLight", "dust": "M_FxDustBurst",
+             "fireball": "M_FxFireball", "fire_loop": "M_FxFireLoop", "glow": "M_FxGlow", "debris": "M_FxDebris"}
+
+
+def lit_flipbook(name, tex, fade_cm=120.0):
+    """Smoke, dust and soil: lit translucent, so the sun and sky shade it like the ground beside it. Base colour = particle colour x
+    the atlas colour, opacity = atlas alpha x particle alpha, soft where it meets the ground (depth fade), frames blended."""
+    m = Mat(name, BlendMode="BLEND_Translucent", ShadingModel="MSM_DefaultLit",
+            TranslucencyLightingMode="TLM_VolumetricPerVertexNonDirectional", bUsedWithNiagaraSprites=True)
+    atlas = m.node("TextureSampleParameterSubUV", ParameterName="Atlas", Texture=tex, bBlend=True)
+    pc = m.node("ParticleColor")
+    m.out(m.mul(atlas, "RGB", pc, "RGB"), "", "MP_BaseColor")
+    fade = m.node("DepthFade", FadeDistanceDefault=fade_cm)
+    m.link(m.mul(atlas, "A", pc, "A"), "", fade, "Opacity")
+    m.out(fade, "", "MP_Opacity")
+    m.out(m.node("Constant", R=1.0), "", "MP_Roughness")
+    m.out(m.node("Constant", R=0.0), "", "MP_Specular")
+    return m.finish()
+
+
+def fire_flipbook(name, tex):
+    """Fire: unlit, emissive = particle colour (HDR gain) x the linear atlas. The clip cools itself (Codex bakes the temperature)."""
+    m = Mat(name, BlendMode="BLEND_Translucent", ShadingModel="MSM_Unlit", bUsedWithNiagaraSprites=True)
+    atlas = m.node("TextureSampleParameterSubUV", ParameterName="Atlas", Texture=tex, bBlend=True)
+    pc = m.node("ParticleColor")
+    m.out(m.mul(pc, "RGB", atlas, "RGB"), "", "MP_EmissiveColor")
+    fade = m.node("DepthFade", FadeDistanceDefault=80.0)
+    m.link(m.mul(atlas, "A", pc, "A"), "", fade, "Opacity")
+    m.out(fade, "", "MP_Opacity")
+    return m.finish()
+
+
+def build_materials(tex):
+    mats = {
+        "dirt": lit_flipbook(MATERIALS["dirt"], tex["T_FxDirtColumn"]),
+        "smoke_heavy": lit_flipbook(MATERIALS["smoke_heavy"], tex["T_FxSmokeHeavy"], 200.0),
+        "smoke_light": lit_flipbook(MATERIALS["smoke_light"], tex["T_FxSmokeLight"], 200.0),
+        "dust": lit_flipbook(MATERIALS["dust"], tex["T_FxDustBurst"]),
+        "fireball": fire_flipbook(MATERIALS["fireball"], tex["T_FxFireball"]),
+        "fire_loop": fire_flipbook(MATERIALS["fire_loop"], tex["T_FxFireLoop"]),
+    }
+
+    # Flash: additive round glow.
+    m = Mat(MATERIALS["glow"], BlendMode="BLEND_Additive", ShadingModel="MSM_Unlit", bUsedWithNiagaraSprites=True)
+    glow = m.node("TextureSampleParameter2D", ParameterName="Glow", Texture=GLOW_TEXTURE)
+    pc = m.node("ParticleColor")
+    m.out(m.mul(m.mul(glow, "RGB", glow, "A"), "", m.mul(pc, "RGB", pc, "A"), ""), "", "MP_EmissiveColor")
+    mats["glow"] = m.finish()
+
+    # Debris: opaque, coloured per particle.
+    m = Mat(MATERIALS["debris"], ShadingModel="MSM_DefaultLit", bUsedWithNiagaraMeshParticles=True, bUsedWithNiagaraSprites=True)
+    pc = m.node("ParticleColor")
+    # x0.4: freshly thrown subsoil is wet and dark, and a clod is mostly its shaded side; at the soil's own colour the sunlit
+    # clods read as pale grey flecks against the dark smoke (r14, r15), where the references show dark ones
+    m.out(m.mul(pc, "RGB", m.node("Constant", R=0.4), ""), "", "MP_BaseColor")
+    m.out(m.node("Constant", R=0.95), "", "MP_Roughness")
+    mats["debris"] = m.finish()
+    return mats
+
+
+# ------------------------------------------------------------------------------------------------------------------ niagara
+
+def loc(emitter="", script="", module="", inputs=(), renderer=-1):
+    return {"system": ref(obj(NS)), "emitterName": emitter, "scriptName": script, "moduleName": module,
+            "rendererIndex": renderer, "inputNameStack": list(inputs)}
+
+
+def value(v):
+    """A Python value as a Niagara stack input value."""
+    if isinstance(v, dict) and "struct" in v:
+        return v
+    if isinstance(v, bool):
+        return {"struct": ref("/Script/Niagara.NiagaraBool"), "value": {"value": 1 if v else 0}}
+    if isinstance(v, int):
+        return {"struct": ref("/Script/Niagara.NiagaraInt32"), "value": {"value": v}}
+    if isinstance(v, float):
+        return {"struct": ref("/Script/Niagara.NiagaraFloat"), "value": {"value": v}}
+    if isinstance(v, tuple) and len(v) == 2:
+        return {"struct": ref("/Script/CoreUObject.Vector2f"), "value": {"x": v[0], "y": v[1]}}
+    if isinstance(v, tuple) and len(v) == 3:
+        return {"struct": ref("/Script/CoreUObject.Vector3f"), "value": {"x": v[0], "y": v[1], "z": v[2]}}
+    if isinstance(v, tuple) and len(v) == 4:
+        return {"struct": ref("/Script/CoreUObject.LinearColor"), "value": {"r": v[0], "g": v[1], "b": v[2], "a": v[3]}}
+    raise TypeError(f"no Niagara value for {v!r}")
+
+
+def enum(path, name, display):
+    return {"struct": ref("/Script/NiagaraEditor.NiagaraExt_StackInputData_Enum"),
+            "value": {"enum": ref(path), "enumName": name, "displayName": display}}
+
+
+def linked(name, type_path):
+    return {"struct": ref("/Script/NiagaraEditor.NiagaraExt_StackInputData_Linked"),
+            "value": {"linkedVariable": {"name": name, "type": {"classStructOrEnum": ref(type_path)}}}}
+
+
+def curve(keys):
+    """A float curve over normalised age: [(time, value), ...], cubic, auto tangents."""
+    data = {"Curve": {"keys": [{"interpMode": "RCIM_Cubic", "tangentMode": "RCTM_Auto", "tangentWeightMode": "RCTWM_WeightedNone",
+                                "time": t, "value": v, "arriveTangent": 0, "arriveTangentWeight": 0, "leaveTangent": 0,
+                                "leaveTangentWeight": 0} for t, v in keys],
+                      "defaultValue": 3.4028234663852886e+38, "preInfinityExtrap": "RCCE_Constant", "postInfinityExtrap": "RCCE_Constant"},
+            "CurveAsset": "None", "bUseLUT": True, "bExposeCurve": False, "bOptimizeLUT": True, "bOverrideOptimizeThreshold": False,
+            "OptimizeThreshold": 0.01, "ExposedName": "Float Curve"}
+    return {"struct": ref("/Script/NiagaraEditor.NiagaraExt_StackInputData_DataInterface"), "value": {"propertyValues": json.dumps(data)}}
+
+
+VELOCITY_MODE = "/Niagara/Enums/Utility/ENiagara_VelocityMode.ENiagara_VelocityMode"
+IN_CONE = enum(VELOCITY_MODE, "ENiagara_VelocityMode::NewEnumerator2", "In Cone")
+SIZE_RANDOM = enum("/Niagara/Enums/ENiagara_SizeScaleMode.ENiagara_SizeScaleMode", "ENiagara_SizeScaleMode::NewEnumerator1", "Random Uniform")
+LIFE_RANDOM = enum("/Niagara/Enums/ENiagara_LifetimeMode.ENiagara_LifetimeMode", "ENiagara_LifetimeMode::NewEnumerator1", "Random")
+SIZE_RANDOM_NONUNIFORM = enum("/Niagara/Enums/ENiagara_SizeScaleMode.ENiagara_SizeScaleMode", "ENiagara_SizeScaleMode::NewEnumerator2",
+                              "Random Non-Uniform")
+COLOUR_DIRECT = enum("/Niagara/Enums/ENiagara_ColorInitializationMode.ENiagara_ColorInitializationMode",
+                     "ENiagara_ColorInitializationMode::NewEnumerator1", "Direct Set")
+SOIL = linked("User.SoilColour", "/Script/CoreUObject.LinearColor")
+UNIFORM_RANGED = "/Niagara/DynamicInputs/UniformRange/UniformRangedFloat.UniformRangedFloat"
+MULTIPLY_FLOAT = "/Niagara/DynamicInputs/Multiply/Multiply_Float.Multiply_Float"
+READ = linked("User.Scale", "/Script/Niagara.NiagaraFloat")
+SPAWN, UPDATE, EM_UPDATE = "ParticleSpawnScript", "ParticleUpdateScript", "EmitterUpdateScript"
+
+
+class Emitter:
+    def __init__(self, name, template):
+        self.name = name
+        call(f"{SYS_TS}.AddEmitter", system=ref(obj(NS)), templateEmitter=ref(f"{TEMPLATES}/{template}.{template}"), emitterName=name)
+
+    def set(self, script, module, inp, v):
+        stack = inp if isinstance(inp, (list, tuple)) else [inp]
+        call(f"{SYS_TS}.SetStackInputData", stackInputRef=loc(self.name, script, module, stack), inputData=value(v))
+        return self
+
+    def add(self, script, module_path):
+        """Appends a module to the end of the stack (AddModule takes no position)."""
+        top = call(f"{SYS_TS}.AddModule", moduleLocationRef=loc(self.name, script),
+                   moduleAsset=ref(f"{MOD}/{module_path}.{module_path.rsplit('/', 1)[-1]}"))
+        return top["moduleName"]
+
+    def add_before_solver(self, module_path):
+        """Forces and collision must run before SolveForcesAndVelocity: append, then move the solver back to the end."""
+        name = self.add(UPDATE, module_path)
+        self.remove(UPDATE, "SolveForcesAndVelocity")
+        self.add(UPDATE, "Solvers/SolveForcesAndVelocity")
+        return name
+
+    def ranged(self, script, module, inp, lo, hi):
+        """A float input drawn per particle from [lo, hi] (the UniformRangedFloat dynamic input)."""
+        self.set(script, module, inp, {"struct": ref("/Script/NiagaraEditor.NiagaraExt_StackInputData_DynamicInput"),
+                                       "value": {"dynamicInputAsset": ref(UNIFORM_RANGED)}})
+        return self.set(script, module, [inp, "Minimum"], lo).set(script, module, [inp, "Maximum"], hi)
+
+    def ranged_read(self, script, module, inp, lo, hi):
+        """[lo, hi] per particle, times User.Scale (weapon size x distance read, set by the C++ per blast, #341)."""
+        dyn = {"struct": ref("/Script/NiagaraEditor.NiagaraExt_StackInputData_DynamicInput")}
+        self.set(script, module, inp, {**dyn, "value": {"dynamicInputAsset": ref(MULTIPLY_FLOAT)}})
+        self.set(script, module, [inp, "A"], {**dyn, "value": {"dynamicInputAsset": ref(UNIFORM_RANGED)}})
+        self.set(script, module, [inp, "A", "Minimum"], lo).set(script, module, [inp, "A", "Maximum"], hi)
+        return self.set(script, module, [inp, "B"], READ)
+
+    def read_size(self):
+        """Sprite growth curve times User.Scale: the weapon's size and the read from far cameras."""
+        return self.set(UPDATE, "ScaleSpriteSize", ["Scale Factor", "Value", "Scale Curve"], READ)
+
+    def remove(self, script, module):
+        call(f"{SYS_TS}.RemoveModule", moduleToRemove=loc(self.name, script, module))
+
+    def renderer(self, index=0, **props):
+        call(f"{SYS_TS}.SetRendererData", renderer=loc(self.name, renderer=index), rendererData={"propertyValues": json.dumps(props)})
+        return self
+
+    def add_renderer(self, cls):
+        r = call(f"{SYS_TS}.AddRenderer", newRendererLocation=loc(self.name), rendererClass=ref(f"/Script/Niagara.{cls}"))
+        return r["index"] if isinstance(r, dict) and "index" in r else r
+
+    def emitter(self, **props):
+        call(f"{SYS_TS}.SetEmitterData", emitter=loc(self.name), emitterData={"propertyValues": json.dumps(props)})
+        return self
+
+    # common settings
+    def burst(self, count, at=0.0):
+        return self.set(EM_UPDATE, "SpawnBurst_Instantaneous", "Spawn Count", count).set(EM_UPDATE, "SpawnBurst_Instantaneous", "Spawn Time", at)
+
+    def life(self, lo, hi):
+        self.set(SPAWN, "InitializeParticle", "Lifetime Mode", LIFE_RANDOM)
+        return self.set(SPAWN, "InitializeParticle", "Lifetime Min", lo).set(SPAWN, "InitializeParticle", "Lifetime Max", hi)
+
+    def size(self, lo, hi):
+        self.set(SPAWN, "InitializeParticle", "Sprite Size Mode", SIZE_RANDOM)
+        return (self.set(SPAWN, "InitializeParticle", "Uniform Sprite Size Min", lo)
+                .set(SPAWN, "InitializeParticle", "Uniform Sprite Size Max", hi))
+
+    def colour(self, c):
+        return self.set(SPAWN, "InitializeParticle", "Color", c)
+
+    def grow(self, keys):
+        return self.set(UPDATE, "ScaleSpriteSize", ["Scale Factor", "Value", "FloatCurve"], curve(keys))
+
+    def alpha(self, keys):
+        return self.set(UPDATE, "ScaleColor", ["Scale Alpha", "FloatCurve"], curve(keys))
+
+    def flipbook(self, material):
+        mod = self.add(UPDATE, "Update/SubUV/SubUVAnimation")
+        self.set(UPDATE, mod, "Number Of Frames", 64.0)
+        return self.renderer(0, Material=ref(material), SubImageSize={"x": 8, "y": 8}, bSubImageBlend=True, SortMode="ViewDistance")
+
+    def clip(self, material, tilt_deg):
+        """One of Codex's clips (#906): the whole event grows inside each tile, so the sprite keeps its size, stands on its ground
+        pivot, plays the 64 frames once over its life and stays upright (the template spins sprites 0-360, which laid r7's
+        column on its side): rotation within +-tilt_deg. No push, no gravity: the motion is in the frames."""
+        self.set(SPAWN, "InitializeParticle", "Sprite Rotation Angle Min", -tilt_deg)
+        self.set(SPAWN, "InitializeParticle", "Sprite Rotation Angle Max", tilt_deg)
+        self.set(SPAWN, "AddVelocity", "Velocity Speed", 0.0)
+        self.set(UPDATE, "GravityForce", "Gravity", (0.0, 0.0, 0.0)).set(UPDATE, "Drag", "Drag", 0.0)
+        self.flipbook(material)
+        return self.renderer(0, PivotInUVSpace=PIVOT)
+
+
+def build_system(mats):
+    delete_if_exists(NS)
+    call(f"{SYS_TS}.CreateNiagaraSystem", assetName=NS.rsplit("/", 1)[-1], assetPath=ROOT,
+         templateSystem=ref("/Niagara/DefaultAssets/DefaultSystem.DefaultSystem"))
+    for e in (call(f"{SYS_TS}.GetSystemSummary", system=ref(obj(NS))) or {}).get("emitters", []):
+        call(f"{SYS_TS}.RemoveEmitter", emitterToRemove=loc(e["emitterName"]))
+    call(f"{SYS_TS}.AddUserVariables", system=ref(obj(NS)), variablesToAdd=[
+        {"name": "User.SoilColour", "description": "linear soil colour of the ground hit (column, debris, dust)",
+         "type": {"classStructOrEnum": ref("/Script/CoreUObject.LinearColor")}, "defaultValue": value((0.12, 0.09, 0.06, 1.0))},
+        {"name": "User.Scale", "description": "size and reach: the weapon's column_m / 8 m (81 mm) x the far-camera read scale (C++)",
+         "type": {"classStructOrEnum": ref("/Script/Niagara.NiagaraFloat")}, "defaultValue": value(1.0)}])
+
+    # 1. Flash: one white-orange glow for 0.08 s and a light of ~8 m radius (the light renderer reads the sprite's colour).
+    e = Emitter("Flash", "SimpleSpriteBurst")
+    e.burst(1).life(0.06, 0.06).colour((4.0, 2.0, 0.8, 1.0)).size(150.0, 150.0)  # r12: 18,9,3.5 burnt a white disk close up; r15: 7,3.6,1.4 at 220 still a 3 m white disc on sunlit grass
+    e.set(SPAWN, "InitializeParticle", "UsePositionOffset", True).set(SPAWN, "InitializeParticle", "Position Offset", (0.0, 0.0, 120.0))
+    e.renderer(0, Material=ref(mats["glow"]))
+    e.add_renderer("NiagaraLightRendererProperties")
+    # Particles.LightRadius is not written, so the radius is its default (100 cm) x RadiusScale; the colour is the sprite's.
+    # Daylight: the ground barely lights up (r3 at 150 m: a full-strength pool read as a lamp), so diffuse is scaled down.
+    e.renderer(1, RadiusScale=6.0, bUseInverseSquaredFalloff=False, DefaultExponent=2.0, bAffectsTranslucency=True, DiffuseScale=0.1)
+
+    # Sizes: the 81 mm reference blast. Codex's content fills only part of its tile (r8 at Codex's medium band, 6-8 m sprites, gave a
+    # 3 m column), so the sprites are sized for what the frames show against the reference stills: a dirt column 10-15 m high.
+    # User.Scale (weapon size x far-camera read) scales them per blast. Lifetimes: the clip's own length (combat.json duration_s), a little spread.
+    # 2. Fireball: two hot sprites, 0.5 s, a little apart so it is not one disc.
+    e = Emitter("Fireball", "OmnidirectionalBurst")
+    e.burst(2).life(0.3, 0.4).size(520.0, 640.0).colour((0.4, 0.2, 0.08, 0.8))  # 3-4 m fire at 81 mm; x3 white ring (r9), 15 m pink sheet (r13), white core at 45 m (r14): the atlas is bright on its own
+    e.set(SPAWN, "ShapeLocation", "Sphere Radius", 60.0)
+    e.grow([(0.0, 1.0), (1.0, 1.1)]).alpha([(0.0, 1.0), (1.0, 1.0)]).read_size()
+    e.clip(mats["fireball"], 8.0)
+
+    # 3. Dirt column: three of Codex's columns overlapping (its frames carry the jets and the thrown clods), 1.5 s.
+    e = Emitter("Column", "OmnidirectionalBurst")
+    e.burst(3).life(1.5, 1.9).colour((1.0, 1.0, 1.0, 1.0))
+    # Tall and narrow: the reference columns stand 3-4 x higher than wide; Codex's square tiles gave a squat bush (r10).
+    e.set(SPAWN, "InitializeParticle", "Sprite Size Mode", SIZE_RANDOM_NONUNIFORM)
+    e.set(SPAWN, "InitializeParticle", "Sprite Size Min", (1300.0, 2600.0)).set(SPAWN, "InitializeParticle", "Sprite Size Max", (1600.0, 3200.0))
+    e.set(SPAWN, "ShapeLocation", "Sphere Radius", 70.0)
+    e.grow([(0.0, 1.0), (1.0, 1.1)]).alpha([(0.0, 1.0), (1.0, 1.0)]).read_size()
+    e.clip(mats["dirt"], 7.0)
+
+    # 4. Debris: clods thrown in a wide cone, falling under gravity and landing on the terrain (CPU ray-traced collision against
+    # the battle view's ground mesh, which blocks queries on every channel). A GPU sim drew nothing in the uncooked game (r4).
+    e = Emitter("Debris", "UpwardMeshBurst")
+    e.burst(90).life(3.0, 4.0)
+    e.set(SPAWN, "InitializeParticle", "Color Mode", COLOUR_DIRECT).colour(SOIL)
+    # spawned above the crater lip: at ground height the depth collision stopped every clod on its first frame (r3)
+    e.set(SPAWN, "InitializeParticle", "UsePositionOffset", True).set(SPAWN, "InitializeParticle", "Position Offset", (0.0, 0.0, 80.0))
+    # Codex's 13 cm clod at 0.5-1.2: 6-16 cm lumps, specks at 40 m as the references' flecks (cubes read as boxes, r5 and r8)
+    e.set(SPAWN, "InitializeParticle", "Mesh Uniform Scale Min", 0.5).set(SPAWN, "InitializeParticle", "Mesh Uniform Scale Max", 1.2)
+    e.set(SPAWN, "AddVelocity", "Cone Axis", (0.0, 0.0, 1.0))
+    e.ranged_read(SPAWN, "AddVelocity", "Velocity Speed", 700.0, 2600.0).set(SPAWN, "AddVelocity", "Cone Angle", 55.0)
+    e.set(UPDATE, "Drag", "Drag", 0.3)   # the template's drag kept the clods inside the column (r5); clods are flung wide
+    e.add_before_solver("Collision/Collision")   # the template already has gravity and drag
+    e.renderer(0, Meshes=[{"mesh": ref(DEBRIS_MESH), "scale": {"x": 1, "y": 1, "z": 1}}], OverrideMaterials=[{"explicitMat": ref(mats["debris"])}],
+               bOverrideMaterials=True)
+
+    # 5. Ground dust: Codex's dust burst in a ring round the strike, rolling out slowly along the ground, 2 s. The atlas is near
+    # white; in full sun it read as cotton wool over the column (r8), so it is tinted to dry soil and kept thin.
+    e = Emitter("Dust", "OmnidirectionalBurst")
+    e.burst(5).life(2.0, 2.6).size(900.0, 1200.0).colour((0.40, 0.36, 0.30, 0.55))
+    e.set(SPAWN, "ShapeLocation", "Sphere Radius", 300.0)
+    e.grow([(0.0, 1.0), (1.0, 1.25)]).alpha([(0.0, 1.0), (1.0, 1.0)]).read_size()
+    e.clip(mats["dust"], 10.0)
+    e.set(SPAWN, "AddVelocity", "Velocity Speed", 160.0).set(UPDATE, "Drag", "Drag", 1.0)
+
+    # 6. Lingering smoke: Codex's heavy smoke from 0.35 s, its 8 s clip stretched over 10-14 s, rising slowly and leaning downwind.
+    e = Emitter("Smoke", "OmnidirectionalBurst")
+    e.burst(4, at=0.35).life(10.0, 14.0).size(1900.0, 2400.0).colour((0.55, 0.47, 0.38, 0.85))  # r9: blue-grey; refs brown-black
+    e.set(SPAWN, "ShapeLocation", "Sphere Radius", 420.0)   # 150 cm stacked the three into one round blob (r10)
+    e.grow([(0.0, 1.0), (1.0, 1.35)]).alpha([(0.0, 1.0), (0.85, 1.0), (1.0, 0.0)]).read_size()
+    e.clip(mats["smoke_heavy"], 10.0)
+    e.set(UPDATE, "GravityForce", "Gravity", (60.0, 20.0, 30.0)).set(UPDATE, "Drag", "Drag", 0.35)
+
+    call(f"{ASSET_TS}.save_assets", asset_paths=[NS])
+    state = call(f"{SYS_TS}.GetSystemCompileState", system=ref(obj(NS)))
+    issues = call(f"{SYS_TS}.GetStackIssues", system=ref(obj(NS)))
+    return state, issues
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tex-dir", default="Saved/Court/Combat/Import/Textures")  # Codex's package (CONTENTION_COMBAT)
+    ap.add_argument("--skip-materials", action="store_true")
+    args = ap.parse_args()
+    ue_mcp.connect()
+    # Codex's crater material (#906 staging, combat_import.py) lacks the instanced-mesh usage flag; the map view draws craters as
+    # instances, so without it the game falls back to the default material (grey craters, r12 barrage). Set it here until the
+    # importer does.
+    for m in ("/Game/Bench/Court/Combat/M_Loam",):
+        if call(f"{ASSET_TS}.exists", path=m):
+            set_props(obj(m), bUsedWithInstancedStaticMeshes=True)
+            call(f"{MAT_TS}.recompile", material_or_function=ref(obj(m)))
+            call(f"{ASSET_TS}.save_assets", asset_paths=[m])
+    textures = {}
+    if not args.skip_materials:
+        # Users first: the editor refuses to delete a texture a material or the system still references (2026-12-15).
+        delete_if_exists(NS)
+        for name in MATERIALS.values():
+            delete_if_exists(f"{ROOT}/{name}")
+    for name, (file, srgb) in TEXTURES.items():
+        src = os.path.abspath(os.path.join(args.tex_dir, file))  # the editor resolves relative paths from its own folder
+        if not args.skip_materials:
+            delete_if_exists(f"{ROOT}/Textures/{name}")
+            call(f"{TEX_TS}.import_file", folder_path=f"{ROOT}/Textures", asset_name=name, source_file=src.replace("\\", "/"))
+            set_props(obj(f"{ROOT}/Textures/{name}"), SRGB=srgb)
+            call(f"{ASSET_TS}.save_assets", asset_paths=[f"{ROOT}/Textures/{name}"])   # import leaves it unsaved
+        textures[name] = obj(f"{ROOT}/Textures/{name}")
+    if args.skip_materials:
+        mats = {k: obj(f"{ROOT}/{n}") for k, n in MATERIALS.items()}
+    else:
+        mats = build_materials(textures)
+    state, issues = build_system(mats)
+    print(f"compile: {state.get('aggregateStatus')}, errors {state.get('bHasErrors')}, warnings {state.get('bHasWarnings')}")
+    errors = 0
+    for i in issues.get("issues", []):
+        if i["severity"] != "Info":   # version upgrade notes from the engine's templates are Info
+            errors += i["severity"] == "Error"
+            print(f"{i['severity']}: {i['location']['emitterName']} {i['stackDisplayPath']}: {i['shortDescription']}: "
+                  f"{i['longDescription'][:300]} fixes={[f.get('description', f) if isinstance(f, dict) else f for f in i['fixes']]}")
+    if errors or state.get("bHasErrors"):
+        # A broken system crashes the game when ContentionVfxComponent loads it (2026-12-15): never hand one to a capture run.
+        sys.exit(f"{errors} stack errors: the system is not usable; fix and rebuild")
+
+
+if __name__ == "__main__":
+    main()
