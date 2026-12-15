@@ -86,3 +86,11 @@ import sources for the comparison.
    follows the original settings. The Blender lighting differs, especially
    from the low sun. Please return the log, frame times and new captures
    before deciding on the look.
+
+## #904 and #950 follow-up import
+
+Refresh the four puff sheets and building_fire from Saved/Court/Combat/Followup.
+Add puff_dust for dry tracks and soil. Use followup.json for the timing and
+colour space. Compare the unmasked puffs at 40 m and 150 m and scrub the fire
+through frames 16–25. Check M_Loam on instanced craters after reimport before
+retiring the usage workaround. This branch changes the offline importer only.
