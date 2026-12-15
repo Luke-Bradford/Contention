@@ -80,6 +80,7 @@ def trim_tracks(ob):
     # width jitter at bends cannot leave isolated track faces over the bake.
     bm = bmesh.new()
     bm.from_mesh(ob.data)
+    bm.verts.index_update()
     remove = []
     for face in bm.faces:
         face.tag = False
@@ -101,10 +102,12 @@ def trim_tracks(ob):
                         other.tag = True
         # The private Lanes.ribbon builder appends a complete cross section
         # at each station. Each call owns its vertices, even at intersections.
-        # Both cross edges of each quad join consecutive vertex indices.
+        # Quad indices (m-n-2, m-n-1, m, m-1) give absolute index differences
+        # (1, n+1, 1, n+1). Both long edges skip n+1 >= 2 for n >= 1.
         widths = [e.calc_length() for f in group for e in f.edges
                   if abs(e.verts[0].index-e.verts[1].index) == 1]
         if len(widths) != 2*len(group):
+            bm.free()
             raise ValueError('Expected private Vale ribbon topology')
         if np.median(widths) > 1.62:
             remove.extend(group)
