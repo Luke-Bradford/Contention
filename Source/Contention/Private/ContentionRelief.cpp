@@ -111,8 +111,8 @@ bool LoadStaged(FRelief& Out, FString& Error)
 	double Spacing = 0.0;
 	const TArray<TSharedPtr<FJsonValue>>* Origin = nullptr;
 	if (!Info->TryGetNumberField(TEXT("side"), Side) || !Info->TryGetNumberField(TEXT("spacing_m"), Spacing)
-		|| !Info->TryGetArrayField(TEXT("origin_m"), Origin) || Origin->Num() != 2 || (*Origin)[0]->AsNumber() != 0.0
-		|| (*Origin)[1]->AsNumber() != 0.0)
+		|| !Info->TryGetArrayField(TEXT("origin_m"), Origin) || Origin->Num() != 2 || !(*Origin)[0].IsValid()
+		|| !(*Origin)[1].IsValid() || (*Origin)[0]->AsNumber() != 0.0 || (*Origin)[1]->AsNumber() != 0.0)
 	{
 		Error = TEXT("grade.json needs side, spacing_m and origin_m [0, 0]");
 		return false;

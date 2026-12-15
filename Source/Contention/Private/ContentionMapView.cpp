@@ -184,6 +184,10 @@ namespace
 // a sim terrain issue. Cosmetic undulation (at most 0.5 m) is not counted: the limit is on top of it.
 void ReportReliefAgainstSim(const simcore::GameplayGrid& Grid, const ContentionTerrain::FSurfaceHeights& Surface)
 {
+	if (!Surface.Fits(Grid))
+	{
+		return; // not built for this grid: nothing to index
+	}
 	constexpr float LimitM = 1.2f;
 	constexpr int32 BlockM = 32;
 	const float Step = Surface.StepM();
