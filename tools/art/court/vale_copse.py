@@ -1,0 +1,133 @@
+"""Break Vale's field rows and wood margins into discontinuous, layered stands."""
+from collections import Counter
+import hashlib
+import json
+import math
+from pathlib import Path
+from random import Random
+import sys
+
+import numpy as np
+from PIL import Image, ImageDraw
+from vale_vegetation import PPM, SIDE, sites
+
+HERE = Path(__file__).resolve().parent
+SURVEY = HERE.parents[2]/'data/maps/brodek_vale'
+STUDY = json.loads((HERE/'vale_study.json').read_bytes())
+# Crown radius at maturity in metres and relative population weights.
+SPECIES = {'tree_birch': (3., 28), 'tree_hornbeam': (4., 35),
+           'tree_pine': (3., 15), 'tree_oak': (6., 22)}
+
+
+def seeds(world, rng):
+    # Surveyed mature oaks stay put. Leave several standing alone.
+    for row in world['trees']:
+        if row['asset'] == 'tree_oak' and rng.random() < .77:
+            yield row['id'], *row['at'], rng.uniform(0, math.tau), rng.randint(3, 9)
+    # Use the local tangent of each wood boundary. Sample both sides in
+    # scatter(), retaining only the outside so we never double the forest.
+    for patch in world['terrain']:
+        if patch['class'] != 'forest':
+            continue
+        points = patch['polygon']
+        skip = rng.uniform(20, 90)
+        for (x, y), (u, v) in zip(points, points[1:]+points[:1]):
+            length = math.hypot(u-x, v-y)
+            while skip < length:
+                yield (patch['id'], x+(u-x)*skip/length, y+(v-y)*skip/length,
+                       math.atan2(v-y, u-x), rng.randint(5, 13))
+                skip += rng.uniform(48, 142)
+            skip -= length
+
+
+def allowed(world):
+    radii = {k: r for k, (r, _) in SPECIES.items()}
+    radii['shrub_understorey'] = 1.25
+    _, masks = sites(world, radii)
+    # Exclude cultivated strips, the forest interior, farmyards and the marsh as well as
+    # the road, track, wall, building, pond and pedestrian reservations.
+    mask = Image.new('L', (SIDE, SIDE), 1)
+    pen = ImageDraw.Draw(mask)
+    for patch in world['terrain']:
+        if patch['class'] in ('forest', 'urban', 'marsh', 'field') and 'polygon' in patch:
+            pen.polygon([(x*PPM, y*PPM) for x, y in patch['polygon']], 0)
+    outside = np.asarray(mask)
+    return {k: m & outside for k, m in masks.items()}
+
+
+def scatter(world, assets, plants):
+    rng = Random(91635)
+    masks = allowed(world)
+    stems = [r['at'] for r in world['trees']]
+    stems += [(r['x'], r['y']) for r in plants if r['kind'] in ('alder', 'fruit')]
+    result = []
+    for anchor, x, y, angle, count in seeds(world, Random(1178)):
+        dominant = rng.choices(list(SPECIES), weights=[v[1] for v in SPECIES.values()])[0]
+        cos, sin = math.cos(angle), math.sin(angle)
+        taken = 0
+        for _ in range(count*12):
+            if taken == count:
+                break
+            along, across = rng.uniform(-14, 14), rng.uniform(-11, 11)
+            u = round(x+cos*along-sin*across, 3)
+            v = round(y+sin*along+cos*across, 3)
+            if min(u, v, 1024-u, 1024-v) < 6:
+                continue
+            kind = dominant if rng.random() < .52 else rng.choice(list(SPECIES))
+            if not masks[kind][int(v*PPM), int(u*PPM)]:
+                continue
+            if any((u-i)**2+(v-j)**2 < 5.5**2 for i, j in stems):
+                continue
+            low, high = assets[kind]['height_m']
+            height = rng.uniform(low, high)
+            radius = SPECIES[kind][0]*rng.uniform(.87, 1.)*math.sqrt(height/high)
+            result.append(dict(group=anchor, asset=kind, x=u, y=v, height=round(height, 3),
+                               radius=round(radius, 3), yaw=round(rng.uniform(0, math.tau), 5)))
+            stems.append((u, v))
+            taken += 1
+    # Low broken skirts around taller stands, with daylight between clumps.
+    brush = 'shrub_understorey'
+    existing = [(r['x'], r['y']) for r in plants if r['kind'] == 'scrub']
+    for tree in result[:]:
+        if rng.random() < .4:
+            continue
+        angle = rng.uniform(0, math.tau)
+        for _ in range(rng.randint(2, 6)):
+            t = angle+rng.uniform(-1.5, 1.5)
+            reach = rng.uniform(1.5, 5.5)
+            u = round(tree['x']+reach*math.cos(t), 3)
+            v = round(tree['y']+reach*math.sin(t), 3)
+            if min(u, v, 1024-u, 1024-v) < 1.5 or not masks[brush][int(v*PPM), int(u*PPM)]:
+                continue
+            if any((u-i)**2+(v-j)**2 < 1.25**2 for i, j in existing):
+                continue
+            if any((u-i)**2+(v-j)**2 < 1.1**2 for i, j in stems):
+                continue
+            height = rng.uniform(*assets[brush]['height_m'])
+            result.append(dict(group=tree['group'], asset=brush, x=u, y=v,
+                               height=round(height, 3), radius=round(.48*height, 3),
+                               yaw=round(rng.uniform(0, math.tau), 5)))
+            existing.append((u, v))
+    return result
+
+
+def export(folder):
+    raw = (SURVEY/'map.json').read_bytes().replace(b'\r\n', b'\n')
+    digest = hashlib.sha256(raw).hexdigest()
+    plants = (folder.parent/'plants.json').read_bytes()
+    plant_hash = hashlib.sha256(plants).hexdigest()
+    if digest != STUDY['map_sha256_lf'] or plant_hash != STUDY['records_sha256']['plants.json']:
+        raise ValueError('Expected the original #935 planting and Vale map')
+    assets = json.loads((SURVEY/'dressing.json').read_bytes())['assets']
+    rows = scatter(json.loads(raw), assets, json.loads(plants)['instances'])
+    doc = dict(map_sha256_lf=digest, plants_sha256=plant_hash, instances=rows)
+    folder.mkdir(exist_ok=True, parents=True)
+    tmp = folder/'copse.tmp'
+    tmp.write_bytes((json.dumps(doc, indent=2)+'\n').encode())
+    tmp.replace(folder/'copse.json')
+    print(Counter(r['asset'] for r in rows))
+    print(Counter(r['group'] for r in rows))
+
+
+if __name__ == '__main__':
+    export(Path(sys.argv[1]).resolve())
