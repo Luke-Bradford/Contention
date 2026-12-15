@@ -225,6 +225,7 @@ bool ParseConfig(const FString& JsonText, FConfig& Out, FString& OutError)
 			B.SmokeRiseMps = FMath::Max(0.f, Num(*P, TEXT("smoke_rise_mps"), B.SmokeRiseMps));
 			B.FlameColour = Colour(*P, TEXT("flame_colour"), B.FlameColour);
 			B.SmokeColour = Colour(*P, TEXT("smoke_colour"), B.SmokeColour);
+			B.GreySmokeColour = Colour(*P, TEXT("grey_smoke_colour"), B.GreySmokeColour);
 			// #907: the wreck's life and Codex's clips.
 			B.GreySpreadS = FMath::Clamp(Num(*P, TEXT("grey_spread_s"), B.GreySpreadS), 0.f, MaxWreckS);
 			B.GreyHoldS = FMath::Clamp(Num(*P, TEXT("grey_hold_s"), B.GreyHoldS), 0.f, MaxWreckS);

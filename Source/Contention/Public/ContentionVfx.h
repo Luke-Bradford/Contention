@@ -95,6 +95,7 @@ struct FBrewUp
 	float SmokeRiseMps = 6.f;  // the column stands about SmokeLifeS x this tall
 	FLinearColor FlameColour = FLinearColor(1.f, 0.45f, 0.12f);
 	FLinearColor SmokeColour = FLinearColor(0.07f, 0.064f, 0.058f); // #907: 0.035 read as flat black paper in light (w1)
+	FLinearColor GreySmokeColour = FLinearColor(0.28f, 0.27f, 0.25f); // a knocked-out deck's smoke and the smoulder
 	// #907, the wreck's life (WreckLevels). A knocked-out vehicle (vehicles.md 8.5) smokes grey from the engine deck,
 	// thickening over GreySpreadS; it catches fire KoFireChance of the time at an age between KoFireFromS and KoFireToS,
 	// the fire taking CatchS to grow (a brew-up is alight at once). One that never catches smokes for GreyHoldS. Every

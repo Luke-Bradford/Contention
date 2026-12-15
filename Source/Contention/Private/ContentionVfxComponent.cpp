@@ -222,6 +222,11 @@ const FBookArt BookArt[] = {
 constexpr float FlipFootDrop = 0.4609375f;
 // An impact puff is held a little longer than its clip so a burst's fall of shot reads in a still (the clip is 0.4-0.6 s).
 constexpr float FlipPuffHoldX = 1.6f;
+// #904: the linear mean colour of the lit smoke atlases (measured over alpha > 0.5). The clip's tint is the matching puffs' colour
+// divided by this, so the clip's base and the puffs carrying it up are one colour on average; the six-way maps then shade it.
+// Codex's oil column averages 0.005: tinted white it was 14x darker than its puffs, one flat black shape whatever the sun did.
+constexpr float OilAtlasMean = 0.0048f;
+constexpr float GreyAtlasMean = 0.038f;
 // HDR gain on the flash clips (linear emissive atlases, already flash-coloured).
 constexpr float FlipFlashGain = 0.3f; // 3 and 1 burnt the tank flash to a white triangle (fire2, fire4)
 
@@ -1885,7 +1890,7 @@ void UContentionVfxComponent::EmitBurning(float Now)
 			const bool bBlack = R.FRand() * (Level.Fire + 0.5f * Level.Grey) < Level.Fire;
 			const float Size = Look.SmokeM * CmPerMetre * R.FRandRange(0.8f, 1.2f) * (bBlack ? 1.f : 0.7f);
 			const float Lift = bBlack && bFlips ? Look.OilClipM * CmPerMetre * 0.6f : 40.f; // from the top of the clip's column
-			const FLinearColor Colour = bBlack ? Look.SmokeColour : FLinearColor(0.28f, 0.27f, 0.25f);
+			const FLinearColor Colour = bBlack ? Look.SmokeColour : Look.GreySmokeColour;
 			FParticle& P = Add(EKind::Puff, B.At + FVector(R.FRandRange(-60.f, 60.f), R.FRandRange(-60.f, 60.f), Lift), Now,
 				Look.SmokeLifeS * R.FRandRange(0.8f, 1.2f), Size, Size * Look.SmokeGrow, Colour, 0);
 			P.Vel = Wind + FVector(R.FRandRange(-60.f, 60.f), R.FRandRange(-60.f, 60.f), Look.SmokeRiseMps * CmPerMetre * (bBlack ? 1.f : 0.5f));
@@ -2384,13 +2389,13 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 						LoopAge(Age, BookArt[static_cast<int32>(EBook::WreckFire)].ClipS, W.Phase + 0.5f * K));
 				}
 				const float Oil = Look.OilClipM * CmPerMetre * FMath::Lerp(0.6f, 1.f, L.Fire) * FMath::Max(1.f, Read * 0.5f + 0.5f);
-				PushFlip(EBook::OilColumn, W.At + FVector(0, 0, 60.f), Lean, Oil, FLinearColor::White, 0.85f * L.Fire,
+				PushFlip(EBook::OilColumn, W.At + FVector(0, 0, 60.f), Lean, Oil, Look.SmokeColour * (1.f / OilAtlasMean), 0.85f * L.Fire,
 					LoopAge(Age, BookArt[static_cast<int32>(EBook::OilColumn)].ClipS, W.Phase));
 			}
 			if (L.Grey > 0.f)
 			{
 				const float Grey = Look.GreyClipM * CmPerMetre * FMath::Lerp(0.6f, 1.f, L.Grey) * FMath::Max(1.f, Read * 0.5f + 0.5f);
-				PushFlip(EBook::GreySmoke, W.At, Lean, Grey, FLinearColor(0.75f, 0.74f, 0.72f), 0.85f * L.Grey,
+				PushFlip(EBook::GreySmoke, W.At, Lean, Grey, Look.GreySmokeColour * (1.f / GreyAtlasMean), 0.85f * L.Grey,
 					LoopAge(Age, BookArt[static_cast<int32>(EBook::GreySmoke)].ClipS, W.Phase + 0.3f));
 			}
 		}
