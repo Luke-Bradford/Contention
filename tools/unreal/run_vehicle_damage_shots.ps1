@@ -4,15 +4,17 @@
 # The run is off screen, at low priority and capped at 60 fps (ContentionCapture.ps1), on the battle map (the change is
 # about the battle), with a fixed 1/60 s time step so the staged fight plays the same way each run.
 #
-# Act one: at 50 s (the map's shaders are ready by 45 s) five ADC tanks spawn in a line in the open field south-west
-# of the village (x 350..462, y 150) and five EDP tanks 140 m north of them (y 290). They open fire at once.
+# Act one: at 50 s (the map's shaders are ready by 45 s) four ADC tanks spawn in a line in the open field south-west
+# of the village (x 378..462, y 140) and four EDP tanks 50 m north of them (y 190). A hedge runs at about y 220: the
+# first staging (EDP at y 290) was across it, nothing saw anything and no round was fired (#957). They open fire at once.
 # Act two: at 84 s three ADC carriers spawn west of the tanks (x 240..296) with two EDP heavy tanks opposite.
 # Nothing here decides an outcome: which vehicle is shaken, immobilised, knocked out or brews up, and how many of a
 # crew get out, is the sim's roll, read from the log lines this run prints ("Vehicle damage: ...", "Crew bail-out:
-# ..."). With the data and sim of #151 (main at a2db7ac) that was: ADC tank 4 of the five immobilised and tanks 3 and 5
-# shaken in the first second; EDP tanks knocked out at 50.5, 50.8 and 58 s and brewed up at 58 and 65.5 s; the
-# carriers knocked out at 84.5, 84.6 and 93.05 s, the third one's crew of two out as squad 36. A change to combat
-# data or the sim moves these: read the log, then move the shot times and $crewSquad.
+# ..."). With main at the #957 fix that was (sim ticks are 20 Hz): EDP tanks knocked out at 50.5 and 58 s; ADC tanks
+# shaken at 50.6 and 50.7 s, one firepower hit at 59.25 s and one brewed up at 59.35 s; the carriers knocked out at
+# 84.5, 84.6 and 101.7 s, the third one's crew of one out as squad 32. In all: 90 bounces, 10 penetrations, 5 knocked
+# out, 1 brewed up, 3 shaken, 1 firepower. A change to combat data or the sim moves these: read the log, then move the
+# shot times and $crewSquad.
 #
 # Views (Shot showui: with the HUD):
 #   burst "vd_impacts"  30 frames from 50.45 s over the EDP line: the first volley's bounces and penetrations
@@ -21,10 +23,10 @@
 #   2 marks_all_test 61.1 s  the same view with `Contention.HudVehicleMarksTest 1`: all three signs drawn on every
 #                         ADC vehicle whatever the sim says (the gun-out sign needs a firepower outcome, which this
 #                         fight does not roll), and the card line with all three. A look check, not sim state.
-#   3 bail_out    66.3 s  the EDP line: wrecks, one tank burning since 58 s, one that has just brewed up
+#   3 bail_out    66.3 s  both lines: wrecks, an ADC tank burning since 59.35 s
 #   4 burning     80 s    the same view: fires and smoke columns standing
-#   5 crew        95 s    the carriers: the third knocked out two seconds ago, its crew squad selected beside it
-#   6 burnt_out   130 s   the EDP line again after both fires' 60 s: wrecks only
+#   5 crew        103.5 s the carriers: the third knocked out 1.8 s ago, its crew squad selected beside it
+#   6 burnt_out   130 s   both lines again after the fire's 60 s: wrecks only
 # The stills are copied to -Out as vd_<nn>_<view>.png, the burst frames to -Out\impacts, the game log to -Out\vd.log.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
@@ -34,17 +36,18 @@ param(
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\ContentionCapture.ps1"
 $repo = (Resolve-Path "$PSScriptRoot\..\..").Path
-$tanks = 5
+$tanks = 4
 $carriers = 3
 $heavies = 2
 $carrierWest = 240     # the westernmost carrier's x
 $actTwo = 84           # seconds: when act two's vehicles spawn
-$crewSquad = 36        # the crew squad of the third carrier, from this run's "Crew bail-out: ... squad 36" log line
+$crewSquad = 32        # the crew squad of the third carrier, from this run's "Crew bail-out: ... squad 32" log line
 $spacing = 28          # metres between tanks in a line
-$west = 350            # the westernmost tank's x
-$ownY = 150
-$enemyY = 290
+$west = 378            # the westernmost tank x
+$ownY = 140
+$enemyY = 190   # south of the hedge at y 220: a line of sight across (#957)
 $firstSpawned = 14     # the demo scenario's own squads are 0..13: the spawned ADC tanks are squads 14..18
+$mid = ($ownY + $enemyY) / 2   # both lines in view
 $centre = $west + ($tanks - 1) * $spacing / 2
 $at = @()
 for ($i = 0; $i -lt $tanks; $i++) {
@@ -64,16 +67,16 @@ for ($i = 0; $i -lt $heavies; $i++) {
 }
 $burst = "vd_impacts"
 $at += @(
-    "46=Contention.CameraLook $centre $enemyY -90", "46.5=Contention.CameraHeight 110",
+    "46=Contention.CameraLook $centre $mid -90", "46.5=Contention.CameraHeight 110",
     "50.45=Contention.CaptureBurst 30 $burst",
     "52=Contention.CameraLook $centre $($ownY + 25) -90", "52.5=Contention.CameraHeight 140",
     "56=Contention.Select $($firstSpawned + 3)", "60.5=Shot showui",
     "60.6=Contention.HudVehicleMarksTest 1", "61.1=Shot showui", "61.2=Contention.HudVehicleMarksTest 0",
-    "61.3=Contention.Select", "61.3=Contention.CameraLook $centre $enemyY -90", "61.6=Contention.CameraHeight 110",
+    "61.3=Contention.Select", "61.3=Contention.CameraLook $centre $mid -90", "61.6=Contention.CameraHeight 110",
     "66.3=Shot showui", "80=Shot showui",
     "81=Contention.CameraLook $($carrierWest + 1.5 * $spacing) $($ownY + 8) -90", "81.5=Contention.CameraHeight 50",
-    "93.5=Contention.Select $crewSquad", "95=Shot showui", "96=Contention.Select",
-    "120=Contention.CameraLook $centre $enemyY -90", "120.5=Contention.CameraHeight 110", "130=Shot showui")
+    "102=Contention.Select $crewSquad", "103.5=Shot showui", "104=Contention.Select",
+    "120=Contention.CameraLook $centre $mid -90", "120.5=Contention.CameraHeight 110", "130=Shot showui")
 $views = @("marks_card", "marks_all_test", "bail_out", "burning", "crew", "burnt_out")
 $run = Invoke-ContentionCapture -Out $Out -Name "vd" -Schedule $at -ShotNames $views -Seconds 132 `
     -GameArgs (@("-UseFixedTimeStep", "-FPS=60") + $Extra) `
