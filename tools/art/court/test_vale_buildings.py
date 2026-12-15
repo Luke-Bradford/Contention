@@ -111,7 +111,7 @@ class Comparison(unittest.TestCase):
                 name = 'SM_'+key
                 wall = [[1, 2], [1, 6], [7, 6], [7, 2]]
                 rec = dict(name=name, size=[8, 5, 7], slots=['Stone'], building_id=key,
-                           centroid_map_m=[4, 4], polygon_map_m=wall, pivot_m=[0, 0, 0], plan={})
+                           centroid_map_m=[4.000001, 4], polygon_map_m=wall, pivot_m=[0, 0, 0], plan={})
                 homes[name] = dict(record=write(name+'.json', rec), fbx=write(name+'.fbx', b'mesh'),
                                    readback=[{}, {}])
                 masks = [key+'_'+layer+'.png' for layer in ('Rain', 'Coat')]
@@ -119,12 +119,19 @@ class Comparison(unittest.TestCase):
                 for i in range(n):
                     plot = key+str(i)
                     models[plot] = dict(source=key, offset=[10*i, 0])
-                    features.append(dict(id=plot, type='building', polygon=[[x+10*i, y] for x, y in wall]))
+                    features.append(dict(id=plot, type='building', polygon=[[x+10*i, y+.000001] for x, y in wall]))
             write('homes.json', homes)
             write('small_weather.json', weather)
             write('maps/brodek_vale/map.json', dict(id='brodek_vale', features=features))
             write('layout.json', dict(models=models))
+            before = set(root.iterdir())
+            with patch.object(Path, 'write_bytes', side_effect=[4, OSError('full')]):
+                with self.assertRaisesRegex(OSError, 'full'):
+                    package(root, root, root/'ready')
+            self.assertEqual(set(root.iterdir()), before)
             package(root, root, root/'ready')
+            with self.assertRaises(FileExistsError):
+                package(root, root, root/'ready')
             self.assertEqual(json.loads((root/'ready/SM_village_barn.json').read_bytes())['footprint_m'], [6, 4])
             models['village_barn1']['offset'][0] += 1
             write('layout.json', dict(models=models))

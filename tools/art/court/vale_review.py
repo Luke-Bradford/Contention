@@ -64,7 +64,10 @@ def gallery(folder, refs, battle=None):
     baselines = {}
     if battle is not None:
         for key in STUDY['battle']:
-            baselines[key] = (battle/(key+'.png')).resolve(strict=True).as_uri()
+            shot = battle/(key+'.png')
+            if not shot.is_file():
+                raise FileNotFoundError(f'Missing Battle capture {shot}')
+            baselines[key] = shot.resolve(strict=True).as_uri()
     shots = (STUDY['battle'] if battle is not None else {}) | STUDY['cameras']
     for key, (_, photo, _) in shots.items():
         row = photos[photo]

@@ -48,7 +48,7 @@ function render(){
  const battle=baselines[key]
  link('#start',battle||'before'+suffix+'/'+key+'.png')
  link('#current',(battle?'matched/':'')+stage+suffix+'/'+key+'.png')
- $('#original').textContent=battle?'Battle · #915 baseline · 32 modelled plots of 45':'Original staging scene'
+ $('#original').textContent=battle?'Battle · #915 baseline':'Original staging scene'
  $('#context').textContent=battle?
    'Blender follows the Battle focus, pitch and field of view. Lighting, foliage and ground traces differ. The new art still needs a Battle capture.':
    'These extra angles use game camera bands. The photos show similar places from different angles. Final Battle comparison is pending.'
