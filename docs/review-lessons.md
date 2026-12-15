@@ -210,3 +210,6 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
     coincident records are decided independently (#958).
 80. A range-for over `cond ? Member : TArray<T>()` copies the member into a temporary; pointers kept from it dangle
     after the loop. Branch on the condition inside the loop instead (#956, lead self-review).
+81. Python that runs inside Unreal (`asset_import.py`, the `build_*` scripts) is not reached by `unittest`: run the changed
+    path once in the editor (an import or a build) before the PR and quote its log line. Read sockets by name with
+    `find_socket`; a mesh's socket list is protected from Python (#964 broke every record import, fixed in #968).
