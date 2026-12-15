@@ -58,6 +58,9 @@ public:
 	void DebugBlast(const FString& WeaponId, FVector2f At, float Now);
 	// Look-dev (Contention.FxFire, #904): a weapon's muzzle at From firing at To and its impact there, now (sim metres).
 	void DebugFire(const FString& WeaponId, FVector2f From, FVector2f To, float Now);
+	// Look-dev (#907): a wreck at the sim point (metres), now: brewed up, or knocked out and catching fire after CatchAfterS
+	// (< 0: it never catches).
+	void DebugWreck(FVector2f At, bool bBrewUp, float CatchAfterS, float Now);
 	// "N tracers, M flashes, ..." for the -ContentionSeconds summary line.
 	FString Summary() const;
 	// Live particles now (the `Contention.FrameWindow` measurement, #819).
@@ -66,7 +69,11 @@ public:
 private:
 	enum class EKind : uint8 { Puff, Glow, Flash, Streak, Flip };
 	// Codex's follow-up flipbooks (#904, build_vfx.py FLIPBOOKS), one instanced mesh each: EKind::Flip particles name theirs.
-	enum class EBook : uint8 { FlashRifle, FlashMg, FlashTank, PuffDirt, PuffBrick, PuffWood, PuffMetal, Num };
+	// #907 adds the wreck clips: ammunition cook-off jets, the deck fire, the black oil column's base and grey smoke.
+	enum class EBook : uint8
+	{
+		FlashRifle, FlashMg, FlashTank, PuffDirt, PuffBrick, PuffWood, PuffMetal, CookoffJet, WreckFire, OilColumn, GreySmoke, Num
+	};
 	enum class EPool : uint8 { Tracers, Flashes, Impacts, Blasts, None };
 
 	struct FParticle
@@ -158,12 +165,15 @@ private:
 		uint32 Seed = 0; // the blast's cosmetic seed: the decal's yaw
 	};
 
-	// A brewed-up vehicle (#151): flames and a smoke column from Start for Config.BrewUp.BurnS.
+	// A wreck (#151, #907): a brewed-up or knocked-out vehicle, its fire and smoke from Start until WreckEndS.
 	struct FBurning
 	{
 		FVector At = FVector::ZeroVector; // the hull's roof
 		float Start = 0.f;
 		float EmittedTo = 0.f; // age up to which flames and smoke have been emitted
+		float FireFromS = 0.f; // ContentionVfx::WreckLevels: 0 brewed up, later a knocked-out vehicle that catches, < 0 never
+		float Phase = 0.f;     // where its looping clips start, 0..1
+		bool bBrewUp = false;  // the ammunition cooks off (jets from the hatches) for the first CookoffS
 		FRandomStream Random;
 	};
 
@@ -211,6 +221,10 @@ private:
 	FVector AimPoint(uint32 Shooter, uint32 Target, FVector2f* OutEnd2 = nullptr) const;
 	// This frame's flames and smoke for every burning vehicle; burnt-out ones are dropped.
 	void EmitBurning(float Now);
+	// A wreck from now: its fire, smoke and light (look-dev, and the sim's VehicleDamaged events).
+	FBurning& AddWreck(const FVector& Roof, float Start, bool bBrewUp, uint32 Seed);
+	// The cosmetic drift of wreck smoke (cm/s), FBrewUp.WindMps toward WindToDeg.
+	FVector WindCmps() const;
 	void Sparks(const FVector& At, int32 Count, float SpeedCm, float SizeCm, float Time, uint32 Effect, FRandomStream& R);
 	void AddTracer(const FVector& From, const FVector& To, float Born, float Arrive, float LengthCm, float WidthCm,
 		const FLinearColor& Colour, uint32 Effect);
@@ -268,7 +282,7 @@ private:
 	// Tallies for the summary line.
 	int32 NumTracers = 0, NumFlashes = 0, NumImpacts = 0, NumBlasts = 0, NumDropped = 0, PeakParticles = 0, PeakClouds = 0;
 	// Vehicle damage (#151): armour hits drawn by the sim's own verdict, and vehicles set burning.
-	int32 NumBounces = 0, NumPenetrations = 0, NumBrewUps = 0;
+	int32 NumBounces = 0, NumPenetrations = 0, NumBrewUps = 0, NumKnockouts = 0;
 	// Missiles (#388): launched, struck (Hit or CoverHit), lost (MissileLost) and missed (vanished with no event).
 	int32 NumMissilesLaunched = 0, NumMissilesStruck = 0, NumMissilesLost = 0, NumMissilesMissed = 0;
 	// #819: lingering smoke puffs live (counted each frame) and their peak; fireballs drawn.
