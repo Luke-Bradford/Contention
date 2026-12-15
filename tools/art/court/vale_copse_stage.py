@@ -41,6 +41,8 @@ def apply(folder):
         mesh, radius, height, base = models[zlib.crc32((kind+str(i)).encode()) % len(models)]
         ob = bpy.data.objects.new('Valeside '+kind, mesh)
         x, y = row['x'], row['y']
+        if not (0 <= x < surface.shape[1]-1 and 0 <= y < surface.shape[0]-1):
+            raise ValueError('Off the presentation surface')
         u, v = int(x), int(y)
         a, b = x-u, y-v
         z = ((1-a)*(1-b)*surface[v, u]+(1-a)*b*surface[v+1, u]

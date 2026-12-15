@@ -30,7 +30,7 @@ unchanged for repeat comparisons.
 
 The separate delivery is `Saved/Court/Organic/Copse/copse.json`.
 Verify the file digest against vale_copse_release.json. This layer adds
-323 canopy trees and 475 low shrubs, grouped around 24 of the 32 surveyed
+311 canopy trees and 439 low shrubs, grouped around 24 of the 32 surveyed
 field oaks and the five woods. The original #935 plants.json stays
 unchanged. Only the new placements are in this file.
 

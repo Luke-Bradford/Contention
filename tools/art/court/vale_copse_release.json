@@ -1,12 +1,12 @@
 {
   "map_sha256_lf": "b6d8f2dc63e19fdd6da7d4d717f287bd39e5ea2daf61c78a3561018eb9f425b4",
   "plants_sha256": "fc5d12bb7d0449117e43570cd2b71363836c96aa4b6c5190572c2ee6e92b2273",
-  "sha256": "bc483f54867637f3d56153df2b68fb78392b9107eeec72d95df6c4c4cab5eced",
+  "sha256": "6ae07a00a75488eed4a09217549e19c843c755e35f759a6030f7bdfdee8fe4c6",
   "counts": {
-    "tree_oak": 65,
-    "tree_pine": 75,
-    "tree_birch": 86,
-    "tree_hornbeam": 97,
-    "shrub_understorey": 475
+    "tree_pine": 61,
+    "tree_oak": 75,
+    "tree_birch": 79,
+    "tree_hornbeam": 96,
+    "shrub_understorey": 439
   }
 }

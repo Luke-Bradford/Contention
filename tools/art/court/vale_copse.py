@@ -32,10 +32,10 @@ def seeds(world, rng):
         points = patch['polygon']
         skip = rng.uniform(20, 90)
         for (x, y), (u, v) in zip(points, points[1:]+points[:1]):
-            length = math.hypot(u-x, v-y)
+            length = round(math.hypot(u-x, v-y), 10)
             while skip < length:
                 yield (patch['id'], x+(u-x)*skip/length, y+(v-y)*skip/length,
-                       math.atan2(v-y, u-x), rng.randint(5, 13))
+                       round(math.atan2(v-y, u-x), 10), rng.randint(5, 13))
                 skip += rng.uniform(48, 142)
             skip -= length
 
@@ -44,7 +44,7 @@ def allowed(world):
     radii = {k: r for k, (r, _) in SPECIES.items()}
     radii['shrub_understorey'] = 1.25
     _, masks = sites(world, radii)
-    # Exclude cultivated strips, the forest interior, farmyards and the marsh as well as
+    # Exclude the full rasterised field, forest, urban and marsh polygons plus
     # the road, track, wall, building, pond and pedestrian reservations.
     mask = Image.new('L', (SIDE, SIDE), 1)
     pen = ImageDraw.Draw(mask)
@@ -52,18 +52,19 @@ def allowed(world):
         if patch['class'] in ('forest', 'urban', 'marsh', 'field') and 'polygon' in patch:
             pen.polygon([(x*PPM, y*PPM) for x, y in patch['polygon']], 0)
     outside = np.asarray(mask)
-    return {k: m & outside for k, m in masks.items()}
+    return {k: np.logical_and(m, outside) for k, m in masks.items()}
 
 
 def scatter(world, assets, plants):
-    rng = Random(91635)
     masks = allowed(world)
     stems = [r['at'] for r in world['trees']]
     stems += [(r['x'], r['y']) for r in plants if r['kind'] in ('alder', 'fruit')]
     result = []
     for anchor, x, y, angle, count in seeds(world, Random(1178)):
+        # Per-group streams keep local clearance rejections local.
+        rng = Random(f'91635:{anchor}:{x:.5f}:{y:.5f}')
         dominant = rng.choices(list(SPECIES), weights=[v[1] for v in SPECIES.values()])[0]
-        cos, sin = math.cos(angle), math.sin(angle)
+        cos, sin = round(math.cos(angle), 10), round(math.sin(angle), 10)
         taken = 0
         for _ in range(count*12):
             if taken == count:
@@ -89,14 +90,15 @@ def scatter(world, assets, plants):
     brush = 'shrub_understorey'
     existing = [(r['x'], r['y']) for r in plants if r['kind'] == 'scrub']
     for tree in result[:]:
+        rng = Random(f"brush:{tree['x']}:{tree['y']}")
         if rng.random() < .4:
             continue
         angle = rng.uniform(0, math.tau)
         for _ in range(rng.randint(2, 6)):
             t = angle+rng.uniform(-1.5, 1.5)
             reach = rng.uniform(1.5, 5.5)
-            u = round(tree['x']+reach*math.cos(t), 3)
-            v = round(tree['y']+reach*math.sin(t), 3)
+            u = round(tree['x']+reach*round(math.cos(t), 10), 3)
+            v = round(tree['y']+reach*round(math.sin(t), 10), 3)
             if min(u, v, 1024-u, 1024-v) < 1.5 or not masks[brush][int(v*PPM), int(u*PPM)]:
                 continue
             if any((u-i)**2+(v-j)**2 < 1.25**2 for i, j in existing):

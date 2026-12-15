@@ -26,6 +26,8 @@ class Copse(unittest.TestCase):
 
     def test_gaps_depth_and_clearance(self):
         masks = allowed(self.world)
+        for mask in masks.values():
+            self.assertEqual(mask.dtype, bool)
         stems = [r['at'] for r in self.world['trees']]
         stems += [(r['x'], r['y']) for r in self.plants if r['kind'] in ('alder', 'fruit')]
         groups = set()
