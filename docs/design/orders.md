@@ -36,7 +36,7 @@ abilities (grenades; smoke is `combat.md` §6, #181), queued waypoints (§8).
 | Fire at will (built) | `SetFireMode`, `FireAtWill` | Z | default: shoot anything allowed (§4) |
 | Return fire (built) | `SetFireMode`, `ReturnFire` | C | shoot only at enemies shooting at this squad (§4) |
 | Hold fire (built) | `SetFireMode`, `HoldFire` | G | never shoot; stay hidden (§4) |
-| Face (built) | `Face`, `target` | V (toward the cursor) | turn the formation (or a tracked hull) to face a point (§5) |
+| Face (built) | `Face`, `target` | V (toward the cursor) | turn the formation (or a tracked hull) to face a point (§5); for directed units it also sets the firing arc or the gun's guard (`arcs.md`, designed #912) |
 | Fall back (built) | `FallBack` | R | run 50 m directly away from the threat (§6) |
 | Fire mission (built) | `FireMission`, `target` | T, then left click on ground | indirect squads only: shell a point (`indirect-fire.md` §3, #180) |
 | Mount (built) | `Mount`, `targetSquad`, `pace` | right click on an own carrier | walk to the carrier and board it (`transport.md` §4.1) |
@@ -170,11 +170,14 @@ Turns the squad to face P where it stands. P must be finite and inside the map.
 - **Tracked vehicle** (`pivot_angle_deg > 0` for its mobility, `vehicles.md`): `moving = false`, target
   speed 0, and the hull yaws toward P at `turn_rate_degs` (as a pivot; it may still be rolling to a stop)
   until the remaining angle is no more than one tick's turn, then snaps to face P exactly.
-- **Wheeled vehicle** (cannot pivot): `OrderDropped`. Drive it round instead.
+- **Wheeled vehicle** (cannot pivot): `OrderDropped`. Drive it round instead. **Designed change (#912,
+  `arcs.md` §4.2):** a wheeled vehicle listed in `arcs.turrets` accepts `Face`: the hull stays as it is and only
+  the gun's guard turns to P. Unlisted wheeled vehicles keep `OrderDropped`.
 - **No living member:** ignored silently, no `OrderDropped` (as `Move`; there is no one to show it at).
 
-Facing does nothing to combat yet (no armour facing, no firing arcs); it sets the formation's shape on
-the ground, which matters for cover (a line facing a hedge puts every man behind it).
+Facing sets the formation's shape on the ground, which matters for cover (a line facing a hedge puts every man
+behind it), and the hull's armour facing (`vehicles.md` §8.2). Firing arcs are designed in `arcs.md` (#912, not
+built): there the facing is a machine-gun or missile team's arc, a vehicle gun's guard and a mortar's lay.
 
 ## 6. Fall back (`FallBack`, no target) (built in the sim, #120 / PR #193: `World::orderFallBack`; threat rule 1 #121)
 Run directly away from what is hurting the squad. One key, no aiming: the moment you need it is the
@@ -341,7 +344,8 @@ Shell shell = Shell::HE;                  // FireMission only (combat.md §6.5)
   what each queued order does on arrival, and UI to draw and edit the queue. Squads are few and maps
   small in the grey-box; queueing is a later issue once playtests ask for it. Shift + right click is a
   plain move until then.
-- Fatigue (fast would tire); stance chosen by the player (prone/crouch); facing arcs and armour facing;
+- Fatigue (fast would tire); stance chosen by the player (prone/crouch); facing arcs (since designed:
+  `arcs.md`, #912; armour facing built, `vehicles.md` §8.2);
   class-based target priority; attack-move; grenades (smoke: `combat.md` §6, #181); vehicle crew orders; area fire
   at a point with direct-fire weapons (suppressive fire rules). Indirect fire at a point is `FireMission`
   (`indirect-fire.md`, #180).
@@ -414,7 +418,8 @@ infantry soldier with 1,000 hp, so hits do not matter. Ticks allow ± 1 for floa
   behind) hurries and is there first. 250 leaves margin; #105's proportional pace only shortens it. `Face` at a point 0.1 m from
   the leader: `OrderDropped`. A halted tracked MBT faced 90° to its right turns to within 1e-3 rad of the
   bearing in `ceil(90 / turn_rate_degs × 20)` ticks (+ 1) and moves less than 0.05 m. A wheeled vehicle:
-  `OrderDropped`, heading unchanged.
+  `OrderDropped`, heading unchanged (once `arcs.md` is built: only a wheeled vehicle not listed in
+  `arcs.turrets`; a listed one is `arcs.md` T-ARC-2).
 - **T-ORD-9 (fall back):** 4-soldier squad A, centroid (100, 100) m, heading north, fire at will; enemy unarmed
   soldier spotted at (100, 200). `FallBack`: destination (100, 50), pace fast, no A `Shot` while falling
   back, `fallingBack` false on arrival and A shoots again the tick after. With no enemy spotted: same
