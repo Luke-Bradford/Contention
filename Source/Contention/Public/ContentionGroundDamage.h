@@ -74,9 +74,9 @@ ContentionTerrain::FChunk BuildTile(const simcore::GameplayGrid& Grid, const Con
 	const ContentionTerrain::FPaint* Paint, const FOffsets& Field, int32 TileX, int32 TileY, int32 Steps = StepsPerCell);
 
 // The triangles of a coarse chunk (cells [X0, X0 + CellsX) x [Y0, Y0 + CellsY), six indices per cell in row order, as
-// ContentionTerrain::BuildChunks writes them) without the cells that lie in a tile for which IsActive is true.
+// ContentionTerrain::BuildChunks writes them; with Steps > 1 the chunk is subdivided and CellsX, CellsY count quads, Steps per sim cell) without the cells that lie in a tile for which IsActive is true.
 TArray<int32> TrianglesWithHoles(const TArray<int32>& Triangles, int32 X0, int32 Y0, int32 CellsX, int32 CellsY,
-	TFunctionRef<bool(int32, int32)> IsActive);
+	TFunctionRef<bool(int32, int32)> IsActive, int32 Steps = 1);
 // Crater spacing (#904): a shell's blast marks every ground cell in its radius, so one 81 mm round drew a rosette of 4-8
 // craters, one per 2 m cell (r12-r14 barrage). A crater is drawn only where no crater already drawn lies within CraterMergeM;
 // a small crater also yields to a large one, a large one only to a large one. Presentation only: the sim's cells keep

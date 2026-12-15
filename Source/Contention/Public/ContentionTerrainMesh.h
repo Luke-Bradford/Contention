@@ -4,6 +4,11 @@
 #include "Containers/StaticArray.h"
 #include "simcore/grid.h"
 
+namespace ContentionRelief
+{
+struct FRelief;
+}
+
 // The lit ground for a loaded map (#221): a smooth, shared-vertex surface over the sim's gameplay grid, plus a skirt of
 // countryside out to the horizon, for the layered ground material (tools/unreal/setup_battle_map.py, M_Terrain).
 //
@@ -79,21 +84,31 @@ float CornerSurfaceM(const simcore::GameplayGrid& Grid, uint32 I, uint32 J);
 float SurfaceHeightM(const simcore::GameplayGrid& Grid, float XMetres, float YMetres);
 
 // Every corner's surface height computed once, for lookups every frame (each soldier asks where the ground is).
-// At() gives exactly what SurfaceHeightM gives for the grid it was built from.
+// At() gives exactly what SurfaceHeightM gives for the grid it was built from, unless a relief is laid over it (#933).
+// With Steps > 1 the corners lie every CellM / Steps metres (the drawn mesh is subdivided the same way), and a relief's
+// target heights are mixed in at each of them: this is the one height function for everything that stands on the ground.
 struct FSurfaceHeights
 {
-	uint32 Width = 0;  // cells
-	uint32 Height = 0; // cells
-	TArray<float> Corners; // (Width + 1) x (Height + 1), row by row: CornerSurfaceM
+	uint32 Width = 0;  // sim cells
+	uint32 Height = 0; // sim cells
+	uint32 Steps = 1;  // corners per cell edge
+	TArray<float> Corners; // (Width * Steps + 1) x (Height * Steps + 1), row by row
 
-	static FSurfaceHeights Build(const simcore::GameplayGrid& Grid);
+	// A relief that does not fit (invalid) is ignored. Steps is clamped to 1..8.
+	static FSurfaceHeights Build(const simcore::GameplayGrid& Grid, const ContentionRelief::FRelief* Relief = nullptr,
+		uint32 Steps = 1);
 	float At(float XMetres, float YMetres) const;
+	float StepM() const;
+	bool Fits(const simcore::GameplayGrid& Grid) const;
 };
 
 // The map's surface in square chunks of up to ChunkCells x ChunkCells cells (one component each, so they cull).
 // Neighbouring chunks share their edge vertices' positions exactly (no cracks).
 // With a Paint that fits the grid its values go into UV1.y, UV2 and UV3; without one they are zero.
-TArray<FChunk> BuildChunks(const simcore::GameplayGrid& Grid, uint32 ChunkCells = 64, const FPaint* Paint = nullptr);
+// With Heights that fit the grid the surface is drawn at its Steps (a vertex every CellM / Steps metres, weights and paint
+// blended between the sim corners) and a chunk holds ChunkCells * Steps quads a side, in row order, six triangles each.
+TArray<FChunk> BuildChunks(const simcore::GameplayGrid& Grid, uint32 ChunkCells = 64, const FPaint* Paint = nullptr,
+	const FSurfaceHeights* Heights = nullptr);
 
 // The countryside around the map: a ring from each edge out to SkirtReachM, its rows spaced finely near the map and
 // coarsely far out. Its inner edge has the map surface's edge vertices exactly. Roads and tracks run on straight out of
