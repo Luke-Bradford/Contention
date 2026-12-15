@@ -24,6 +24,9 @@ def view_data(folder, baseline, refs):
 
     for key, name, shot, photo, village in SHOTS:
         row = photos[photo]
+        if not all(isinstance(row.get(k), str) and row[k].strip()
+                   for k in ('author', 'license', 'license_url', 'source', 'photo')):
+            raise ValueError('Missing photo credit for '+photo)
         if not all(row[k].startswith('https://') for k in ('license_url', 'source')):
             raise ValueError('Check photo credits for '+photo)
         ref = (refs/row['photo']).resolve()

@@ -173,7 +173,7 @@ def main(out, scans, draft):
         raise FileNotFoundError(out.parent)
     if out.exists() or out.is_symlink():
         raise FileExistsError(out)
-    if any(tuple(pose) != POSES[name] for name, pose in PLAN['views'].items()):
+    if any(tuple(pose) != tuple(POSES.get(name, ())) for name, pose in PLAN['views'].items()):
         raise ValueError('The study cameras differ from the Battle baseline')
     if hashlib.sha256(Path(bpy.data.filepath).read_bytes()).hexdigest() != PLAN['source_sha256']:
         raise ValueError('Open the original ValeOrganic.blend')
@@ -187,6 +187,11 @@ def main(out, scans, draft):
         if hashlib.sha256(path.read_bytes()).hexdigest() != record['sha256']:
             raise ValueError('Unexpected scan '+name)
     scene = bpy.context.scene
+    for name in ('Sun', 'SM_ValeStreet', 'vale_shop', 'west_3'):
+        if name not in scene.objects:
+            raise ValueError('Missing Vale study object '+name)
+    if 'Vale soil' not in bpy.data.materials or scene.camera is None:
+        raise ValueError('The study needs Vale soil and an active camera')
     h = sculpt(scene)
     ground(scans)
     light(scene)

@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from mill_review import SHOTS, build, view_data
 
@@ -57,11 +58,20 @@ class ReviewTests(unittest.TestCase):
             build(*self.args)
         self.assertEqual(self.page.read_bytes(), previous)
 
-    def test_invalid_credit(self):
-        for field, value in [('source', 'javascript:bad()'), ('photo', '../MillLane/plots-40.png')]:
-            self.credits[0][field] = value
-            self.save_credits()
-            with self.assertRaises(ValueError):
+    def test_failed_replace_cleans_up(self):
+        build(*self.args)
+        previous = self.page.read_bytes()
+        with patch.object(Path, 'replace', side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
                 build(*self.args)
-            self.assertFalse(self.page.exists())
-            self.credits[0]['source'] = 'https://example.org/pic'
+        self.assertEqual(self.page.read_bytes(), previous)
+        self.assertFalse(list(self.folder.glob('.review-*')))
+
+    def test_invalid_credit(self):
+        for field, value in [('source', 'javascript:bad()'), ('photo', '../MillLane/plots-40.png'),
+                             ('author', None), ('license', ' ')]:
+            with self.subTest(field=field), patch.dict(self.credits[0], {field: value}):
+                self.save_credits()
+                with self.assertRaises(ValueError):
+                    build(*self.args)
+                self.assertFalse(self.page.exists())
