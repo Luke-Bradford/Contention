@@ -292,10 +292,11 @@ woods. The geo block is map 01's nominal one.
 
 **Generated, not hand-edited.** `tools/art/court/vale_plan.py` (the visual lane's, see
 `tools/art/court/VALE.md`) builds the three files from map 01's surveys and writes them to
-`Saved/Court/Field/BrodekVale/maps/brodek_vale/`; #914 copied that output unchanged into
-`data/maps/brodek_vale/` (line ends only: the generator writes CRLF on Windows, git stores LF). To change the map, change the generator, run it and its tests
-(`python -m unittest discover -s tools/art/court -p test_vale.py`), and copy the three files again. A
-hand edit here is lost at the next copy.
+`Saved/Court/Field/BrodekVale/maps/brodek_vale/`; #914 copied that output into
+`data/maps/brodek_vale/` unchanged except for line ends (the generator writes CRLF on Windows, git
+stores LF). To change the map, change the generator, run it and its tests (`python -m unittest
+discover -s tools/art/court -p test_vale.py`), and copy the three files again. A hand edit here is
+lost at the next copy.
 
 **`scenario_valley.json`:** the slice rosters (13 ADC, 15 EDP units, the forces of
 `scenario_slice.json` in order) in rows across the south (ADC, y 47–85) and north (EDP, y 918–976)
