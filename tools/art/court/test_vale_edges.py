@@ -1,7 +1,8 @@
 import unittest
 import numpy as np
 from vale_edges import path, hedges, PPM, masks
-from vale_plan import build
+from vale_plan import build, centre
+from vale_aprons import crossing
 
 
 class Edges(unittest.TestCase):
@@ -15,6 +16,28 @@ class Edges(unittest.TestCase):
         np.testing.assert_allclose(p[[0, -1]], [[1, 2], [105, 2]])
         np.testing.assert_allclose(np.linalg.norm(normal, axis=1), 1)
         self.assertGreater(np.ptp(p[:, 1]), 1)
+
+    def test_gravel_entrance(self):
+        for strip in self.world['terrain']:
+            if 'line' not in strip or strip['id'] == 'main_road':
+                continue
+            for x, y in (strip['line'][0], strip['line'][-1]):
+                if abs(x-centre(y)) >= 6:
+                    continue
+                side = 1 if x > centre(y) else -1
+                width = 3.65 if strip['id'].endswith('_lane') else 2.21
+                faces = list(crossing(y, side, width, lambda x, y: 0))
+                pts = np.array([p for p, _ in faces])
+                # Check either diagonal that FBX triangulation can pick.
+                for a, b, c in [(0, 1, 2), (0, 2, 3), (1, 2, 3), (1, 3, 0)]:
+                    normal = np.cross(pts[:, b]-pts[:, a], pts[:, c]-pts[:, a])
+                    self.assertGreater(normal[:, 2].min(), 0)
+                self.assertTrue(np.all(pts[:20, :, 2].max(axis=1) > 0))
+                far = pts[-20:, (1, 2), 2]
+                self.assertLess(far.max(), 0)
+                colours = np.array([c for _, (_, c) in faces])
+                self.assertGreater(colours.min(), 0)
+                self.assertLessEqual(colours.max(), 1)
 
     def test_hedges(self):
         self.assertEqual(len(self.rows), 2644)

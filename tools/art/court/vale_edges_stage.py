@@ -122,6 +122,14 @@ def apply(folder):
     if hashlib.sha256(source.read_bytes()).hexdigest() != rec['map_sha256']:
         raise ValueError('Wrong Vale survey')
     sc = bpy.context.scene
+    # Use the same frontage generator as the Battle FBX, on the private grade.
+    from vale_street import build
+    from vale_plan import read
+    old = sc.objects['SM_ValeStreet']
+    street = build(read(source), read(source.parents[2]/'layout.json'),
+                   dressing=read(source.with_name('dressing.json')))
+    bpy.data.objects.remove(old, do_unlink=True)
+    street.name = 'SM_ValeStreet'
     mat = material(folder, rec)
     h = np.zeros((1025, 1025), 'f')
     for ob in sc.collection.objects:
@@ -132,7 +140,7 @@ def apply(folder):
         mesh.vertices.foreach_get('co', pts.ravel())
         x, y, z = pts.T
         valid = (x>=0) & (x<=1024) & (y>=0) & (y<=1024)
-        h[y[valid].astype(int), x[valid].astype(int)] = z[valid]
+        h[np.rint(y[valid]).astype(int), np.rint(x[valid]).astype(int)] = z[valid]
         for i, m in enumerate(mesh.materials):
             if m.name != 'Pond':
                 mesh.materials[i] = mat

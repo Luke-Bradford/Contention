@@ -15,7 +15,8 @@ Use the parent to follow the game's destruction state. The trees in these
 records are visual accents. No cover or obstacles are added. Avoid double
 drawing the old hedge boxes and wheel ribbons. The main road mesh stays.
 
-For the local Blender comparison, call vale_edges_stage.apply(folder) on
+For the local Blender comparison, set CONTENTION_CC0 as in VALE.md
+and call vale_edges_stage.apply(folder) on
 the private BrodekVale scene with the Organic folder as a pathlib.Path.
 This hides the original shelter belt collection, trims the old track
 ribbons and opens the fence across Mill Lane in memory. Do not save over
@@ -23,4 +24,19 @@ the scene. The 40 m plots show uneven crowns and visible breaks. The 150 m
 view still lacks fine grass and soil variation. Compare with the
 [Kadłubiec aerial](https://commons.wikimedia.org/wiki/File:2022-05_Kad%C5%82ubiec_(13)_Z_lotu_ptaka.jpg)
 and [Tykocin oblique](https://commons.wikimedia.org/wiki/File:Zabudowa_rynku_w_Tykocinie.jpg).
-Battle captures remain pending.
+## Check against the #915 baseline
+
+The original 40 m view at the shop shows grass penetrating a dark
+solid ramp. The replacement gravel fans have two worn ruts, taper into
+the lane and face up on both sides of the street. The east crossings
+meet the dropped footway. Run the street export in VALE.md in a fresh
+checkout after generating the map and the layout. The new street also
+replaces the old one in the Blender preview. The existing #915 baseline
+and original importer inputs stay separate from the replacement.
+
+The local delivery is Saved/Court/Organic/StreetPass in the art checkout.
+It includes the survey and original church for the #915 reader. Use
+StreetPass as CONTENTION_VALE. Verify visible entrances with the game
+grass exclusions at 40 m. The original game also has a gravel parking
+area in front of the shop that the Blender preview omits. Keep that
+area when combining the ground treatments.
