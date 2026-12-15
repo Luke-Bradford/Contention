@@ -3,7 +3,6 @@ from pathlib import Path
 import os,math
 from functools import lru_cache
 
-LIBRARY=Path(os.getenv('CONTENTION_CC0',r'D:\Contention\tools\cc0\ambientcg'))
 # material, source, repeat width / height in metres
 SETS={
     'Metalling':('Road013A',6.8,7.8),
@@ -20,7 +19,10 @@ SETS={
 
 def file_for(name,kind):
     key=SETS[name][0]
-    return LIBRARY/key/f'{key}_2K-JPG_{kind}.jpg'
+    library=os.environ.get('CONTENTION_CC0')
+    if not library:
+        raise RuntimeError('Set CONTENTION_CC0 to the ambientCG library described in VALE.md')
+    return Path(library)/key/f'{key}_2K-JPG_{kind}.jpg'
 
 def coat(name,rgb,k=1.):
     return (name,*(min(1.,x*k) for x in rgb))
@@ -76,7 +78,7 @@ def finish(batch,name,loc):
         axis=max(range(3),key=lambda k:abs(normal[k]))
         for j,(x,y,z) in enumerate(pts):
             if key in ('Metalling','Aggregate','Shoulder','Setts') and axis==2:
-                from vale_street import centre
+                from vale_plan import centre
                 u,v=x-centre(y),y
             elif axis==2:u,v=x,y
             else:u,v=(y if axis==0 else x),z

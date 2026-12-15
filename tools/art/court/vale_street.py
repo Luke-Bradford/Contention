@@ -5,7 +5,7 @@ from pathlib import Path
 from math import cos,sin,pi,tau,hypot
 from random import Random
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from vale_plan import MAIN,OUT,MAP,height,checks,read,pairs
+from vale_plan import MAIN,OUT,MAP,height,checks,read,pairs,PATH,centre
 from vale_steeple import steeple,CAP,COPPER,GRIT,LEAD,STONE,INK
 import bpy
 from vale_surfaces import coat,finish
@@ -15,12 +15,6 @@ from vale_parish import parish
 NAME='SM_ValeStreet'
 ROOT=OUT/'Street'
 CENTRE=(500,500,0)
-PATH=[(x//2*2+1,y//2*2+1) for x,y in MAIN]
-def centre(y):
-    for (x1,y1),(x2,y2) in pairs(PATH):
-        if y1<=y<=y2:return x1+(y-y1)*(x2-x1)/(y2-y1)
-    raise ValueError(y)
-
 def ground(world):
     # Match the game's two original height triangles in each 2 m square.
     terrain=checks.terrain_lookup(world)
@@ -374,5 +368,5 @@ def export():
     if '--clock' not in sys.argv:report['parish']=export_mesh(parish(world))
     report.update(centre=CENTRE,plan=hashlib.sha256((MAP/'map.json').read_bytes()).hexdigest())
     print(report)
-    (ROOT/'road.json').write_text(json.dumps(report,indent=1))
+    (ROOT/'road.json').write_text(json.dumps(report,indent=1)+'\n',encoding='utf8')
 if __name__=='__main__':export()
