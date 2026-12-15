@@ -42,6 +42,10 @@ inline float Blend(float GroundM, float TargetM, float Weight)
 	return GroundM + Weight * (TargetM - GroundM);
 }
 
+// Side and spacing as grade.json gives them (doubles): true, and the casts, only for a whole side from 2 to 8193 and a spacing
+// above 0 and up to 1000 m. Otherwise Error is set and the outputs are untouched.
+bool CheckInfo(double Side, double SpacingM, int32& OutSide, float& OutSpacingM, FString& Error);
+
 // Reads StagedDir/RawName and InfoName under the project's Content folder. False, with Error set, if either is missing or
 // does not match (side, spacing, origin 0,0 and the raw file's size).
 bool LoadStaged(FRelief& Out, FString& Error);

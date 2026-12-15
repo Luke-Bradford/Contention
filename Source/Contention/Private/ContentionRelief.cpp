@@ -74,6 +74,24 @@ bool Parse(TConstArrayView<uint8> Raw, int32 Side, float SpacingM, FRelief& Out,
 	return true;
 }
 
+bool CheckInfo(double Side, double SpacingM, int32& OutSide, float& OutSpacingM, FString& Error)
+{
+	// grade.json numbers arrive as doubles: check them before any cast (a huge or fractional side must not reach an int32).
+	if (!FMath::IsFinite(Side) || Side != FMath::FloorToDouble(Side) || Side < 2.0 || Side > 8193.0)
+	{
+		Error = TEXT("grade.json side is not a whole number from 2 to 8193");
+		return false;
+	}
+	if (!FMath::IsFinite(SpacingM) || SpacingM <= 0.0 || SpacingM > 1000.0)
+	{
+		Error = TEXT("grade.json spacing_m is not a number above 0 and up to 1000");
+		return false;
+	}
+	OutSide = static_cast<int32>(Side);
+	OutSpacingM = static_cast<float>(SpacingM);
+	return true;
+}
+
 bool LoadStaged(FRelief& Out, FString& Error)
 {
 	const FString Dir = FPaths::Combine(FPaths::ProjectContentDir(), StagedDir);
@@ -99,12 +117,18 @@ bool LoadStaged(FRelief& Out, FString& Error)
 		Error = TEXT("grade.json needs side, spacing_m and origin_m [0, 0]");
 		return false;
 	}
+	int32 CheckedSide = 0;
+	float CheckedSpacing = 0.f;
+	if (!CheckInfo(Side, Spacing, CheckedSide, CheckedSpacing, Error))
+	{
+		return false;
+	}
 	TArray<uint8> Raw;
 	if (!FFileHelper::LoadFileToArray(Raw, *FPaths::Combine(Dir, RawName)))
 	{
 		Error = FString::Printf(TEXT("%s missing"), *FPaths::Combine(Dir, RawName));
 		return false;
 	}
-	return Parse(Raw, static_cast<int32>(Side), static_cast<float>(Spacing), Out, Error);
+	return Parse(Raw, CheckedSide, CheckedSpacing, Out, Error);
 }
 } // namespace ContentionRelief

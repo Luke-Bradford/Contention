@@ -101,6 +101,30 @@ bool FContentionReliefParseTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionReliefInfoTest, "Contention.Relief.Info",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionReliefInfoTest::RunTest(const FString&)
+{
+	FString Error;
+	int32 Side = -1;
+	float Spacing = -1.f;
+	TestTrue(TEXT("the Vale grade's side and spacing pass"), CheckInfo(2049.0, 0.5, Side, Spacing, Error));
+	TestEqual(TEXT("side"), Side, 2049);
+	TestEqual(TEXT("spacing"), Spacing, 0.5f);
+	for (const double Bad : {1e20, -1.0, 1.0, 2049.5, 8194.0, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+	{
+		Side = -1;
+		TestFalse(*FString::Printf(TEXT("side %g is refused"), Bad), CheckInfo(Bad, 0.5, Side, Spacing, Error));
+		TestEqual(TEXT("a refused side leaves the output alone"), Side, -1);
+	}
+	for (const double Bad : {0.0, -0.5, 1e9, std::numeric_limits<double>::quiet_NaN()})
+	{
+		TestFalse(*FString::Printf(TEXT("spacing %g is refused"), Bad), CheckInfo(2049.0, Bad, Side, Spacing, Error));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionReliefSampleTest, "Contention.Relief.Sample",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
