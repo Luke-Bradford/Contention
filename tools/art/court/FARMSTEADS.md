@@ -24,8 +24,11 @@ package does not depend on importing the rest of the Intact trial.
 
 ## Regenerate in background Blender 5.3
 
-Use the pinned private Intact release beside the original ValeOrganic
-study. Choose a fresh directory. FBX timestamps can change the digest.
+Pass the pinned private Intact release as the first path. The second
+path is a fresh output directory under an existing parent. In the
+delivery the two folders are siblings under Saved/Court/Organic.
+The listing uses weather for the PNG filename. The FBX sidecar uses
+weather.file for that same name and also records the UV and slots. FBX timestamps can change the digest.
 The export reads every output back into a fresh scene before publishing.
 The second command generates the staging views, using the private scene
 materials. Inspect silhouettes at both heights alongside the Nagodzice
@@ -33,6 +36,6 @@ aerial in the local reference set. Final acceptance needs battle shots.
 
 ```powershell
 $out = 'Saved/Court/Organic/FarmCheck'
-blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tools/art/court/vale_farmsteads_stage.py -- $out
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tools/art/court/vale_farmsteads_stage.py -- Saved/Court/Organic/Intact $out
 blender -b --factory-startup --disable-autoexec Saved/Court/Organic/ValeOrganic.blend --python-exit-code 1 -P tools/art/court/vale_farmsteads_proof.py -- $out
 ```

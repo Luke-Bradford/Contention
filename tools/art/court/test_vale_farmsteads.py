@@ -18,6 +18,10 @@ class Farmsteads(unittest.TestCase):
             row = release['plots'][key]
             self.assertEqual({k: row[k] for k in plot}, plot)
             self.assertEqual(row['mesh'], 'SM_'+plot['source']+'_'+key)
+            self.assertEqual(row['weather'], 'T_Vale_'+key+'.png')
+            self.assertEqual(set(row), set(plot) | {'weather', 'triangles', 'mesh',
+                                                    'record', 'texture', 'sha256'})
+            self.assertIs(type(row['triangles']), int)
             self.assertGreater(row['triangles'], 20000)
         for channel in ['sha256', 'record', 'texture']:
             values = {r[channel] for r in release['plots'].values()}
@@ -38,5 +42,9 @@ class Farmsteads(unittest.TestCase):
             for material, corners in shelter(key):
                 self.assertIn(material, ('Ash', 'Sheet'))
                 self.assertGreaterEqual(np.min(corners, axis=0)[2], 0)
-                self.assertNotIn('W' if key in COTTAGES else 'E', doors[key])
+                x = np.asarray(corners)[:, 0]
+                side = 'W' if x.max() < 0 else 'E'
+                self.assertNotIn(side, doors[key])
+                self.assertIn('E' if side == 'W' else 'W', doors[key])
+                self.assertGreaterEqual(abs(x).min(), (4.5 if key in COTTAGES else 6.)-.08)
         self.assertEqual(len(heights), len(PROFILES))

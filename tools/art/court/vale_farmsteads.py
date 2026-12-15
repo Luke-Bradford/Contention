@@ -52,6 +52,7 @@ def survey():
 
 
 def reshape(points, key):
+    """Bend in place. Use the final eave height for the overhang blend."""
     house = key in COTTAGES
     rise, projection, _, _, _ = PROFILES[key]
     x, y, z = points.T

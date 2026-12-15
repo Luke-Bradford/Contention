@@ -69,6 +69,7 @@ def extend(ob, key):
     colours = bm.loops.layers.float_color if attr.data_type == 'FLOAT_COLOR' else bm.loops.layers.color
     colour = colours[attr.name]
     indices = [(3,2,1,0), (4,5,6,7), (0,1,5,4), (1,2,6,5), (2,3,7,6), (3,0,4,7)]
+    # One weathered tint per board so the faces of a piece match.
     for i, (slot, corners) in enumerate(shelter(key)):
         verts = [bm.verts.new(p) for p in corners]
         for face in indices:
@@ -103,6 +104,9 @@ def export(src, folder):
         path = src/(pin['mesh']+'.fbx')
         sidecar = path.with_suffix('.json')
         row = read_record(sidecar)
+        if (row['weather']['file'] != 'T_Vale_'+key+'.png' or
+                row['weather']['uv'] != 3 or row['weather']['sha256'] != pin['texture']):
+            raise ValueError('Unexpected weather record '+key)
         mask = src/row['weather']['file']
         if (row['plot'] != key or row['source'] != plot['source'] or
                 row['footprint_m'] != plot['footprint_m'] or sha(path) != pin['sha256']
@@ -125,15 +129,18 @@ def export(src, folder):
     save_json(folder/'farmsteads.json', dict(map_sha256=sha(MAP), plots=rows))
 
 
-def main(dest):
+def main(src, dest):
     if dest.exists() or dest.is_symlink():
         raise FileExistsError(dest)
     with TemporaryDirectory(dir=dest.parent) as temp:
         pending = Path(temp)/'farmsteads'
         pending.mkdir()
-        export(dest.parent/'Intact', pending)
+        export(src, pending)
         pending.rename(dest)
 
 
 if __name__ == '__main__':
-    main(Path(sys.argv[sys.argv.index('--')+1]).resolve())
+    args = sys.argv[sys.argv.index('--')+1:]
+    if len(args) != 2:
+        raise SystemExit('Expected -- INTACT_SOURCE NEW_OUTPUT_DIRECTORY')
+    main(*(Path(arg).resolve() for arg in args))
