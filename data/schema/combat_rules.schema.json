@@ -603,6 +603,94 @@
         "warning_react_s": {"type": "number", "minimum": 0, "description": "Seconds from the warning to the crew firing its smoke dischargers."}
       }
     },
+    "arcs": {
+      "description": "Firing arcs (#912): vehicle gun traverse, crew-weapon arcs with set-up and packing up, mortar laid sectors. Rules, worked examples and tests: docs/design/arcs.md. Optional: absent = no unit is directed (everything all round, no set-up). Read by the sim from #928 (arcs.md section 12). Cross-file checks (validator #927, arcs.md 2.5): turrets keys are units.csv ids with mobility wheeled or tracked and a class that is not air; teams keys are units.csv ids with mobility foot and each listed weapon in that unit's weapons; mortars keys are weapons.csv ids with an indirect he.weapons row.",
+      "type": "object",
+      "required": ["doc", "turrets", "teams", "mortars", "ai_reface_s"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"type": "string"},
+        "turrets": {
+          "type": "object",
+          "description": "units.csv id of a vehicle -> its gun. The gun has its own yaw and turns to its target or guard at traverse_degs (arcs.md 4). Unlisted vehicles fire all round at once, as before.",
+          "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+          "additionalProperties": {
+            "type": "object",
+            "required": ["traverse_degs"],
+            "additionalProperties": false,
+            "properties": {
+              "traverse_degs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 360,
+                "description": "Gun traverse, degrees per second (arcs.md 2.1). Converted to radians per tick at load; the sim's per-tick turn stays below its 0.5 rad cap at any allowed value (360 deg/s = 0.314 rad a tick)."
+              }
+            }
+          }
+        },
+        "teams": {
+          "type": "object",
+          "description": "units.csv id of an infantry team -> its directed weapons (arcs.md 5). Unlisted infantry watch all round with no set-up.",
+          "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+          "additionalProperties": {
+            "type": "object",
+            "required": ["weapons", "arc_deg", "setup_s", "teardown_s"],
+            "additionalProperties": false,
+            "properties": {
+              "weapons": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+                "description": "weapons.csv ids of this unit's directed weapons; the unit's other weapons are not directed."
+              },
+              "arc_deg": {
+                "type": "number",
+                "minimum": 10,
+                "maximum": 360,
+                "description": "Full width of the arc centred on the squad heading, degrees. 360 = no arc test (all round, set-up still applies)."
+              },
+              "setup_s": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 120,
+                "description": "Seconds after a halt (setUpTick) before a directed weapon may fire (arcs.md 5.2)."
+              },
+              "teardown_s": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 60,
+                "description": "Seconds a halted team waits before its men walk on a moving order (arcs.md 5.4). 0 = none."
+              }
+            }
+          }
+        },
+        "mortars": {
+          "type": "object",
+          "description": "weapons.csv id of an indirect weapon -> its laid sector (arcs.md 6). A mission outside it re-lays: one set-up of the weapon's he.weapons setup_s.",
+          "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+          "additionalProperties": {
+            "type": "object",
+            "required": ["lay_half_deg"],
+            "additionalProperties": false,
+            "properties": {
+              "lay_half_deg": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 180,
+                "description": "Half-width of the laid sector, degrees. 180 = never re-lays."
+              }
+            }
+          }
+        },
+        "ai_reface_s": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 600,
+          "description": "Shortest time between two AI re-faces of one directed team, seconds (arcs.md 8)."
+        }
+      }
+    },
     "optics": {
       "description": "Per-unit overrides of unit_classes spot_range_m and posture.stationary (#325). Rules, worked examples and tests: docs/design/combat.md sections 2.6-2.8. Cross-file checks (validator, #421): every units key a units.csv id whose class is not air. An override replaces the class value; it may be lower than it (combat.md 2.6). Read by the sim from #423; optional until then (absent = no unit listed).",
       "type": "object",

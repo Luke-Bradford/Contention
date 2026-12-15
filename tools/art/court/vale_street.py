@@ -11,6 +11,7 @@ import bpy
 from vale_surfaces import coat,finish
 from vale_geometry import Batch
 from vale_parish import parish
+from vale_aprons import crossing
 
 NAME='SM_ValeStreet'
 ROOT=OUT/'Street'
@@ -53,9 +54,9 @@ WOOD=(.136,.089,.051)
 BRICK=(.264,.106,.061)
 BLUE=(.016,.082,.239)
 
-def frontage(m,g,world,layout):
+def frontage(m,g,world,layout,dressing):
     rng=Random(105)
-    buildings={b['id']:b for b in read(MAP/'dressing.json')['buildings']}
+    buildings={b['id']:b for b in dressing['buildings']}
     strips={t['id']:t['line'] for t in world['terrain'] if 'line' in t}
     drives={1:[],-1:[]}
     for name,path in strips.items():
@@ -133,22 +134,8 @@ def frontage(m,g,world,layout):
                 for i in range(7):slab(y+i*.082,y+i*.082+.032,2.61,3.008,.117,METAL)
     for s,entries in drives.items():
         for y,width in entries:
-            # A single apron spans a lowered crossing, with a short fan of
-            # darker repaired asphalt at its inside edge. No tiled wedges.
-            for i in range(8):
-                lo,hi=3.+i*.625,3.+(i+1)*.625
-                def corner(a,j):
-                    v=y+(width+max(0,4.4-a)*.789)*j/6
-                    u=centre(v)+a*s
-                    margin=.065+min(1.,(a-3)/.55)*.044-min(1,max(0,a-5.2)/2.8)*.074
-                    return u,v,g(u,v)+margin
-                for j in range(-6,6):
-                    c=coat('Aggregate',(.065,.062,.058)) if i<2 or width>3 else coat('Shoulder',(.336,.314,.283))
-                    if s==1 and width<3:c=coat('Setts',(.355,.342,.321))
-                    pts=[corner(lo,j),corner(hi,j),corner(hi,j+1),corner(lo,j+1)]
-                    m.face(pts,c)
-                    for a,b,outer in [(0,1,j==-6),(1,2,i==7),(2,3,j==5),(3,0,i==0)]:
-                        if outer:m.face([pts[a],pts[b]]+[(x,y,z-.309) for x,y,z in (pts[b],pts[a])],coat('Binder',(.369,.343,.284)))
+            for points,colour in crossing(y,s,width,g):
+                m.face(points,colour)
     # The streets are unmarked at the centre. Worn lines end before the first houses.
     for y in list(range(215,317))+list(range(665,759)):
         if y%12<4:slab(y,y+1,-.064,.064,.113,tint(PAINT,rng.uniform(.66,.94)))
@@ -343,10 +330,10 @@ def churchyard(m,g):
             m.prism(outline,(.228,0,0),c)
             for z in (.562,.654,.746):m.box(a+tilt*z+.121,b,h+z,.021,w*rng.uniform(.748,1.38),.018,IRON)
 
-def build(world,layout,game=False):
+def build(world,layout,game=False,dressing=None):
     street=Batch([])
     g=ground(world) if game else lambda x,y:height(x,y)+.106
-    frontage(street,g,world,layout)
+    frontage(street,g,world,layout,read(MAP/'dressing.json') if dressing is None else dressing)
     signs(street,g)
     churchyard(street,g if game else lambda x,y:height(x,y)+.011)
     if '--clock' in sys.argv:steeple(street,world)
