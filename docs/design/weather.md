@@ -194,7 +194,7 @@ takes the lerped `ms(t)`.
 `L* = R / (1 + R k)` is where `R (1 − L k) = L`, the spotting range in the open under weather alone. `R` is the
 built range of `combat.md` §2.1 (observer's eye × signature × posture × (1 − concealment)).
 
-| Target (seen by infantry, eye 400) | R clear | haze 2,000 | mist 1,000 | heavy rain 600 | fog 300 | dense fog 120 |
+| Target (seen by infantry, eye 400) | R clear | haze or rain 2,000 | mist 1,000 | heavy rain 600 | fog 300 | dense fog 120 |
 | --- | --- | --- | --- | --- | --- | --- |
 | infantry, still (× 0.6) | 240 | 214 | 194 | 171 | 133 | 80 |
 | infantry, moving (× 1.0) | 400 | 333 | 286 | 240 | 171 | 92 |
@@ -230,7 +230,8 @@ fadeTicks  = max(1, round(fade_s × md(t) × 20))
 - A smoke round (`shell = Smoke`) raises no dust: it makes its smoke cloud as built.
 - Direct HE (`fireHe`: cannon, grenade launcher) raises none (§5.4).
 - The cap: if the dust clouds alive or waiting number `max_clouds` already, the dust cloud with the lowest
-  id is removed first. Dust clouds do not count toward `smoke.max_clouds`, and a new smoke cloud never
+  id is removed first. A waiting cloud (its `startTick` still ahead, like every new cloud for one tick)
+  counts and can be the one removed, exactly as the built smoke cap counts waiting clouds (`combat.md` §6.2). Dust clouds do not count toward `smoke.max_clouds`, and a new smoke cloud never
   removes a dust cloud (the built cap counts and removes smoke clouds only).
 - Dust clouds live in the built cloud list (one id counter, id order) with a new source `Dust` and the
   weapon index, so the list, the removal at `a ≥ lifeTicks` and the read API work as built.
@@ -500,7 +501,9 @@ Open grid 256 × 128 cells unless stated, `combat_rules.json` as shipped; "soldi
 - **T-DUST-2 (no dust):** the same round on a water cell and on a marsh cell: no cloud. A `Smoke` shell:
   its smoke cloud only. A `cannon_120` HE shot (`fireHe`) and an `agl_40` burst: no cloud. An 81 mm round on
   a building cell: a cloud.
-- **T-DUST-3 (caps):** 49 dust clouds: 48 remain, the lowest-id dust cloud gone, ids keep counting. 128
+- **T-DUST-3 (caps):** 49 dust clouds: 48 remain, the lowest-id dust cloud gone, ids keep counting. Waiting
+  clouds count: 48 dust clouds added on one tick (all waiting until the next) plus one more on the same tick
+  leaves 48 and removes the first of them. 128
   smoke clouds plus 48 dust clouds: all 176 alive; one more smoke cloud removes the lowest-id **smoke** cloud
   and no dust cloud; one more dust cloud removes the lowest-id dust cloud and no smoke cloud.
 - **T-DUST-4 (layers):** a full grenade cloud (d 1) and a dust cloud (d 0.4) both covering cell c:
