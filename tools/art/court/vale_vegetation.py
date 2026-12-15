@@ -75,6 +75,8 @@ def sites(world):
 def scatter(world):
     zone, clear = sites(world)
     rng = Random(916)
+    # 1024 m plus up to 1.4 m of displacement at 4.1 m per sample,
+    # with an extra neighbour for interpolation, fits inside this lattice.
     clumps = np.random.default_rng(172).normal(size=(256, 256))
     rows = []
     cells = {}
@@ -126,6 +128,20 @@ def scatter(world):
                          yaw=round(yaw*math.tau, 3), radius=round(RADII[asset]*factor, 3),
                          height=round(dict(grass=.54, rush=1.38, scrub=2.18, alder=10.2, fruit=7.8)[asset]*factor, 3)))
     return rows
+
+
+def terrain_grid(tiles):
+    h = np.full((1025, 1025), np.nan, 'f')
+    for pts in tiles:
+        x, y, z = pts.T
+        i, j = np.rint(x).astype(int), np.rint(y).astype(int)
+        if np.any(abs(x-i)>.0001) or np.any(abs(y-j)>.0001):
+            raise ValueError('Expected metre-spaced Vale tiles')
+        ok = (i>=0) & (i<=1024) & (j>=0) & (j<=1024)
+        h[j[ok], i[ok]] = z[ok]
+    if not np.isfinite(h).all():
+        raise ValueError('Missing Vale height samples')
+    return h
 
 
 def sprays(triangles, seed, radius, count):

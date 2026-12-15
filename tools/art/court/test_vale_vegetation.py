@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 
 from vale_plan import build
-from vale_vegetation import PPM, RADII, scatter, sites, sprays
+from vale_vegetation import PPM, RADII, scatter, sites, sprays, terrain_grid
 
 
 class Planting(unittest.TestCase):
@@ -43,3 +43,13 @@ class Planting(unittest.TestCase):
         q = sprays(np.array([[[0, 0, 2], [1, 0, 1], [0, 1, 2]]]), 11, .1, 9)
         self.assertEqual(q.shape, (9, 4, 3))
         self.assertLess(np.max(np.linalg.norm(q[:, 0]-q[:, 2], axis=1)), .36)
+
+    def test_tiles(self):
+        with self.assertRaisesRegex(ValueError, 'Missing'):
+            terrain_grid([])
+        with self.assertRaisesRegex(ValueError, 'metre-spaced'):
+            terrain_grid([np.array([[.42, 3, 0]])])
+        y, x = np.indices((1025, 1025), dtype='f')
+        grid = terrain_grid([np.stack((x, y, x-2*y), axis=-1).reshape(-1, 3)])
+        self.assertEqual(grid[1024, 0], -2048)
+        self.assertEqual(grid[0, 1024], 1024)

@@ -9,7 +9,7 @@ import bpy
 import bmesh
 import numpy as np
 
-from vale_vegetation import sprays
+from vale_vegetation import sprays, terrain_grid
 
 
 def refine(mesh, seed):
@@ -74,21 +74,25 @@ def tuft(name, seed):
 
 
 def apply(folder):
+    if bpy.data.collections.get('Succession') is not None:
+        raise ValueError('Planting already applied. Reopen the original scene.')
     rec = json.loads((folder/'plants.json').read_text(encoding='utf-8'))
     src = Path(bpy.data.filepath).parent/'maps/brodek_vale/map.json'
     if rec['map_sha256'] != hashlib.sha256(src.read_bytes()).hexdigest():
         raise ValueError('Wrong planting plan')
-    h = np.zeros((1025, 1025), 'f')
+    tiles = []
     for ob in bpy.context.scene.collection.objects:
         if ob.name.startswith('Land '):
             pts = np.empty((len(ob.data.vertices), 3), 'f')
             ob.data.vertices.foreach_get('co', pts.ravel())
-            x, y, z = pts.T
-            ok = (x>=0) & (x<=1024) & (y>=0) & (y<=1024)
-            h[y[ok].astype(int), x[ok].astype(int)] = z[ok]
+            tiles.append(pts)
+    h = terrain_grid(tiles)
     stock = {}
     for kind, prefix in [('scrub', 'Thorn and hazel'), ('fruit', 'Autumn crown')]:
         stock[kind] = [m for m in bpy.data.meshes if m.name.startswith(prefix)]
+    if not stock['scrub'] or len(stock['fruit']) < 5:
+        raise ValueError('Missing Vale hedge or crown sources')
+    for kind in ('scrub', 'fruit'):
         for i, mesh in enumerate(stock[kind]):
             refine(mesh, 431+i)
     stock['alder'] = stock['fruit'][2:5]
@@ -98,8 +102,8 @@ def apply(folder):
     bpy.context.scene.collection.children.link(group)
     for i, row in enumerate(rec['instances']):
         key = row['kind']
-        src = stock[key]
-        ob = bpy.data.objects.new(key, src[i % len(src)])
+        variants = stock[key]
+        ob = bpy.data.objects.new(key, variants[i % len(variants)])
         x, y = row['x'], row['y']
         ix, iy = int(x), int(y)
         a, b = x-ix, y-iy
