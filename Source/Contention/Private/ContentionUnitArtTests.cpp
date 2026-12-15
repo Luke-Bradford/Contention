@@ -2,7 +2,10 @@
 #include "Animation/AnimSequence.h"
 #include "ContentionHudSettings.h"
 #include "ContentionSoldierAnimInstance.h"
+#include "ContentionSimSubsystem.h"
 #include "ContentionUnitArt.h"
+#include "UObject/StrongObjectPtr.h"
+#include "simcore/world.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -480,6 +483,122 @@ bool FContentionUnitArtWreckTest::RunTest(const FString&)
 		bVaries |= !FMath::IsNearlyEqual(P.Yaw, WreckPose(0).Yaw);
 	}
 	TestTrue(TEXT("wrecks differ"), bVaries);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtCoverTest, "Contention.Units.Cover",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// Cover poses and the draw-against-it step (#908), on small synthetic cases.
+bool FContentionUnitArtCoverTest::RunTest(const FString&)
+{
+	// A wall along cell row y = 5: a man the sim has in cell (3, 5) with the threat to the north is drawn on the south side.
+	const auto Wall = [](int32, int32 Y) { return Y == 5; };
+	const FVector2f InWall(7.f, 11.f); // cell (3, 5): x 6..8, y 10..12
+	const FVector2f South = OutOfSolidCell(InWall, FVector2f(7.f, 40.f), Wall);
+	TestTrue(TEXT("threat at y 40: drawn on the low-y side"), South.Y < 10.f);
+	TestEqual(TEXT("his place along the wall is kept"), South.X, 7.f);
+	TestTrue(TEXT("clear of the wall"), !Wall(FMath::FloorToInt(South.X / 2.f), FMath::FloorToInt(South.Y / 2.f)));
+	const FVector2f Other = OutOfSolidCell(InWall, FVector2f(7.f, -30.f), Wall);
+	TestTrue(TEXT("threat on the other side: the other side"), Other.Y > 12.f);
+	const FVector2f Free = OutOfSolidCell(FVector2f(7.f, 3.f), FVector2f(7.f, 40.f), Wall);
+	TestEqual(TEXT("a man in a free cell is not moved"), Free, FVector2f(7.f, 3.f));
+	const auto AllSolid = [](int32, int32) { return true; };
+	TestEqual(TEXT("nowhere free: left where he is"), OutOfSolidCell(InWall, TOptional<FVector2f>(), AllSolid), InWall);
+	const FVector2f NoThreat = OutOfSolidCell(FVector2f(7.f, 10.4f), TOptional<FVector2f>(), Wall);
+	TestTrue(TEXT("no threat: the nearest side"), NoThreat.Y < 10.f);
+
+	FSoldierAnimInput In;
+	In.StillSeconds = 0.f;
+	In.CoverRank = 2;
+	TestEqual(TEXT("behind cover he kneels at once"), ChooseSoldierAnim(In), ESoldierAnim::Kneel);
+	In.CoverRank = 1;
+	In.bFiring = true;
+	TestEqual(TEXT("light cover: kneeling fire"), ChooseSoldierAnim(In), ESoldierAnim::KneelFire);
+	In = FSoldierAnimInput();
+	TestEqual(TEXT("no cover: he stands a moment"), ChooseSoldierAnim(In), ESoldierAnim::Idle);
+	In.CoverRank = 2;
+	In.bSuppressed = true;
+	In.Was = ESoldierAnim::Kneel;
+	TestEqual(TEXT("heavy cover under fire: flat"), ChooseSoldierAnim(In), ESoldierAnim::Prone);
+	In.Was = ESoldierAnim::Idle;
+	TestEqual(TEXT("... dropping from his feet"), ChooseSoldierAnim(In), ESoldierAnim::Dive);
+	In = FSoldierAnimInput();
+	In.SpeedMps = 1.5f;
+	In.bCrossing = true;
+	TestEqual(TEXT("crossing a hedge: bent low"), ChooseSoldierAnim(In), ESoldierAnim::CrouchWalk);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtCoverBattleTest, "Contention.Units.CoverBattle",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// The slice battle on map 01 for five minutes: no man standing still is drawn inside a hedge, wall, fence or building cell
+// (#908). A man the sim halts in such a cell is drawn on the free side of it (OutOfSolidCell, what the battle view uses);
+// moving men are crossing, not drawn standing in it.
+bool FContentionUnitArtCoverBattleTest::RunTest(const FString&)
+{
+	TStrongObjectPtr<UContentionSimSubsystem> Subsystem(NewObject<UContentionSimSubsystem>());
+	if (!TestTrue(TEXT("map 01 slice starts"), Subsystem->StartBattle(TEXT("greybox_01"), TEXT("slice"))))
+	{
+		return false;
+	}
+	const simcore::GameplayGrid& Grid = *Subsystem->GetGrid();
+	const auto FeatureAt = [&Grid](int32 X, int32 Y) {
+		return X >= 0 && Y >= 0 && X < static_cast<int32>(Grid.width()) && Y < static_cast<int32>(Grid.height())
+				   ? Grid.featureAt(static_cast<uint32>(X), static_cast<uint32>(Y))
+				   : simcore::Feature::None;
+	};
+	const auto Solid = [&FeatureAt](int32 X, int32 Y) { return IsSolidFeature(FeatureAt(X, Y)); };
+	int32 HaltedInSolid = 0;
+	int32 StillInSolid = 0; // after the shift: must stay 0
+	int32 Crossing = 0;
+	int32 CoverPosed = 0;
+	TMap<uint32, FVector2f> Last;
+	for (int32 Frame = 0; Frame < 600; ++Frame)
+	{
+		Subsystem->Tick(0.5f); // ten sim steps each: 300 s
+		const simcore::World& World = *Subsystem->GetSim();
+		for (uint32 S = 0; S < World.soldierCount(); ++S)
+		{
+			if (!World.soldierAlive(S) || World.soldierIsVehicle(S) || World.soldierAboard(S) || World.soldierSlot(S))
+			{
+				continue;
+			}
+			const simcore::Vec2 P = World.soldierPosition(S);
+			const FVector2f At(P.x, P.y);
+			const FVector2f* Was = Last.Find(S);
+			const bool bMoving = !Was || FVector2f::Distance(*Was, At) / 0.5f > MovingMps;
+			Last.Add(S, At);
+			if (World.soldierCoverRank(S) > 0)
+			{
+				++CoverPosed;
+			}
+			if (!Solid(FMath::FloorToInt(At.X / 2.f), FMath::FloorToInt(At.Y / 2.f)))
+			{
+				continue;
+			}
+			if (bMoving)
+			{
+				++Crossing;
+				continue;
+			}
+			++HaltedInSolid;
+			TOptional<FVector2f> Q;
+			if (const std::optional<simcore::Vec2> T = World.squadCoverThreat(World.soldierSquad(S)))
+			{
+				Q = FVector2f(T->x, T->y);
+			}
+			const FVector2f Drawn = OutOfSolidCell(At, Q, Solid);
+			if (Solid(FMath::FloorToInt(Drawn.X / 2.f), FMath::FloorToInt(Drawn.Y / 2.f)))
+			{
+				++StillInSolid;
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("300 s: %d man-frames halted in a solid cell (moved out), %d crossing, %d with cover rank > 0"),
+		HaltedInSolid, Crossing, CoverPosed));
+	TestEqual(TEXT("no halted man is drawn inside a hedge, wall, fence or building"), StillInSolid, 0);
 	return true;
 }
 

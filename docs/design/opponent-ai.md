@@ -399,7 +399,8 @@ player is taught to do with R and B. The commander uses the same keys.
 ### 6.4 Face on arrival (R5)
 Only at a think where R5 sends no `Move`. Once after each arrival (a per-squad `faced` flag, cleared each
 time the commander sends that squad a `Move`; a `Face` re-slot is not a new arrival) of a squad with job `Guard`, `Hold`, `Reinforce`, `Spent`, `Support`, or `Attack`
-in phase `Stage` (infantry only; vehicles keep their hull pointed by the drive): the facing point `F` =
+in phase `Stage` (infantry only; vehicles keep their hull pointed by the drive; `arcs.md` §8, designed #912,
+adds listed vehicles and a re-face rule for directed teams): the facing point `F` =
 the `pos` of the nearest fresh contact to the centroid; else the nearest enemy home point's centre; else
 none. If F exists and `dot(heading, normalise(F − leader)) < face_min_cos` (0.7071, 45°), send
 `Face(F)`. A `Face` re-slots the squad and its men re-pick cover facing F (`orders.md` §5).
