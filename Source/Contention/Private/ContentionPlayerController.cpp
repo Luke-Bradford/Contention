@@ -217,6 +217,7 @@ void AContentionPlayerController::SetupInputComponent()
 	Input->BindAction(SelectAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnSelectPressed);
 	Input->BindAction(SelectAction, ETriggerEvent::Completed, this, &AContentionPlayerController::OnSelectReleased);
 	Input->BindAction(MoveAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnMove);
+	Input->BindAction(MoveAction, ETriggerEvent::Completed, this, &AContentionPlayerController::OnMoveReleased);
 	Input->BindAction(StopAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnStop);
 	Input->BindAction(DismountAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnDismount);
 	Input->BindAction(FireAtWillAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnFireAtWill);
@@ -311,6 +312,10 @@ void AContentionPlayerController::Cancel()
 		// hud.md 9.3: once the match is over, Esc quits.
 		UE_LOG(LogContention, Display, TEXT("Match over: quit"));
 		UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
+		return;
+	}
+	if (CancelMoveDrag())
+	{
 		return;
 	}
 	if (bSmokeArmed)
@@ -988,11 +993,26 @@ void AContentionPlayerController::OnMove(const FInputActionValue&)
 		UE_LOG(LogContention, Display, TEXT("Orders: fire mission disarmed"));
 		return;
 	}
+	// The order goes out on release (#911): a click is OrderMoveAt as before, a drag adds the final heading.
 	float X = 0.f;
 	float Y = 0.f;
-	if (GetMousePosition(X, Y))
+	if (GetPointerPixel(X, Y))
 	{
-		OrderMoveAt(FVector2D(X, Y), IsCarefulHeld(), IsAddHeld());
+		BeginMoveDrag(FVector2D(X, Y));
+	}
+}
+
+void AContentionPlayerController::OnMoveReleased(const FInputActionValue&)
+{
+	float X = 0.f;
+	float Y = 0.f;
+	if (bMoveDown && GetPointerPixel(X, Y))
+	{
+		EndMoveDrag(FVector2D(X, Y), IsCarefulHeld(), IsAddHeld());
+	}
+	else
+	{
+		bMoveDown = false;
 	}
 }
 
@@ -1234,7 +1254,7 @@ void AContentionPlayerController::FlushGarrison(bool bOnlyIfDue)
 	}
 }
 
-bool AContentionPlayerController::OrderMove(FVector2f TargetMetres, ContentionHud::EPace Pace)
+bool AContentionPlayerController::OrderMove(FVector2f TargetMetres, ContentionHud::EPace Pace, TOptional<FVector2f> DragTo)
 {
 	FlushGarrison(false); // a held first right click on a building goes out first: this order is the later one
 	UContentionSimSubsystem* Sim = GetSim();
@@ -1273,8 +1293,14 @@ bool AContentionPlayerController::OrderMove(FVector2f TargetMetres, ContentionHu
 		}
 		Centres.Add(N > 0 ? Sum / static_cast<float>(N) : Sum); // N > 0: IsSquadSelectable checked a leader is alive
 	}
-	const TArray<FVector2f> Targets =
-		ContentionSelection::GroupMoveTargets(Centres, TargetMetres, Settings->GroupRadiusMetres);
+	// A drag past the click length: the heading, and for several squads the line they spread along (#911).
+	const bool bDrag = DragTo.IsSet() && FMath::IsFinite(DragTo->X) && FMath::IsFinite(DragTo->Y)
+		&& FMath::Abs(DragTo->X) <= BoundsHalfExtentMetres && FMath::Abs(DragTo->Y) <= BoundsHalfExtentMetres
+		&& ContentionSelection::DragIsOrder(TargetMetres, *DragTo, ContentionSelection::MinDragMetres);
+	const TArray<FVector2f> Targets = bDrag && Centres.Num() > 1
+		? ContentionSelection::LineTargets(Centres, TargetMetres, *DragTo)
+		: ContentionSelection::GroupMoveTargets(Centres, TargetMetres, Settings->GroupRadiusMetres);
+	const FVector2f Facing = bDrag ? ContentionSelection::DragFacing(Centres, TargetMetres, *DragTo) : FVector2f::ZeroVector;
 	simcore::Tick RunsOn = 0;
 	for (int32 I = 0; I < Selection.Num(); ++I)
 	{
@@ -1285,10 +1311,12 @@ bool AContentionPlayerController::OrderMove(FVector2f TargetMetres, ContentionHu
 		Cmd.target = {Targets[I].X, Targets[I].Y};
 		Cmd.formation = simcore::Formation::Auto;
 		Cmd.pace = ContentionHud::ToSim(Pace);
+		Cmd.finalHeading = {Facing.X, Facing.Y}; // (0, 0) = none
 		RunsOn = Sim->SubmitOrder(Cmd, Settings->OrderDelayTicks);
 	}
-	UE_LOG(LogContention, Display, TEXT("Orders: move squads %s to (%.1f, %.1f) m at %s pace on tick %u"),
+	UE_LOG(LogContention, Display, TEXT("Orders: move squads %s to (%.1f, %.1f) m%s at %s pace on tick %u"),
 		*SquadList(Selection), TargetMetres.X, TargetMetres.Y,
+		bDrag ? *FString::Printf(TEXT(" facing (%.2f, %.2f)"), Facing.X, Facing.Y) : TEXT(""),
 		Pace == ContentionHud::EPace::Fast ? TEXT("fast") : Pace == ContentionHud::EPace::Careful ? TEXT("careful") : TEXT("normal"),
 		RunsOn);
 	return true;
@@ -2042,17 +2070,23 @@ void AContentionPlayerController::PlayerTick(float DeltaTime)
 	if (!Sim)
 	{
 		Selection.Reset();
+		bMoveDown = false;
 		return;
 	}
 	if (Sim->GetBattleSerial() != SelectionBattle)
 	{
 		// A new battle: squad indices now name other squads.
 		bPressed = false;
+		bMoveDown = false;
 		SetSelection({});
 	}
 	else
 	{
 		SetSelection(Selection); // squads wiped out since leave the selection
+	}
+	if (float X = 0.f, Y = 0.f; bMoveDown && GetPointerPixel(X, Y))
+	{
+		UpdateMoveDrag(FVector2D(X, Y)); // the ghosts follow the mouse and the men as they move (#911)
 	}
 	UpdateHoverAndCursor();
 }
@@ -2281,6 +2315,56 @@ FAutoConsoleCommandWithWorldAndArgs RightClickCommand(TEXT("Contention.RightClic
 		else
 		{
 			UE_LOG(LogContention, Warning, TEXT("usage: Contention.RightClick <x> <y> [ctrl] [shift] (viewport pixels, in a game)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs RightDragCommand(TEXT("Contention.RightDrag"),
+	TEXT("Contention.RightDrag <x1> <y1> <x2> <y2> [add]: right button down at (x1, y1), dragged to (x2, y2) and released: "
+		 "the selection moves there with a final heading (add: plain pace, as shift)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		TArray<float> P;
+		bool bAdd = false;
+		if (PC && ParsePixels(Args, 4, P, bAdd))
+		{
+			PC->BeginMoveDrag(FVector2D(P[0], P[1]));
+			PC->EndMoveDrag(FVector2D(P[2], P[3]), false, bAdd);
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.RightDrag <x1> <y1> <x2> <y2> [add] (viewport pixels, in a game)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs RightHoldCommand(TEXT("Contention.RightHold"),
+	TEXT("Contention.RightHold <x1> <y1> <x2> <y2>: right button down at (x1, y1) and held at (x2, y2) (the pointer stays "
+		 "there): the order preview shows until Contention.RightRelease or Contention.Cancel."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		TArray<float> P;
+		bool bAdd = false;
+		if (PC && ParsePixels(Args, 4, P, bAdd) && !bAdd)
+		{
+			PC->SetVirtualPointer(FVector2D(P[2], P[3]));
+			PC->BeginMoveDrag(FVector2D(P[0], P[1]));
+			PC->UpdateMoveDrag(FVector2D(P[2], P[3]));
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.RightHold <x1> <y1> <x2> <y2> (viewport pixels, in a game)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorld RightReleaseCommand(TEXT("Contention.RightRelease"),
+	TEXT("Contention.RightRelease: let go of the right button held by Contention.RightHold, at the pointer."),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		float X = 0.f;
+		float Y = 0.f;
+		if (PC && PC->GetPointerPixel(X, Y))
+		{
+			PC->EndMoveDrag(FVector2D(X, Y));
+			PC->SetVirtualPointer({});
 		}
 	}));
 
