@@ -25,10 +25,14 @@ The live review remains open.
 
 | Gallery link | What to watch |
 | --- | --- |
-| Watch burnout (#984) | Pause on **Fire**. Switch **Revised** and **Previous** on the same frame. Check where the rising flames meet the damaged openings. **After** shows what remains on the road. |
+| Watch burnout (#983–#985) | Pause on **Fire**. Compare **Revised** with **Old smoke** for the plume and street shadow. Compare **Old smoke** with **Old fire** for the damaged openings. **Drift** shows smoke after the fire dies. **After** shows the road. |
 | Compare wreck fire (#981) | Compare the smoke and the earlier flame treatment at day and dusk. |
 | After the hit (#980) | Watch once at 150 m. Which vehicle can move? At 40 m, follow the loose parts until they settle. |
 | Junction under fire (#979) | Listen through the full exchange. Check the arrival against the first visible damage, then read the street after the dust clears. |
+
+The burnout study starts with a burning wreck. It cannot show whether
+an impact triggered the right damage. Use **Junction under fire** for
+the staged contact and sound check. Test the two together in battle.
 
 ## What the existing shots tell us
 
