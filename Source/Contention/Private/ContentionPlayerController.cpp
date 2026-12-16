@@ -1006,13 +1006,11 @@ void AContentionPlayerController::OnMoveReleased(const FInputActionValue&)
 {
 	float X = 0.f;
 	float Y = 0.f;
-	if (bMoveDown && GetPointerPixel(X, Y))
+	if (bMoveDown)
 	{
-		EndMoveDrag(FVector2D(X, Y), IsCarefulHeld(), IsAddHeld());
-	}
-	else
-	{
-		bMoveDown = false;
+		// No pointer (the window lost it): release where it last was, so the order is not dropped.
+		const FVector2D At = GetPointerPixel(X, Y) ? FVector2D(X, Y) : MoveLastPixel;
+		EndMoveDrag(At, IsCarefulHeld(), IsAddHeld());
 	}
 }
 

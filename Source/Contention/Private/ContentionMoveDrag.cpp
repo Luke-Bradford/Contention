@@ -53,9 +53,15 @@ void AContentionPlayerController::UpdateMoveDrag(FVector2D Pixel)
 	if (FVector2D::Distance(Pixel, MovePressPixel) > Settings->DragThresholdPixels)
 	{
 		FVector Ground;
+		// The same on-map test OrderMove puts on DragTo: a drag that ends off the map shows no arrow or line, so the
+		// preview never promises a heading the order would drop.
 		if (PixelToGround(Pixel, Ground))
 		{
-			MoveDragGround = ContentionCoords::ToSim(Ground);
+			const FVector2f Sim = ContentionCoords::ToSim(Ground);
+			if (FMath::Abs(Sim.X) <= BoundsHalfExtentMetres && FMath::Abs(Sim.Y) <= BoundsHalfExtentMetres)
+			{
+				MoveDragGround = Sim;
+			}
 		}
 	}
 	RebuildPreview();
