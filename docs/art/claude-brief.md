@@ -1,5 +1,15 @@
 # Art handoff for Brodek Vale
 
+## Burnt wreck performance test for #907 and #916
+
+Please compare the current battle wreck with the full Nanite mesh and the
+two [reduced meshes](../../tools/art/court/WRECK_LOD.md) in
+`Saved/Court/Organic/WreckLOD`. Check their five effect sockets against
+the original. Use ten visible examples on the same Vale camera path at
+40 m and 150 m. Please return matching HUD-free views, a slow zoom,
+CPU and GPU timings and memory figures with and without effects.
+Keep the other states and gameplay geometry intact.
+
 ## Terrain request for #916
 
 Keep the five original #915 shots as the baseline. For Vale only, read the
@@ -22,6 +32,21 @@ A low observer may be hidden by the picture while the sim sees over it.
 Keep the current LOS rules until that decision. Compare the same live 40 m,
 low-sun 150 m, street and churchyard views and add the cut and pond poses
 from vale_proof.py. Report any floating entrances or occluded markers.
+
+## Cab breakage test for #916 and #907
+
+Please use the [bodywork handoff](../../tools/art/court/BODYWORK.md) on
+one matching Motorpool cargo truck. Import and re-import the six pieces.
+Show two outcomes, a survivor and a cold wreck, in one fixed sequence.
+The primary check is whether the missing panels stay missing after moving,
+turning, crossing a detail boundary and returning to the site. Keep detached
+pieces in the world. Use the flat-ground bake only for the parked control.
+
+Return 40 m and 150 m clips with the event trace and the cost of multiple
+simultaneous breakups. The staged cab change is hard to see at 150 m.
+Before adding further parts, test whether the resulting stance and motion
+make that outcome legible without the HUD. Check another hit zone separately.
+Use the same events with debris disabled to verify unchanged results.
 
 ## #916 Vale cottage and barn binding
 
