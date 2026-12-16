@@ -544,38 +544,93 @@ bool FContentionUnitArtCoverTest::RunTest(const FString&)
 	TestEqual(TEXT("heavy cover under fire: flat"), ChooseSoldierAnim(In), ESoldierAnim::Prone);
 	In.Was = ESoldierAnim::Idle;
 	TestEqual(TEXT("... dropping from his feet"), ChooseSoldierAnim(In), ESoldierAnim::Dive);
-	// Pose from sim state (#908): heavy cover with a seen threat lies flat; light cover kneels; leader and gunner kneel.
-	In = FSoldierAnimInput();
-	In.CoverRank = 2;
-	In.bThreatSeen = true;
-	In.Was = ESoldierAnim::Kneel;
-	TestEqual(TEXT("heavy cover, threat seen: flat"), ChooseSoldierAnim(In), ESoldierAnim::Prone);
-	In.bKeepsKneeling = true;
-	TestEqual(TEXT("... but the leader or gunner kneels"), ChooseSoldierAnim(In), ESoldierAnim::Kneel);
-	In = FSoldierAnimInput();
-	In.CoverRank = 1;
-	In.bThreatSeen = true;
-	TestEqual(TEXT("light cover, threat seen: kneels"), ChooseSoldierAnim(In), ESoldierAnim::Kneel);
-	In.bSuppressed = true;
-	In.Was = ESoldierAnim::Kneel;
-	TestEqual(TEXT("light cover, suppressed: flat"), ChooseSoldierAnim(In), ESoldierAnim::Prone);
+	// Pose from sim state (#908, #1006): suppressed behind any cover lies flat; not suppressed he kneels over it, whatever
+	// the cover (the sim's cover record has no height, so no case lies down in low cover); leader and gunner always kneel.
+	for (const uint32 Rank : {1u, 2u})
+	{
+		In = FSoldierAnimInput();
+		In.CoverRank = Rank;
+		In.Was = ESoldierAnim::Kneel;
+		TestEqual(*FString::Printf(TEXT("cover rank %u, not suppressed: kneels"), Rank), ChooseSoldierAnim(In), ESoldierAnim::Kneel);
+		In.bFiring = true;
+		TestEqual(*FString::Printf(TEXT("cover rank %u, not suppressed, firing: kneeling fire"), Rank), ChooseSoldierAnim(In),
+			ESoldierAnim::KneelFire);
+		In.bFiring = false;
+		In.bSuppressed = true;
+		TestEqual(*FString::Printf(TEXT("cover rank %u, suppressed: flat"), Rank), ChooseSoldierAnim(In), ESoldierAnim::Prone);
+		In.bKeepsKneeling = true;
+		TestEqual(*FString::Printf(TEXT("cover rank %u, suppressed leader or gunner: kneels"), Rank), ChooseSoldierAnim(In),
+			ESoldierAnim::Kneel);
+	}
 
-	// Against the cover face (#908): a wall to the north (+Y), threat north; he is pulled to CoverStandOffMetres of it.
-	const auto WallNorth = [](int32, int32 Y) { return Y == 5; };
+	// Against the cover face (#908, #1006): a wall to the north (+Y), threat north. The wall is drawn on its cell's centre line,
+	// so its face is CoverFaceInsetMetres into the cell; he stands StandOff (and his own depth, 0 to 0.4) short of the face.
+	const float WallInset = CoverFaceInsetMetres(simcore::Feature::Wall);
+	TestTrue(TEXT("a wall's face is inside its cell, a building's at the edge"),
+		WallInset > 0.5f && WallInset < 1.f && CoverFaceInsetMetres(simcore::Feature::Building) == 0.f);
+	TestTrue(TEXT("a hedge is thicker than a wall, so its face is nearer the edge"),
+		CoverFaceInsetMetres(simcore::Feature::Hedge) < WallInset);
 	const FVector2f InCell(11.f, 9.f); // cell (5,4): its north edge is y = 10
 	const TOptional<FVector2f> ThreatN(FVector2f(11.f, 100.f));
-	bool bAgainst = true;
-	TSet<int32> Spots;
-	for (uint32 Id = 0; Id < 30; ++Id)
+	const auto WallRow = [WallInset](int32 Row) {
+		return [WallInset, Row](int32, int32 Y) { return Y == Row ? WallInset : -1.f; };
+	};
+	for (const int32 Row : {5, 6, 7}) // the wall beside him, one cell off, two cells off
 	{
-		const FVector2f O = AgainstCoverOffset(Id, InCell, ThreatN, WallNorth);
-		bAgainst &= FMath::IsNearlyEqual((InCell + O).Y, 10.f - CoverStandOffMetres, 1e-3f) && FMath::Abs(O.X) <= LooseSideMetres + 1e-4f;
-		Spots.Add(FMath::RoundToInt(O.X * 100.f));
+		const float Face = Row * 2.f + WallInset;
+		bool bAgainst = true;
+		bool bShort = true;
+		TSet<int32> Spots;
+		TSet<int32> Depths;
+		for (uint32 Id = 0; Id < 30; ++Id)
+		{
+			const FVector2f O = AgainstCoverOffset(Id, InCell, ThreatN, WallRow(Row), CoverStandOffKneelMetres);
+			const float Gap = Face - (InCell + O).Y;
+			bAgainst &= FMath::IsNearlyEqual(Gap, CoverStandOffKneelMetres + CoverDepthMetres(Id), 1e-3f) &&
+				FMath::Abs(O.X) <= LooseSideMetres + 1e-4f;
+			bShort &= Gap >= CoverStandOffKneelMetres - 1e-3f && Gap <= CoverStandOffKneelMetres + CoverDepthVarMetres + 1e-3f;
+			Spots.Add(FMath::RoundToInt(O.X * 100.f));
+			Depths.Add(FMath::RoundToInt(O.Y * 20.f));
+		}
+		TestTrue(*FString::Printf(TEXT("wall in row %d: his root is StandOff plus his depth from its face"), Row), bAgainst);
+		TestTrue(*FString::Printf(TEXT("wall in row %d: 0.5 to 0.9 m from the face, never across it"), Row), bShort);
+		TestTrue(*FString::Printf(TEXT("wall in row %d: men differ along it"), Row), Spots.Num() > 15);
+		TestTrue(*FString::Printf(TEXT("wall in row %d: and in depth"), Row), Depths.Num() > 5);
 	}
-	TestTrue(TEXT("against the wall: CoverStandOffMetres from its face, sideways within the limit"), bAgainst);
-	TestTrue(TEXT("... and men differ along it"), Spots.Num() > 15);
-	TestEqual(TEXT("no wall toward Q: the loose offset"), AgainstCoverOffset(4, InCell, ThreatN, [](int32, int32) { return false; }),
-		LooseOffset(4, InCell, ThreatN));
+	TestTrue(TEXT("kneeling shoulder near the face (0.4 to 0.6 m root to face) at the nearest depth"),
+		CoverStandOffKneelMetres >= 0.4f && CoverStandOffKneelMetres <= 0.6f);
+	TestTrue(TEXT("a prone man stands further back than a kneeling one (head at the face)"),
+		CoverStandOffFor(ESoldierAnim::Prone) > CoverStandOffFor(ESoldierAnim::Kneel) &&
+			CoverStandOffFor(ESoldierAnim::ProneFire) == CoverStandOffProneMetres && CoverStandOffFor(ESoldierAnim::KneelFire) == CoverStandOffKneelMetres);
+	bool bDepthRange = true;
+	for (uint32 Id = 0; Id < 50; ++Id)
+	{
+		const float D = CoverDepthMetres(Id);
+		bDepthRange &= D >= 0.f && D <= CoverDepthVarMetres + 1e-4f;
+	}
+	TestTrue(TEXT("per-man depth is 0 to 0.4 m"), bDepthRange);
+	TestEqual(TEXT("a wall past the search range: the loose offset"),
+		AgainstCoverOffset(4, InCell, ThreatN, WallRow(4 + CoverFaceSearchCells + 1), CoverStandOffKneelMetres), LooseOffset(4, InCell, ThreatN));
+	// Two faces within 70 degrees of Q: a far wall (row 7, 5.7 m) in the direction that faces Q more, a near one (column 6,
+	// 1.7 m) in the other. The near one wins.
+	{
+		const TOptional<FVector2f> ThreatNne(FVector2f(100.f, 130.f));
+		const auto TwoWalls = [WallInset](int32 X, int32 Y) { return X == 6 || Y == 7 ? WallInset : -1.f; };
+		bool bNear = true;
+		for (uint32 Id = 0; Id < 20; ++Id)
+		{
+			const FVector2f O = AgainstCoverOffset(Id, InCell, ThreatNne, TwoWalls, CoverStandOffKneelMetres);
+			bNear &= FMath::IsNearlyEqual(12.f + WallInset - (InCell + O).X, CoverStandOffKneelMetres + CoverDepthMetres(Id), 1e-3f);
+		}
+		TestTrue(TEXT("two faces toward Q: he stands against the nearer one"), bNear);
+	}
+	bool bFound = false;
+	AgainstCoverOffset(4, InCell, ThreatN, WallRow(6), CoverStandOffKneelMetres, &bFound);
+	TestTrue(TEXT("a wall two cells off: reported as a face found"), bFound);
+	AgainstCoverOffset(4, InCell, ThreatN, WallRow(30), CoverStandOffKneelMetres, &bFound);
+	TestFalse(TEXT("no wall in range: no face reported"), bFound);
+	TestEqual(TEXT("no wall toward Q: the loose offset"),
+		AgainstCoverOffset(4, InCell, ThreatN, [](int32, int32) { return -1.f; }, CoverStandOffKneelMetres), LooseOffset(4, InCell, ThreatN));
 	bool bSpread = true;
 	for (uint32 Id = 0; Id < 40; ++Id)
 	{
