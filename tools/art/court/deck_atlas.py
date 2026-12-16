@@ -27,7 +27,7 @@ RIM = smooth(6, 18, np.minimum.reduce((X, Y, 255 - X, 255 - Y)))
 
 
 def frames(layer, index):
-    if index not in range(TILE):
+    if layer not in SETUP or index not in range(TILE):
         raise ValueError("Frame index")
     last = SETUP[layer][-1]
     weight = smooth(TILE - CROSS, TILE, index)

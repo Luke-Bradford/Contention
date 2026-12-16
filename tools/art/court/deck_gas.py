@@ -14,6 +14,8 @@ SETUP = {
 def bake(directory, kind):
     import bpy
 
+    if kind not in SETUP:
+        raise ValueError(kind)
     shape, step, fps, frames = SETUP[kind]
     fire = kind == "flame"
     directory.mkdir(parents=True, exist_ok=False)
