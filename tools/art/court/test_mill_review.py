@@ -92,6 +92,25 @@ class ReviewTests(unittest.TestCase):
             build(self.folder, battle, self.refs, autumn=True)
         self.assertEqual(self.page.read_text(encoding='utf8'), page)
 
+    def test_parish_links_both_night_states_only_for_village_views(self):
+        previous = self.folder.parent/'MillAutumn'
+        previous.mkdir()
+        for key, _, stem, _, _ in SHOTS:
+            (previous/(stem+'.png')).write_bytes(b'previous')
+            if key!='mill_house':
+                for suffix in ('-dark', '-lit'):
+                    (self.folder/(stem+suffix+'.png')).write_bytes(b'night')
+        views = view_data(*self.args, parish=True)
+        self.assertNotIn('lit', views['mill_house'])
+        self.assertNotIn('dark', views['mill_house'])
+        for key, _, stem, _, _ in SHOTS[:2]:
+            self.assertIn('MillAutumn/', views[key]['previous'])
+            for state in ('lit','dark'):
+                self.assertTrue(views[key][state].endswith(stem+'-'+state+'.png'))
+        (self.folder/(SHOTS[0][2]+'-dark.png')).unlink()
+        with self.assertRaises(FileNotFoundError):
+            view_data(*self.args, parish=True)
+
     def test_tokens_in_picture_metadata_are_literal(self):
         marker = 'MILL_DATA MILL_TITLE GAME_DATA BATTLE_ID'
         self.credits[0]['author'] = marker

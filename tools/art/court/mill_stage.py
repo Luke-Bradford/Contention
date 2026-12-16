@@ -129,7 +129,7 @@ def light(scene):
     scene.view_settings.look = 'AgX - Medium High Contrast'
 
 
-def render(scene, folder, samples, width, h=None):
+def render(scene, folder, samples, width, h=None, parish=False):
     scene.render.engine = 'CYCLES'
     scene.cycles.device = 'CPU'
     scene.cycles.samples = samples
@@ -155,17 +155,23 @@ def render(scene, folder, samples, width, h=None):
         path = folder/(name+'.png')
         scene.render.filepath = str(path)
         bpy.ops.render.render(write_still=True)
+        if not path.stat().st_size:
+            raise ValueError('Empty render '+name)
         if h is not None:
             projection = cam.calc_matrix_camera(bpy.context.evaluated_depsgraph_get(),
-                                                x=width, y=scene.render.resolution_y)
+                                                x=scene.render.resolution_x, y=scene.render.resolution_y)
             views[name] = dict(matrix=np.asarray(projection @ cam.matrix_world.inverted()).tolist(),
                                sha256=hashlib.sha256(path.read_bytes()).hexdigest())
 
-    for name, (x, y, metres, pitch) in PLAN['views'].items():
+    def village(name, suffix=''):
+        x, y, metres, pitch = PLAN['views'][name]
         focus = Vector((x, y, height(x, y)))
         cam.location = focus+Vector((0, -metres/math.tan(math.radians(pitch)), metres))
         cam.rotation_euler = (focus-cam.location).to_track_quat('-Z', 'Y').to_euler()
-        frame(name)
+        frame(name+suffix)
+
+    for name in PLAN['views']:
+        village(name)
 
     # One separate 40 m oblique view of the gables, matching #925's street front.
     x, y, yaw, metres = SHOTS['plots']
@@ -176,12 +182,21 @@ def render(scene, folder, samples, width, h=None):
     cam.location = focus+Vector((-distance*math.cos(a), -distance*math.sin(a), metres))
     cam.rotation_euler = (focus-cam.location).to_track_quat('-Z', 'Y').to_euler()
     frame('plots-40')
+    if parish:
+        from mill_dusk import night, lit
+        scene.cycles.samples = 5 if width<1920 else 16
+        scene.render.resolution_x, scene.render.resolution_y = (960, 540) if width<1920 else (1440, 810)
+        for setup, suffix in ((night, '-dark'), (lit, '-lit')):
+            setup(scene)
+            for name in PLAN['views']:
+                village(name, suffix)
     if h is not None:
         from mill_layers import save_grid
         save_grid(folder, views, h)
 
 
-def main(out, scans, draft, terrain=False, autumn=False):
+def main(out, scans, draft, terrain=False, autumn=False, parish=False):
+    autumn = autumn or parish
     terrain = terrain or autumn
     if not out.parent.is_dir():
         raise FileNotFoundError(out.parent)
@@ -222,28 +237,33 @@ def main(out, scans, draft, terrain=False, autumn=False):
     survey = json.loads(world)
     h = sculpt(scene)
     if terrain:
-        h = mill_terrain.apply(scene, h, scans, autumn)
+        h = mill_terrain.apply(scene, h, scans, autumn, parish)
     else:
         ground(scans)
     light(scene)
     if autumn:
-        mill_winterwood.place(scene, survey, h)
+        mill_winterwood.place(scene, survey, h, parish)
     else:
         grow(h)
     if not terrain:
         verge(h)
-    mill_front.apply(scene, h, survey, autumn)
+    mill_front.apply(scene, h, survey, autumn, parish)
     mill_finish.apply(scene, scans)
     mill_court.front(h, autumn)
     if autumn:
         mill_autumn.apply(scene, h, scans, survey)
+    if parish:
+        from mill_masonry import boundary
+        boundary(scene, h, survey)
     with TemporaryDirectory(dir=out.parent, prefix='.mill-') as scratch:
         pending = Path(scratch)/'frames'
         pending.mkdir()
-        render(scene, pending, 10 if draft else 36, 1440 if draft else 1920, h if autumn else None)
-        for name in (*PLAN['views'], 'plots-40'):
-            if not (pending/(name+'.png')).stat().st_size:
-                raise ValueError('Empty render '+name)
+        samples = (6 if draft else 24) if parish else (10 if draft else 36)
+        render(scene, pending, samples, 1440 if draft else 1920, h if autumn else None, parish)
+        if parish:
+            from mill_layers import check_night
+            from mill_review import SHOTS as review_shots
+            check_night(pending, review_shots)
         if out.exists() or out.is_symlink():
             raise FileExistsError(out)
         pending.rename(out)
@@ -256,5 +276,6 @@ if __name__ == '__main__':
     parser.add_argument('--draft', action='store_true')
     parser.add_argument('--terrain', action='store_true')
     parser.add_argument('--autumn', action='store_true')
+    parser.add_argument('--parish', action='store_true')
     args = parser.parse_args(sys.argv[sys.argv.index('--')+1:])
-    main(args.out.absolute(), args.scans.resolve(), args.draft, args.terrain, args.autumn)
+    main(args.out.absolute(), args.scans.resolve(), args.draft, args.terrain, args.autumn, args.parish)

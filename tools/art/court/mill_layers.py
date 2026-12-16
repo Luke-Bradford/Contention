@@ -123,6 +123,21 @@ def projected(matrix, heights):
     return np.column_stack((ids, q[ids].reshape(-1, 8).round())).astype(int).tolist()
 
 
+def check_night(folder, shots):
+    """The day overlay also serves the two static night frames at the same aspect ratio."""
+    views = read(folder/'camera_grid.json')['views']
+    for key, _, shot, _, _ in shots:
+        if key == 'mill_house':
+            continue
+        for suffix in ('-lit', '-dark'):
+            name = shot+suffix
+            record = views[name]
+            if (np.shape(record['matrix']) != (4, 4)
+                    or not np.allclose(record['matrix'], views[shot]['matrix'], atol=.0001, rtol=0.)
+                    or hashlib.sha256((folder/(name+'.png')).read_bytes()).hexdigest() != record['sha256']):
+                raise ValueError('Night picture or camera changed '+name)
+
+
 def inspect_data(folder, shots):
     grid = read(folder/'camera_grid.json')
     if grid['survey'] != survey_hash():

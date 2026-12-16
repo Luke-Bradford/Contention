@@ -5,8 +5,8 @@ photographs. The two village views use the #915 aim points, pitch and
 heights, retained in #933. Lighting, renderer and exposure differ. The extra gable view
 matches the earlier Blender plot study and has no Battle counterpart.
 
-Open the private `Saved/Court/Organic/MillAutumn/index.html` on the art machine.
-The gallery in #936 lists only the latest complete set. The two earlier
+Open the private `Saved/Court/Organic/MillParish/index.html` on the art machine.
+The gallery in #936 lists only the latest complete set. Earlier
 studies remain available on disk for the comparison slider.
 Choose the earlier Blender study or original Battle shot, then drag the
 divider. The reference photos retain the authors and licence links from
@@ -123,6 +123,38 @@ Sight and cover use the data tables. Impact labels use the same initial
 prop aliases as ContentionVfx::SurfaceAt. The study cannot predict a shot,
 show active damage, or confirm which effects have been imported. Building
 garrisons, smoke, proximity, elevation and damaged cells need a Battle check.
+
+## Churchyard, ground and a night lighting comparison
+
+Keep MillAutumn for the previous daytime views and use the CC0 inputs
+already listed above. No extra scans or purchases are needed.
+
+```powershell
+$out = "$organic/MillParish"
+$battle = 'D:/Contention/work/934/after'
+& $blender -b -t 20 --factory-startup "$organic/ValeOrganic.blend" --python-exit-code 1 -P tools/art/court/mill_stage.py -- $out $scans --parish
+if ($LASTEXITCODE -ne 0) { throw 'Churchyard render failed' }
+python tools/art/court/mill_review.py $out $battle $refs --parish
+if ($LASTEXITCODE -ne 0) { throw 'Churchyard review failed' }
+```
+
+The parish option includes the autumn pass and replaces its grass colour
+with a continuous field. It uses a second projection of each ground scan.
+The lawn, ditch, cultivated ground and small beds have different planting.
+The wall follows the five runs of wall_churchyard and keeps the gate open.
+It has a damp footing, limewashed face and individually pitched coping
+tiles. This wall is a single offline mesh. Battle still needs its own
+damaged wall sections.
+
+The two village cameras have three lighting choices. Day compares the
+new result with MillAutumn or #934. At night the slider compares the
+lights-on and lights-off pictures at identical exposure. The lights are
+four lamp arms, selected windows and porch pools. These are fixed looks
+with an assumed amount of moonlight, independent of gameplay. The gable
+remains a daylight detail view. Keep all three 1920 × 1080 day pictures,
+the four 1440 × 810 night pictures and camera_grid.json together. The
+inspector checks the night hashes and matrices before reusing the day
+ground projection. The reference photos remain daylight references.
 
 ## Scope of the original study
 
