@@ -662,6 +662,35 @@ TEST_CASE("arcs: the gun yaw and the guard are in the state hash, for listed veh
     CHECK(a.stateHash() == b.stateHash());
 }
 
+TEST_CASE("arcs: a save of any spawn heading loads: spawnHeading() always gives a unit vector") {
+    // A soldier's gun yaw is his spawn heading until a gun turns it, and a save requires it to be a unit
+    // vector (snapshot.cpp), so every heading a SpawnSquad can carry must come out as one.
+    const WorldConfig cfg{.seed = 1, .data = &tables(), .grid = &openGrid()};
+    World w(cfg);
+    const Scalar nan = std::numeric_limits<Scalar>::quiet_NaN();
+    const Scalar inf = std::numeric_limits<Scalar>::infinity();
+    const std::vector<Vec2> headings = {{0, 0},      {3, 4},         {nan, 1}, {1, inf},
+                                        {1e-38f, 0}, {1e30f, 1e30f}, {-1, 0}};
+    Vec2 at{20, 20};
+    for (const Vec2 h : headings) {
+        for (const std::uint32_t type : {AdcMbt, AdcRifle, PlainTruck}) {
+            Command c = spawn(0, at, type);
+            c.heading = h;
+            w.submit(c);
+            at.x += 8;
+        }
+        at = {20, at.y + 8};
+    }
+    w.step();
+    for (std::uint32_t i = 0; i < w.soldierCount(); ++i) {
+        const Vec2 g = w.soldierHeading(i);
+        CHECK(std::abs(g.x * g.x + g.y * g.y - 1) < 1e-5);
+    }
+    const auto loaded = World::loadSnapshot(w.saveSnapshot(), cfg);
+    REQUIRE(loaded);
+    CHECK(loaded->stateHash() == w.stateHash());
+}
+
 TEST_CASE("arcs: a save with a guard on a soldier with no gun is refused") {
     const WorldConfig cfg{.seed = 1, .data = &tables(), .grid = &openGrid()};
     World w(cfg);

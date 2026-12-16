@@ -785,7 +785,10 @@ void World::orderFace(const Command& cmd) {
     if (valid && s.garrisonState == GarrisonState::Exiting) valid = false;
     if (!valid) return dropOrder(cmd);
     // arcs.md 4.2: the guard is the bearing from each listed vehicle to P (a world bearing, not "left of the
-    // hull"). A wheeled one is done: no halt, no pivot, `moving` unchanged.
+    // hull"). A wheeled one is done: no halt, no pivot, `moving` unchanged. A squad is one unit type
+    // (spawnSquad() takes a single unitType and gives every member its weapons), so every member is listed
+    // when the leader is: no squad mixes listed and unlisted vehicles. A vehicle squad is never garrisoned
+    // or exiting (those states are infantry's), so this loop does not meet them.
     for (const auto m : s.members)
         if (hp_[m] > 0 && isTurret(m)) setGuard(m, soldierPosition(m), p);
     if (gunOnly) return;
