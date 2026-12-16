@@ -235,7 +235,7 @@ ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
 	}
 	if (bMoving && In.bCrossing && !In.bPinned)
 	{
-		return ESoldierAnim::CrouchWalk; // through a hedge or over a wall (#908): bent low, no vault clip yet
+		return ESoldierAnim::CrouchWalk; // through a hedge or over a wall (#908): bent low. TODO(#908): ESoldierAnim::Vault / PushThrough slots when the Epic Game Animation Sample clips are imported (a PO step: Fab into Perforce)
 	}
 	if (In.bHauling && bMoving)
 	{
@@ -282,9 +282,11 @@ ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
 		}
 		return In.SpeedMps > RunMps ? ESoldierAnim::Run : ESoldierAnim::Walk;
 	}
-	if (In.CoverRank >= 2 && In.bSuppressed)
+	const bool bLiesDown = !In.bKeepsKneeling && ((In.CoverRank >= 1 && In.bSuppressed) || (In.CoverRank >= 2 && In.bThreatSeen));
+	if (bLiesDown)
 	{
-		// Behind heavy cover (or hidden) under fire he lies flat against it (#908).
+		// Suppressed behind any cover, or behind heavy cover (or hidden) facing a seen threat, he lies flat against it
+		// (#908). The squad leader and a machine gunner stay kneeling to direct and to fire.
 		if (bStanding)
 		{
 			return ESoldierAnim::Dive;
@@ -414,15 +416,64 @@ bool ContentionUnitArt::IsSolidFeature(simcore::Feature F)
 		   F == simcore::Feature::Building;
 }
 
-FVector2f ContentionUnitArt::LooseOffset(uint32 SoldierId, FVector2f Pos, TOptional<FVector2f> Threat)
+namespace
 {
-	// Two independent fractions in [0, 1) from his id (an integer hash, no random state).
+void IdFractions(uint32 SoldierId, float& A, float& B)
+{
 	uint32 H = SoldierId * 2654435761u + 0x9E3779B9u;
 	H ^= H >> 15;
 	H *= 2246822519u;
 	H ^= H >> 13;
-	const float A = static_cast<float>(H & 0xFFFFu) / 65536.f;
-	const float B = static_cast<float>((H >> 16) & 0xFFFFu) / 65536.f;
+	A = static_cast<float>(H & 0xFFFFu) / 65536.f;
+	B = static_cast<float>((H >> 16) & 0xFFFFu) / 65536.f;
+}
+} // namespace
+
+float ContentionUnitArt::CoverYawSpreadDeg(uint32 SoldierId)
+{
+	float A, B;
+	IdFractions(SoldierId * 7u + 3u, A, B);
+	return (A < 0.5f ? -1.f : 1.f) * (10.f + B * 15.f);
+}
+
+FVector2f ContentionUnitArt::AgainstCoverOffset(uint32 SoldierId, FVector2f Pos, TOptional<FVector2f> Threat,
+	TFunctionRef<bool(int32, int32)> Solid)
+{
+	const FVector2f Loose = LooseOffset(SoldierId, Pos, Threat);
+	constexpr float Cell = static_cast<float>(simcore::kCellSizeM);
+	const int32 Cx = FMath::FloorToInt(Pos.X / Cell);
+	const int32 Cy = FMath::FloorToInt(Pos.Y / Cell);
+	const FVector2f Toward = Threat && FVector2f::DistSquared(*Threat, Pos) >= 0.01f ? (*Threat - Pos).GetSafeNormal() : FVector2f(0.f, 1.f);
+	static const int32 Dx[4] = {1, -1, 0, 0};
+	static const int32 Dy[4] = {0, 0, 1, -1};
+	int32 Best = -1;
+	float BestDot = 0.35f; // the solid neighbour must face Q within about 70 degrees
+	for (int32 N = 0; N < 4; ++N)
+	{
+		const float Dot = Toward.X * Dx[N] + Toward.Y * Dy[N];
+		if (Dot > BestDot && Solid(Cx + Dx[N], Cy + Dy[N]))
+		{
+			Best = N;
+			BestDot = Dot;
+		}
+	}
+	if (Best < 0)
+	{
+		return Loose;
+	}
+	const FVector2f Face(static_cast<float>(Dx[Best]), static_cast<float>(Dy[Best]));
+	const FVector2f Along(-Face.Y, Face.X);
+	const float Edge = Face.X != 0.f ? (Face.X > 0.f ? (Cx + 1) * Cell - Pos.X : Pos.X - Cx * Cell)
+									 : (Face.Y > 0.f ? (Cy + 1) * Cell - Pos.Y : Pos.Y - Cy * Cell);
+	// Sideways along the face (LooseOffset's own draw), forward until CoverStandOffMetres from the face.
+	return Along * FVector2f::DotProduct(Loose, Along) + Face * FMath::Max(0.f, Edge - CoverStandOffMetres);
+}
+
+FVector2f ContentionUnitArt::LooseOffset(uint32 SoldierId, FVector2f Pos, TOptional<FVector2f> Threat)
+{
+	// Two independent fractions in [0, 1) from his id (an integer hash, no random state).
+	float A, B;
+	IdFractions(SoldierId, A, B);
 	FVector2f Toward(0.f, 1.f);
 	if (Threat && FVector2f::DistSquared(*Threat, Pos) >= 0.01f)
 	{
