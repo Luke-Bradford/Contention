@@ -86,9 +86,10 @@ void AContentionPlayerController::EndMoveDrag(FVector2D Pixel, bool bCareful, bo
 	}
 	UpdateMoveDrag(Pixel);
 	const bool bCancelled = bMoveCancelled;
-	const bool bDragged = bMoveEligible && Preview.bDragging;
 	const FVector2f A = MovePressGround;
 	const TOptional<FVector2f> B = MoveDragGround;
+	// From the drag itself, not the preview: an empty preview (match over) must not lose the heading.
+	const bool bDragged = bMoveEligible && B.IsSet() && ContentionSelection::DragIsOrder(A, *B, ContentionSelection::MinDragMetres);
 	const FVector2D ClickPixel = MovePressPixel;
 	bMoveDown = false;
 	bMoveEligible = false;
@@ -123,10 +124,9 @@ void AContentionPlayerController::RebuildPreview()
 	{
 		return;
 	}
-	SetSelection(Selection);
 	if (Selection.IsEmpty())
 	{
-		return;
+		return; // PlayerTick prunes the dead from the selection each frame
 	}
 	const simcore::World& World = *Sim->GetSim();
 	TArray<FVector2f> Centres;
