@@ -41,7 +41,7 @@ def frames(root, take, height):
     return paths
 
 
-def inspect(path, ffmpeg):
+def inspect(path, ffmpeg, count=COUNT):
     ffprobe = Path(ffmpeg).with_name("ffprobe" + Path(ffmpeg).suffix)
     data = subprocess.check_output(
         [ffprobe, "-v", "error", "-show_streams", "-of", "json", path]
@@ -51,11 +51,11 @@ def inspect(path, ffmpeg):
         video["codec_name"] != "h264"
         or [video["width"], video["height"]] != [1280, 720]
         or video["avg_frame_rate"] != f"{FPS}/1"
-        or int(video["nb_frames"]) != COUNT
+        or int(video["nb_frames"]) != count
         or sound["codec_name"] != "aac"
         or sound["channels"] != 2
         or int(sound["sample_rate"]) != RATE
-        or any(abs(float(s["duration"]) - COUNT / FPS) > 0.002 for s in [video, sound])
+        or any(abs(float(s["duration"]) - count / FPS) > 0.002 for s in [video, sound])
     ):
         raise ValueError("Mismatched tracks " + str(path))
     subprocess.run(
@@ -81,6 +81,11 @@ def inspect(path, ffmpeg):
 
 def film(root, ffmpeg, track, dest, take, height):
     files = frames(root, take, height)
+    plate = (root / "stopped150/wide.png", *REGION[:2]) if height == 150 else None
+    encode_frames(files, ffmpeg, track, dest, plate)
+
+
+def encode_frames(files, ffmpeg, track, dest, plate):
     args = [
         ffmpeg,
         "-nostdin",
@@ -99,15 +104,15 @@ def film(root, ffmpeg, track, dest, take, height):
         track,
     ]
     stream = "0:v"
-    if height == 150:
-        x, y, _, _ = REGION
+    if plate is not None:
+        background, x, y = plate
         args += [
             "-loop",
             "1",
             "-framerate",
             str(FPS),
             "-i",
-            root / "stopped150/wide.png",
+            background,
             "-filter_complex",
             # Cycles denoises a cropped frame differently at its boundary.
             # Feather only the static surroundings, well outside all moving geometry.
@@ -145,7 +150,7 @@ def film(root, ffmpeg, track, dest, take, height):
                 pipe.write(frame.read_bytes())
         if process.wait():
             raise subprocess.CalledProcessError(process.returncode, args)
-    inspect(dest, ffmpeg)
+    inspect(dest, ffmpeg, len(files))
 
 
 def check_inputs(root):

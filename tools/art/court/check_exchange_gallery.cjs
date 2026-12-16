@@ -5,7 +5,7 @@ const {resolve}=require('node:path')
 const assert=require('node:assert/strict')
 
 async function test(){
- const home=pathToFileURL(resolve(process.argv[2]||'Saved/Art/index.html')).href
+ const home=pathToFileURL(resolve(process.argv.slice(2).find(s=>!s.startsWith('--'))||'Saved/Art/index.html')).href
  const browser=await chromium.launch({channel:'msedge',headless:true})
  try{
   const page=await browser.newPage({viewport:{width:1360,height:850}})
@@ -21,20 +21,46 @@ async function test(){
   }
   const frame=async (name,f)=>page.waitForFunction(([name,f])=>{
    const v=document.querySelector('video')
-   return v?.paused&&v.readyState>=2&&!v.seeking&&v.duration===7.5&&
-    v.src.endsWith('/'+name+'?v='+exchangeMedia[name].slice(0,12))&&
+   const armour=name.startsWith('armour')
+   const pins=armour?armourMedia:exchangeMedia
+   return v?.paused&&v.readyState>=2&&!v.seeking&&v.duration===(armour?7:7.5)&&
+    v.src.endsWith('/'+name+'?v='+pins[name].slice(0,12))&&
     Math.floor(v.currentTime*24)===f&&document.querySelector('#notice').hidden
   },[name+'.mp4',f])
   const jump=f=>page.click('[data-f="'+f+'"]')
-  const go=async()=>{
+  const heavy=()=>page.url().endsWith('/vehicles.html')
+  const go=async(inspect=false)=>{
    await open.click()
-   await page.waitForURL('**/exchange.html')
+   await page.waitForURL(/\/(exchange|vehicles)\.html$/)
+   if(process.argv.includes('--require-armour'))assert.ok(heavy(),'new armoured study missing')
+   if(heavy()){
+    await frame('armour40',0)
+    if(inspect){
+     await fit()
+     for(const f of [27,59,82,95,166,0,95]){
+      await jump(f)
+      await frame('armour40',f)
+      assert.equal(await page.locator('[data-f="'+f+'"]').getAttribute('aria-pressed'),'true')
+     }
+     await page.click('#slow')
+     for(const view of ['150','detail','40','detail']){
+      await page.click('[data-height="'+view+'"]')
+      await frame('armour'+view,95)
+      assert.equal(await page.locator('video').evaluate(v=>v.playbackRate),.25)
+     }
+     await page.click('#play')
+     await page.waitForFunction(()=>{const v=document.querySelector('video');return !v.paused&&v.currentTime>4.05})
+     await page.click('#slow')
+    }
+    await page.click('[data-take="stopped"]')
+    assert.equal(await page.locator('[data-height="detail"]').isVisible(),false)
+   }
    await frame('stopped40',0)
   }
   await page.goto(home)
   await open.waitFor()
   await fit()
-  await go()
+  await go(true)
   assert.equal(await page.locator('video').count(),1)
   await fit()
   for(const f of [70,71,73,95,178,0]){
@@ -75,6 +101,16 @@ async function test(){
   await page.click('[data-take="stopped"]')
   await jump(95)
   await frame('stopped150',95)
+  if(heavy()){
+   await page.click('[data-take="armour"]')
+   await frame('armour150',0)
+   assert.equal(await page.locator('[data-height="detail"]').isVisible(),true)
+   await jump(166)
+   await frame('armour150',166)
+   await page.click('#play')
+   await page.waitForFunction(()=>{const v=document.querySelector('video');return !v.paused&&v.currentTime<1})
+   await page.click('#play')
+  }
   for(const link of ['header a','footer a[href="index.html"]']){
    await page.click(link)
    await open.waitFor()
@@ -87,7 +123,7 @@ async function test(){
   await open.waitFor()
   assert.equal(page.url(),home)
   assert.deepEqual(errors,[])
-  console.log('All four views, jumps, rate, rapid switches, replay, recovery and returns verified')
+  console.log('All published views, jumps, rate, rapid switches, replay, recovery and returns verified')
  }finally{await browser.close()}
 }
 test().catch(e=>{console.error(e);process.exitCode=1})

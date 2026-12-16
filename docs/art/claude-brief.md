@@ -99,6 +99,37 @@ coordinates between versions, including the original height at the focus.
 | Street front, 40 m | 519.3533 | 412.3198 | 51.7967 | -42.1778 | -116 | 50 |
 | Village, 150 m | 406.2903 | 365.5465 | 161.9999 | -52.7817 | -56 | 50 |
 
+## Moving armour at the Vale shop · #916 and #907
+
+Please capture the [armour study](../../tools/art/court/ARMOUR.md) at
+40 m and 150 m in Brodek Vale, HUD off, sound on. Keep the viewpoint
+locked from the first visible flash through the stop and clearing dust.
+Check the contact point, local marks, first missing panel, remaining
+breaks, ground contact sounds and exposed side. Orbit, zoom out and come
+back. Missing panels should stay absent. Debris should stay on the road.
+Check that the airborne material moves independently of the vehicle.
+
+Use the visible simulation events and unit transforms for the live run.
+If contact position, permitted outcome or persistent part state is
+missing, tell the lead which field is needed. Keep marks and loose pieces
+cosmetic. Never infer sight, cover, mobility, destruction or ongoing damage
+from them. A hidden unit must stay hidden in the effects and audio too.
+
+Compare the split kit, the optional one-material distance states and
+the existing presentation on the same warmed replay. Include five
+concurrent events, the separate fire test and the #973 cold wreck
+trial. Check [the two short smoke sheets](../../tools/art/court/armour_sheets.json)
+in the existing lighting path, including crosslight and grazing views.
+Keep the HUD-free recordings separate from the profiling overlay.
+
+For each run please return hardware, resolution, weather, scenario, seed,
+unit counts, repeat count, game thread, render thread and GPU median, p95,
+p99 and worst frame time, peak resident memory, visible sections, overdraw,
+piece counts, voices and dropped cues. The 15 Dec #907 greybox_01
+60 m test recorded p95 of 12.98 ms quiet and 13.52 ms with five fires,
+with a 38.50 ms worst frame during fires. That diagnostic predates this
+kit. Recheck the spikes in Vale under actual combat load.
+
 ## Moving truck at the Vale shop · #916 and #907
 
 Please capture the [two reference outcomes](../../tools/art/court/EXCHANGE.md)
