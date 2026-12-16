@@ -1283,8 +1283,7 @@ class World {
     void fallBack(std::uint32_t squad); // a breaking squad's run away from its runFrom (4.4)
     // Path following (#143); all no-ops without a grid.
     void refreshLeader(Squad& s);
-    std::uint32_t leaderFor(const Squad& s) const; // what refreshLeader() would set
-
+    std::uint32_t leaderFor(const Squad& s) const;    // what refreshLeader() would set
     void holdGoals(std::uint32_t squad);              // every member's goal = where it comes to rest
     Vec2 restPoint(std::uint32_t soldier) const;      // where it comes to rest (a vehicle brakes to it)
     void clearManoeuvre(Squad& s);                    // 9.7: no manoeuvre under way, block count 0

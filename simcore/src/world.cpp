@@ -1187,8 +1187,8 @@ void World::failMove(std::uint32_t squadIndex) {
                        .squad = squadIndex});
 }
 
-// The lowest-index living member leads (kNoSoldier once all are dead).
-// The squad's leader: the current one while alive, else the lowest living member (kNoSoldier: nobody).
+// The squad's leader: the current one while alive, else the lowest-index living member (kNoSoldier once all
+// are dead).
 std::uint32_t World::leaderFor(const Squad& s) const {
     if (s.leader != kNoSoldier && hp_[s.leader] > 0) return s.leader;
     for (const auto m : s.members)
@@ -1579,6 +1579,7 @@ std::vector<HaltPlan> World::planHalts(std::span<const HaltPlanRequest> requests
     for (const HaltPlanRequest& r : requests) {
         HaltPlan& plan = out.emplace_back();
         plan.squad = r.squad;
+        // (std::isfinite: <cmath> is included at the top of this file, an unchanged line.)
         if (r.squad >= squads_.size() || !std::isfinite(r.destination.x) || !std::isfinite(r.destination.y))
             continue;
         const Squad& s = squads_[r.squad];
