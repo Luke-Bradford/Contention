@@ -2,7 +2,8 @@
 
 **15 December 2026 · Brodek Vale · staging for #916**
 
-Open **Street damage** in the private main gallery. The film runs for eight
+Open **Street damage** in the private main gallery. Select **First damage**
+when the house fire is available. The film runs for eight
 seconds with sound on play. Switch between 40 m and 150 m without moving
 the playhead. Pause on **Wall** before the roof slips. Compare **Before**
 and **After** with the game UI out of view.
@@ -14,7 +15,8 @@ metalling. The verge throws lumps of earth and darker dust. The upper
 storey opens at the window, then part of the roof folds into the room.
 Timbers, broken tile courses and an uneven edge remain after the dust
 clears. The original house, weather page and street stay unchanged. The study uses one
-upper window bay. A second independently damaged bay is still outstanding.
+upper window bay. The [follow-up study](HOUSE_FIRE.md) adds an independent
+second opening to the same room.
 
 The road flash and the roof loss read at both heights. The difference
 between the two ground materials is strongest during contact at 40 m.
