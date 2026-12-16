@@ -19,16 +19,24 @@ unchanged.
 
 ## Where to look · 16 December
 
-Start at **Latest** on the private `Saved/Art/index.html` gallery. All
-four films are staged in Vale. They share the 40 m and 150 m views.
+Start at **Latest** on the private `Saved/Art/index.html` gallery. The
+films use 40 m and 150 m cameras in the Vale staging scene.
 The live review remains open.
 
 | Gallery link | What to watch |
 | --- | --- |
+| Watch roof collapse | Follow the chimney and roof into the room, then the corner and window. Compare **Old roof** with **Revised**. **After fire** shows the later cold state. |
 | Watch burnout (#983–#985) | Pause on **Fire**. Compare **Revised** with **Old smoke** for the plume and street shadow. Compare **Old smoke** with **Old fire** for the damaged openings. **Drift** shows smoke after the fire dies. **After** shows the road. |
 | Compare wreck fire (#981) | Compare the smoke and the earlier flame treatment at day and dusk. |
 | After the hit (#980) | Watch once at 150 m. Which vehicle can move? At 40 m, follow the loose parts until they settle. |
 | Junction under fire (#979) | Listen through the full exchange. Check the arrival against the first visible damage, then read the street after the dust clears. |
+
+The roof study joins the two house breaks in one view. It starts with a
+damaged street and an intact house. The comparison stills isolate the first
+roof change. The cooled still includes both falls. At 150 m, check the
+silhouette first, then the fire and the timing of the sounds. Ask Unreal
+to compare both animated meshes with the single static version after the
+second fall. Keep the near version for inspection.
 
 The burnout study starts with a burning wreck. It cannot show whether
 an impact triggered the right damage. Use **Junction under fire** for
@@ -225,4 +233,5 @@ legibility. Acceptance requires the live battle and the PO's verdict.
 
 | Build / run / map / seed | Camera / light | Expected → seen | Timing / cost | Lead / PO verdict | Owner of next fix |
 | --- | --- | --- | --- | --- | --- |
+| 16 Dec · Vale roof study · staged | 40 m and 150 m · daylight | Two openings remain after the fire. The ground pattern and the church wall still stand out. | At 150 m the static version retains 812 of 824 visible debris pixels in the geometry check. Battle cost unmeasured. | Open | Unreal playback, art review |
 | Pending Vale engagement | 40 m and 150 m | Untested | Unmeasured | Open | Unreal capture, art review |
