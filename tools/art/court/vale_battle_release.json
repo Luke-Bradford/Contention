@@ -1,0 +1,48 @@
+{
+  "views": {
+    "village": {
+      "name": "vale_01_village_40",
+      "height": 40,
+      "before": {
+        "png": "42f7e5ef1176e40124eb744f7a4a09970c37e45189ed2593797fa3b7156371a0",
+        "webp": "482dd7aa603bf6ea9e801487efb84341a24d97f6f3dbcdd1b78acd6c46355870"
+      },
+      "after": {
+        "png": "06cae6da60e3f68fb6258bbb5d2d0771c3ca4339b2fad3afd91a20c4f06e2dba",
+        "webp": "5c06c34bd66db9ee064e78dfaa119d87f05e7edf25e38b9e80b33b74dbf87029"
+      }
+    },
+    "valley": {
+      "name": "vale_05_lowsun_150",
+      "height": 150,
+      "before": {
+        "png": "0aeaaa2cdcc7b9bc6aefe6c3f2f6d83b95b4b5f207feb68edba493b5e95638fb",
+        "webp": "568b8676a6024db577eea6f2ac4778a3b0fc5a6421a864da9c9d400b7e577255"
+      },
+      "after": {
+        "png": "9434a33b5bd647b3c486cc1d68457261805959a7bbef2844cdeca73fe6369e23",
+        "webp": "d3b11d01b2027b3dacfaa75c5e45ebaa7de78dc06ac31c387568fc3daf131b35"
+      }
+    }
+  },
+  "schedule": [
+    "Battle started on brodek_vale, scenario valley (seed 1, data hash 2c8861420ec48c25)",
+    [
+      "Contention.CameraLook 510 500 -90",
+      "Contention.CameraHeight 40",
+      "Contention.CameraPitch -52",
+      "Contention.CameraLook 515 440 -90",
+      "Contention.CameraHeight 5",
+      "Contention.CameraPitch -8",
+      "Contention.CameraLook 500 560 -90",
+      "Contention.CameraHeight 5",
+      "Contention.CameraPitch -8",
+      "Contention.CameraLook 475 531 -90",
+      "Contention.CameraHeight 40",
+      "Contention.CameraPitch -52",
+      "Contention.CameraLook 510 510 -90",
+      "Contention.CameraHeight 150",
+      "Contention.CameraPitch -52"
+    ]
+  ]
+}

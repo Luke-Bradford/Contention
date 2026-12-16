@@ -148,6 +148,7 @@ void AContentionHUD::DrawSelection()
 	const simcore::World& World = *Sim->GetSim();
 	DrawMemberRings(*PC, *View, *Sim);
 	DrawMoveLines(*PC, World);
+	DrawOrderPreview(*PC, *View);
 	DrawBreach(*PC, *View, World);
 	DrawSmokePreview(*PC, *View, *Sim);
 	DrawFireMission(*PC, *View, *Sim);

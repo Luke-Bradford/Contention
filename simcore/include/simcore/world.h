@@ -150,6 +150,11 @@ struct Squad {
     // hasCoverThreat. Set only on a World with a grid and combat rules; never cleared (the HUD reads it).
     bool hasCoverThreat = false;
     Vec2 coverThreat{};
+    // orders.md 5.1 (#910): the unit heading of the squad's last Move's final heading, valid while
+    // hasFinalHeading. Set by a Move that carries one and is under way; cleared by the next Move, FallBack,
+    // Face and any halt that is not an arrival (stopSquad). formations.md 11.3 rule 2a reads it for Q.
+    bool hasFinalHeading = false;
+    Vec2 finalHeading{};
     // formations.md 13.4 (#823): the first tick a halted squad shot at may search for cover again. Starts 0.
     Tick coverRetryTick = 0;
     // Drills (#836, drills.md 3, 8). lastShotAt: the last tick a member was shot at (kNeverTick = never).
@@ -252,6 +257,45 @@ struct SoldierSlot {
     std::uint32_t building = 0;
     CellXY cell{};
     std::int32_t floor = 0;
+};
+
+// Read-only order preview (#909, formations.md 11): one squad's request for World::planHalts(). The squad
+// would be ordered to Move to `destination` and halt facing `heading` in `formation`.
+struct HaltPlanRequest {
+    std::uint32_t squad = 0;
+    Vec2 destination{};
+    Vec2 heading{0, 1}; // any direction (normalised; zero or non-finite: (0, 1))
+    Formation formation = Formation::Auto;
+    // The Move would carry `heading` as its final heading (orders.md 5.1, Command::finalHeading): the halt
+    // turns to it and Q takes it (formations.md 11.3 rule 2a). False: a Move with none, so `heading` is only
+    // the guess of the way the squad ends up facing (rule 4), and a final heading the squad holds from an
+    // earlier order is not used (the Move clears it). A zero or non-finite heading with this set is no final
+    // heading, as for the command (#999).
+    bool hasFinalHeading = false;
+};
+
+// One living man of a planned halt. `slot` is where his formation slot falls (the point he walks to, and the
+// cell he halts in); `stand` is where he ends: the centre of `coverCell` when he steps to cover, else `slot`.
+struct HaltPlanMember {
+    std::uint32_t soldier = 0;
+    Vec2 slot{};
+    Vec2 stand{};
+    CellXY slotCell{};
+    CellXY coverCell{};     // the cover cell 11.4 picks (the slot's cell when he stays or seeks none)
+    std::uint32_t rank = 0; // 11.1 rank of coverCell against the plan's Q: 2 heavy or hidden, 1 light, 0 none
+    bool hidden = false;    // rank 2 because Q cannot see the cell, not because of heavy cover
+    bool seeker = false;    // takes cover at all (class uses cover, not the breach placer or a dragger)
+};
+
+// A squad's planned halt. `members` are the living men that walk to a slot (not the ones inside a building or
+// aboard a carrier, nor the breach placer), in the squad's member order. Empty when the order would not be
+// accepted or the move would fail.
+struct HaltPlan {
+    std::uint32_t squad = 0;
+    Vec2 destination{}; // as the move would have it: clamped onto the map, snapped to enterable ground
+    Vec2 threat{};      // Q (11.3)
+    bool threatGuessed = false;
+    std::vector<HaltPlanMember> members;
 };
 
 // squadGarrison(s) (buildings.md 12): state, building (kNoBuilding with None) and door (D or X).
@@ -396,11 +440,12 @@ enum class SuppressionState : std::uint8_t { None = 0, Suppressed = 1, Pinned = 
 // OrderDropped (#119, orders.md 1, `squad`, `order` = the command's type): a valid order for the player's own
 // squad that a rule refused: Engage on a squad that does not exist, is the player's own, or has no living
 // member; Face at a point that is not finite, is off the map or within arriveRadius of the leader, or for a
-// wheeled vehicle (orders.md 5); FallBack in a World without combat rules (no fall-back distance); Move to a
-// point that is not finite, or so far off that its squared distance from the leader is not finite (#95: the
-// squad is left exactly as it was; a finite point off the map is clamped into it, not refused). Orders for
-// other players' squads, for squads with no living member (Face, FallBack, a refused Move), out-of-range enum
-// values and a SpawnSquad whose centre is not finite are ignored silently.
+// wheeled vehicle that arcs.turrets does not list (orders.md 5, arcs.md 4.2); FallBack in a World without
+// combat rules (no fall-back distance); Move to a point that is not finite, or so far off that its squared
+// distance from the leader is not finite (#95: the squad is left exactly as it was; a finite point off the
+// map is clamped into it, not refused). Orders for other players' squads, for squads with no living member
+// (Face, FallBack, a refused Move), out-of-range enum values and a SpawnSquad whose centre is not finite are
+// ignored silently.
 enum class CombatEventType : std::uint8_t {
     Shot,
     Hit,
@@ -720,6 +765,17 @@ struct CellDamage {
     std::int32_t points = 0;
 };
 
+// What the player may plan with before an order is sent (arcs.md 9, #928): the combat_rules.json -> arcs row
+// of a unit type. `kind` None = unlisted (all round, no set-up).
+struct UnitArc {
+    enum class Kind : std::uint8_t { None, Turret, Team };
+    Kind kind = Kind::None;
+    Scalar traverseDegs = 0; // Turret
+    Scalar arcDeg = 0;       // Team: full width, 360 = no cone
+    Scalar setupS = 0;       // Team
+    Scalar teardownS = 0;    // Team
+};
+
 class World {
   public:
     // Prefer create() where the config comes from outside the program. A World built here from a config
@@ -834,6 +890,16 @@ class World {
     // the halt sent to a new cell has the centre as his goal: one who stayed keeps the cell he stands in but
     // not its centre as his goal, so he never counts. Squad s is taking cover while it is halted (not
     // `moving`) and any member is walking to cover.
+    // Read-only order preview (#909, formations.md 11): where each living man of the squad(s) would halt
+    // if ordered to Move now, and the cover cell he would take, by the code the real halt runs (slots: the
+    // #420 re-slot, 3.3 sides, jitter, snapGoal; cover: 11.3 Q and 11.4's choice). No state changes and no
+    // Rng draw. Reservations: every living soldier's cover cell outside the planned squads as it stands, plus
+    // the picks of the plans before it in the list (the real halt takes cover in squad index order: pass them
+    // in that order). A request whose squad is not a squad, or whose destination is not finite, gives an
+    // empty plan; a heading that is zero or not finite is taken as (0, 1).
+    std::vector<HaltPlan> planHalts(std::span<const HaltPlanRequest> requests) const;
+    HaltPlan planHalt(std::uint32_t squad, Vec2 destination, Vec2 heading,
+                      Formation formation = Formation::Auto, bool hasFinalHeading = false) const;
     bool soldierWalkingToCover(std::uint32_t i) const;
     bool squadTakingCover(std::uint32_t s) const;
     // Drills (#836, drills.md 3.2, 8): squad `s` is on the ground after a contact (tick < reactUntil), and
@@ -846,6 +912,20 @@ class World {
     bool soldierWounded(std::uint32_t i) const { return wounded_[i] != 0; }
     std::uint32_t soldierDragging(std::uint32_t i) const { return dragging_[i]; }
     std::uint32_t soldierDraggedBy(std::uint32_t i) const { return draggedBy_[i]; }
+    // Firing arcs (#928, arcs.md 4, 9): a vehicle listed in arcs.turrets has a gun with its own yaw: a world
+    // bearing (unit vector) that the hull's turn does not drag, set from the spawn heading and turned toward
+    // the target or the guard by the gun step. soldierGunYaw() is nullopt for any other soldier. The guard is
+    // where the gun points with nothing to shoot: soldierGuard() is the bearing G an order set, or nullopt
+    // for `hull` (straight ahead of the hull; also for an unlisted soldier). unitArc() is the data row of a
+    // unit type (kind None for an unlisted one, an unknown index or tables without the block).
+    std::optional<Vec2> soldierGunYaw(std::uint32_t i) const {
+        return isTurret(i) ? std::optional<Vec2>(Vec2{gunX_[i], gunY_[i]}) : std::nullopt;
+    }
+    std::optional<Vec2> soldierGuard(std::uint32_t i) const {
+        return isTurret(i) && guardMode_[i] != 0 ? std::optional<Vec2>(Vec2{guardX_[i], guardY_[i]})
+                                                 : std::nullopt;
+    }
+    UnitArc unitArc(std::uint32_t unitType) const;
     // combat.md 6.6: a clear line from cell a to cell b is blocked now (opacity >= 1 with this tick's smoke)?
     // The simcli fixtures read it (#838). Pure.
     bool sightBlocked(CellXY a, CellXY b) const { return rules_ && sightOpacity(a, b) >= Scalar(1); }
@@ -1116,8 +1196,28 @@ class World {
     bool spawnFits(std::uint32_t count) const; // #96: within kMaxSquads and kMaxSoldiers after it
     void orderMove(std::uint32_t squad, Vec2 target, Formation formation);
     void assignSlots(Squad& s, Vec2 target);
+    // The #420 re-slot for a move to `target` (no side effects): the new slot order and, per follower, his
+    // side (0 right, 1 left), and the new heading; nullopt when the squad keeps its slots.
+    struct SlotAssignment {
+        std::vector<std::uint32_t> order;
+        std::vector<std::pair<std::uint32_t, std::uint8_t>> sides;
+        Vec2 heading{};
+    };
+    std::optional<SlotAssignment> computeSlotAssignment(const Squad& s, Formation formation,
+                                                        std::uint32_t leader, Vec2 target) const;
     // Face and Fall back (#120, orders.md 5-6), after the ownership check.
     void orderFace(const Command& cmd);
+    // Firing arcs (#928, arcs.md 4); in arcs.cpp. isTurret(): the soldier's unit is in arcs.turrets.
+    // gunStep(): arcs.md 4.1 steps 1-2 for a living, armed listed vehicle: desired bearing = `target` (a
+    // soldier, or kNoTarget for the guard), turn the gun one tick; true when it is on that bearing (the fire
+    // gate). setGuard() / resetGuard(): 4.2.
+    bool isTurret(std::size_t i) const {
+        return i < unitType_.size() && unitType_[i] < turretOf_.size() &&
+               turretOf_[unitType_[i]] != kNoTurret;
+    }
+    bool gunStep(std::uint32_t i, std::uint32_t target);
+    void setGuard(std::uint32_t i, Vec2 from, Vec2 to);
+    void resetGuard(const Squad& s);
     void orderFallBack(const Command& cmd);
     // orders.md 6's run point: fallback_m from `centroid`, away from `threat` if given, else from the nearest
     // spotted enemy ground soldier, else away from the heading. Needs combat rules.
@@ -1231,6 +1331,7 @@ class World {
     void fallBack(std::uint32_t squad); // a breaking squad's run away from its runFrom (4.4)
     // Path following (#143); all no-ops without a grid.
     void refreshLeader(Squad& s);
+    std::uint32_t leaderFor(const Squad& s) const;    // what refreshLeader() would set
     void holdGoals(std::uint32_t squad);              // every member's goal = where it comes to rest
     Vec2 restPoint(std::uint32_t soldier) const;      // where it comes to rest (a vehicle brakes to it)
     void clearManoeuvre(Squad& s);                    // 9.7: no manoeuvre under way, block count 0
@@ -1268,7 +1369,11 @@ class World {
     void crawlWounded();                                        // step 8: the wounded crawl
     void takeCoverAfterHalts(); // end of movement: halted squads, in index order
     void takeCover(std::uint32_t squad, const std::vector<CellXY>& offsets); // 11.3 Q, then 11.4 per seeker
-    std::uint32_t coverRank(CellXY c, CellXY q) const;                       // 11.1 rank(c) against Q's cell
+    // 11.4 steps 2-5 for one man standing in cell `at`: the cell he takes (`at` when he stays). `reserved` is
+    // the sorted cell keys of the other men's cover cells. Shared by takeCover() and planHalts().
+    CellXY chooseCoverCell(CellXY at, CellXY q, bool guessed, const std::vector<CellXY>& offsets,
+                           const std::vector<std::uint64_t>& reserved) const;
+    std::uint32_t coverRank(CellXY c, CellXY q) const; // 11.1 rank(c) against Q's cell
     // 11.3 rule 3: Q toward the nearest enemy start-zone cell, or nullopt when the rule gives nothing.
     std::optional<Vec2> zoneThreat(PlayerId owner, Vec2 centroid) const;
     // 11.4 step 3: the straight walk from `at` to `c` is clear on foot and visits no feature cell.
@@ -1277,7 +1382,18 @@ class World {
     // 11.3 rules 1-2 (the most suppressed member's lastThreat; the nearest spotted enemy), or nullopt.
     std::optional<Vec2> seenThreat(const Squad& s, Vec2 centroid) const;
     // 11.3 rules 1-4: seenThreat, else the start-zone guess, else the heading guess (`guessed` set for 3-4).
-    Vec2 threatPoint(const Squad& s, Vec2 centroid, bool& guessed) const;
+    Vec2 threatPoint(const Squad& s, Vec2 centroid, bool& guessed) const {
+        return threatPoint(s, centroid, s.heading, guessed);
+    }
+    // Rule 2a from the squad's own final heading (orders.md 5.1), rule 4 along `heading`.
+    Vec2 threatPoint(const Squad& s, Vec2 centroid, Vec2 heading, bool& guessed) const {
+        return threatPoint(s, centroid, heading,
+                           s.hasFinalHeading ? std::optional<Vec2>(s.finalHeading) : std::nullopt, guessed);
+    }
+    // Rule 2a from `finalHeading` as given (nullopt: rule 2a does not apply), whatever the squad holds now:
+    // planHalts() asks for the Move it would send, which replaces the squad's final heading (#999).
+    Vec2 threatPoint(const Squad& s, Vec2 centroid, Vec2 heading, std::optional<Vec2> finalHeading,
+                     bool& guessed) const;
     // Garrisons (#226, buildings.md 4-11); in garrison.cpp.
     bool inside(std::uint32_t i) const { return slotBuilding_[i] != kNoBuilding; }
     // Fighting from inside (#227, buildings.md 7-8). Elevated: inside on floor >= 1 (1). LOS between two
@@ -1615,6 +1731,11 @@ class World {
     // Vehicle damage (#149, vehicles.md 8.7): set only on armoured targets, so hashed inside the drives_
     // block of stateHash() (armoured classes all drive). shakenUntil_ 0 = never shaken.
     std::vector<std::uint8_t> immobilised_, disarmed_;
+    // Firing arcs (#928, arcs.md 9): gun yaw Y (gunX_, gunY_), guard mode (0 hull, 1 bearing) and bearing G
+    // (guardX_, guardY_), per soldier; only a soldier whose unit is in arcs.turrets (turretOf_, below) ever
+    // changes them, and only those are hashed. Spawn: Y = the spawn heading, guard hull.
+    std::vector<Scalar> gunX_, gunY_, guardX_, guardY_;
+    std::vector<std::uint8_t> guardMode_;
     std::vector<Tick> shakenUntil_;
     std::vector<PlayerId> owner_;
     std::vector<std::uint32_t> squadOf_;
@@ -1910,6 +2031,10 @@ class World {
     // for a weapon that resolves at once (resolved like heRuleOf_; empty without the missiles rules).
     // missiles_: in flight, in launch order; hashed only when not empty.
     std::vector<std::uint32_t> missileRuleOf_;
+    // arcs.turrets rows by unit index (#928): the row's index, kNoTurret for an unlisted unit; empty without
+    // the arcs block. An id the units table does not have is the validator's error and is ignored here.
+    static constexpr std::uint32_t kNoTurret = UINT32_MAX;
+    std::vector<std::uint32_t> turretOf_;
     std::vector<MissileInFlight> missiles_;
     // Smoke reflexes (#385, vehicles.md 10.6), in the order scheduled; hashed only when not empty.
     std::vector<SmokeReflex> reflexes_;
