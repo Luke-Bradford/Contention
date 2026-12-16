@@ -1,0 +1,40 @@
+{
+  "name": "cab_opening",
+  "unit": "adc_logistics",
+  "body_sha256": "9c50ab1d75836b55fd1431bd3f8a1dbc5396f5a43e84c253512c6f5aacdf965c",
+  "duration_s": 2.6666666666666665,
+  "loop": true,
+  "frames": 64,
+  "grid": [
+    8,
+    8
+  ],
+  "tile_px": 256,
+  "pivot_uv": [
+    0.5,
+    0.9609375
+  ],
+  "alpha": "straight",
+  "order": "row-major top left",
+  "colour": "linear emissive",
+  "texture": "T_cab_opening.png",
+  "sha256": "c0c94b53089935bf79751c5e949e21f6050d183fd901c442dcebf92c919ae837",
+  "pivot_m": [
+    -0.84,
+    -2.83,
+    1.6
+  ],
+  "span_m": 3.66,
+  "right": [
+    0,
+    -1,
+    0
+  ],
+  "up": [
+    0,
+    0,
+    1
+  ],
+  "front": "-Y",
+  "presentation_only": true
+}

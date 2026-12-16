@@ -1,0 +1,13 @@
+{
+  "Farmsteads": {
+    "farmsteads.json": "b476aeb7ffcb43aaa8b6b3c28779165f6673331fa4d5860a9e70187897d99cf7",
+    "preview/cottage-40.png": "c918d4834dcd87dbcf84f33eccf8b31aa12945e3c79182b9dc71e0d375c376e5",
+    "preview/barn-40.png": "2f0ac3d210d83fe16e33038979fe0d53b28df51f6827d8f49815c6a53ddb7e18"
+  },
+  "Copse": {
+    "copse.json": "6ae07a00a75488eed4a09217549e19c843c755e35f759a6030f7bdfdee8fe4c6",
+    "preview/east-150.png": "c38ac694b6f634affe72b3de3488f31fc633c42e32b66082ffb7f5f97afce360",
+    "preview/row-40.png": "5fbf1b8247d1e1122a71e42915375e4498e4263755e748264c13416a3f1537f2",
+    "preview/wood-150.png": "c7dd7e5e3ff4c98de570f963c54c1d0d879f14a19030c8bcd529343b1df11043"
+  }
+}

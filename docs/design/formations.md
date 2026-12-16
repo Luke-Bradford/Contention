@@ -385,6 +385,10 @@ First that applies (the same order as `orders.md` §6's fall-back threat, plus a
    lower soldier index): who is shooting at us now;
 2. the position of the living enemy ground soldier **spotted by the squad's side** that is nearest the
    centroid of the squad's living members (squared distance; ties: lower soldier index);
+2a. **the final heading** (#910, `orders.md` §5.1): when the squad's last `Move` carried one and nothing since has
+   cleared it, `centroid + finalHeading × guess_ahead_m`: the player said which way to face, which beats a
+   guess from the map and loses only to a real threat (rules 1-2). It is a guess (`guessed`), like rules 3-4,
+   so a man in light cover stays (§11.4 step 2). Numbered 2a so the §11 references to rules 3 and 4 stand;
 3. **guessed from the enemy's start zone** (#219): toward the nearest cell of an enemy side's
    `start_zone` (below), `guess_ahead_m` (100 m) from the centroid: where the enemy came from;
 4. **guessed from the heading:** `centroid + heading × guess_ahead_m`: the way the squad was going. Only

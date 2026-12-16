@@ -1,0 +1,45 @@
+{
+  "Road013A": {
+    "licence": "CC0-1.0",
+    "source": "https://ambientcg.com/view?id=Road013A",
+    "files": {
+      "Road013A_2K-JPG_Color.jpg": "46328006ab1f4d3fcb3270c2e7f95af5fb4429e89a265c01e13b5597a110bda8",
+      "Road013A_2K-JPG_Displacement.jpg": "ace3aa7f36f133e6cb46f3168a4a62e4a43fd35fad76a55bb7dbf78d0778e20c",
+      "Road013A_2K-JPG_Roughness.jpg": "ac3e0f9e30a960823b3ffd8894dc7e630a600df31be087b9b96f4ed9b8682caa"
+    }
+  },
+  "PavingStones151": {
+    "licence": "CC0-1.0",
+    "source": "https://ambientcg.com/view?id=PavingStones151",
+    "files": {
+      "PavingStones151_2K-JPG_Color.jpg": "d00926a29fd9bf2e7b5cfb561f5dce83ce2c6c5bc2647e14f7e9faf172a7f24f",
+      "PavingStones151_2K-JPG_Displacement.jpg": "d496acf20d44179a837c12735f1d51bdfadf03ab5990b21b960971c6c67ce175",
+      "PavingStones151_2K-JPG_Roughness.jpg": "6504573f9982e7542e033a060e7428c84612883b177ee6bf2b226769f782717a"
+    }
+  },
+  "Plaster007": {
+    "licence": "CC0-1.0",
+    "source": "https://ambientcg.com/view?id=Plaster007",
+    "files": {
+      "Plaster007_2K-JPG_Color.jpg": "8beca526f03dfaa073a806d1adbab4a4134892914a409c023fddafeb6b970b23",
+      "Plaster007_2K-JPG_Displacement.jpg": "a7a925ddd21a96a12747b00d0091023564153768392721db52aeea7719044715",
+      "Plaster007_2K-JPG_Roughness.jpg": "77844313b7f1b67bd86c7c10bc9e53377511812eeedd1e32242a060f4c3b9d86"
+    }
+  },
+  "Concrete049": {
+    "licence": "CC0-1.0",
+    "source": "https://ambientcg.com/view?id=Concrete049",
+    "files": {
+      "Concrete049_2K-JPG_Color.jpg": "42d98767a1c34136c77df6a080c46323f76f3c5bc187c3b70acaf5ca22a23e4c",
+      "Concrete049_2K-JPG_Displacement.jpg": "3cf0ba0f2b0a807fb3f5f23a152471965e3ff9d3425026104f58e36c35ea56e9",
+      "Concrete049_2K-JPG_Roughness.jpg": "d121aca3a0cf4bbc092a06714e4d74a52b9a1470a2d0a8b3300b6538d0129195"
+    }
+  },
+  "overcast_soil_puresky": {
+    "licence": "CC0-1.0",
+    "source": "https://polyhaven.com/a/overcast_soil_puresky",
+    "files": {
+      "overcast_soil_puresky_2k.hdr": "5414e1ac0c35e451d28595b2a2cba05e2ca301fdeb755b0a469408443093dafc"
+    }
+  }
+}

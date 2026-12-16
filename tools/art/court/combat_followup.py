@@ -14,6 +14,7 @@ CUES = {
     'flash_mg': (.09, 73, (1, .52, .13)),
     'flash_tank': (.24, 54, (1, .35, .06)),
     'puff_dirt': (.59, 78, (.55, .416, .29)),
+    'puff_dust': (.66, 93, (.89, .76, .56)),
     'puff_brick': (.64, 15, (.76, .42, .27)),
     'puff_wood': (.56, 27, (.76, .62, .41)),
     'puff_metal': (.38, 43, (.55, .60, .66)),
@@ -57,6 +58,13 @@ def volume(name, phase, rng):
             z = (.053+up*(.32 if collapse else .71))*extent
             drift = .04*age
             strength = smooth(0, .11, age)*(1-smooth(.27, 1, age))
+        if name.startswith('puff_'):
+            # Fit the whole plume in the projection domain, including late lobes.
+            spread *= .66
+            radius *= .65
+            z *= .75
+            if name == 'puff_dust':
+                strength *= .65
         centre = np.array([.5+drift+spread*np.cos(a), .5+spread*np.sin(a), z])*RES
         width = RES*radius
         low = np.maximum(0, (centre-2.4*width).astype(int))
@@ -99,9 +107,14 @@ def flare(name, phase, rng, p, q, f):
             v -= life*.47
         glow = np.exp(-(u/width)**2-((v-.22*reach)/(.46*reach))**2)
         field += glow*(np.sin(np.pi*life)**2 if loop else 1)
+    if loop:
+        # Turbulence modulates a continuous hot core. Thresholding signed
+        # lattice noise here punched rectangular black cells through the fire.
+        core = .72*np.exp(-((x+.024*p)/.186)**4-((h-.13)/.18)**2)
+        intensity = np.exp(.62*np.tanh(f+.42*q))
+        return (field+core)*intensity*smooth(-.035, .022, h)
     heat = np.maximum(0, field*(.88+.63*f+.35*q)-.055)*smooth(-.035, .022, h)
-    if not loop:
-        heat *= 1-smooth(.19 if jet else .1, 1, phase)
+    heat *= 1-smooth(.19 if jet else .1, 1, phase)
     return heat
 
 
@@ -110,7 +123,7 @@ def shards(name, t, rng, colour, opacity):
     for _ in range(26 if metal else 16):
         dx, rise, delay, size = rng.random(4)
         life = max(0, t-delay*.13)
-        run = (dx-.5)*320
+        run = (dx-.5)*238
         h = 70+rise*295
         x, y = 128+run*life, 246-h*life+231*life*life
         if y >= 246 or not 0 < x < 255:
@@ -133,7 +146,12 @@ def frame(name, index):
     rng = np.random.default_rng(seed)
     t = index/(64 if name in LOOPS else 63)
     p, q, f = turbulence(t, seed)
-    if name in LOOPS:
+    if name == 'building_fire':
+        # Both samples travel up the tile. Negative phases would clamp
+        # the upper rows of the lattice, stretching cells into stripes.
+        k = smooth(.04, .84, t)
+        p, q, f = k*np.stack((p, q, f))+(1-k)*turbulence(t+1, seed)
+    elif name in LOOPS:
         # Same moving noise at both ends, with the phase shifted by one turn.
         k = smooth(.32, .96, t)
         p, q, f = (1-k)*np.stack((p, q, f))+k*turbulence(t-1, seed)
@@ -155,6 +173,10 @@ def frame(name, index):
                 if name == 'puff_metal':
                     a *= .36
                 shards(name, t, rng, colour, a)
+                # Feather the low density tails around the plume, including
+                # loose fragments at contact. Leave room for mip filtering.
+                r = np.hypot((X-128)/115, (246-Y)/232)
+                a *= smooth(1, .74, r+.034*np.tanh(f))*smooth(247, 233, Y)
             a *= 1-smooth(.68, 1, t)
     # Feather the tops of the columns before the texture gutter.
     if name in LOOPS:
@@ -176,38 +198,51 @@ def publish(path, writer):
 
 
 def export(folder):
-    html = player()
+    export_pack(folder, 'followup.json', CUES, LOOPS, emissive, frame)
+
+
+def export_pack(folder, filename, cues, loops, is_emissive, render, decal=None):
+    html = player(cues)
     textures = folder/'Textures'
     textures.mkdir(parents=True, exist_ok=True)
     records, hashes = [], {}
-    for name, (seconds, _, _) in CUES.items():
+    for name, (seconds, _, _) in cues.items():
         sheets = {}
         for i in range(64):
             y, x = divmod(i, 8)
-            for suffix, tile in frame(name, i).items():
+            for suffix, tile in render(name, i).items():
                 if suffix not in sheets:
                     sheets[suffix] = np.empty((8*N, 8*N, 4), 'uint8')
                 sheets[suffix][y*N:(y+1)*N, x*N:(x+1)*N] = tile
         for suffix, sheet in sheets.items():
             path = textures/(name+suffix+'.png')
             hashes[path.name] = publish(path, lambda temp, pixels=sheet: png(temp, pixels))
-        records.append(dict(name=name, duration_s=seconds, loop=name in LOOPS, frames=64,
+        records.append(dict(name=name, duration_s=seconds, loop=name in loops, frames=64,
                             grid=[8, 8], tile_px=N, pivot_uv=[.5, 246/N], alpha='straight',
-                            order='row-major top left', colour='linear emissive' if emissive(name) else 'sRGB',
+                            order='row-major top left', colour='linear emissive' if is_emissive(name) else 'sRGB',
                             data_linear=[name+s+'.png' for s in sheets if s], texture=name+'.png'))
         print(name, flush=True)
-    doc = json.dumps(dict(effects=records, sha256=hashes), indent=2)+'\n'
+    pack = dict(effects=records)
+    if decal is not None:
+        label, pixels = decal
+        hashes[label] = publish(textures/label, lambda temp: png(temp, pixels))
+        pack['decal'] = dict(texture=label, size_px=list(pixels.shape[:2]), colour='sRGB',
+                             alpha='straight', pivot_uv=[.5, .5])
+    pack['sha256'] = hashes
+    doc = json.dumps(pack, indent=2)+'\n'
     publish(folder/'index.html', lambda temp: temp.write_text(html, encoding='utf-8'))
-    publish(folder/'followup.json', lambda temp: temp.write_text(doc, encoding='utf-8'))
+    publish(folder/filename, lambda temp: temp.write_text(doc, encoding='utf-8'))
 
 
-def player():
+def player(cues=None):
+    if cues is None:
+        cues = CUES
     template = Path(__file__).with_name('combat_preview.html').read_text(encoding='utf-8')
     for token in ('const shots =', 'let running=', 'for(const [key,label]', 'const views=', 'Import/Textures/'):
         if template.count(token) != 1:
             raise ValueError(f'Update the follow-up player for changed combat_preview.html marker {token!r}')
     start, end = template.index('const shots ='), template.index('let running=')
-    labels = [[k, k.replace('_', ' ').title(), v[0]] for k, v in CUES.items()]
+    labels = [[k, k.replace('_', ' ').title(), v[0]] for k, v in cues.items()]
     page = template[:start]+'const shots = '+json.dumps(labels)+'\n'+template[end:]
     page = page[:page.index('for(const [key,label]')] + page[page.index('const views='):]
     page = page.replace('Import/Textures/', 'Textures/').replace('Blender CPU volumes', 'CPU study')

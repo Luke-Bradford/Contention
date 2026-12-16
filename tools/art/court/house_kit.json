@@ -1,0 +1,333 @@
+{
+  "presentation_only": true,
+  "contact_m": [
+    8.33,
+    -5.42,
+    4.31
+  ],
+  "mask": "T_west_6_RoomWear.png",
+  "sha256": "f24bbb9f159ae28dcd58a95f6285ea4c57e0c09f85daf6816f11890a63b8f150",
+  "meshes": [
+    {
+      "name": "SM_Vale_west_6_LeftBay",
+      "units": "metres",
+      "front": "-Y",
+      "size": [
+        20.858675003051758,
+        12.858125686645508,
+        9.009519577026367
+      ],
+      "bounds": [
+        [
+          -12.006656646728516,
+          -7.340000152587891,
+          0.0
+        ],
+        [
+          8.852018356323242,
+          5.518125534057617,
+          9.009519577026367
+        ]
+      ],
+      "slots": [
+        "LimeRender",
+        "ClayTile",
+        "FiredBrick",
+        "TimberBoard",
+        "ProfileSheet",
+        "CastMineral",
+        "PaintedJoinery",
+        "OpaqueGlazing",
+        "Zinc",
+        "ValeFracture"
+      ],
+      "triangles": 48048,
+      "sha256": "2453268c08c31a04685c033694dad0dedfc00f8dd2313a9eb9f0a1f2492c48d4",
+      "parent": "65b4e001bec3a3978e36a7d5fc247641de5fe568c8a23a5e56d7bbb70908da03",
+      "plot": "west_6",
+      "weather": {
+        "uv": 2,
+        "file": "T_Vale_west_6.png",
+        "sha256": "7fb2682e190f565822176310665858d5edd20a3c6fac593d2a3bfc98e398dbc8",
+        "slots": [
+          "LimeRender",
+          "ClayTile",
+          "FiredBrick",
+          "TimberBoard",
+          "ProfileSheet",
+          "CastMineral"
+        ]
+      },
+      "state": "LeftBay",
+      "wear_uv": 3
+    },
+    {
+      "name": "SM_Vale_west_6_LeftBay_Far",
+      "units": "metres",
+      "front": "-Y",
+      "size": [
+        20.858736038208008,
+        12.86254596710205,
+        9.009519577859797
+      ],
+      "bounds": [
+        [
+          -12.006717681884766,
+          -7.344420433044434,
+          -8.334296031087263e-10
+        ],
+        [
+          8.852018356323242,
+          5.518125534057617,
+          9.009519577026367
+        ]
+      ],
+      "slots": [
+        "LimeRender",
+        "ClayTile",
+        "FiredBrick",
+        "TimberBoard",
+        "ProfileSheet",
+        "CastMineral",
+        "PaintedJoinery",
+        "OpaqueGlazing",
+        "Zinc",
+        "ValeFracture"
+      ],
+      "triangles": 12726,
+      "sha256": "afe92e489302c16a669080f7a1996d62d260ebbf06240ce83d927159e564913a",
+      "parent": "65b4e001bec3a3978e36a7d5fc247641de5fe568c8a23a5e56d7bbb70908da03",
+      "plot": "west_6",
+      "weather": {
+        "uv": 2,
+        "file": "T_Vale_west_6.png",
+        "sha256": "7fb2682e190f565822176310665858d5edd20a3c6fac593d2a3bfc98e398dbc8",
+        "slots": [
+          "LimeRender",
+          "ClayTile",
+          "FiredBrick",
+          "TimberBoard",
+          "ProfileSheet",
+          "CastMineral"
+        ]
+      },
+      "state": "LeftBay",
+      "wear_uv": 3,
+      "near": "2453268c08c31a04685c033694dad0dedfc00f8dd2313a9eb9f0a1f2492c48d4"
+    },
+    {
+      "name": "SM_Vale_west_6_BothBays",
+      "units": "metres",
+      "front": "-Y",
+      "size": [
+        20.858675003051758,
+        12.858125686645508,
+        9.009519577026367
+      ],
+      "bounds": [
+        [
+          -12.006656646728516,
+          -7.340000152587891,
+          0.0
+        ],
+        [
+          8.852018356323242,
+          5.518125534057617,
+          9.009519577026367
+        ]
+      ],
+      "slots": [
+        "LimeRender",
+        "ClayTile",
+        "FiredBrick",
+        "TimberBoard",
+        "ProfileSheet",
+        "CastMineral",
+        "PaintedJoinery",
+        "OpaqueGlazing",
+        "Zinc",
+        "ValeFracture"
+      ],
+      "triangles": 56444,
+      "sha256": "e57fc76612855947263848ce47da0cfb89be92b246baa1467a9dcc0c3694f71a",
+      "parent": "65b4e001bec3a3978e36a7d5fc247641de5fe568c8a23a5e56d7bbb70908da03",
+      "plot": "west_6",
+      "weather": {
+        "uv": 2,
+        "file": "T_Vale_west_6.png",
+        "sha256": "7fb2682e190f565822176310665858d5edd20a3c6fac593d2a3bfc98e398dbc8",
+        "slots": [
+          "LimeRender",
+          "ClayTile",
+          "FiredBrick",
+          "TimberBoard",
+          "ProfileSheet",
+          "CastMineral"
+        ]
+      },
+      "state": "BothBays",
+      "wear_uv": 3
+    },
+    {
+      "name": "SM_Vale_west_6_BothBays_Far",
+      "units": "metres",
+      "front": "-Y",
+      "size": [
+        20.858975410461426,
+        12.858126163482666,
+        9.009520157843212
+      ],
+      "bounds": [
+        [
+          -12.006957054138184,
+          -7.340000629425049,
+          -5.808168452858808e-07
+        ],
+        [
+          8.852018356323242,
+          5.518125534057617,
+          9.009519577026367
+        ]
+      ],
+      "slots": [
+        "LimeRender",
+        "ClayTile",
+        "FiredBrick",
+        "TimberBoard",
+        "ProfileSheet",
+        "CastMineral",
+        "PaintedJoinery",
+        "OpaqueGlazing",
+        "Zinc",
+        "ValeFracture"
+      ],
+      "triangles": 14957,
+      "sha256": "8c1527b736a492735cf9bf124613b2c1b15f1b7c3bd92446f886ac3eb22f2143",
+      "parent": "65b4e001bec3a3978e36a7d5fc247641de5fe568c8a23a5e56d7bbb70908da03",
+      "plot": "west_6",
+      "weather": {
+        "uv": 2,
+        "file": "T_Vale_west_6.png",
+        "sha256": "7fb2682e190f565822176310665858d5edd20a3c6fac593d2a3bfc98e398dbc8",
+        "slots": [
+          "LimeRender",
+          "ClayTile",
+          "FiredBrick",
+          "TimberBoard",
+          "ProfileSheet",
+          "CastMineral"
+        ]
+      },
+      "state": "BothBays",
+      "wear_uv": 3,
+      "near": "e57fc76612855947263848ce47da0cfb89be92b246baa1467a9dcc0c3694f71a"
+    },
+    {
+      "name": "SM_Vale_west_6_BothRoof",
+      "units": "metres",
+      "front": "-Y",
+      "size": [
+        20.858675003051758,
+        12.858125686645508,
+        9.009519577026367
+      ],
+      "bounds": [
+        [
+          -12.006656646728516,
+          -7.340000152587891,
+          0.0
+        ],
+        [
+          8.852018356323242,
+          5.518125534057617,
+          9.009519577026367
+        ]
+      ],
+      "slots": [
+        "LimeRender",
+        "ClayTile",
+        "FiredBrick",
+        "TimberBoard",
+        "ProfileSheet",
+        "CastMineral",
+        "PaintedJoinery",
+        "OpaqueGlazing",
+        "Zinc",
+        "ValeFracture"
+      ],
+      "triangles": 69514,
+      "sha256": "f3c3c7304086b3acf2f531f143be2eed5d8efd9b58d7759ccc29fdb0e2c79958",
+      "parent": "65b4e001bec3a3978e36a7d5fc247641de5fe568c8a23a5e56d7bbb70908da03",
+      "plot": "west_6",
+      "weather": {
+        "uv": 2,
+        "file": "T_Vale_west_6.png",
+        "sha256": "7fb2682e190f565822176310665858d5edd20a3c6fac593d2a3bfc98e398dbc8",
+        "slots": [
+          "LimeRender",
+          "ClayTile",
+          "FiredBrick",
+          "TimberBoard",
+          "ProfileSheet",
+          "CastMineral"
+        ]
+      },
+      "state": "BothRoof",
+      "wear_uv": 3
+    },
+    {
+      "name": "SM_Vale_west_6_BothRoof_Far",
+      "units": "metres",
+      "front": "-Y",
+      "size": [
+        20.859100341796875,
+        12.859739780426025,
+        9.009520157843156
+      ],
+      "bounds": [
+        [
+          -12.007081985473633,
+          -7.341614246368408,
+          -5.80816788442462e-07
+        ],
+        [
+          8.852018356323242,
+          5.518125534057617,
+          9.009519577026367
+        ]
+      ],
+      "slots": [
+        "LimeRender",
+        "ClayTile",
+        "FiredBrick",
+        "TimberBoard",
+        "ProfileSheet",
+        "CastMineral",
+        "PaintedJoinery",
+        "OpaqueGlazing",
+        "Zinc",
+        "ValeFracture"
+      ],
+      "triangles": 18330,
+      "sha256": "bbd7ce1f3807fe056f5b8111457d4144563925f96b912c3a554f0e5a1ce9f20f",
+      "parent": "65b4e001bec3a3978e36a7d5fc247641de5fe568c8a23a5e56d7bbb70908da03",
+      "plot": "west_6",
+      "weather": {
+        "uv": 2,
+        "file": "T_Vale_west_6.png",
+        "sha256": "7fb2682e190f565822176310665858d5edd20a3c6fac593d2a3bfc98e398dbc8",
+        "slots": [
+          "LimeRender",
+          "ClayTile",
+          "FiredBrick",
+          "TimberBoard",
+          "ProfileSheet",
+          "CastMineral"
+        ]
+      },
+      "state": "BothRoof",
+      "wear_uv": 3,
+      "near": "f3c3c7304086b3acf2f531f143be2eed5d8efd9b58d7759ccc29fdb0e2c79958"
+    }
+  ]
+}

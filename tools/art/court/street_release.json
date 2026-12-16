@@ -1,0 +1,50 @@
+{
+  "parent": "65b4e001bec3a3978e36a7d5fc247641de5fe568c8a23a5e56d7bbb70908da03",
+  "wash": "7fb2682e190f565822176310665858d5edd20a3c6fac593d2a3bfc98e398dbc8",
+  "manifests": {
+    "street.json": "b120fce7a6700a65230f85c51a8bf4311f72dcc89cce82102170e987b99cb9d4",
+    "finish.json": "bc851bc971db02487d985b663aecc6d3cca1c09c77ca274e901944e3a27fe877"
+  },
+  "assets": {
+    "SM_Vale_FracturedRoad": {
+      "triangles": 5829,
+      "sha256": "0fe9c3550822199d3d7148975914545e0de10b68b017e90cf32ce5d5b5e9b360"
+    },
+    "SM_Vale_FracturedRoad_Far": {
+      "triangles": 1617,
+      "sha256": "eebae52dcd5ef14192b146a2e5d96fa95b06431d8279ee14d4412de583db34e4"
+    },
+    "SM_Vale_TornVerge": {
+      "triangles": 5049,
+      "sha256": "268778092c874beb8875918cd780a0c4b19c20ec7a3413307b6ac29a7dd0b868"
+    },
+    "SM_Vale_TornVerge_Far": {
+      "triangles": 1353,
+      "sha256": "d0e8ca35f6aac6f4a9638c79aa272aa08d569f527950ffd3d1bb3a9abacf6a01"
+    },
+    "SM_Vale_west_6_OpenBay": {
+      "triangles": 46632,
+      "sha256": "14918fcda4f4c5821ba902ac7e9ef5b636de8dbc8c92c7d5557242f5b984ce96"
+    },
+    "SM_Vale_west_6_OpenBay_Far": {
+      "triangles": 12590,
+      "sha256": "86d0fb1532ef71ccbeefc60595fccb2ef60f02ae625841bf1bfe57ad546e1c18"
+    },
+    "SM_Vale_west_6_OpenRoof": {
+      "triangles": 53007,
+      "sha256": "822eb1883bdc035612f8720fb87e102279212a4de66ef088349f74e1fb5302c4"
+    },
+    "SM_Vale_west_6_OpenRoof_Far": {
+      "triangles": 14311,
+      "sha256": "ac63ae43a5d90f71eead448df78f16ba60ca62cfa54b1c19061fb21959afcbce"
+    },
+    "SM_Vale_west_6_Rubble": {
+      "triangles": 3432,
+      "sha256": "2000e72a2b3c4a07cf33512986bace1f57e83b55c8cf669866a0ba4e3a94ad45"
+    },
+    "SM_Vale_west_6_Rubble_Far": {
+      "triangles": 660,
+      "sha256": "36ec28498c31cdc188ffd7aa2af5822e26505e14ac9b2b73eac8d519a64ec4a9"
+    }
+  }
+}

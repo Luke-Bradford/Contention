@@ -1,0 +1,17 @@
+{
+  "Grass004": {
+    "source": "https://ambientcg.com/view?id=Grass004",
+    "licence": "CC0-1.0",
+    "sha256": "7b3f8f545fad85bd980330dc29bb59fc5c76ea3099fb1ef2a29fb1d916f602c9"
+  },
+  "Gravel043": {
+    "source": "https://ambientcg.com/view?id=Gravel043",
+    "licence": "CC0-1.0",
+    "sha256": "5007401d8853eff8eeb532a3e154416993779d2cf7d0c338c27e7ef80b4534ad"
+  },
+  "Ground109": {
+    "source": "https://ambientcg.com/view?id=Ground109",
+    "licence": "CC0-1.0",
+    "sha256": "60c1f135c46d6d36a720eaed12aeb96cf5771e1d548550cad3cfd44a723a0682"
+  }
+}

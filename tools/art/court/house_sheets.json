@@ -1,0 +1,133 @@
+[
+  {
+    "name": "room_window",
+    "duration_s": 2.6666666666666665,
+    "loop": true,
+    "frames": 64,
+    "grid": [
+      8,
+      8
+    ],
+    "tile_px": 256,
+    "pivot_uv": [
+      0.5,
+      0.9609375
+    ],
+    "alpha": "straight",
+    "order": "row-major top left",
+    "colour": "linear emissive",
+    "data_linear": [],
+    "texture": "room_window.png",
+    "sha256": {
+      "room_window.png": "9226480175cc0b3b9ef764023c9af367f21b8d38bd277d1ed80412cac3054967"
+    },
+    "span_m": 6.6,
+    "pivot_m": [
+      6.99,
+      -3.5,
+      2.65
+    ],
+    "right": [
+      0,
+      1,
+      0
+    ],
+    "up": [
+      0,
+      0,
+      1
+    ],
+    "plot": "west_6",
+    "presentation_only": true,
+    "wrap_to_median_alpha_delta": 0.998
+  },
+  {
+    "name": "room_overhead",
+    "duration_s": 2.6666666666666665,
+    "loop": true,
+    "frames": 64,
+    "grid": [
+      8,
+      8
+    ],
+    "tile_px": 256,
+    "pivot_uv": [
+      0.5,
+      0.9609375
+    ],
+    "alpha": "straight",
+    "order": "row-major top left",
+    "colour": "linear emissive",
+    "data_linear": [],
+    "texture": "room_overhead.png",
+    "sha256": {
+      "room_overhead.png": "c940a1e195dae8421d3d28e9b77cadf2ab248fd15bbcded552a151129f8edf24"
+    },
+    "span_m": 6.6,
+    "pivot_m": [
+      9.32,
+      -3.5,
+      3.76
+    ],
+    "right": [
+      0,
+      1,
+      0
+    ],
+    "up": [
+      -1,
+      0,
+      0
+    ],
+    "plot": "west_6",
+    "presentation_only": true,
+    "wrap_to_median_alpha_delta": 1.0272
+  },
+  {
+    "name": "roof_plume",
+    "duration_s": 2.6666666666666665,
+    "loop": true,
+    "frames": 64,
+    "grid": [
+      8,
+      8
+    ],
+    "tile_px": 256,
+    "pivot_uv": [
+      0.5,
+      0.9609375
+    ],
+    "alpha": "straight",
+    "order": "row-major top left",
+    "colour": "sRGB",
+    "data_linear": [
+      "roof_plume_rlt.png",
+      "roof_plume_bbf.png"
+    ],
+    "texture": "roof_plume.png",
+    "sha256": {
+      "roof_plume.png": "f0ee4f7821cca4d6843a836d9f3bd4cf03c2de8a6815d0e5e3dae50b18144300",
+      "roof_plume_rlt.png": "59f42f134bf90cc879470d8efbc51eaa9961575fb2f50b6d05d45904924a81be",
+      "roof_plume_bbf.png": "67696e73ad241e1dccaf81f6c9fd6f1f6da43be09912b30bd0b22471be4d799d"
+    },
+    "span_m": 15.6,
+    "pivot_m": [
+      6.44,
+      -2.93,
+      6.84
+    ],
+    "right": [
+      0,
+      1,
+      0
+    ],
+    "up": [
+      0,
+      0,
+      1
+    ],
+    "plot": "west_6",
+    "presentation_only": true,
+    "wrap_to_median_alpha_delta": 0.698
+  }
+]

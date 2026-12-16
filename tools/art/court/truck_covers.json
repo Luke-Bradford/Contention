@@ -1,0 +1,39 @@
+{
+  "asset": "adc_logistics",
+  "part": "cargo_cover",
+  "front": "-Y",
+  "units": "metres",
+  "presentation_only": true,
+  "states": [
+    {
+      "mesh": "SM_adc_logistics_cover_0",
+      "study_frame": 1,
+      "sha256": "d98a166977d9c9261fff92075d96dbac52c87b857c6a1ed222c8c67283130626"
+    },
+    {
+      "mesh": "SM_adc_logistics_cover_1",
+      "study_frame": 23,
+      "sha256": "7aafa3370c9554d791d07e182c1ea49e31a3d4fed40be81d1a4cd489eea729a4"
+    },
+    {
+      "mesh": "SM_adc_logistics_cover_2",
+      "study_frame": 61,
+      "sha256": "ea17ce5b62e3e5019da5d6b9a6644635f504d8c9f54f94c638b4872f80caef7f"
+    },
+    {
+      "mesh": "SM_adc_logistics_cover_3",
+      "study_frame": 81,
+      "sha256": "a4d0074021a14f5a23e481d681f6ee4ca048ac67460f21bc4282b5389e44becf"
+    },
+    {
+      "mesh": "SM_adc_logistics_cover_4",
+      "study_frame": 111,
+      "sha256": "aee0ab0fd3a2597d03051a8fe580792173457939def01d5817f086a173799195"
+    },
+    {
+      "mesh": "SM_adc_logistics_cover_5",
+      "study_frame": 145,
+      "sha256": "e79a17a99b6008ea91f54497d5bd9d39fb1d8e4ce4d22d346a8405ff8f66320a"
+    }
+  ]
+}
