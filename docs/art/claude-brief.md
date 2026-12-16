@@ -1,5 +1,30 @@
 # Art handoff for Brodek Vale
 
+## One live exchange at the junction · #916, 16 Dec
+
+The [junction film and comparison frames](../../tools/art/court/JUNCTION.md)
+are staged direction. Please return a contiguous Vale battle take with event
+times and a separate profile. Keep authoritative outcomes, even when they
+differ from the film. Use the #915 camera bands at 40 and 150 m, focus
+(500, 574.1, 12) m, camera offset heading −0.335 radians in the art scene.
+Match low sun and overcast. Record map, build, seed and fixed simulation ticks.
+
+* First capture with markers and health bars off. Return to the same spot
+  after leaving view. Capture again with markers for legibility. Carry the
+  current damage state across culling and scale changes. Check the same
+  road, cab, armour and house from both heights.
+* Supply the visible event stream with stable receiver IDs, surface, contact,
+  outcome, piece release, ignition, extinguish, ground scar, structural state,
+  presentation times and corresponding sounds. Flag missing fields and
+  occluded cues. Keep hidden units hidden. No simulation input from the
+  film or its timing sheet. Route any missing sight, penetration, spread
+  or movement rule to the simulation lead.
+* Measure quiet, 30 concurrent impacts, five burning wrecks and both under
+  sustained action. Include GPU delta against effects off, p50/p95/p99 frame
+  times, overdraw, missed cues, peak memory, and simulation hashes. Repeat
+  across two villages and a built-up edge once available. Attach hardware,
+  resolution, upscaler and quality settings. No cost inferred from Blender.
+
 ## Terrain request for #916
 
 Keep the five original #915 shots as the baseline. For Vale only, read the

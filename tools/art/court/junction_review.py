@@ -30,6 +30,7 @@ FILES = {f"{h}.mp4" for h in VIEWS} | {
     f"{sky}{h}-{moment}.webp" for sky in SKIES for h in VIEWS for moment in MOMENTS
 }
 SIZE = (1280, 720)
+FEATHER = 18
 
 
 def digest(path):
@@ -95,6 +96,52 @@ def render_stills(root, dest, ff):
                 )
 
 
+def edges(folder, ff):
+    # Check the feather against both the static background and patch frame
+    # zero. A displaced vehicle leaves a large local difference on this rim.
+    x, y, w, h = REGION
+
+    def read(path, opts):
+        a = subprocess.check_output(
+            [
+                ff,
+                "-v",
+                "error",
+                "-xerror",
+                "-nostdin",
+                "-i",
+                path,
+                *opts,
+                "-pix_fmt",
+                "gray",
+                "-f",
+                "rawvideo",
+                "-",
+            ]
+        )
+        return np.frombuffer(a, np.uint8).reshape(-1, h, w)
+
+    base = read(folder / "base.png", ["-vf", f"crop={w}:{h}:{x}:{y}"])[0]
+    seq = read(folder / "%04d.png", [])
+    if len(seq) != COUNT:
+        raise ValueError("Unexpected number of wide frames")
+    yy, xx = np.ogrid[:h, :w]
+    rim = (np.minimum(yy, h - yy - 1) < FEATHER) | (
+        np.minimum(xx, w - xx - 1) < FEATHER
+    )
+    grey = seq[:, rim].astype("f")
+    mismatch = abs(grey - base[rim])
+    moving = abs(grey - grey[0])
+    if mismatch.mean(axis=1).max() > 4 or moving.max() > 52:
+        raise ValueError(f"Inspect wide-shot seam {mismatch.mean()} {moving.max()}")
+    print(
+        "Wide border max drift",
+        moving.max(),
+        "mean difference",
+        round(float(mismatch.mean()), 2),
+    )
+
+
 def film(root, dest, ff, h):
     folder = root / f"sun{h}"
     frames(folder, h)
@@ -115,12 +162,13 @@ def film(root, dest, ff, h):
         wav,
     ]
     if h == 150:
+        edges(folder, ff)
         x, y, _, _ = REGION
         # Blend the outer 18 pixels into the static background. All moving
         # objects, including the approach, stay inside the opaque part.
         filt = (
             "[0:v]format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':"
-            "a='255*clip(min(min(X,W-1-X),min(Y,H-1-Y))/18,0,1)':i=nearest[patch];"
+            f"a='255*clip(min(min(X,W-1-X),min(Y,H-1-Y))/{FEATHER},0,1)':i=nearest[patch];"
             f"[2:v][patch]overlay={x}:{y}:shortest=1:format=rgb[view]"
         )
         args += [
@@ -248,6 +296,25 @@ def inspect(path, ff, pcm):
     return pixels
 
 
+def aftermath(stills, sky, h):
+    # The three street scars stay in the cold view. Only the cab should
+    # brighten strongly between the cold state and the late fire frame.
+    cold = stills[sky, "later"]
+    change = abs(cold - stills[sky, "before"])
+    glow = stills[sky, "fire"] - cold
+    cab = max(row["contact"] for row in trace() if row["group"] == "cab")
+    for row in trace():
+        if row["contact"] != cab and row["group"] != "street":
+            continue
+        x, y = screen(row["to_m"], h)
+        r = 5 if h == 40 else 2
+        window = np.s_[y - r : y + r + 1, x - r : x + r + 1]
+        if change[window].mean() < 8:
+            raise ValueError(f"Missing change {sky} {h} at {row['contact']}")
+        if (glow[window].max() > 45) != (row["contact"] == cab):
+            raise ValueError(f"Unexpected late glow {sky} {h} at {row['contact']}")
+
+
 def evidence(root, ff):
     dest = root / "review"
     for h in VIEWS:
@@ -283,6 +350,7 @@ def evidence(root, ff):
                     error = np.mean(abs(pixels[int(frame)] - stills[sky, key]))
                     if error > 6:
                         raise ValueError(f"Camera mismatch {path} {error}")
+            aftermath(stills, sky, h)
             if np.mean(abs(stills[sky, "before"] - stills[sky, "later"])) < 0.16:
                 raise ValueError("Missing persistent damage")
         if np.mean(abs(stills["sun", "before"] - stills["cloud", "before"])) < 2:

@@ -1,5 +1,6 @@
 """The public checks use no installed assets, Blender libraries or ffmpeg."""
 
+from hashlib import sha256
 from pathlib import Path
 import json
 import sys
@@ -108,6 +109,30 @@ class Junction(TestCase):
         self.assertLess(abs(np.diff(over)).max(), 0.0001)
         with self.assertRaises(ValueError):
             sound.engine_loop(raw[:25], np.arange(sound.RATE))
+
+    def test_aftermath(self):
+        stills = {("sun", name): np.zeros((180, 320)) for name in film.MOMENTS}
+        stills["sun", "before"] += 20
+        with self.assertRaises(ValueError):
+            film.aftermath(stills, "sun", 150)
+        x, y = film.screen(clk.trace()[-1]["to_m"], 150)
+        stills["sun", "fire"][y, x] = 120
+        film.aftermath(stills, "sun", 150)
+        for event in clk.trace():
+            if event["group"] == "street":
+                x, y = film.screen(event["to_m"], 150)
+                area = np.s_[y - 2 : y + 3, x - 2 : x + 3]
+                stills["sun", "before"][area] = 0
+                with self.assertRaises(ValueError):
+                    film.aftermath(stills, "sun", 150)
+                stills["sun", "before"][area] = 20
+
+    def test_published_record(self):
+        record = json.loads((clk.HERE / "junction_review.json").read_bytes())
+        self.assertEqual(set(record["media"]), film.FILES)
+        for pin in record["media"].values():
+            self.assertRegex(pin, "^[0-9a-f]{64}$")
+        self.assertEqual(sha256(film.page(record["media"])).hexdigest(), record["html"])
 
     def test_page(self):
         files = dict.fromkeys(film.FILES, "0" * 64)

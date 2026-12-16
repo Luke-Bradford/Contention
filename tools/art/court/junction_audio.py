@@ -121,13 +121,26 @@ def mix(data, cab, cuts, height):
     sound += stereo(engine_loop(cuts[BEDS["stationary"]], index) * 0.116, width * 0.45)
     sound += stereo(engine_loop(cuts[BEDS["air"]], index) * 0.13, 0)
     start = (TRUCK + FIRST) * RATE // FPS
-    sound[start:] += stereo(truck.foley(cab)[: N - start], -0.36 * width)
+    sound[start:] += stereo(truck.foley(cab)[: N - start] * 1.58, -0.36 * width)
     for name, frame, gain, side in cues(data, cab):
         raw = cuts[name]
-        at = round(frame * RATE / FPS) - vehicle.cue_start(raw, name)
+        onset = vehicle.cue_start(raw, name)
+        at = round(frame * RATE / FPS) - onset
         if not 0 <= at < N:
             raise ValueError("Sound outside take " + name)
         clip = raw[: N - at].copy()
+        # The prepared reports contain a sustained rattle. Keep the initial
+        # transient for each visible flash. Long tails would invent extra cues
+        # and mask the glass, metal landings and first crackle.
+        age = np.maximum(0, np.arange(len(clip)) - onset) / RATE
+        if "shot_hmg/" in name:
+            clip *= 1.36 * np.exp(-np.maximum(0, age - 0.047) * 34)
+        elif "blast_medium/" in name:
+            clip *= np.exp(-np.maximum(0, age - 0.32) * 1.67)
+        elif "blast_debris/" in name:
+            clip *= np.exp(-np.maximum(0, age - 0.59) * 1.5)
+        elif "hit_bounce/" in name or "impact_metal/" in name:
+            clip *= 1.19 * np.exp(-np.maximum(0, age - 0.115) * 8)
         clip[:48] *= np.linspace(0, 1, 48)
         clip[-96:] *= np.linspace(1, 0, 96)
         sound[at : at + len(clip)] += stereo(clip * gain, width * side)
