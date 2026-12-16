@@ -99,6 +99,30 @@ coordinates between versions, including the original height at the focus.
 | Street front, 40 m | 519.3533 | 412.3198 | 51.7967 | -42.1778 | -116 | 50 |
 | Village, 150 m | 406.2903 | 365.5465 | 161.9999 | -52.7817 | -56 | 50 |
 
+## Moving truck at the Vale shop · #916 and #907
+
+Please capture the [two reference outcomes](../../tools/art/court/EXCHANGE.md)
+in the same live Vale street view with sound. Use 40 m and 150 m, no HUD.
+Follow a visible source, contact, lost bodywork, movement and aftermath
+without cuts. For the survivor, confirm the remaining door and broken
+window stay with the moving truck while detached parts and the road mark
+stay behind. For a burning wreck, check the glow is inside the opening
+and the plume stays there when the camera moves. Leave and revisit each
+state. Compare the first visible contact and each landing with its sound.
+
+Use only permitted simulation events. The offline timings are a viewing
+reference. If the event stream cannot distinguish the struck surface,
+a damaged survivor, a stop and a burning wreck, please record the missing
+fields for the lead. Do not guess outcomes, change visibility or reveal
+hidden units through effects or sound.
+
+Please return a matched run with the new presentation disabled and enabled
+at the same battle load, including the five-fire test requested for the cab and simultaneous
+moving survivors. Record unit counts, hardware, resolution, game thread,
+render thread and GPU median and p95 frame times, peak memory, translucent
+overdraw, live detached pieces, audio voices and dropped cues. Keep the
+distant silhouettes and outcomes visible when fine debris is culled.
+
 ## #907 vehicle art delivery
 
 Read attach_m.hatches from the existing 72 body JSONs in
