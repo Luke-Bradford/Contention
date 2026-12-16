@@ -179,6 +179,37 @@ Facing sets the formation's shape on the ground, which matters for cover (a line
 behind it), and the hull's armour facing (`vehicles.md` §8.2). Firing arcs are designed in `arcs.md` (#912, not
 built): there the facing is a machine-gun or missile team's arc, a vehicle gun's guard and a mortar's lay.
 
+### 5.1 Final heading on a Move (`Move.finalHeading`, #910)
+A `Move` may carry a **final heading**: the way the squad faces when it arrives. The client sets it from a
+right-click-hold-drag (the drag direction); every unit type may carry one. It is a field on the command, so a
+replay records it and nothing else changes: **no new order**.
+- **Field:** `Command::finalHeading` (a `Vec2`, appended to the layout; snapshot version 27). `(0, 0)` = none
+  (the default, so every old replay is unchanged). Read on `Move` only. A non-zero value is normalised; one
+  that is not finite, or whose length is below 1e-6, is **none**: the order itself is not dropped (the drag
+  is a hint, the destination is the order).
+- **Arrival, infantry:** the formation turns to the heading once the leader is within `arriveRadius` of the end
+  of the path, at the formation's own turn rate (`formations.md` §4: `turn_rate_deg_s`), the followers walking
+  to their slots on the way round. The move ends, as any move, when every living member is at its goal: so
+  the squad halts (and takes cover, `formations.md` §11.2) already facing the heading. Before that the
+  heading follows the route as always (§4.1 of `formations.md`).
+- **Arrival, tracked vehicle** (no minimum turn radius): when the move ends and the hull has stopped, it
+  pivots in place to the heading as a `Face` does (§5; the pivot is a yaw at `turn_rate_degs`, and the hull
+  snaps to the heading). **Wheeled vehicle** (minimum turn radius above 0): the heading is ignored (it cannot
+  pivot, as `Face` is refused for it); `arcs.md` §4.2's gun guard is the later place for it (#912).
+- **Not carried:** a `Move` that first has to leave a building (`buildings.md` §6.4) or a vehicle (`transport.md`
+  §4.3) ignores the heading: the exit's own move comes first and is the order that is stored. A later issue may
+  carry it.
+- **Memory:** the squad keeps the heading (`finalHeading`) while it stands: the next order that moves it
+  (`Move`, `FallBack`), `Face`, `Stop`, or a halt that is not an arrival (MoveFailed, contact) clears it.
+  `formations.md` §11.3 rule 2a reads it for Q.
+- **A line order** (several squads, the drag draws a line) is **N `Move` commands the client generates**: each
+  squad gets a point along the line (spread by the client; every squad keeps its own formation) and the same
+  final heading (the line's normal). The sim has no group order; the commands go in on the same tick.
+  Pairing squads to points is the client's job (#911).
+- Worked example: a wedge walking north to (100, 150) with `finalHeading = (1, 0)` arrives, swings round to
+  face east at `turn_rate_deg_s`, halts, and takes cover with Q 100 m east of its centroid (unless a
+  threat is seen, `formations.md` §11.3 rules 1-2).
+
 ## 6. Fall back (`FallBack`, no target) (built in the sim, #120 / PR #193: `World::orderFallBack`; threat rule 1 #121)
 Run directly away from what is hurting the squad. One key, no aiming: the moment you need it is the
 moment you have no time to click.
@@ -336,6 +367,7 @@ MovePace pace = MovePace::Normal;      // Move only
 FireMode fireMode = FireMode::FireAtWill; // SetFireMode only
 std::uint32_t targetSquad = UINT32_MAX;   // Engage only (kNoSquad)
 Shell shell = Shell::HE;                  // FireMission only (combat.md §6.5)
+Vec2 finalHeading{};                      // Move only (§5.1, #910): (0, 0) = none; appended, snapshot v27
 // Face and Smoke use the existing `target`; FallBack uses no fields.
 ```
 

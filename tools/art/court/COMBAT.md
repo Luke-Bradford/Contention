@@ -57,7 +57,11 @@ Blender metres (x, y, z) become UE centimetres (100x, −100y, 100z).
   choices.
 * `vehicles.json` maps the 52 authored exteriors to burnt, plus turret_off
   and detached for the 20 exteriors with a separate authored pivot hierarchy.
-  Read attach_m.fire and attach_m.smoke from the body record. The detached
+  Read attach_m.fire, attach_m.smoke and attach_m.hatches from the body
+  record. The last is a list of two to four local XYZ points in metres.
+  Use the anchors for the visible body state. A named closed hatch is
+  preferred. The other points are visual stand-ins on upper panels,
+  including vehicles with a combined cab and chassis. The detached
   piece is centred in its own bounds. Its mount_m matches separation_m in
   the matching body record. These are offsets, not world positions.
 * Use the construction key and state to select each of the 39 damage pieces.
@@ -98,3 +102,32 @@ low-angle sun, on a Blender ground plane. The deciding test is playback
 in the fixed Battle shots under the game's light, exposure and mip settings.
 The art staging materials use vertex paint. They still need a close-range
 check beside the live vehicles and intact building finishes.
+
+## Vehicle effects supplement (#907)
+
+Run `python tools/art/court/combat_vehicle_fx.py` to build
+`Saved/Court/Combat/Kills`. Open index.html for the three clips and use
+kills.json for durations, flags, textures and SHA-256 hashes. Use the same
+straight-alpha 8 × 8 layout, 256 px tiles, upward axis and (0.5, 0.9609375)
+pivot as Followup. The 0.15 s penetration sprite and 1.75 s interior_glow
+loop use linear emissive. The 6.5 s smoulder_loop uses sRGB and can repeat
+for minutes. Use wreck_scorch.png separately as a 1024 square, centred
+sRGB decal with straight alpha. The review player shows stored colours.
+
+For existing exports, preserve the FBXs using the metadata-only mode.
+From the repo root, with CONTENTION_MOTORPOOL pointing to the authored
+Yard directory when using a different checkout, run the following command.
+
+```powershell
+blender -b --factory-startup --python-exit-code 1 -P tools/art/court/combat_wrecks.py -- --sockets-only Saved/Court/Combat/Import
+```
+
+It checks the body FBX digests and old anchors before publishing any
+sidecars. The refresh stages the complete Vehicles directory, then
+renames the previous directory to Vehicles.previous-<id> and puts the
+new one in its place. Run while the importer is idle. If interrupted
+between renames and Vehicles is absent, restore that previous directory.
+Keep the existing vehicles.json and combat.json indices. A failed rollback
+reports both errors and the recovery path. After a successful import,
+verify the new sidecars and retire redundant backups. Preserve a backup
+until the importer has confirmed the replacement.

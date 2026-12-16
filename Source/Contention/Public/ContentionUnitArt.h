@@ -76,6 +76,10 @@ struct FSoldierAnimInput
 	uint32 CoverRank = 0;
 	// He is moving through a hedge, fence or wall cell (the sim's path crosses there): bent low, pushing through.
 	bool bCrossing = false;
+	// His squad has a threat point Q (World::squadCoverThreat): a man behind heavy cover lies flat against it (#908).
+	bool bThreatSeen = false;
+	// The squad leader or a machine gunner: stays kneeling (aiming, directing), never lies down for cover (#908).
+	bool bKeepsKneeling = false;
 };
 inline constexpr float MovingMps = 0.3f;     // slower than this counts as still (interpolation noise)
 // A wounded man crawls at drills.casualty.crawl_mps (0.3 m/s, drills.md 6), right at MovingMps: he counts as moving above
@@ -119,6 +123,19 @@ CONTENTION_API bool IsSolidFeature(simcore::Feature F);
 // his place along the edge kept. Pos itself when its cell is free or all four neighbours are solid. Cells are
 // simcore::kCellSizeM square. Presentation only: the sim keeps him at the cell.
 CONTENTION_API FVector2f OutOfSolidCell(FVector2f Pos, TOptional<FVector2f> Threat, TFunctionRef<bool(int32, int32)> Solid);
+// A fixed offset (sim metres) for a halted man behind cover so a squad's line is not a ruler (#908): up to LooseSideMetres
+// sideways (across the way he faces; Threat, else the +Y direction) and up to LooseBackMetres away from the threat, both
+// from his soldier id and position only (the same man always stands in the same place). Presentation only.
+CONTENTION_API FVector2f LooseOffset(uint32 SoldierId, FVector2f Pos, TOptional<FVector2f> Threat);
+inline constexpr float LooseSideMetres = 0.7f;
+inline constexpr float LooseBackMetres = 0.3f;
+// Where a halted man behind cover sits inside his cell (#908): LooseOffset's sideways spread, but pulled toward the
+// solid neighbour cell (hedge or wall) that faces Q most, until his body is CoverStandOffMetres from its edge, so he is
+// against it, not a metre short. With no solid neighbour toward Q it is LooseOffset. Presentation only.
+CONTENTION_API FVector2f AgainstCoverOffset(uint32 SoldierId, FVector2f Pos, TOptional<FVector2f> Threat,
+	TFunctionRef<bool(int32, int32)> Solid);
+// A fixed yaw offset (degrees) from his id: 10 to 25 either way, so neighbours facing Q never point the same way (#908).
+CONTENTION_API float CoverYawSpreadDeg(uint32 SoldierId);
 // How far (metres) past the cell edge he stands, so his body clears the hedge or wall.
 inline constexpr float CoverStandOffMetres = 0.55f;
 // Wall cells (not hedges) he climbs over while crossing: how high he is lifted at the middle of the cell (cm).

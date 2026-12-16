@@ -646,6 +646,12 @@ float WreckEndS(float FireFromS, const FBrewUp& Look)
 	return (FireFromS >= 0.f ? FireFromS + Look.BurnS : Look.GreyHoldS) + FMath::Max(0.f, Look.SmoulderS);
 }
 
+float FastStartAge(float T)
+{
+	const float Rest = FMath::IsFinite(T) ? 1.f - FMath::Clamp(T, 0.f, 1.f) : 1.f; // Clamp lets NaN through
+	return 1.f - Rest * Rest;
+}
+
 float LoopAge(float AgeS, float ClipS, float Phase)
 {
 	const float T = AgeS / ClipS + Phase;

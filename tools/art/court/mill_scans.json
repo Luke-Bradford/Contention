@@ -1,0 +1,27 @@
+{
+  "Asphalt031": {
+    "licence": "CC0-1.0",
+    "source": "https://ambientcg.com/view?id=Asphalt031",
+    "sha256": "ec3f0f9e82f851ef93611d1215aefa77b486b87e04d1fc3897a1eadb6305dcfa"
+  },
+  "Grass004": {
+    "licence": "CC0-1.0",
+    "source": "https://ambientcg.com/view?id=Grass004",
+    "sha256": "735b141c8f1972e70a45879424f1238fea9f887324173097785f4ac36e67e9a3"
+  },
+  "Ground109": {
+    "licence": "CC0-1.0",
+    "source": "https://ambientcg.com/view?id=Ground109",
+    "sha256": "0d96216c34be43b166151172e2b884849ec9b3fc24b221a0179a27c4dc876d0b"
+  },
+  "Gravel043": {
+    "licence": "CC0-1.0",
+    "source": "https://ambientcg.com/view?id=Gravel043",
+    "sha256": "7b61c074212ffc50949787223fb08849c4474097652b20ea6161807ffbf538fa"
+  },
+  "RoofingTiles012A": {
+    "licence": "CC0-1.0",
+    "source": "https://ambientcg.com/view?id=RoofingTiles012A",
+    "sha256": "c04b7be02b6c8be45e9b8843fd375cdf8cf14b65a708d8f166b2131a7afee893"
+  }
+}
