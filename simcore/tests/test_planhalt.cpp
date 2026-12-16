@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -291,4 +292,87 @@ TEST_CASE("plan halt: a dead leader hands the destination to the next man, as th
     w.submit(moveTo(0, dest, w.tick()));
     runToRest(w, 0);
     CHECK(length(w.soldierPosition(1) - dest) <= Scalar(0.26));
+}
+
+namespace {
+// #999: a plan's Q and cover cells against the real halt of the Move it previews. `fresh` builds the world
+// before the order twice (World is not copyable; the build is deterministic): one is planned, one is sent
+// `order` and run to rest.
+void checkPlanMatchesHalt(const std::function<World()>& fresh, const HaltPlanRequest& request,
+                          const std::function<Command(Tick)>& order) {
+    const World before = fresh();
+    const HaltPlan plan = before.planHalts(std::span<const HaltPlanRequest>(&request, 1)).front();
+    REQUIRE_FALSE(plan.members.empty());
+    World w = fresh();
+    w.submit(order(w.tick()));
+    runToRest(w, request.squad);
+    REQUIRE(w.squadCoverThreat(request.squad));
+    CHECK(length(plan.threat - *w.squadCoverThreat(request.squad)) <= Scalar(0.5));
+    for (const HaltPlanMember& m : plan.members) {
+        CAPTURE(m.soldier);
+        REQUIRE(w.soldierCoverCell(m.soldier));
+        CHECK(*w.soldierCoverCell(m.soldier) == m.coverCell);
+    }
+}
+
+Command withFinalHeading(Command c, Vec2 heading) {
+    c.finalHeading = heading;
+    return c;
+}
+} // namespace
+
+TEST_CASE(
+    "plan halt (#999): a dragged facing is Q's rule 2a in the plan, as in the halt, over the zone guess") {
+    // Player 1's start zone is the north band, so without a final heading Q is guessed north (rule 3). The
+    // player drags the facing west: the halt takes Q 100 m west (rule 2a), and so must the plan.
+    const GameplayGrid g = wallRow(60, 30, 70);
+    const std::vector<ScenarioSide> sides{
+        {.player = 0, .faction = "test", .startZone = {{0, 0}, {256, 0}, {256, 40}, {0, 40}}},
+        {.player = 1, .faction = "test", .startZone = {{0, 200}, {256, 200}, {256, 256}, {0, 256}}}};
+    const auto fresh = [&] {
+        World w({.seed = 999, .data = &realData(), .grid = &g, .sides = &sides});
+        w.submit(spawnGeneric({101, 101}, 5));
+        w.step();
+        return w;
+    };
+    constexpr Vec2 kDest{101, 113};
+    constexpr Vec2 kWest{-1, 0};
+    const HaltPlanRequest drag{.squad = 0, .destination = kDest, .heading = kWest, .hasFinalHeading = true};
+    checkPlanMatchesHalt(fresh, drag, [&](Tick t) { return withFinalHeading(moveTo(0, kDest, t), kWest); });
+
+    const World w = fresh();
+    const HaltPlan plan = w.planHalt(0, kDest, kWest, Formation::Auto, true);
+    CHECK(plan.threatGuessed);
+    CHECK(plan.threat.x < kDest.x - 90); // west, not toward the north zone
+
+    SUBCASE("isolation: the same heading without the flag is only a guess, and the zone wins (rule 3)") {
+        const HaltPlan guess = w.planHalt(0, kDest, kWest);
+        CHECK(guess.threat.y > kDest.y + 90);
+    }
+    SUBCASE("a zero heading with the flag is no final heading, as for the command") {
+        const HaltPlan none = w.planHalt(0, kDest, {0, 0}, Formation::Auto, true);
+        CHECK(none.threat.y > kDest.y + 90);
+    }
+}
+
+TEST_CASE("plan halt (#999): a final heading the squad holds from its last order does not steer the plan") {
+    // The squad arrives facing south (a Move with a final heading, kept after the arrival). A plain move
+    // east clears it, so the halt guesses Q along the way it walked (rule 4, no zones): the plan must not
+    // use the old south facing.
+    const GameplayGrid g = openGrid();
+    const auto fresh = [&] {
+        World w({.seed = 998, .data = &realData(), .grid = &g});
+        w.submit(spawnGeneric({101, 101}, 5));
+        w.step();
+        w.submit(withFinalHeading(moveTo(0, {101, 111}, w.tick()), {0, -1}));
+        runToRest(w, 0);
+        return w;
+    };
+    REQUIRE(fresh().squads()[0].hasFinalHeading);
+
+    constexpr Vec2 kDest{141, 111};
+    const HaltPlanRequest click{.squad = 0, .destination = kDest, .heading = {1, 0}};
+    checkPlanMatchesHalt(fresh, click, [&](Tick t) { return moveTo(0, kDest, t); });
+    const HaltPlan plan = fresh().planHalt(0, kDest, {1, 0});
+    CHECK(plan.threat.x > kDest.x + 90); // east, the way it walks; not south
 }
