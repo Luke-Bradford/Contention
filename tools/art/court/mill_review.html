@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mill Lane · Brodek Vale</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:clamp(16px,3vw,52px);background:#111613;color:#f4f1e5;font:16px/1.5 system-ui,sans-serif;max-width:2100px}
+header,nav,.legend,.control{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{letter-spacing:.14em;font-weight:700;text-transform:uppercase;color:#e7be72;font-size:13px}
+h1{font:normal clamp(36px,4.6vw,76px)/1.2 Georgia,serif;margin:.28em 0 .42em}
+button,select{font:inherit;color:inherit;background:#222b25;border:1px solid #535f54;padding:9px 14px;cursor:pointer;border-radius:3px}
+[aria-pressed=true]{background:#f1ce86;color:#19221a;border-color:#f1ce86}
+nav{justify-content:flex-start}
+a{color:#f1ce86;text-underline-offset:.23em}
+main{margin-top:1.6em;display:grid;grid-template-columns:2fr 1fr;gap:clamp(20px,2vw,42px)}
+article,aside{min-width:0}
+.legend{margin-bottom:12px;min-height:44px}
+#stack{position:relative}
+img{width:100%;display:block}
+#before{position:absolute;inset:0;clip-path:inset(0 68% 0 0);height:100%}
+#rule{position:absolute;inset:0 auto 0 32%;width:2px;background:#f1ce86;box-shadow:0 0 4px #141812}
+input{accent-color:#f1ce86;width:100%;cursor:ew-resize;margin:20px 0}
+p,footer{color:#bec5b7;font-size:.94rem}
+#photo{max-height:49vh;object-fit:contain;object-position:top left}
+footer{margin-top:1.7em;border-top:1px solid #3f4942;padding:16px 0}
+@media(max-width:870px){main{grid-template-columns:1fr}#photo{max-height:none}button,select{padding:8px;font-size:.92em}nav{gap:5px}}
+</style>
+<header><span>Contention · Brodek Vale</span><a href="../../../Art/index.html">Art gallery</a></header>
+<h1>Mill Lane</h1>
+<nav aria-label="Camera"></nav>
+<main data-shots="MILL_DATA">
+<article>
+<div class="legend"><select aria-label="Earlier image" id="mode">
+<option value="previous">Previous Blender study</option>
+<option value="battle">Unreal · #915 baseline</option>
+</select><strong>New Blender study</strong></div>
+<div id="stack"><img id="now" alt="New Mill Lane render"><img id="before" alt="Earlier camera view"><span id="rule"></span></div>
+<input id="split" type="range" min="0" max="100" value="32" aria-label="Share of earlier view">
+<div class="control"><a id="earlier">Open earlier image</a><a id="full">Open new image</a></div>
+<p id="note"></p>
+</article>
+<aside><div class="legend"><strong id="location"></strong><span>Photograph</span></div>
+<a id="original"><img id="photo" alt="Photographic reference"></a>
+<p><a id="credit"></a> · <a id="licence"></a></p></aside>
+</main>
+<footer>Drag the divider to compare the two renders. The photos show other villages at different angles and seasons. Battle and Blender use different lighting. The new treatment still needs a live capture.</footer>
+<script>
+const $=id=>document.getElementById(id)
+const views=JSON.parse(document.querySelector('main').dataset.shots)
+const keys=Object.keys(views)
+const buttons=new Map()
+for(const key of keys){
+ const b=document.createElement('button')
+ b.textContent=views[key].name
+ b.onclick=()=>{location.hash=key}
+ document.querySelector('nav').append(b)
+ buttons.set(key,b)
+}
+function move(){
+ const n=$('split').value
+ $('rule').style.left=n+'%'
+ $('before').style.clipPath='inset(0 '+(100-n)+'% 0 0)'
+}
+function select(){
+ const id=location.hash.slice(1)
+ const key=keys.includes(id)?id:keys[0]
+ const v=views[key]
+ for(const [k,b] of buttons)b.setAttribute('aria-pressed',String(k===key))
+ $('mode').options[1].disabled=!v.battle
+ if(!v.battle)$('mode').value='previous'
+ $('before').src=$('earlier').href=v[$('mode').value]
+ $('now').src=$('full').href=v.now
+ $('photo').src=$('original').href=v.photo
+ $('credit').href=v.source
+ $('credit').textContent=v.author
+ $('licence').href=v.rights
+ $('licence').textContent=v.license
+ $('location').textContent=v.village
+ $('note').textContent=v.battle?'Select Unreal to see the original Battle shot at this camera.':'The gable is an extra 40 m Blender camera. No matching Battle capture exists.'
+ move()
+}
+window.addEventListener('hashchange',select)
+$('mode').onchange=select
+$('split').oninput=move
+select()
+</script>
+</html>
