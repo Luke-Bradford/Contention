@@ -46,6 +46,8 @@ def record(root):
             except OSError as error:
                 raise ValueError('Corrupt review image '+str(path)) from error
         result[name] = dict(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+    if len(pair) != 2:
+        raise ValueError('Expected exactly two inspection images')
     # At least 1% of pixels must change by more than twelve luminance levels.
     difference = ImageChops.difference(*pair).convert('L')
     if sum(difference.histogram()[13:])*100 < difference.width*difference.height:
@@ -83,12 +85,19 @@ def publish(frames, shot, destination, encoder):
         raise ValueError('Incomplete truck animation')
     if destination.exists():
         raise FileExistsError(destination)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=destination.parent) as tmp:
-        stage = Path(tmp)/'complete'
-        stage.mkdir()
+    # Stage missing parents too. A failed encode leaves no empty review folders.
+    parent = next((p for p in destination.parents if p.exists()), None)
+    if parent is None or not parent.is_dir():
+        raise NotADirectoryError(destination.parent)
+    relative = destination.relative_to(parent)
+    with TemporaryDirectory(dir=parent) as tmp:
+        stage = Path(tmp)/relative
+        stage.mkdir(parents=True)
         encode(frames, shot, stage, encoder)
-        stage.rename(destination)
+        target = parent/relative.parts[0]
+        if os.path.lexists(target):
+            raise FileExistsError(target)
+        (Path(tmp)/relative.parts[0]).rename(target)
 
 
 def encode(frames, shot, destination, encoder):

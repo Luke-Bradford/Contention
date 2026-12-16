@@ -97,6 +97,13 @@ class Publication(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'release.json'):
             review(self.court)
 
+    def test_pair_size(self):
+        self.fixture()
+        for images in [('intact.webp',), ('intact.webp', 'damaged.webp', 'intact.webp')]:
+            with patch('truck_release.FILES', images):
+                with self.assertRaisesRegex(ValueError, 'exactly two'):
+                    record(self.root)
+
     def test_pair(self):
         self.fixture()
         after = self.root/'damaged.webp'
@@ -140,8 +147,19 @@ class Publication(unittest.TestCase):
         with patch('truck_release.subprocess.run', side_effect=CalledProcessError(1, 'ffmpeg')):
             with self.assertRaises(CalledProcessError):
                 publish(self.court, shot, self.root, 'ffmpeg')
+        self.assertFalse(self.root.parent.exists())
+        self.root.parent.mkdir()
+        with patch('truck_release.encode', side_effect=OSError('encode failed')):
+            with self.assertRaisesRegex(OSError, 'encode failed'):
+                publish(self.court, shot, self.root, 'ffmpeg')
         self.assertEqual(list(self.root.parent.iterdir()), [])
-        self.root.mkdir()
+        with patch('truck_release.encode') as encode:
+            publish(self.court, shot, self.root, 'ffmpeg')
+            self.assertTrue(self.root.is_dir())
+            nested = self.court/'new'/'Organic'/'TruckDamage'
+            publish(self.court, shot, nested, 'ffmpeg')
+            self.assertTrue(nested.is_dir())
+            self.assertEqual(encode.call_count, 2)
         with self.assertRaises(FileExistsError):
             publish(self.court, shot, self.root, 'ffmpeg')
 
