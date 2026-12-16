@@ -1,0 +1,145 @@
+{
+  "unit": "adc_logistics",
+  "presentation_only": true,
+  "sources": {
+    "old_mesh": "36c17144844d818634485a390030ef80115868766ba84235ac69aa1f94e76a7c",
+    "old_info": "065a767450d08de153514630d83be3dd55badc3f4bea471632e6a36c11778c79",
+    "crushed": "9c50ab1d75836b55fd1431bd3f8a1dbc5396f5a43e84c253512c6f5aacdf965c",
+    "spent": "706a99a4171e34ce0ec546e5aa2f4c46eed00517688faa5dc7a6d4a8698fc99c",
+    "wheels": "e27aef13a04d12f04b4c2bf8bdf5a106223f769803fa10eeec93d1455f13a858"
+  },
+  "full_triangles": 105293,
+  "width_px": 1920,
+  "levels": {
+    "40": {
+      "name": "SM_adc_logistics_cinders",
+      "door_rays_clear": 24,
+      "old_door_rays_clear": 0,
+      "gaps_m": [
+        0.01046,
+        0.00969,
+        0.00956,
+        0.01007,
+        0.01032
+      ],
+      "sha256": "2adbf56d9459710827dcf7f456a56c82fa8419e03b6a0472444113165647c2c8",
+      "sidecar": "9625fc649fe4793bdc9683cd2a0160a7c8368148146d693af7408482cd460333",
+      "triangles": 29763,
+      "views": {
+        "0": {
+          "union_px": 20802,
+          "shared_px": 20755,
+          "iou": 0.99774,
+          "depth_p95_m": 0.0253
+        },
+        "45": {
+          "union_px": 26835,
+          "shared_px": 26780,
+          "iou": 0.99795,
+          "depth_p95_m": 0.0256
+        },
+        "90": {
+          "union_px": 27424,
+          "shared_px": 27318,
+          "iou": 0.99613,
+          "depth_p95_m": 0.0233
+        },
+        "135": {
+          "union_px": 25800,
+          "shared_px": 25746,
+          "iou": 0.99791,
+          "depth_p95_m": 0.0211
+        },
+        "180": {
+          "union_px": 19636,
+          "shared_px": 19535,
+          "iou": 0.99486,
+          "depth_p95_m": 0.0227
+        },
+        "225": {
+          "union_px": 27428,
+          "shared_px": 27379,
+          "iou": 0.99821,
+          "depth_p95_m": 0.0209
+        },
+        "270": {
+          "union_px": 29536,
+          "shared_px": 29328,
+          "iou": 0.99296,
+          "depth_p95_m": 0.0222
+        },
+        "315": {
+          "union_px": 28532,
+          "shared_px": 28443,
+          "iou": 0.99688,
+          "depth_p95_m": 0.024
+        }
+      }
+    },
+    "150": {
+      "name": "SM_adc_logistics_cinders_far",
+      "door_rays_clear": 24,
+      "old_door_rays_clear": 0,
+      "gaps_m": [
+        0.03538,
+        0.01594,
+        0.03963,
+        0.021,
+        0.00868
+      ],
+      "sha256": "d8e6d24b7a1d4368beed57ad4641858891178445b88a7840a4bc8841385d0869",
+      "sidecar": "e4b00a0397d3d11fbab3a7670f0bece8e274e8ea9c4372c10c72cfc2f4bd7663",
+      "triangles": 11618,
+      "views": {
+        "0": {
+          "union_px": 2325,
+          "shared_px": 2276,
+          "iou": 0.97892,
+          "depth_p95_m": 0.1793
+        },
+        "45": {
+          "union_px": 2720,
+          "shared_px": 2685,
+          "iou": 0.98713,
+          "depth_p95_m": 0.1714
+        },
+        "90": {
+          "union_px": 2753,
+          "shared_px": 2711,
+          "iou": 0.98474,
+          "depth_p95_m": 0.1863
+        },
+        "135": {
+          "union_px": 2607,
+          "shared_px": 2567,
+          "iou": 0.98466,
+          "depth_p95_m": 0.1738
+        },
+        "180": {
+          "union_px": 2176,
+          "shared_px": 2133,
+          "iou": 0.98024,
+          "depth_p95_m": 0.1925
+        },
+        "225": {
+          "union_px": 2753,
+          "shared_px": 2727,
+          "iou": 0.99056,
+          "depth_p95_m": 0.1724
+        },
+        "270": {
+          "union_px": 2948,
+          "shared_px": 2906,
+          "iou": 0.98575,
+          "depth_p95_m": 0.1606
+        },
+        "315": {
+          "union_px": 2852,
+          "shared_px": 2830,
+          "iou": 0.99229,
+          "depth_p95_m": 0.1658
+        }
+      }
+    }
+  }
+}

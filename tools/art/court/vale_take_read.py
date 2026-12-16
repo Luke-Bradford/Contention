@@ -24,7 +24,14 @@ def hashes(folder, names):
 if __name__ == "__main__":
     root = Path(sys.argv[1]).resolve(strict=True)
     option = sys.argv[2:]
-    if option not in ([], ["aftermath"], ["shear"], ["cooling"], ["volley"]):
+    if option not in (
+        [],
+        ["aftermath"],
+        ["shear"],
+        ["cooling"],
+        ["volley"],
+        ["cinders"],
+    ):
         raise ValueError("Unexpected record")
     record = Path(__file__).with_name(
         option[0] + "_review.json" if option else "vale_take.json"

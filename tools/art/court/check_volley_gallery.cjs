@@ -38,7 +38,7 @@ const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).
      v.currentSrc.endsWith(file)&&Math.abs(v.currentTime-n/24)<.022&&
      Math.abs(v.duration-4)<.01&&document.querySelector('#failure').hidden
   },['/Volley/review/'+cut+h+'.mp4',n])
-  await page.goto(home)
+  await page.goto(home+'#volley-40-revised')
   await preview(40,'revised')
   assert.equal(files.length,1)
   await layout()

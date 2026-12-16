@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>After the fire · Brodek Vale · Contention</title>
+<style>
+__STYLE__
+.row{gap:8px}
+#note{min-height:3em}
+#film{display:flex;align-items:center;gap:6px}
+#enlarge{font-size:14px}
+@media(max-width:740px){.row h1{width:100%}.group{flex:auto}.group button{padding-inline:8px;flex:auto}}
+</style>
+</head>
+<body>
+<header><a href="index.html">Back to Latest</a><span>Brodek Vale · 16 Dec 2026 · Blender staging</span></header>
+<main>
+<div class="row"><h1>After the fire</h1>
+<div role="group" class="group" aria-label="Truck">
+<button data-cut="earlier">Earlier</button><button data-cut="film">Film model</button><button data-cut="revised">Revised</button>
+</div>
+<div role="group" class="group" aria-label="View">
+<button data-angle="side">Cab side</button><button data-angle="street">Street</button>
+</div>
+<div role="group" class="group" aria-label="Camera height">
+<button data-height="40">40 m</button><button data-height="150">150 m</button>
+</div></div>
+<div id="frame">
+<img width="1280" height="720" alt="A truck wreck on the church road" aria-describedby="note">
+<button id="enlarge">Full screen</button>
+<div role="alert" id="failure" hidden>Couldn’t load this view. <a href="index.html">Back to Latest</a></div>
+</div>
+<div class="options"><span aria-live="polite" id="label"></span><a id="film" href="cooling.html">Watch the truck fire · 21 s →</a></div>
+<p id="note"></p>
+</main>
+<footer><span>Live battle check pending</span><a href="index.html">Back to Latest ↑</a></footer>
+<script>
+const cindersMedia=__MEDIA__;
+const q=s=>document.querySelector(s);
+const hash=location.hash.match(/^#wreck-(40|150)-(earlier|film|revised)$/);
+const state={height:hash?.[1]||'40',cut:hash?.[2]||'revised',angle:'side'};
+const img=q('img'),fail=q('#failure'),frame=q('#frame'),zoom=q('#enlarge');
+img.onerror=()=>fail.hidden=false;
+img.onload=()=>fail.hidden=true;
+const notes={
+ earlier:'The older wreck closes the cab door and loses the supports above the bed. The loose door lies by the kerb near the crater.',
+ film:'The film’s truck at the end of the burn, shown here without smoke. The door has gone and the supports have buckled.',
+ revised:'The burnt truck keeps the open cab and buckled supports. The front corner sits lower and the glass is gone.'
+};
+function update(){
+ const {height,cut,angle}=state;
+ const file=angle+'_'+cut+height+'.webp';
+ if(!Object.hasOwn(cindersMedia,file))throw Error('Missing view');
+ for(const key of Object.keys(state)){
+  for(const b of document.querySelectorAll('[data-'+key+']')){
+   b.setAttribute('aria-pressed',String(b.dataset[key]===state[key]));
+   b.onclick=()=>{state[key]=b.dataset[key];update()};
+  }
+ }
+ const label=q('[data-cut][aria-pressed=true]').textContent+' · '+q('[data-angle][aria-pressed=true]').textContent+' · '+height+' m';
+ q('#label').textContent=label;
+ q('#note').textContent=(angle==='street'?'Truck on the left. ':'')+notes[cut]+(height==='150'?' At this height, compare the shape of the truck bed.':'');
+ for(const a of document.querySelectorAll('header a,footer a,#failure a'))a.hash='wreck-'+height+'-'+(cut==='film'?'revised':cut);
+ q('#film').hash='truck-'+height+'-burning';
+ img.alt=label+' · Truck at the damaged house on the church road';
+ fail.hidden=true;
+ img.src='../Court/Organic/Cinders/review/'+file;
+}
+if(document.fullscreenEnabled){
+ zoom.onclick=img.onclick=()=>document.fullscreenElement?document.exitFullscreen():frame.requestFullscreen();
+ document.onfullscreenchange=()=>zoom.textContent=document.fullscreenElement?'Exit full screen':'Full screen';
+}else{
+ zoom.hidden=true;
+ img.style.cursor='default';
+}
+update();
+</script>
+</body>
+</html>
