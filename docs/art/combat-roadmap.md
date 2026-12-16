@@ -27,9 +27,9 @@ The live review remains open.
 | --- | --- |
 | The church junction · Watch the exchange | Watch at 150 m before pausing. Switch to 40 m, then compare **Earlier** and **Revised** at the same instant. **Lighting** pairs low sun and overcast. **After fire** is a separate still. |
 | Road and verge | Pause on **Asphalt** or **Soil**. Switch to **Earlier**. Compare the four-layer **Lighter** pass at 40 m. Check the deposits in **Aftermath**. |
-| Watch roof collapse | Follow the chimney and roof into the room, then the corner and window. Compare **Old roof** with **Revised**. **After fire** shows the later cold state. |
-| Watch burnout (#983–#985) | Pause on **Fire**. Compare **Revised** with **Old smoke** for the plume and street shadow. Compare **Old smoke** with **Old fire** for the damaged openings. **Drift** shows smoke after the fire dies. **After** shows the road. |
-| Compare wreck fire (#981) | Compare the smoke and the earlier flame treatment at day and dusk. |
+| Roof collapse | Follow the chimney and roof into the room, then the corner and window. Compare **Old roof** with **Revised**. **After fire** shows the later cold state. |
+| Smoke over the road (#983–#985) | Pause on **Fire**. Compare **Revised** with **Old smoke** for the plume and street shadow. Compare **Old smoke** with **Old fire** for the damaged openings. **Drift** shows smoke after the fire dies. **After** shows the road. |
+| Wreck fire · Day and dusk (#981) | Compare the smoke and the earlier flame treatment at day and dusk. |
 | After the hit (#980) | Watch once at 150 m. Which vehicle can move? At 40 m, follow the loose parts until they settle. |
 | The church junction → Earlier → Original timing notes and stills (#979) | Check each event against the original sequence. |
 
