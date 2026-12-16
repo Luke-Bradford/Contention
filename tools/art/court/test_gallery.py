@@ -47,7 +47,8 @@ class TestGallery(unittest.TestCase):
         html=(self.site/"index.html").read_text(encoding="utf8")
         self.assertIn(doc["template"],html)
         self.assertEqual(set(re.findall(r'<a\b[^>]*\bhref="([^"]+)"', html)), {
-            '../Court/Organic/MillLane/index.html', '../Court/Combat/Followup/index.html'})
+            '../Court/Organic/MillLane/index.html', '../Court/Combat/Followup/index.html',
+            '../Court/Combat/Kills/index.html'})
         self.assertNotRegex(html, r'https?://|history\.json')
         self.assertNotIn("_blank",html)
 

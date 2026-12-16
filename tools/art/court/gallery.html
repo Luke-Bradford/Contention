@@ -114,6 +114,7 @@ body:has(dialog[open]){overflow:hidden}
    <div aria-live="polite" aria-atomic="true"><div class="eyebrow" id="label"></div><h1></h1></div>
    <div class="reviews" hidden>
     <a id="mill" href="../Court/Organic/MillLane/index.html" hidden>Compare Mill Lane</a>
+    <a id="kills" href="../Court/Combat/Kills/index.html" hidden>Vehicle effects</a>
     <a id="effects" href="../Court/Combat/Followup/index.html" hidden>Play effects</a>
    </div>
   </div>
@@ -150,6 +151,7 @@ window.artNow=({template,data,revision})=>{
  // Effects is a separate collection available from any picture.
  const millRelease=['MillParish','MillAutumn','MillTerrain','MillLane'].find(name=>reviews.includes(name));
  $('#effects').hidden=!reviews.includes('effects');
+ $('#kills').hidden=!reviews.includes('kills');
  const compare=['MillParish','MillAutumn'].includes(millRelease)?'Compare & inspect':'Compare Mill Lane';
  const byId=new Map(items.map(item=>[item.id,item]));
  const rail=$('.rail'),teams=$('.teams'),hero=$('#hero'),zoom=$('dialog');
@@ -163,7 +165,7 @@ window.artNow=({template,data,revision})=>{
    $('#mill').textContent=item.night?'Day, night & inspection':compare;
    $('#mill').href='../Court/Organic/'+millRelease+'/index.html#'+item.id;
   }
-  $('.reviews').hidden=$('#mill').hidden&&$('#effects').hidden;
+  $('.reviews').hidden=$('#mill').hidden&&$('#effects').hidden&&$('#kills').hidden;
   $('#label').textContent=item.label;
   $('h1').textContent=item.name;
   hero.alt=title;
