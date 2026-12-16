@@ -1487,12 +1487,13 @@ std::optional<Vec2> World::seenThreat(const Squad& s, Vec2 centroid) const {
     return std::nullopt;
 }
 
-Vec2 World::threatPoint(const Squad& s, Vec2 centroid, Vec2 heading, bool& guessed) const {
+Vec2 World::threatPoint(const Squad& s, Vec2 centroid, Vec2 heading, std::optional<Vec2> finalHeading,
+                        bool& guessed) const {
     guessed = false;
     if (const auto seen = seenThreat(s, centroid)) return *seen;
     guessed = true;
     // formations.md 11.3 rule 2a (#910): the facing the player asked for beats the map guesses below.
-    if (s.hasFinalHeading) return centroid + s.finalHeading * rules_->takeCoverGuessAheadM;
+    if (finalHeading) return centroid + *finalHeading * rules_->takeCoverGuessAheadM;
     if (const auto zone = zoneThreat(s.owner, centroid))
         return *zone;                                         // rule 3: toward the enemy's start zone
     return centroid + heading * rules_->takeCoverGuessAheadM; // rule 4: the way the squad was going
@@ -1610,7 +1611,11 @@ std::vector<HaltPlan> World::planHalts(std::span<const HaltPlanRequest> requests
         const std::uint32_t leader = leaderFor(s);
         if (leader == kNoSoldier) continue;
         const Formation formation = resolveFormation(r.formation);
-        const Vec2 heading = spawnHeading(r.heading);
+        // The Move's final heading as the command would keep it (unitHeading, as the Move case does): it is
+        // the halt's heading and Q's rule 2a (#999). Without one, Q ignores any final heading the squad holds
+        // now, as the new Move clears it.
+        const std::optional<Vec2> finalHeading = r.hasFinalHeading ? unitHeading(r.heading) : std::nullopt;
+        const Vec2 heading = finalHeading ? *finalHeading : spawnHeading(r.heading);
 
         // orderMove(): the destination is clamped onto the map and, with a path finder, snapped to enterable
         // ground (no such ground near: the move fails and nobody halts anywhere new).
@@ -1677,7 +1682,7 @@ std::vector<HaltPlan> World::planHalts(std::span<const HaltPlanRequest> requests
         std::optional<CellXY> q;
         plan.threat = centroid;
         if (coverOn) {
-            plan.threat = threatPoint(s, centroid, heading, guessed);
+            plan.threat = threatPoint(s, centroid, heading, finalHeading, guessed);
             plan.threatGuessed = guessed;
             q = cellOf(plan.threat);
         }
@@ -1712,9 +1717,13 @@ std::vector<HaltPlan> World::planHalts(std::span<const HaltPlanRequest> requests
     return out;
 }
 
-HaltPlan World::planHalt(std::uint32_t squad, Vec2 destination, Vec2 heading, Formation formation) const {
-    const HaltPlanRequest request{
-        .squad = squad, .destination = destination, .heading = heading, .formation = formation};
+HaltPlan World::planHalt(std::uint32_t squad, Vec2 destination, Vec2 heading, Formation formation,
+                         bool hasFinalHeading) const {
+    const HaltPlanRequest request{.squad = squad,
+                                  .destination = destination,
+                                  .heading = heading,
+                                  .formation = formation,
+                                  .hasFinalHeading = hasFinalHeading};
     return planHalts(std::span<const HaltPlanRequest>(&request, 1)).front();
 }
 
