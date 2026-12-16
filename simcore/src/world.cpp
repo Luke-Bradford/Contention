@@ -1118,42 +1118,56 @@ void World::assignSlots(Squad& s, Vec2 target) {
     // with is the same as without this call.
     refreshLeader(s);
     if (s.leader == kNoSoldier) return;
-    const Vec2 lead = soldierPosition(s.leader);
+    auto a = computeSlotAssignment(s, s.formation, s.leader, target);
+    if (!a) return;
+    for (const auto& [m, side] : a->sides)
+        side_[m] = side;
+    s.slotOrder = std::move(a->order);
+    // The formation faces the new way at once, so each man walks straight to his new slot. With the #411
+    // capped turn instead, the slots would sweep round the leader while the men head for where they end.
+    s.heading = a->heading;
+}
+
+// assignSlots()'s decision without its effects (#909: the order preview runs the same code). `leader` is the
+// squad's leader as refreshLeader() would have it.
+std::optional<World::SlotAssignment> World::computeSlotAssignment(const Squad& s, Formation formation,
+                                                                  std::uint32_t leader, Vec2 target) const {
+    const Vec2 lead = soldierPosition(leader);
     const Vec2 to = target - lead;
     const Scalar len = length(to);
-    if (!(len > config_.arriveRadius)) return; // no direction to turn to
+    if (!(len > config_.arriveRadius)) return std::nullopt; // no direction to turn to
     const Vec2 dir{to.x / len, to.y / len};
-    if (dot(s.heading, dir) >= formationReslotCos_[formationIndex(s.formation)])
-        return; // small turn: keep the slots
+    if (dot(s.heading, dir) >= formationReslotCos_[formationIndex(formation)])
+        return std::nullopt; // small turn: keep the slots
     std::vector<std::uint32_t> men;
     for (const auto m : s.members) {
-        if (m == s.leader || hp_[m] <= 0) continue;
-        if (inside(m) || aboard(m)) return;
+        if (m == leader || hp_[m] <= 0) continue;
+        if (inside(m) || aboard(m)) return std::nullopt;
         men.push_back(m);
     }
     const auto n = static_cast<std::uint32_t>(men.size());
-    if (n < 2) return;
+    if (n < 2) return std::nullopt;
     std::vector<Scalar> cost(std::size_t(n) * n);
     for (std::uint32_t i = 0; i < n; ++i) {
         const Vec2 at = soldierPosition(men[i]);
         for (std::uint32_t j = 0; j < n; ++j) {
-            const Vec2 slot = lead + toWorld(formationOffset(s.formation, j + 1, formationRow(s)), dir);
+            const Vec2 slot =
+                lead + toWorld(formationOffset(formation, j + 1, formations_.row(formation)), dir);
             cost[std::size_t(i) * n + j] = lengthSq(at - slot);
         }
     }
     const std::vector<std::uint32_t> column = minCostAssignment(cost, n);
-    if (column.size() != n) return;
-    std::vector<std::uint32_t> order(n);
+    if (column.size() != n) return std::nullopt;
+    SlotAssignment out;
+    out.order.resize(n);
     for (std::uint32_t i = 0; i < n; ++i)
-        order[column[i]] = men[i];
+        out.order[column[i]] = men[i];
     for (std::uint32_t j = 0; j < n; ++j) // slot j + 1 is on the right when odd (formations.md 3.3, #106)
-        side_[order[j]] = j % 2 == 0 ? 0 : 1;
+        out.sides.emplace_back(out.order[j], static_cast<std::uint8_t>(j % 2 == 0 ? 0 : 1));
     for (const auto m : s.members) // the leader and the dead, ascending (skipped when slots are handed out)
-        if (m == s.leader || hp_[m] <= 0) order.push_back(m);
-    s.slotOrder = std::move(order);
-    // The formation faces the new way at once, so each man walks straight to his new slot. With the #411
-    // capped turn instead, the slots would sweep round the leader while the men head for where they end.
-    s.heading = dir;
+        if (m == leader || hp_[m] <= 0) out.order.push_back(m);
+    out.heading = dir;
+    return out;
 }
 
 void World::failMove(std::uint32_t squadIndex) {
@@ -1444,19 +1458,46 @@ std::optional<Vec2> World::seenThreat(const Squad& s, Vec2 centroid) const {
     return std::nullopt;
 }
 
-Vec2 World::threatPoint(const Squad& s, Vec2 centroid, bool& guessed) const {
+Vec2 World::threatPoint(const Squad& s, Vec2 centroid, Vec2 heading, bool& guessed) const {
     guessed = false;
     if (const auto seen = seenThreat(s, centroid)) return *seen;
     guessed = true;
     if (const auto zone = zoneThreat(s.owner, centroid))
-        return *zone;                                           // rule 3: toward the enemy's start zone
-    return centroid + s.heading * rules_->takeCoverGuessAheadM; // rule 4: the way the squad was going
+        return *zone;                                         // rule 3: toward the enemy's start zone
+    return centroid + heading * rules_->takeCoverGuessAheadM; // rule 4: the way the squad was going
+}
+
+// formations.md 11.4 steps 2-5 for one man in cell `at` against Q's cell `q` (`guessed`: Q is a guess).
+CellXY World::chooseCoverCell(CellXY at, CellXY q, bool guessed, const std::vector<CellXY>& offsets,
+                              const std::vector<std::uint64_t>& reserved) const {
+    const GameplayGrid& grid = *config_.grid;
+    const std::uint32_t here = coverRank(at, q);
+    CellXY chosen = at;
+    // 11.4 step 2: stay in heavy cover or hidden; with a guessed Q, in light cover too.
+    if (here == 2 || (guessed && here >= 1)) return chosen;
+    // Steps 3-5, in tie order: the first candidate of a strictly higher rank than the best so far wins its
+    // rank, and the first of rank 2 cannot be beaten (the shortcut of 11.4 "Cost"). The straight-walk check
+    // runs last, only for a candidate that would win.
+    std::uint32_t bestRank = here;
+    for (const CellXY off : offsets) { // every offset within the search radius (constructor)
+        const CellXY c{at.x + off.x, at.y + off.y};
+        if (!grid.inBounds(c.x, c.y) ||
+            !grid.passable(std::uint32_t(c.x), std::uint32_t(c.y), Mobility::Foot) ||
+            featureOfCell(config_.grid, c) != Feature::None ||
+            std::binary_search(reserved.begin(), reserved.end(), cellKey(c)))
+            continue;
+        const std::uint32_t rank = coverRank(c, q);
+        if (rank <= bestRank || !coverWalkClear(at, c)) continue;
+        chosen = c;
+        bestRank = rank;
+        if (rank == 2) break;
+    }
+    return chosen;
 }
 
 void World::takeCover(std::uint32_t si, const std::vector<CellXY>& offsets) {
     Squad& s = squads_[si];
     const CombatRules& rules = *rules_;
-    const GameplayGrid& grid = *config_.grid;
     Vec2 sum{};
     std::uint32_t count = 0;
     for (const auto m : s.members) {
@@ -1467,7 +1508,7 @@ void World::takeCover(std::uint32_t si, const std::vector<CellXY>& offsets) {
     if (count == 0) return;
     const Vec2 centroid = sum * (Scalar(1) / static_cast<Scalar>(count));
     bool guessed = false;
-    s.coverThreat = threatPoint(s, centroid, guessed);
+    s.coverThreat = threatPoint(s, centroid, s.heading, guessed);
     s.hasCoverThreat = true;
     const CellXY q = cellOf(s.coverThreat);
 
@@ -1477,9 +1518,6 @@ void World::takeCover(std::uint32_t si, const std::vector<CellXY>& offsets) {
     for (std::uint32_t j = 0; j < posX_.size(); ++j)
         if (hasCover_[j] && hp_[j] > 0) reserved_.push_back(cellKey({coverX_[j], coverY_[j]}));
     std::sort(reserved_.begin(), reserved_.end());
-    const auto isReserved = [&](CellXY c) {
-        return std::binary_search(reserved_.begin(), reserved_.end(), cellKey(c));
-    };
 
     for (const auto m : s.members) {
         // buildings.md 7.3: a man inside (an Exiting squad's) is never a cover seeker.
@@ -1496,32 +1534,11 @@ void World::takeCover(std::uint32_t si, const std::vector<CellXY>& offsets) {
             if (it != reserved_.end() && *it == own) reserved_.erase(it);
         }
         const CellXY at = cellOf(soldierPosition(m));
-        const std::uint32_t here = coverRank(at, q);
-        CellXY chosen = at;
-        // 11.4 step 2: stay in heavy cover or hidden; with a guessed Q, in light cover too.
-        if (!(here == 2 || (guessed && here >= 1))) {
-            // Steps 3-5, in tie order: the first candidate of a strictly higher rank than the best so far
-            // wins its rank, and the first of rank 2 cannot be beaten (the shortcut of 11.4 "Cost"). The
-            // straight-walk check runs last, only for a candidate that would win.
-            std::uint32_t bestRank = here;
-            for (const CellXY off : offsets) { // every offset within the search radius (constructor)
-                const CellXY c{at.x + off.x, at.y + off.y};
-                if (!grid.inBounds(c.x, c.y) ||
-                    !grid.passable(std::uint32_t(c.x), std::uint32_t(c.y), Mobility::Foot) ||
-                    featureOfCell(config_.grid, c) != Feature::None || isReserved(c))
-                    continue;
-                const std::uint32_t rank = coverRank(c, q);
-                if (rank <= bestRank || !coverWalkClear(at, c)) continue;
-                chosen = c;
-                bestRank = rank;
-                if (rank == 2) break;
-            }
-            if (!(chosen == at)) {
-                const Vec2 centre =
-                    GameplayGrid::cellCentre(std::uint32_t(chosen.x), std::uint32_t(chosen.y));
-                goalX_[m] = centre.x;
-                goalY_[m] = centre.y;
-            }
+        const CellXY chosen = chooseCoverCell(at, q, guessed, offsets, reserved_);
+        if (!(chosen == at)) {
+            const Vec2 centre = GameplayGrid::cellCentre(std::uint32_t(chosen.x), std::uint32_t(chosen.y));
+            goalX_[m] = centre.x;
+            goalY_[m] = centre.y;
         }
         hasCover_[m] = 1;
         coverX_[m] = chosen.x;
@@ -1529,6 +1546,152 @@ void World::takeCover(std::uint32_t si, const std::vector<CellXY>& offsets) {
         const std::uint64_t key = cellKey(chosen);
         reserved_.insert(std::upper_bound(reserved_.begin(), reserved_.end(), key), key);
     }
+}
+
+// Read-only order preview (#909, formations.md 11.12). For each request, in list order: what orderMove()
+// would do to the squad (clamp and snap the destination, the #420 re-slot), where updateFormations() would
+// put each man once the leader is at the destination (slot order, 3.3 sides, jitter, followerGoal's snap),
+// and what takeCover() would do with the men standing there (Q from 11.3, then 11.4 per seeker in member
+// order). The men's real halt is within arriveRadius of the slot, so a slot on a cell edge may land in the
+// next cell.
+std::vector<HaltPlan> World::planHalts(std::span<const HaltPlanRequest> requests) const {
+    std::vector<HaltPlan> out;
+    out.reserve(requests.size());
+    // Cover cells held by men of the squads being planned are released by the move order (11.5).
+    std::vector<std::uint8_t> planned(squads_.size(), 0);
+    for (const HaltPlanRequest& r : requests)
+        if (r.squad < squads_.size()) planned[r.squad] = 1;
+    const bool coverOn = rules_ && config_.grid;
+    std::vector<std::uint64_t> reserved;
+    if (coverOn)
+        for (std::uint32_t j = 0; j < posX_.size(); ++j)
+            if (hasCover_[j] && hp_[j] > 0 && !planned[squadOf_[j]])
+                reserved.push_back(cellKey({coverX_[j], coverY_[j]}));
+    std::sort(reserved.begin(), reserved.end());
+
+    for (const HaltPlanRequest& r : requests) {
+        HaltPlan& plan = out.emplace_back();
+        plan.squad = r.squad;
+        if (r.squad >= squads_.size() || !std::isfinite(r.destination.x) || !std::isfinite(r.destination.y))
+            continue;
+        const Squad& s = squads_[r.squad];
+        std::uint32_t leader = s.leader;
+        if (leader == kNoSoldier || hp_[leader] <= 0) {
+            leader = kNoSoldier;
+            for (const auto m : s.members)
+                if (hp_[m] > 0) {
+                    leader = m;
+                    break;
+                }
+        }
+        if (leader == kNoSoldier) continue;
+        const Formation formation = r.formation == Formation::Auto ? Formation::Wedge : r.formation;
+        const Vec2 heading = spawnHeading(r.heading);
+
+        // orderMove(): the destination is clamped onto the map and, with a path finder, snapped to enterable
+        // ground (no such ground near: the move fails and nobody halts anywhere new).
+        Vec2 dest = r.destination;
+        if (paths_) {
+            const GameplayGrid& grid = *config_.grid;
+            const Scalar half = kCellSizeM * Scalar(0.5);
+            dest.x = std::clamp(dest.x, half, static_cast<Scalar>(grid.width()) * kCellSizeM - half);
+            dest.y = std::clamp(dest.y, half, static_cast<Scalar>(grid.height()) * kCellSizeM - half);
+            const Mobility mobility = mobilityOf(leader);
+            const CellXY start = cellOf(soldierPosition(leader));
+            CellXY goal = cellOf(dest);
+            if (!enterable(goal, mobility)) {
+                const auto snapped = snapGoal(goal, mobility, start);
+                if (!snapped) continue;
+                dest = GameplayGrid::cellCentre(std::uint32_t(snapped->x), std::uint32_t(snapped->y));
+            }
+            if (!grid.inBounds(start.x, start.y)) continue;
+        }
+        plan.destination = dest;
+
+        // updateFormations(): slot order and sides (the re-slot, if this order would make one), then the
+        // slots the followers walk to; the leader's is the destination.
+        const FormationRow& form = formations_.row(formation);
+        const auto assignment = computeSlotAssignment(s, formation, leader, dest);
+        const std::vector<std::uint32_t>& order =
+            assignment ? assignment->order : (s.slotOrder.empty() ? s.members : s.slotOrder);
+        const auto sideOf = [&](std::uint32_t m) {
+            if (assignment)
+                for (const auto& [who, side] : assignment->sides)
+                    if (who == m) return side;
+            return side_[m];
+        };
+        std::vector<std::pair<std::uint32_t, Vec2>> slots;
+        const bool oneFile = formation == Formation::Column;
+        std::uint32_t slotRight = 1, slotLeft = 2, slotNext = 1;
+        for (const auto m : order) {
+            if (hp_[m] <= 0 || inside(m) || aboard(m) || m == s.breachPlacer) continue;
+            if (m == leader) {
+                slots.emplace_back(m, dest);
+                continue;
+            }
+            std::uint32_t& next = oneFile ? slotNext : (sideOf(m) == 0 ? slotRight : slotLeft);
+            const Vec2 offset =
+                toWorld(formationOffset(formation, next, form) + formationJitter(m, form), heading);
+            next += oneFile ? 1 : 2;
+            Vec2 goal = dest + offset;
+            if (config_.grid) { // followerGoal(): a slot on a cell he cannot enter moves to the nearest that
+                                // he can
+                const Mobility mobility = mobilityOf(m);
+                if (const CellXY cell = cellOf(goal); !enterable(cell, mobility))
+                    if (const auto snapped = snapGoal(cell, mobility, cellOf(soldierPosition(m))))
+                        goal = GameplayGrid::cellCentre(std::uint32_t(snapped->x), std::uint32_t(snapped->y));
+            }
+            slots.emplace_back(m, goal);
+        }
+        if (slots.empty()) continue;
+        Vec2 sum{};
+        for (const auto& [m, at] : slots)
+            sum = sum + at;
+        const Vec2 centroid = sum * (Scalar(1) / static_cast<Scalar>(slots.size()));
+
+        bool guessed = false;
+        std::optional<CellXY> q;
+        plan.threat = centroid;
+        if (coverOn) {
+            plan.threat = threatPoint(s, centroid, heading, guessed);
+            plan.threatGuessed = guessed;
+            q = cellOf(plan.threat);
+        }
+        // takeCover(): the men in member order, each against what the men before him reserved.
+        for (const auto m : s.members) {
+            const auto it =
+                std::find_if(slots.begin(), slots.end(), [&](const auto& p) { return p.first == m; });
+            if (it == slots.end()) continue;
+            HaltPlanMember& pm = plan.members.emplace_back();
+            pm.soldier = m;
+            pm.slot = pm.stand = it->second;
+            pm.slotCell = pm.coverCell = cellOf(pm.slot);
+            if (!q) continue;
+            const bool usesCover = rules_->classSight(classOf(m)).usesCover;
+            pm.seeker = usesCover && dragging_[m] == kNoSoldier;
+            if (pm.seeker) {
+                pm.coverCell = chooseCoverCell(pm.slotCell, *q, guessed, coverOffsets_, reserved);
+                const std::uint64_t key = cellKey(pm.coverCell);
+                reserved.insert(std::upper_bound(reserved.begin(), reserved.end(), key), key);
+                if (!(pm.coverCell == pm.slotCell))
+                    pm.stand = GameplayGrid::cellCentre(std::uint32_t(pm.coverCell.x),
+                                                        std::uint32_t(pm.coverCell.y));
+            }
+            if (usesCover) {
+                pm.rank = coverRank(pm.coverCell, *q);
+                pm.hidden =
+                    pm.rank == 2 &&
+                    coverAgainst(config_.grid, *rules_, pm.coverCell, *q, true).cover != CoverClass::Heavy;
+            }
+        }
+    }
+    return out;
+}
+
+HaltPlan World::planHalt(std::uint32_t squad, Vec2 destination, Vec2 heading, Formation formation) const {
+    const HaltPlanRequest request{
+        .squad = squad, .destination = destination, .heading = heading, .formation = formation};
+    return planHalts(std::span<const HaltPlanRequest>(&request, 1)).front();
 }
 
 // Formation movement (#9, after Jurney's Company of Heroes squad formations, research 03 §3.2). Per

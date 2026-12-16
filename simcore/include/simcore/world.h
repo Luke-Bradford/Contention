@@ -254,6 +254,39 @@ struct SoldierSlot {
     std::int32_t floor = 0;
 };
 
+// Read-only order preview (#909, formations.md 11.12): one squad's request for World::planHalts(). The squad
+// would be ordered to Move to `destination` and halt facing `heading` in `formation`.
+struct HaltPlanRequest {
+    std::uint32_t squad = 0;
+    Vec2 destination{};
+    Vec2 heading{0, 1}; // any direction (normalised; zero or non-finite: (0, 1))
+    Formation formation = Formation::Auto;
+};
+
+// One living man of a planned halt. `slot` is where his formation slot falls (the point he walks to, and the
+// cell he halts in); `stand` is where he ends: the centre of `coverCell` when he steps to cover, else `slot`.
+struct HaltPlanMember {
+    std::uint32_t soldier = 0;
+    Vec2 slot{};
+    Vec2 stand{};
+    CellXY slotCell{};
+    CellXY coverCell{};     // the cover cell 11.4 picks (the slot's cell when he stays or seeks none)
+    std::uint32_t rank = 0; // 11.1 rank of coverCell against the plan's Q: 2 heavy or hidden, 1 light, 0 none
+    bool hidden = false;    // rank 2 because Q cannot see the cell, not because of heavy cover
+    bool seeker = false;    // takes cover at all (class uses cover, not the breach placer or a dragger)
+};
+
+// A squad's planned halt. `members` are the living men that walk to a slot (not the ones inside a building or
+// aboard a carrier, nor the breach placer), in the squad's member order. Empty when the order would not be
+// accepted or the move would fail.
+struct HaltPlan {
+    std::uint32_t squad = 0;
+    Vec2 destination{}; // as the move would have it: clamped onto the map, snapped to enterable ground
+    Vec2 threat{};      // Q (11.3)
+    bool threatGuessed = false;
+    std::vector<HaltPlanMember> members;
+};
+
 // squadGarrison(s) (buildings.md 12): state, building (kNoBuilding with None) and door (D or X).
 struct SquadGarrison {
     GarrisonState state = GarrisonState::None;
@@ -834,6 +867,16 @@ class World {
     // the halt sent to a new cell has the centre as his goal: one who stayed keeps the cell he stands in but
     // not its centre as his goal, so he never counts. Squad s is taking cover while it is halted (not
     // `moving`) and any member is walking to cover.
+    // Read-only order preview (#909, formations.md 11.12): where each living man of the squad(s) would halt
+    // if ordered to Move now, and the cover cell he would take, by the code the real halt runs (slots: the
+    // #420 re-slot, 3.3 sides, jitter, snapGoal; cover: 11.3 Q and 11.4's choice). No state changes and no
+    // Rng draw. Reservations: every living soldier's cover cell outside the planned squads as it stands, plus
+    // the picks of the plans before it in the list (the real halt takes cover in squad index order: pass them
+    // in that order). A request whose squad is not a squad, or whose destination or heading is not finite,
+    // gives an empty plan.
+    std::vector<HaltPlan> planHalts(std::span<const HaltPlanRequest> requests) const;
+    HaltPlan planHalt(std::uint32_t squad, Vec2 destination, Vec2 heading,
+                      Formation formation = Formation::Auto) const;
     bool soldierWalkingToCover(std::uint32_t i) const;
     bool squadTakingCover(std::uint32_t s) const;
     // Drills (#836, drills.md 3.2, 8): squad `s` is on the ground after a contact (tick < reactUntil), and
@@ -1116,6 +1159,15 @@ class World {
     bool spawnFits(std::uint32_t count) const; // #96: within kMaxSquads and kMaxSoldiers after it
     void orderMove(std::uint32_t squad, Vec2 target, Formation formation);
     void assignSlots(Squad& s, Vec2 target);
+    // The #420 re-slot for a move to `target` (no side effects): the new slot order and, per follower, his
+    // side (0 right, 1 left), and the new heading; nullopt when the squad keeps its slots.
+    struct SlotAssignment {
+        std::vector<std::uint32_t> order;
+        std::vector<std::pair<std::uint32_t, std::uint8_t>> sides;
+        Vec2 heading{};
+    };
+    std::optional<SlotAssignment> computeSlotAssignment(const Squad& s, Formation formation,
+                                                        std::uint32_t leader, Vec2 target) const;
     // Face and Fall back (#120, orders.md 5-6), after the ownership check.
     void orderFace(const Command& cmd);
     void orderFallBack(const Command& cmd);
@@ -1268,7 +1320,11 @@ class World {
     void crawlWounded();                                        // step 8: the wounded crawl
     void takeCoverAfterHalts(); // end of movement: halted squads, in index order
     void takeCover(std::uint32_t squad, const std::vector<CellXY>& offsets); // 11.3 Q, then 11.4 per seeker
-    std::uint32_t coverRank(CellXY c, CellXY q) const;                       // 11.1 rank(c) against Q's cell
+    // 11.4 steps 2-5 for one man standing in cell `at`: the cell he takes (`at` when he stays). `reserved` is
+    // the sorted cell keys of the other men's cover cells. Shared by takeCover() and planHalts().
+    CellXY chooseCoverCell(CellXY at, CellXY q, bool guessed, const std::vector<CellXY>& offsets,
+                           const std::vector<std::uint64_t>& reserved) const;
+    std::uint32_t coverRank(CellXY c, CellXY q) const; // 11.1 rank(c) against Q's cell
     // 11.3 rule 3: Q toward the nearest enemy start-zone cell, or nullopt when the rule gives nothing.
     std::optional<Vec2> zoneThreat(PlayerId owner, Vec2 centroid) const;
     // 11.4 step 3: the straight walk from `at` to `c` is clear on foot and visits no feature cell.
@@ -1277,7 +1333,11 @@ class World {
     // 11.3 rules 1-2 (the most suppressed member's lastThreat; the nearest spotted enemy), or nullopt.
     std::optional<Vec2> seenThreat(const Squad& s, Vec2 centroid) const;
     // 11.3 rules 1-4: seenThreat, else the start-zone guess, else the heading guess (`guessed` set for 3-4).
-    Vec2 threatPoint(const Squad& s, Vec2 centroid, bool& guessed) const;
+    Vec2 threatPoint(const Squad& s, Vec2 centroid, bool& guessed) const {
+        return threatPoint(s, centroid, s.heading, guessed);
+    }
+    Vec2 threatPoint(const Squad& s, Vec2 centroid, Vec2 heading,
+                     bool& guessed) const; // rule 4 along `heading`
     // Garrisons (#226, buildings.md 4-11); in garrison.cpp.
     bool inside(std::uint32_t i) const { return slotBuilding_[i] != kNoBuilding; }
     // Fighting from inside (#227, buildings.md 7-8). Elevated: inside on floor >= 1 (1). LOS between two
