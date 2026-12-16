@@ -575,6 +575,9 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         out.vec2(s.rangingPoint);
         out.u32(s.rangedCount);
         out.u32(s.setUpTick);
+        out.u32(s.packUntil); // #929 (version 29)
+        out.boolean(s.hasLay);
+        out.vec2(s.lay);
         out.u8(static_cast<std::uint8_t>(s.smokeSource));
         out.u32(s.smokeCharges);
         out.u32(s.smokeReadyTick);
@@ -932,6 +935,9 @@ bool World::readSnapshot(SnapshotReader& in) {
         s.rangingPoint = in.vec2();
         s.rangedCount = in.u32();
         s.setUpTick = in.u32();
+        s.packUntil = in.u32(); // #929 (version 29)
+        s.hasLay = in.boolean();
+        s.lay = in.vec2();
         s.smokeSource = in.enumU8<SmokeSource>(static_cast<std::uint8_t>(SmokeSource::Shell));
         s.smokeCharges = in.u32();
         s.smokeReadyTick = in.u32();
@@ -992,6 +998,12 @@ bool World::readSnapshot(SnapshotReader& in) {
         in.require(s.reactUntil <= tick_ + 10 * 20);
         in.require(s.lastShotAt == kNeverTick || s.lastShotAt <= tick_);
         in.require(s.contactTick <= tick_);
+        // #929: packing up runs at most teardown_s (schema maximum 60 s = 1,200 ticks) from a tick already
+        // played; a laid bearing is a unit vector, and only a squad whose first weapon is a listed indirect
+        // one has a lay (mortarOfSquad() reads hasLay itself, so the second test is the whole check; it
+        // bounds every index it reads, as this blob is not yet checked past this squad).
+        in.require(s.packUntil <= tick_ + 60 * 20);
+        in.require(!s.hasLay || (nearUnit(s.lay.x, s.lay.y) && mortarOfSquad(s) != nullptr));
         in.require(s.boundPhase <= 2 && std::isfinite(s.boundFrom.x) && std::isfinite(s.boundFrom.y)); // #837
         in.require(s.manoeuvre == VehicleManoeuvre::None ||
                    (s.moving && !s.path.empty() && s.pathTicket == 0));
@@ -1510,6 +1522,7 @@ void Commander::save(SnapshotWriter& out) const {
         out.u8(static_cast<std::uint8_t>(m.lastPace));
         out.u32(m.lastCmdTick);
         out.boolean(m.faced);
+        out.u32(m.lastReface); // #929 (version 29)
         out.boolean(m.running);
         out.u32(m.restUntil);
         out.boolean(m.smoked);
@@ -1597,6 +1610,7 @@ std::optional<Commander> Commander::load(SnapshotReader& in, const AiLevel& leve
         m.lastPace = in.enumU8<MovePace>(static_cast<std::uint8_t>(kMovePaceCount - 1));
         m.lastCmdTick = in.u32();
         m.faced = in.boolean();
+        m.lastReface = in.u32(); // #929 (version 29)
         m.running = in.boolean();
         m.restUntil = in.u32();
         m.smoked = in.boolean();

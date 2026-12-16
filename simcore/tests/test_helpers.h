@@ -44,6 +44,13 @@ struct WorldTestAccess {
         w.leaveSlot(i); // as applyDamage: the dead hold no slot
     }
     // #928 (arcs.md 13): a soldier's gun yaw alone.
+    // #929: a squad's packUntil / lay alone (the state hash and the snapshot refusals).
+    static void setPackUntil(World& w, std::uint32_t squad, Tick t) { w.squads_[squad].packUntil = t; }
+    static void setLay(World& w, std::uint32_t squad, Vec2 lay) { w.squads_[squad].lay = lay; }
+    static void setLayState(World& w, std::uint32_t squad, bool has, Vec2 lay) {
+        w.squads_[squad].hasLay = has;
+        w.squads_[squad].lay = lay;
+    }
     static void setGunYaw(World& w, std::uint32_t i, Vec2 yaw) {
         w.gunX_[i] = yaw.x;
         w.gunY_[i] = yaw.y;
@@ -522,6 +529,9 @@ struct CommanderTestAccess {
     static void setNoBreachUntil(Commander& c, std::uint32_t squad, Tick v) {
         c.memo_[squad].noBreachUntil = v;
     }
+    // #929: the tick of the commander's last Face for facing (arcs.md 8.2).
+    static void setLastReface(Commander& c, std::uint32_t squad, Tick v) { c.memo_[squad].lastReface = v; }
+    static Tick lastReface(const Commander& c, std::uint32_t squad) { return c.memo_[squad].lastReface; }
 };
 
 } // namespace simcore
