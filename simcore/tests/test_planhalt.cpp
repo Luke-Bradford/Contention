@@ -1,4 +1,4 @@
-// Read-only order preview (#909, docs/design/formations.md section 11.12): World::planHalt() against the real
+// Read-only order preview (#909, docs/design/formations.md section 11): World::planHalt() against the real
 // halt. The grid is the take-cover tests' 128 x 128 open field (256 m) with a wall; squads are generic
 // soldiers of player 0.
 #include <doctest/doctest.h>
@@ -275,4 +275,20 @@ TEST_CASE("plan halt: without a grid the slots are planned and nobody takes cove
     }
     CHECK(plan.members[0].slot.x == Scalar(101)); // the leader on the destination
     CHECK(plan.members[0].slot.y == Scalar(151));
+}
+
+TEST_CASE("plan halt: a dead leader hands the destination to the next man, as the real move does") {
+    const GameplayGrid g = openGrid();
+    World w({.seed = 912, .data = &realData(), .grid = &g});
+    w.submit(spawnGeneric({101, 101}, 4));
+    w.step();
+    WorldTestAccess::kill(w, 0);
+    const Vec2 dest{101, 141};
+    const HaltPlan plan = w.planHalt(0, dest, {0, 1});
+    REQUIRE(plan.members.size() == 3);
+    CHECK(plan.members[0].soldier == 1);
+    CHECK(plan.members[0].slot == dest); // soldier 1 is the new leader (lowest living)
+    w.submit(moveTo(0, dest, w.tick()));
+    runToRest(w, 0);
+    CHECK(length(w.soldierPosition(1) - dest) <= Scalar(0.26));
 }

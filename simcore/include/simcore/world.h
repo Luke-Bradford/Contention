@@ -254,7 +254,7 @@ struct SoldierSlot {
     std::int32_t floor = 0;
 };
 
-// Read-only order preview (#909, formations.md 11.12): one squad's request for World::planHalts(). The squad
+// Read-only order preview (#909, formations.md 11): one squad's request for World::planHalts(). The squad
 // would be ordered to Move to `destination` and halt facing `heading` in `formation`.
 struct HaltPlanRequest {
     std::uint32_t squad = 0;
@@ -867,13 +867,13 @@ class World {
     // the halt sent to a new cell has the centre as his goal: one who stayed keeps the cell he stands in but
     // not its centre as his goal, so he never counts. Squad s is taking cover while it is halted (not
     // `moving`) and any member is walking to cover.
-    // Read-only order preview (#909, formations.md 11.12): where each living man of the squad(s) would halt
+    // Read-only order preview (#909, formations.md 11): where each living man of the squad(s) would halt
     // if ordered to Move now, and the cover cell he would take, by the code the real halt runs (slots: the
     // #420 re-slot, 3.3 sides, jitter, snapGoal; cover: 11.3 Q and 11.4's choice). No state changes and no
     // Rng draw. Reservations: every living soldier's cover cell outside the planned squads as it stands, plus
     // the picks of the plans before it in the list (the real halt takes cover in squad index order: pass them
-    // in that order). A request whose squad is not a squad, or whose destination or heading is not finite,
-    // gives an empty plan.
+    // in that order). A request whose squad is not a squad, or whose destination is not finite, gives an
+    // empty plan; a heading that is zero or not finite is taken as (0, 1).
     std::vector<HaltPlan> planHalts(std::span<const HaltPlanRequest> requests) const;
     HaltPlan planHalt(std::uint32_t squad, Vec2 destination, Vec2 heading,
                       Formation formation = Formation::Auto) const;
@@ -1283,6 +1283,8 @@ class World {
     void fallBack(std::uint32_t squad); // a breaking squad's run away from its runFrom (4.4)
     // Path following (#143); all no-ops without a grid.
     void refreshLeader(Squad& s);
+    std::uint32_t leaderFor(const Squad& s) const; // what refreshLeader() would set
+
     void holdGoals(std::uint32_t squad);              // every member's goal = where it comes to rest
     Vec2 restPoint(std::uint32_t soldier) const;      // where it comes to rest (a vehicle brakes to it)
     void clearManoeuvre(Squad& s);                    // 9.7: no manoeuvre under way, block count 0

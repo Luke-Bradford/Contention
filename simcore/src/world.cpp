@@ -42,6 +42,11 @@ Vec2 toWorld(Vec2 local, Vec2 heading) {
     return Vec2{heading.y, -heading.x} * local.x + heading * local.y;
 }
 
+// A Move's formation: Auto is the wedge (orderMove() and the order preview).
+Formation resolveFormation(Formation f) {
+    return f == Formation::Auto ? Formation::Wedge : f;
+}
+
 // vehicles.md 10.7 (#386): a SpawnSquad's heading, normalised. Commands are a boundary (they may come from a
 // player or a replay file), so a zero-length or non-finite heading falls back to the built (0, 1). Scaled by
 // its largest component first, so huge or tiny finite headings neither overflow nor underflow the square.
@@ -1064,7 +1069,7 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
 //   move cannot end. Requests are answered in submission order, pathExpansionsPerTick per tick.
 void World::orderMove(std::uint32_t squadIndex, Vec2 target, Formation formation) {
     Squad& s = squads_[squadIndex];
-    s.formation = formation == Formation::Auto ? Formation::Wedge : formation;
+    s.formation = resolveFormation(formation);
     s.moving = true;
     s.reactUntil = 0; // drills.md 3: any new order ends a reaction
     releaseCover(s);  // formations.md 11.5
@@ -1183,14 +1188,16 @@ void World::failMove(std::uint32_t squadIndex) {
 }
 
 // The lowest-index living member leads (kNoSoldier once all are dead).
+// The squad's leader: the current one while alive, else the lowest living member (kNoSoldier: nobody).
+std::uint32_t World::leaderFor(const Squad& s) const {
+    if (s.leader != kNoSoldier && hp_[s.leader] > 0) return s.leader;
+    for (const auto m : s.members)
+        if (hp_[m] > 0) return m;
+    return kNoSoldier;
+}
+
 void World::refreshLeader(Squad& s) {
-    if (s.leader != kNoSoldier && hp_[s.leader] > 0) return;
-    s.leader = kNoSoldier;
-    for (auto m : s.members)
-        if (hp_[m] > 0) {
-            s.leader = m;
-            return;
-        }
+    s.leader = leaderFor(s);
 }
 
 Mobility World::mobilityOf(std::uint32_t i) const {
@@ -1548,7 +1555,7 @@ void World::takeCover(std::uint32_t si, const std::vector<CellXY>& offsets) {
     }
 }
 
-// Read-only order preview (#909, formations.md 11.12). For each request, in list order: what orderMove()
+// Read-only order preview (#909, formations.md 11). For each request, in list order: what orderMove()
 // would do to the squad (clamp and snap the destination, the #420 re-slot), where updateFormations() would
 // put each man once the leader is at the destination (slot order, 3.3 sides, jitter, followerGoal's snap),
 // and what takeCover() would do with the men standing there (Q from 11.3, then 11.4 per seeker in member
@@ -1575,17 +1582,9 @@ std::vector<HaltPlan> World::planHalts(std::span<const HaltPlanRequest> requests
         if (r.squad >= squads_.size() || !std::isfinite(r.destination.x) || !std::isfinite(r.destination.y))
             continue;
         const Squad& s = squads_[r.squad];
-        std::uint32_t leader = s.leader;
-        if (leader == kNoSoldier || hp_[leader] <= 0) {
-            leader = kNoSoldier;
-            for (const auto m : s.members)
-                if (hp_[m] > 0) {
-                    leader = m;
-                    break;
-                }
-        }
+        const std::uint32_t leader = leaderFor(s);
         if (leader == kNoSoldier) continue;
-        const Formation formation = r.formation == Formation::Auto ? Formation::Wedge : r.formation;
+        const Formation formation = resolveFormation(r.formation);
         const Vec2 heading = spawnHeading(r.heading);
 
         // orderMove(): the destination is clamped onto the map and, with a path finder, snapped to enterable
