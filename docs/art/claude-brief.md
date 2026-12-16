@@ -1,5 +1,29 @@
 # Art handoff for Brodek Vale
 
+## Volume fire comparison for #907 and #916 · 16 Dec
+
+**Latest → Watch burnout → Fire** now shows the [volume study](../../tools/art/court/FIRE_VOLUME.md).
+Switch Revised and Previous on the same frame. The first two linear R8
+images in `Saved/Court/Organic/Volume/Kit` drive the openings and the
+surface fire. The optional sample limits are in `Volume/Ranges`. Keep
+the earlier fire kit and spill mask unchanged for the control.
+
+Unreal lane, please test on one visible wreck first. Check the moving
+outline from both sides at 40 m and 150 m against grass and bright
+paving. Watch for a break between the lip of the opening and the
+flame, slicing at shallow angles, repeated motion and heat appearing
+above dry ground. The revision covers fewer bright pixels. Keep a
+control with existing fire and fixed lighting. Use the same authorised
+state and timing for both takes.
+
+If viable, compare the full volume, sample limits and original flame
+sheets at the loads below. Measure GPU time, memory, shader divergence
+and stutter when a wreck returns to view. Separate the cost of the
+surface reflection. The limits skipped about 52% of volume samples in
+staging with identical per-pass images. They cost extra lookups. Keep
+the previous material if it wins in the battle. Engine integration,
+the live captures, profiling and the PO verdict remain open.
+
 ## Burnout and road contact trial for #907 and #916 · 16 Dec
 
 **Latest → Watch burnout** on the private art site compares a dry surface

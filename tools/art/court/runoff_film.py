@@ -42,10 +42,10 @@ def mix(height, variant, pulses, arcs):
     return np.rint(np.clip(raw, -0.99, 0.99) * 32767).astype("<i2")
 
 
-def encode(root, h, variant, ff):
+def encode(root, h, variant, ff, scene=Apron):
     if h not in HEIGHTS or variant not in VARIANTS:
         raise ValueError("Unknown take")
-    c = Apron(root, h)
+    c = scene(root, h)
     label = f"{variant}{h}"
     dest = root / "light"
     dest.mkdir(exist_ok=True)
