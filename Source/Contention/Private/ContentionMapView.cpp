@@ -57,6 +57,8 @@ const TCHAR* const DressingDir = TEXT("/Game/Environment/Dressing");
 } // namespace
 
 const TCHAR* const ValeStreetPath = TEXT("/Game/Environment/Vale/SM_ValeStreet.SM_ValeStreet"); // Brodek Vale only (#915)
+// Brodek Vale's ground (#934): Codex's unique colour and substrate maps under CC0 grain, made by tools/unreal/import_vale_ground.py.
+const TCHAR* const ValeGroundPath = TEXT("/Game/Environment/Vale/M_ValeGround.M_ValeGround");
 const TCHAR* const AContentionMapView::TerrainMaterialPath = TEXT("/Game/Environment/Ground/M_Terrain.M_Terrain");
 
 AContentionMapView::AContentionMapView()
@@ -102,6 +104,7 @@ void AContentionMapView::BeginPlay()
 	}
 	BuildBuildings();
 	BuildValeStreet();
+	BuildValePlants();
 	BuildStartZones();
 	UE_LOG(LogContention, Display, TEXT("Map view: %hs drawn in %.0f ms"), Sim->GetMap()->id.c_str(),
 		(FPlatformTime::Seconds() - Start) * 1000.0);
@@ -270,7 +273,21 @@ void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
 	GroundMaskTexture = nullptr;
 	GroundDetailTexture = nullptr;
 	GroundMoistureTexture = nullptr;
-	if (const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>(); TerrainMaterial && Sim && Sim->GetMap())
+	const UContentionSimSubsystem* GroundSim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
+	if (TerrainMaterial && GroundSim && GroundSim->GetMap() && GroundSim->GetMap()->id == TCHAR_TO_UTF8(ContentionBuildingModel::ValeMapId)
+		&& !FParse::Param(FCommandLine::Get(), TEXT("ContentionOldValeGround"))) // the old mask-driven ground, for the A/B
+	{
+		if (UMaterialInterface* Vale = LoadObject<UMaterialInterface>(nullptr, ValeGroundPath, nullptr, LOAD_NoWarn | LOAD_Quiet))
+		{
+			TerrainDrawMaterial = Vale; // its own world-space maps: no baked mask, nothing from the mesh paint
+			UE_LOG(LogContention, Display, TEXT("Map view: Vale ground %s"), ValeGroundPath);
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("Map view: %s is not imported (tools/unreal/import_vale_ground.py); Vale keeps the baked-mask ground"), ValeGroundPath);
+		}
+	}
+	if (const UContentionSimSubsystem* Sim = GroundSim; TerrainMaterial && TerrainDrawMaterial == TerrainMaterial && Sim && Sim->GetMap())
 	{
 		TArray<TArray<FVector2f>> Outlines;
 		for (const simcore::MapBuilding& B : Sim->GetMap()->buildings)

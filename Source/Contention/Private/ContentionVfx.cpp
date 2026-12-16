@@ -19,6 +19,7 @@ namespace
 using simcore::CombatEventType;
 // A burning vehicle's emission rates are capped where vfx.json is read: each emission is a particle that lives seconds.
 constexpr float MaxBrewUpPerS = 30.f;
+constexpr float MaxWreckS = 3600.f; // #907: no part of a wreck's life past an hour (an inf from the file would keep it forever)
 
 float Num(const FJsonObject& O, const TCHAR* Key, float Default)
 {
@@ -212,7 +213,7 @@ bool ParseConfig(const FString& JsonText, FConfig& Out, FString& OutError)
 			// Optional (#151): the defaults stand for any key not given. Rates and times that would divide by zero or
 			// run backwards are clamped here, where the file enters.
 			FBrewUp& B = Out.BrewUp;
-			B.BurnS = FMath::Max(1.f, Num(*P, TEXT("burn_s"), B.BurnS));
+			B.BurnS = FMath::Clamp(Num(*P, TEXT("burn_s"), B.BurnS), 1.f, MaxWreckS);
 			B.FadeS = FMath::Clamp(Num(*P, TEXT("fade_s"), B.FadeS), 0.f, B.BurnS);
 			B.FlamesPerS = FMath::Clamp(Num(*P, TEXT("flames_per_s"), B.FlamesPerS), 0.f, MaxBrewUpPerS);
 			B.FlameM = FMath::Max(0.1f, Num(*P, TEXT("flame_m"), B.FlameM));
@@ -224,6 +225,24 @@ bool ParseConfig(const FString& JsonText, FConfig& Out, FString& OutError)
 			B.SmokeRiseMps = FMath::Max(0.f, Num(*P, TEXT("smoke_rise_mps"), B.SmokeRiseMps));
 			B.FlameColour = Colour(*P, TEXT("flame_colour"), B.FlameColour);
 			B.SmokeColour = Colour(*P, TEXT("smoke_colour"), B.SmokeColour);
+			B.GreySmokeColour = Colour(*P, TEXT("grey_smoke_colour"), B.GreySmokeColour);
+			// #907: the wreck's life and Codex's clips.
+			B.GreySpreadS = FMath::Clamp(Num(*P, TEXT("grey_spread_s"), B.GreySpreadS), 0.f, MaxWreckS);
+			B.GreyHoldS = FMath::Clamp(Num(*P, TEXT("grey_hold_s"), B.GreyHoldS), 0.f, MaxWreckS);
+			B.SmoulderS = FMath::Clamp(Num(*P, TEXT("smoulder_s"), B.SmoulderS), 0.f, MaxWreckS);
+			B.CatchS = FMath::Clamp(Num(*P, TEXT("catch_s"), B.CatchS), 0.f, MaxWreckS);
+			B.KoFireChance = FMath::Clamp(Num(*P, TEXT("ko_fire_chance"), B.KoFireChance), 0.f, 1.f);
+			B.KoFireFromS = FMath::Clamp(Num(*P, TEXT("ko_fire_from_s"), B.KoFireFromS), 0.f, MaxWreckS);
+			B.KoFireToS = FMath::Clamp(Num(*P, TEXT("ko_fire_to_s"), B.KoFireToS), B.KoFireFromS, MaxWreckS);
+			B.CookoffS = FMath::Clamp(Num(*P, TEXT("cookoff_s"), B.CookoffS), 0.f, MaxWreckS);
+			B.JetsPerS = FMath::Clamp(Num(*P, TEXT("jets_per_s"), B.JetsPerS), 0.f, MaxBrewUpPerS);
+			B.JetM = FMath::Max(0.1f, Num(*P, TEXT("jet_m"), B.JetM));
+			B.FireClipM = FMath::Max(0.1f, Num(*P, TEXT("fire_clip_m"), B.FireClipM));
+			B.OilClipM = FMath::Max(0.1f, Num(*P, TEXT("oil_clip_m"), B.OilClipM));
+			B.GreyClipM = FMath::Max(0.1f, Num(*P, TEXT("grey_clip_m"), B.GreyClipM));
+			B.WindMps = FMath::Clamp(Num(*P, TEXT("wind_mps"), B.WindMps), 0.f, 30.f);
+			const float WindTo = Num(*P, TEXT("wind_to_deg"), B.WindToDeg);
+			B.WindToDeg = FMath::IsFinite(WindTo) ? FMath::Fmod(WindTo, 360.f) : B.WindToDeg; // 1e300 casts to inf
 		}
 	}
 	if (const TSharedPtr<FJsonObject> B = Obj(*Root, TEXT("blasts")))
@@ -582,6 +601,61 @@ int32 BrewUpDue(float FromS, float ToS, float PerS, float Level)
 		return 0;
 	}
 	return FMath::Max(0, FMath::FloorToInt32(ToS * Rate) - FMath::FloorToInt32(FromS * Rate));
+}
+
+namespace
+{
+// 1 at Age 0 dying linearly to 0 at OverS (and after); 0 for no time at all.
+float DyingAway(float Age, float OverS) { return OverS > 0.f ? FMath::Clamp(1.f - Age / OverS, 0.f, 1.f) : 0.f; }
+// 0 at Age 0 growing linearly to 1 at OverS (and after); 1 at once for no time at all.
+float Growing(float Age, float OverS) { return OverS > 0.f ? FMath::Clamp(Age / OverS, 0.f, 1.f) : 1.f; }
+}
+
+FWreckLevels WreckLevels(float AgeS, float FireFromS, const FBrewUp& Look)
+{
+	FWreckLevels Out;
+	if (!(AgeS >= 0.f) || !(FireFromS == FireFromS))
+	{
+		return Out; // NaN too
+	}
+	const float Spread = Growing(AgeS, Look.GreySpreadS);
+	if (FireFromS < 0.f)
+	{
+		// Never catches: grey smoke that thickens, hangs, then smoulders away.
+		Out.Grey = AgeS < Look.GreyHoldS ? Spread : DyingAway(AgeS - Look.GreyHoldS, Look.SmoulderS);
+		return Out;
+	}
+	if (AgeS < FireFromS)
+	{
+		Out.Grey = Spread; // a knocked-out deck, smoking before it catches
+		return Out;
+	}
+	const float Burnt = AgeS - FireFromS;
+	if (Burnt >= Look.BurnS)
+	{
+		Out.Grey = DyingAway(Burnt - Look.BurnS, Look.SmoulderS);
+		return Out;
+	}
+	Out.Fire = BrewUpLevel(Burnt, Look) * (FireFromS > 0.f ? Growing(Burnt, Look.CatchS) : 1.f);
+	Out.Grey = (1.f - Out.Fire) * Spread; // the grey gives way to the fire's black smoke, and comes back as it dies down
+	return Out;
+}
+
+float WreckEndS(float FireFromS, const FBrewUp& Look)
+{
+	return (FireFromS >= 0.f ? FireFromS + Look.BurnS : Look.GreyHoldS) + FMath::Max(0.f, Look.SmoulderS);
+}
+
+float FastStartAge(float T)
+{
+	const float Rest = FMath::IsFinite(T) ? 1.f - FMath::Clamp(T, 0.f, 1.f) : 1.f; // Clamp lets NaN through
+	return 1.f - Rest * Rest;
+}
+
+float LoopAge(float AgeS, float ClipS, float Phase)
+{
+	const float T = AgeS / ClipS + Phase;
+	return ClipS > 0.f && FMath::IsFinite(T) ? FMath::Frac(T) : 0.f;
 }
 
 EBlastSize BlastSizeOf(const FString& WeaponId, const FString& ClassName)

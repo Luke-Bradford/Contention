@@ -508,6 +508,27 @@ bool FContentionUnitArtCoverTest::RunTest(const FString&)
 	const FVector2f NoThreat = OutOfSolidCell(FVector2f(7.f, 10.4f), TOptional<FVector2f>(), Wall);
 	TestTrue(TEXT("no threat: the nearest side"), NoThreat.Y < 10.f);
 
+	// Loose spacing (#908): fixed per man, bounded, never toward the threat, and not all the same.
+	const FVector2f Pos(100.f, 100.f);
+	const TOptional<FVector2f> North(FVector2f(100.f, 200.f));
+	TSet<int32> Distinct;
+	bool bBounded = true;
+	bool bAway = true;
+	bool bStable = true;
+	for (uint32 Id = 0; Id < 40; ++Id)
+	{
+		const FVector2f O = LooseOffset(Id, Pos, North);
+		bStable &= O == LooseOffset(Id, Pos, North);
+		bBounded &= FMath::Abs(O.X) <= LooseSideMetres + 1e-4f && FMath::Abs(O.Y) <= LooseBackMetres + 1e-4f;
+		bAway &= O.Y <= 1e-4f; // threat to +Y: never moved toward it
+		Distinct.Add(FMath::RoundToInt(O.X * 100.f));
+	}
+	TestTrue(TEXT("loose offset: same every call"), bStable);
+	TestTrue(TEXT("loose offset: within the side and back limits"), bBounded);
+	TestTrue(TEXT("loose offset: never toward the threat"), bAway);
+	TestTrue(TEXT("loose offset: men differ"), Distinct.Num() > 20);
+	TestEqual(TEXT("no threat: still bounded"), FMath::Abs(LooseOffset(3, Pos, TOptional<FVector2f>()).X) <= LooseSideMetres, true);
+
 	FSoldierAnimInput In;
 	In.StillSeconds = 0.f;
 	In.CoverRank = 2;
