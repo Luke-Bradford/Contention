@@ -1,8 +1,9 @@
 # Burnout · Brodek Vale · 16 Dec 2026
 
 In the private `Saved/Art/index.html` gallery (#971), open **Latest →
-Watch burnout**. Press **Play dry then spill** or stop at **Fire** and
-switch takes. Use **After** to compare the two cold wrecks and the kerb
+Watch burnout**. In the [current player](DRIFT.md), select **Old fire**
+for the original pair. Press **Play dry then spill** or stop at **Fire**
+and switch takes. Use **After** to compare the two cold wrecks and the kerb
 at 40 m and 150 m. The camera, body, smoke above the wreck and existing
 scorch stay matched. There are no health bars.
 

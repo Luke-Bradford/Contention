@@ -10,9 +10,14 @@ const wrapped=/^window\.artNow\(([\s\S]+)\);$/.exec(release)
 assert.ok(wrapped,'Missing master release')
 const {reviews}=JSON.parse(wrapped[1]).data
 assert.ok(Array.isArray(reviews)&&reviews.includes('wreck-fire.html'),'Missing wreck release')
-const volume=reviews.includes('volume.html')
+// #971 publishes #989 only beside the complete earlier Junction controls.
+const take=reviews.includes('vale.html')&&reviews.includes('junction.html')
+const drift=reviews.includes('drift.html')
+const volume=drift||reviews.includes('volume.html')
 const newer=volume||reviews.includes('runoff.html')
-const cover=new URL('../Court/Organic/'+(volume?'Volume':newer?'Runoff':'WreckFire')+'/review/impact.webp',home).href
+const roof=reviews.includes('roof.html')
+const top=take?'ValeTake':reviews.includes('grit.html')?'Grit':roof?'Slate':null
+const cover=top?new URL('../Court/Organic/'+top+'/review/cover.webp',home).href:new URL('../Court/Organic/'+(drift?'Drift':volume?'Volume':newer?'Runoff':'WreckFire')+'/review/impact.webp',home).href
 ;(async()=>{
  const browser=await chromium.launch({channel:'msedge',headless:true})
  try{
@@ -50,6 +55,7 @@ const cover=new URL('../Court/Organic/'+(volume?'Volume':newer?'Runoff':'WreckFi
   await checkHome()
   await widths()
   assert.equal(requests.length,1)
+  assert.equal(await page.locator('#premiere a[href="vale.html"]').count(),Number(take))
   assert.equal(requests[0],cover,'Cover must match the independent release record')
   assert.equal(await page.getByRole('link',{name:'Watch burnout',exact:true}).isVisible(),newer)
   await link.click()

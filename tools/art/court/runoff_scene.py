@@ -45,13 +45,10 @@ def sheen(scene):
     bsdf.inputs["IOR"].default_value = 1.46
 
 
-def render(court, h, samples):
+def basis(court, h, samples):
     if h not in HEIGHTS or not 1 <= samples <= 4096:
         raise ValueError("Unknown look")
     root = court / "Organic/Runoff"
-    out = root / f"day{h}"
-    if out.exists():
-        raise FileExistsError(out)
     checked(root / "Kit" / TEX, json.loads((HERE / LABEL).read_bytes())["sha256"])
     base = (
         Matrix.Translation(BASE)
@@ -72,6 +69,14 @@ def render(court, h, samples):
     rec["sun"] = list(sun.matrix_world.to_3x3() @ Vector((0, 0, 1)))
     rec["body_m"] = BASE
     rec["apron_xy_m"] = CONTACT
+    return sc, rec, lamps
+
+
+def render(court, h, samples):
+    out = court / "Organic/Runoff" / f"day{h}"
+    if out.exists():
+        raise FileExistsError(out)
+    sc, rec, lamps = basis(court, h, samples)
     out.mkdir()
     (out / "scene.json").write_text(json.dumps(rec, indent=2) + "\n", encoding="utf8")
     capture(sc, out, lamps)

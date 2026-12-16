@@ -10,10 +10,15 @@ const wrapped=/^window\.artNow\(([\s\S]+)\);$/.exec(release)
 assert.ok(wrapped,'Missing release')
 const {reviews}=JSON.parse(wrapped[1]).data
 assert.ok(Array.isArray(reviews),'Missing review list')
-const revised=reviews.includes('volume.html')
+// #971 publishes #989 only beside the complete earlier Junction controls.
+const take=reviews.includes('vale.html')&&reviews.includes('junction.html')
+const drift=reviews.includes('drift.html')
+if(process.argv.includes('--require-drift'))assert.ok(drift)
+const revised=drift||reviews.includes('volume.html')
 assert.ok(revised||reviews.includes('runoff.html'),'Missing burnout comparison')
 if(process.argv.includes('--require-volume'))assert.ok(revised)
-const initial=revised?'Volume':'Runoff'
+const initial=drift?'Drift':revised?'Volume':'Runoff'
+const current=drift?'drift':'volume'
 ;(async()=>{
  const browser=await chromium.launch({channel:'msedge',headless:true})
  try{
@@ -29,7 +34,7 @@ const initial=revised?'Volume':'Runoff'
   const link=page.getByRole('link',{name:'Watch burnout',exact:true})
   const checkHome=async()=>{
    await link.waitFor()
-   assert.equal(await link.getAttribute('href'),revised?'volume.html':'runoff.html')
+   assert.equal(await link.getAttribute('href'),drift?'drift.html':revised?'volume.html':'runoff.html')
    await page.waitForFunction(()=>document.querySelector('#premiere img')?.naturalWidth===1280)
    assert.equal(page.url(),home)
   }
@@ -51,7 +56,9 @@ const initial=revised?'Volume':'Runoff'
   await checkHome()
   await widths()
   assert.equal(requests.length,1)
-  assert.ok(requests[0].endsWith('/'+initial+'/review/impact.webp'))
+  assert.equal(await page.locator('#premiere a[href="vale.html"]').count(),Number(take))
+  const cover=take?'/ValeTake/review/cover.webp':reviews.includes('grit.html')?'/Grit/review/cover.webp':reviews.includes('roof.html')?'/Slate/review/cover.webp':'/'+initial+'/review/impact.webp'
+  assert.ok(requests[0].endsWith(cover))
   await link.click()
   await ready('spill40')
   assert.ok(requests.slice(1).every(url=>url.endsWith('/'+initial+'/review/spill40.mp4')))
@@ -69,7 +76,11 @@ const initial=revised?'Volume':'Runoff'
      if(revised){
       await click('fire','previous')
       await ready(take+height,stamp,true,.25,'Runoff')
-      await click('fire','volume')
+      if(drift){
+       await click('fire','volume')
+       await ready(take+height,stamp,true,.25,'Volume')
+      }
+      await click('fire',current)
       await ready(take+height,stamp,true,.25)
      }
     }
@@ -87,7 +98,11 @@ const initial=revised?'Volume':'Runoff'
   if(revised){
    await click('fire','previous')
    await ready('dry40',.42,false,.5,'Runoff')
-   await click('fire','volume')
+   if(drift){
+    await click('fire','volume')
+    await ready('dry40',.42,false,.5,'Volume')
+   }
+   await click('fire',current)
    await ready('dry40',.42,false,.5)
   }
   await click('speed',1)
