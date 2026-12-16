@@ -18,8 +18,8 @@ article,aside{min-width:0}
 .legend{margin-bottom:12px;min-height:44px}
 #stack{position:relative}
 img{width:100%;display:block}
-#before{position:absolute;inset:0;clip-path:inset(0 68% 0 0);height:100%}
-#rule{position:absolute;inset:0 auto 0 32%;width:2px;background:#f1ce86;box-shadow:0 0 4px #141812}
+#before{position:absolute;inset:0;clip-path:inset(0 100% 0 0);height:100%}
+#rule{position:absolute;inset:0 auto 0 0;width:2px;background:#f1ce86;box-shadow:0 0 4px #141812}
 input{accent-color:#f1ce86;width:100%;cursor:ew-resize;margin:20px 0}
 p,footer{color:#bec5b7;font-size:.94rem}
 #photo{max-height:49vh;object-fit:contain;object-position:top left}
@@ -27,16 +27,16 @@ footer{margin-top:1.7em;border-top:1px solid #3f4942;padding:16px 0}
 @media(max-width:870px){main{grid-template-columns:1fr}#photo{max-height:none}button,select{padding:8px;font-size:.92em}nav{gap:5px}}
 </style>
 <header><span>Contention · Brodek Vale</span><a href="../../../Art/index.html">Art gallery</a></header>
-<h1>Mill Lane</h1>
+<h1>MILL_TITLE</h1>
 <nav aria-label="Camera"></nav>
 <main data-shots="MILL_DATA">
 <article>
 <div class="legend"><select aria-label="Earlier image" id="mode">
 <option value="previous">Previous Blender study</option>
-<option value="battle">Unreal · #915 baseline</option>
+<option value="battle">Unreal · BATTLE_ID capture</option>
 </select><strong>New Blender study</strong></div>
 <div id="stack"><img id="now" alt="New Mill Lane render"><img id="before" alt="Earlier camera view"><span id="rule"></span></div>
-<input id="split" type="range" min="0" max="100" value="32" aria-label="Share of earlier view">
+<input id="split" type="range" min="0" max="100" value="0" aria-label="Share of earlier view">
 <div class="control"><a id="earlier">Open earlier image</a><a id="full">Open new image</a></div>
 <p id="note"></p>
 </article>
@@ -77,11 +77,11 @@ function select(){
  $('licence').href=v.rights
  $('licence').textContent=v.license
  $('location').textContent=v.village
- $('note').textContent=v.battle?'Select Unreal to see the original Battle shot at this camera.':'The gable is an extra 40 m Blender camera. No matching Battle capture exists.'
+ $('note').textContent=v.battle?'Drag right to reveal the earlier view. Choose Unreal for the matching Battle camera.':'The gable is an extra 40 m Blender camera. No matching Battle capture exists.'
  move()
 }
 window.addEventListener('hashchange',select)
-$('mode').onchange=select
+$('mode').onchange=()=>{if($('split').value==='0')$('split').value='50';select()}
 $('split').oninput=move
 select()
 </script>
