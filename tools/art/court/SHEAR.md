@@ -1,7 +1,8 @@
 # When the tread hits the road · Brodek Vale · 16 December 2026
 
-Open **Latest** on the private `Saved/Art/index.html` gallery. At the
-first pavement contact use **Earlier** and **Revised**. Try **150 m**.
+Open **Latest** on the private `Saved/Art/index.html` gallery. Choose
+**Tread landing**. At the first pavement contact use **Earlier** and
+**Revised**. Try **150 m**.
 The frame comes from the final movie. No player or movie loads for
 this comparison. **Compare vehicle damage** opens the stills. Use
 **Replay → At landing** for the same instant with the option of slow

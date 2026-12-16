@@ -1,5 +1,35 @@
 # Art handoff for Brodek Vale
 
+## Impact through cooldown · #916, 16 Dec
+
+The [continuous staging cut](../../tools/art/court/COOLING.md) is on
+Latest under **Truck fire**. The last ten seconds are time-lapse.
+Keep the existing import paths and hashes. The film adds no runtime
+assets. The truck bed and canopy changes are staged Blender geometry.
+
+For the Unreal lane, please capture a continuous Vale engagement at
+40 m and 150 m without markers, through ignition, burnout and a camera
+return. Keep audio and the originating event clock. At 150 m the first
+three orange pixels appear five frames later in the staging encode.
+Check whether a player hears the fire before being able to see it.
+Look for contact lighting on the bed, ground contact under the spill,
+smoke leaving the truck after the source stops, and a cold silhouette
+that survives a camera change. Verify the previous loose parts, roof
+opening, surface marks and crater remain on return.
+
+Please record matched effects-off and effects-on CPU and GPU timings,
+overdraw, peak memory and frame spikes for one street and several
+simultaneous streets. Separate smoke, light, debris, receivers and
+persistent meshes. Test distant simplification and re-entry. The
+offline counts only describe the staged view.
+
+For design and simulation, which authoritative events distinguish
+local damage, disabled, burning and cold vehicles? Which expose changes
+to adjacent flammable surfaces, sight, cover, collision and movement?
+Keep a burning spill visual only unless a simulation event confirms
+damage. Do not infer duration, new damage or gameplay obstruction from
+the presentation.
+
 ## Landing visibility · #916, 16 Dec
 
 The [revised comparison](../../tools/art/court/SHEAR.md) keeps the

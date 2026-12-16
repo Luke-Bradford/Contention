@@ -1,0 +1,12 @@
+{
+  "40": {
+    "peak_gathers": 725140,
+    "peak_smoke_pixels_with_overlap": 183839,
+    "last_smoke_frame": 457
+  },
+  "150": {
+    "peak_gathers": 45852,
+    "peak_smoke_pixels_with_overlap": 13349,
+    "last_smoke_frame": 457
+  }
+}
