@@ -24,9 +24,11 @@ def movies(court):
         pin = json.loads(PIN.read_bytes())
     except (OSError, json.JSONDecodeError) as error:
         raise ValueError('Missing or malformed reel.json or scene_release.json') from error
+    if not isinstance(doc, dict) or not isinstance(pin, dict):
+        raise ValueError('Missing or malformed reel.json or scene_release.json')
     if doc != pin:
         raise ValueError('Unverified effects reel')
-    if not isinstance(doc, dict) or set(doc) != set(SCENES):
+    if set(doc) != set(SCENES):
         raise ValueError('Incomplete effects scene list')
     result = []
     for key, (title, note) in SCENES.items():

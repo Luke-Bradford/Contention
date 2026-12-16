@@ -8,7 +8,7 @@ from unittest.mock import patch
 from PIL import Image
 
 from scene_review import SCENES, inspectors, movies
-from scene_reel import SCENES as TIMELINES, digest, display, tile, soft_foot
+from scene_reel import SCENES as TIMELINES, Scene, atlas, digest, display, tile, soft_foot
 
 
 class Review(unittest.TestCase):
@@ -33,6 +33,9 @@ class Review(unittest.TestCase):
         pin.write_text(json.dumps(pins))
         record = self.root/'reel.json'
         with patch('scene_review.PIN', pin):
+            record.write_text('[]')
+            with self.assertRaisesRegex(ValueError, 'Missing or malformed'):
+                movies(self.court)
             record.write_bytes(pin.read_bytes())
             self.assertEqual([m['key'] for m in movies(self.court)],
                              ['pickup', 'truck', 'armour', 'cottage'])
@@ -76,6 +79,29 @@ class Review(unittest.TestCase):
         manifest.write_text(json.dumps(dict(effects=[dict(name='../bad', duration_s=.5)])))
         with self.assertRaisesRegex(ValueError, 'Check sheet list'):
             inspectors(combat)
+
+    def test_put_preserves_cached_atlas(self):
+        self.addCleanup(atlas.cache_clear)
+        file = self.court/'sheet.png'
+        Image.new('RGBA', (256, 256), (155, 96, 12, 230)).save(file)
+        scene = Scene.__new__(Scene)
+        scene.used = set()
+        scene.project = lambda pos: (128, 128, 256)
+        for colour in ('sRGB', 'linear emissive'):
+            with self.subTest(colour=colour):
+                row = dict(duration_s=1, loop=True, colour=colour, pivot_uv=(.5, .5))
+                scene.sheets = {'fire_loop': (row, file, digest(file))}
+                cached = atlas(file, colour == 'linear emissive')
+                before = cached.tobytes()
+                outputs = []
+                for _ in range(2):
+                    scene.image = Image.new('RGB', (256, 256))
+                    scene.put('fire_loop', 0, (0, 0, 0), 1, 1, 1)
+                    self.assertIsNotNone(scene.image.getbbox())
+                    self.assertEqual(scene.image.getpixel((128, 255)), (0, 0, 0))
+                    outputs.append(scene.image.tobytes())
+                    self.assertEqual(cached.tobytes(), before)
+                self.assertEqual(*outputs)
 
     def test_emissive_sampling_and_timing(self):
         self.assertEqual([display(i) for i in (0, 128, 255)], [0, 188, 255])
