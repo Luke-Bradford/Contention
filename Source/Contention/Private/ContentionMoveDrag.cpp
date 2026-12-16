@@ -171,6 +171,9 @@ void AContentionPlayerController::RebuildPreview()
 		R.squad = Selection[I];
 		R.destination = {Targets[I].X, Targets[I].Y};
 		R.heading = {Face.X, Face.Y};
+		// A drag's order carries DragFacing as Command::finalHeading (OrderMove): the plan must use it as the
+		// halt's Q too (rule 2a). A click's order carries none, and Face is only the walking-direction guess (#999).
+		R.hasFinalHeading = bDrag;
 		Requests.Add(R);
 	}
 	const std::vector<simcore::HaltPlan> Plans = World.planHalts(std::span<const simcore::HaltPlanRequest>(Requests.GetData(), Requests.Num())); // squad index order: Selection is ascending

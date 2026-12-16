@@ -266,6 +266,12 @@ struct HaltPlanRequest {
     Vec2 destination{};
     Vec2 heading{0, 1}; // any direction (normalised; zero or non-finite: (0, 1))
     Formation formation = Formation::Auto;
+    // The Move would carry `heading` as its final heading (orders.md 5.1, Command::finalHeading): the halt
+    // turns to it and Q takes it (formations.md 11.3 rule 2a). False: a Move with none, so `heading` is only
+    // the guess of the way the squad ends up facing (rule 4), and a final heading the squad holds from an
+    // earlier order is not used (the Move clears it). A zero or non-finite heading with this set is no final
+    // heading, as for the command (#999).
+    bool hasFinalHeading = false;
 };
 
 // One living man of a planned halt. `slot` is where his formation slot falls (the point he walks to, and the
@@ -881,7 +887,7 @@ class World {
     // empty plan; a heading that is zero or not finite is taken as (0, 1).
     std::vector<HaltPlan> planHalts(std::span<const HaltPlanRequest> requests) const;
     HaltPlan planHalt(std::uint32_t squad, Vec2 destination, Vec2 heading,
-                      Formation formation = Formation::Auto) const;
+                      Formation formation = Formation::Auto, bool hasFinalHeading = false) const;
     bool soldierWalkingToCover(std::uint32_t i) const;
     bool squadTakingCover(std::uint32_t s) const;
     // Drills (#836, drills.md 3.2, 8): squad `s` is on the ground after a contact (tick < reactUntil), and
@@ -1342,8 +1348,15 @@ class World {
     Vec2 threatPoint(const Squad& s, Vec2 centroid, bool& guessed) const {
         return threatPoint(s, centroid, s.heading, guessed);
     }
-    Vec2 threatPoint(const Squad& s, Vec2 centroid, Vec2 heading,
-                     bool& guessed) const; // rule 4 along `heading`
+    // Rule 2a from the squad's own final heading (orders.md 5.1), rule 4 along `heading`.
+    Vec2 threatPoint(const Squad& s, Vec2 centroid, Vec2 heading, bool& guessed) const {
+        return threatPoint(s, centroid, heading,
+                           s.hasFinalHeading ? std::optional<Vec2>(s.finalHeading) : std::nullopt, guessed);
+    }
+    // Rule 2a from `finalHeading` as given (nullopt: rule 2a does not apply), whatever the squad holds now:
+    // planHalts() asks for the Move it would send, which replaces the squad's final heading (#999).
+    Vec2 threatPoint(const Squad& s, Vec2 centroid, Vec2 heading, std::optional<Vec2> finalHeading,
+                     bool& guessed) const;
     // Garrisons (#226, buildings.md 4-11); in garrison.cpp.
     bool inside(std::uint32_t i) const { return slotBuilding_[i] != kNoBuilding; }
     // Fighting from inside (#227, buildings.md 7-8). Elevated: inside on floor >= 1 (1). LOS between two
