@@ -19,7 +19,7 @@ BASE = Matrix.Translation((514.56, 500., 11.743)) @ ROT @ Matrix.Rotation(-.019,
 BEATS = [(17, (3.13, -1.27, 2.58)), (34, (2.58, -1.33, 1.61)), (50, (2.66, -1.28, 2.84))]
 
 
-def stage(court):
+def stage(court, drive=None):
     yard, parts, shards, tracks = build(court)
     fixtures = [o for o in yard.objects if o.name.startswith(('Axle ', 'Cargo cover'))]
     truck = fixtures+list(parts.values())+shards
@@ -77,25 +77,37 @@ def stage(court):
     cam.data.sensor_fit = 'HORIZONTAL'
     cam.data.sensor_width = 36
     cam.data.type = 'PERSP'
-    hits = [contact(sc, i, start, Vector(point)) for i, (start, point) in enumerate(BEATS)]
+    broken = drive is None or drive.broken
+    beats = BEATS if broken else BEATS[:2]
+    def offset(f, released=None):
+        return Matrix.Translation((drive.x(f, released) if drive else 0., 0, 0))
+
+    hits = [contact(sc, i, start, offset(start) @ Vector(point))
+            for i, (start, point) in enumerate(beats)]
 
     def pose(f, height):
+        parent = BASE @ drive.pose(f) if drive else BASE
+        sample = min(END, max(1, f))-1
         kick = sum(a*sin(t*17)*exp(-4.7*t) for a, t in
-                   zip((.37, .65, 1.), [max(0., f-start)/FPS for start, _ in BEATS]))
+                   zip((.37, .65, 1.), [max(0., f-start)/FPS for start, _ in beats]))
         sprung = Matrix.Translation((0, .062*kick, -.038*kick)) @ Matrix.Rotation(-.058*kick, 4, 'X')
         for name, obj in parts.items():
             obj.hide_render = ((name == 'glass' and f >= HIT['glass']) or
-                               (name == 'frame' and f >= HIT['door']) or
-                               (name == 'crushed' and f < HIT['door']))
-            if obj in tracks and f >= HIT[name]:
-                obj.matrix_world = BASE @ tracks[obj][f-1]
+                               (name == 'frame' and broken and f >= HIT['door']) or
+                               (name == 'crushed' and (not broken or f < HIT['door'])))
+            if obj in tracks and f >= HIT[name] and (name != 'door' or broken):
+                obj.matrix_world = BASE @ offset(f, HIT[name]) @ tracks[obj][sample]
             else:
-                obj.matrix_world = BASE @ sprung @ rest[obj]
+                obj.matrix_world = parent @ sprung @ rest[obj]
         for obj in fixtures:
-            obj.matrix_world = BASE @ (sprung if obj.name.startswith('Cargo') else Matrix.Identity(4)) @ rest[obj]
+            if obj.name.startswith('Cargo'):
+                obj.matrix_world = parent @ sprung @ rest[obj]
+            else:
+                wheel = drive.roll(obj, f) if drive else Matrix.Identity(4)
+                obj.matrix_world = parent @ wheel @ rest[obj]
         for obj in shards:
             obj.hide_render = f < HIT['glass'] or height > 40
-            obj.matrix_world = BASE @ tracks[obj][f-1]
+            obj.matrix_world = BASE @ offset(f, HIT['glass']) @ tracks[obj][sample]
         for hit in hits:
             hit(f)
         if height:

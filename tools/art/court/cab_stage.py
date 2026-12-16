@@ -326,8 +326,8 @@ def spatter(sc):
     return pose
 
 
-def rig(court, root, height, region):
-    sc, body = stage(court)
+def rig(court, root, height, region, drive=None):
+    sc, body = stage(court, drive)
     # Close inspection and the central tiles only need nearby dressing.
     # Preserve the full scene in all full-frame game-height stills.
     if height == 0 or region:
@@ -360,8 +360,9 @@ def rig(court, root, height, region):
         bulbs.append(lamp)
 
     def pose(f, later=False):
-        sc.frame_set(f)
-        body(min(f, END), height)
+        if drive is None or (drive.broken and f >= START):
+            sc.frame_set(f)
+        body(f if drive else min(f, END), height)
         if not height and f > END and not later:
             # Hold the comparison camera until the cold film finishes.
             # Then reveal the opening from a second angle.
@@ -371,6 +372,9 @@ def rig(court, root, height, region):
             cam = sc.camera
             cam.location = BASE @ delta
             cam.rotation_euler = (target-cam.location).to_track_quat('-Z', 'Y').to_euler()
+        if drive is not None and not drive.broken:
+            # Keep all combustion layers in their unlit state for a survivor.
+            f = START-1
         gas(f, later)
         tail(f, later)
         char(f)
