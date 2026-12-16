@@ -1466,6 +1466,22 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 				CoverShiftTarget = ContentionUnitArt::OutOfSolidCell(FVector2f(Cur.x, Cur.y), Q, Solid) - FVector2f(Cur.x, Cur.y);
 			}
 		}
+		else if (DrawnSpeed <= ContentionUnitArt::MovingMps && Sim->soldierCoverRank(S) > 0)
+		{
+			// Loose spacing (#908): the sim's cover cells line a squad up evenly; each halted man behind cover is drawn a
+			// little off his cell by a fixed per-man offset, so the line reads as men, not a ruler. Kept off solid cells.
+			TOptional<FVector2f> Q;
+			if (const std::optional<simcore::Vec2> Threat = Sim->squadCoverThreat(Sim->soldierSquad(S)))
+			{
+				Q = FVector2f(Threat->x, Threat->y);
+			}
+			const FVector2f Loose = ContentionUnitArt::LooseOffset(S, FVector2f(Cur.x, Cur.y), Q);
+			const FVector2f At = FVector2f(Cur.x, Cur.y) + Loose;
+			if (!Solid(FMath::FloorToInt(At.X / CellM), FMath::FloorToInt(At.Y / CellM)))
+			{
+				CoverShiftTarget = Loose;
+			}
+		}
 	}
 	{
 		const FVector2f ToGo = CoverShiftTarget - V.CoverShift;
