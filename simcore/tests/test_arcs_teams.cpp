@@ -746,6 +746,8 @@ TEST_CASE("arcs: the squad reads follow the set-up cycle") {
 }
 
 TEST_CASE("arcs: no arcs block, no directed team: an MG team fires all round at once") {
+    // `DataTables::combat` is a `std::optional<CombatRules>` (data.h): the copy owns its rules, so clearing
+    // them leaves the shared real() tables as they were.
     DataTables data = real();
     data.combat->arcs = ArcRules{};
     TRig r({{"adc_mg_team", 0, kTeam}, {"edp_rifle_squad", 1, at(kTeam, 90, 250), 0}}, data);
@@ -759,6 +761,7 @@ TEST_CASE("arcs: no arcs block, no directed team: an MG team fires all round at 
     r.w.submit(moveTo(0, r.w.tick(), {100, 150}));
     r.step();
     CHECK(r.w.squads()[0].packUntil == 0);
+    CHECK(real().combat->arcs.enabled); // the copy was the one cleared
 }
 
 TEST_CASE("arcs: determinism and the snapshot carry packUntil, the lay and the set-up of directed squads") {
@@ -955,7 +958,8 @@ TEST_CASE("arcs: AI 8.1 a listed vehicle faces on arrival; an unlisted one does 
             CHECK(a.world.soldierGuard(a.world.squads()[1].members[0]));
     }
     // The same tank with its arcs row gone: as today, vehicles keep their hull pointed by the drive.
-    DataTables data = aiData();
+    DataTables data =
+        aiData(); // a deep copy (`combat` is a `std::optional<CombatRules>`): aiData() is untouched
     auto& turrets = data.combat->arcs.turrets;
     turrets.erase(std::remove_if(turrets.begin(), turrets.end(),
                                  [](const TurretArc& t) { return t.unit == "edp_mbt"; }),
@@ -965,6 +969,7 @@ TEST_CASE("arcs: AI 8.1 a listed vehicle faces on arrival; an unlisted one does 
     u.spawn(1, {100, 140}, "edp_mbt");
     u.run(1500);
     CHECK(u.faces(1).empty());
+    CHECK(aiData().combat->arcs.turret("edp_mbt")); // the copy lost the row, the shared tables did not
 }
 
 TEST_CASE("arcs: AI 8.1 the 45 degree test for a vehicle is against where its gun rests") {
