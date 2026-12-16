@@ -1,59 +1,60 @@
-# Brodek Vale effects review
+# One vehicle from first contact to fire damage
 
-Open `Saved/Art/index.html` and select **Effects**. The four silent, eight-second
-studies show the pickup, cargo truck, armoured vehicle and cottage. A single
-720p film loads on selection. The media controls allow seeking and pausing.
-Replay starts from the clean frame. Half speed helps inspect the first flash.
-Back or Escape restores the previous comparison or gallery selection.
+Open `Saved/Art/index.html` and select **Effects**. **Sequence** is a seven
+second Blender shot of a staged RPG impact on the ADC cargo truck. **Intact**
+and **Damaged** are a fixed inspection pair with the light, gas and airborne
+sparks removed. **Unreal** is a separate 15 December #957 capture on map 01.
+It does not show this truck or this action. Escape or Back exits the player.
 
-Each shot uses two Cycles passes of the same local 3D asset, projected particles,
-the existing game flipbooks, animated light spill, smoke drift and local scorch.
-The cottage silhouette mask is specific to its locked camera. Moving that camera
-requires checking the window and mask together. The vehicles use the Motorpool
-verge with Vale planting. The house is the west_4 Farmsteads mesh in Vale.
-These are staged timing and lighting studies. No runtime damage, mesh deformation,
-gameplay outcomes or in-engine performance are demonstrated. The smoke
-uses the fallback colour channel. Niagara lighting and scene depth need their
-own in-battle comparison.
+The cargo truck study replaces the four earlier #960 composites in the
+gallery. Those files are historical. Do not use them to approve the look.
+The inspector pages still allow single-sheet playback and scrubbing.
 
-## Rebuild privately
+## What is staged
 
-Use Blender 5.3, Python with NumPy and Pillow, and FFmpeg with libx264.
-Use new output folders. The local Farmsteads scripts and the CC0 library
-are the ones used for the Vale comparison. From the repository root run
+The hit point, outcome and time to ignition are authored. The same local
+point drives an incoming trace, a torn cover and the initial gas source.
+The body moves independently of the wheels. A hoop buckles, an animated
+shape key deforms the side and five progressively cut covers expose the
+load. The cover swaps are discrete. The scorch shader uses distance and
+noise. A fragment tumbles, bounces and settles. Its resting position drives
+a second inflow after landing. A single 3D Mantaflow bake provides fire and
+smoke and Cycles renders every frame in the scene. No atlas or background
+plate is used in this shot. The volume does not solve airflow around each
+truck part. Neither the progression nor the fragment determines sim damage.
+
+## Reproduce in isolation
+
+Requires the private Motorpool yard, ValeOrganic.blend and #957 engine
+capture. Use Blender 5.3, FFmpeg with libx264, Python with Pillow and NumPy.
+Use fresh output folders. The selected Blender device is OptiX when available.
+The render supports optional frame numbers after the output directory for
+quick checks. Only the full render includes the effect-free inspection pair.
 
 ```powershell
 $art = 'tools/art/court'
-$court = 'Saved/Court'
-$farm = "$court/916-farmsteads/tools/art/court"
-$env:CONTENTION_CC0 = 'D:/Contention/tools/cc0/ambientcg'
-blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P "$art/scene_lighting.py" -- $court $farm "$court/Organic/SceneTrial"
-python "$art/scene_reel.py" $court "$court/Organic/SceneTrial" "$court/Organic/ReelTrial"
+$c = 'Saved/Court'
+$o = "$c/Organic"
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P "$art/truck_gas.py" -- "$o/GasTrial"
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P "$art/truck_stage.py" -- $c "$o/GasTrial/data" "$o/TruckTrial"
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P "$art/truck_cover.py" -- $c "$o/CoversTrial"
+python "$art/truck_release.py" "$o/TruckTrial" D:/Contention/work/957/b/vd_04_burning.png "$o/ReviewTrial"
 ```
 
-Use `--encoder` for an explicit FFmpeg path. Use `--stills` with a separate
-output folder to inspect representative frames before encoding. The encoder
-checks the three combat manifests, the referenced main atlas files, the outer
-tile pixels and the final non-looping frames. It records film hashes, sizes
-and the sampled atlas hashes in reel.json. The recorded atlas hashes document
-the build inputs. The offline encoder caches up to twelve decoded RGBA sheets
-(192 MiB of pixel data) and releases the cache between scenes. Playback
-needs only the movies and release record.
-
-After visual review, publish the folder as `Saved/Court/Organic/Reel` and copy
-its reel.json into `tools/art/court/scene_release.json`. The gallery checks the
-record and all four movies before replacing its index. Leave the entire Reel
-folder absent to publish a catalogue without videos. Refresh the three old
-standalone HTML inspectors and gallery with
+Review all 168 frames, both clean stills and the unchanged Unreal capture.
+For the live gallery publish the checked review folder as
+`Saved/Court/Organic/TruckDamage` and record release.json as truck_release.json
+in this directory. The publisher checks digests, sizes and still formats
+before replacing the gallery index. A catalogue without TruckDamage is
+allowed. A partial release stops the rebuild. Refresh and test from the root
+with the full 15 December review set. The browser test uses Playwright and Edge.
 
 ```powershell
-python tools/art/court/scene_review.py Saved/Court/Combat
 python tools/art/court/showcase.py
 node tools/art/court/check_scene_gallery.cjs
+python -m unittest discover -s tools/art/court -p test_truck.py
 ```
 
-The last command requires Playwright, Edge and the full local 15 December
-review set. The standalone pages open paused and load one sheet. They support
-scrubbing, quarter speed, playback according to clip duration, a display gamma
-approximation for emissive RGB and links to the gallery and staged scenes.
-The original texture, geometry and engine handoffs stay unchanged.
+The separate cover kit lives at `Saved/Court/Organic/TruckCovers`. Compare
+covers.json with truck_covers.json before use. Only the six alternate covers
+are exported. See the handoff in docs/art/claude-brief.md.

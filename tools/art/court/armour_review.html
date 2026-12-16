@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vehicle combat · Brodek Vale · Contention</title>
+<style>
+:root{color-scheme:dark;--bg:#101311;--text:#f5f4ed;--soft:#b8bdb6;--gold:#eabe70;--line:#414740}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 "Segoe UI",sans-serif}
+main{max-width:1340px;margin:auto;padding:0 clamp(14px,3vw,30px) 24px}
+header,section,nav,.group,footer{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+header,section,footer{justify-content:space-between}
+header{padding:16px 0;border-bottom:1px solid var(--line)}
+header,footer,p{font-size:14px;color:var(--soft)}
+a{color:var(--gold);font-weight:600;text-underline-offset:4px}
+h1{font-size:clamp(22px,3vw,30px);line-height:1.1;margin:0}
+section{margin:14px 0}
+nav{gap:14px}
+button{background:transparent;cursor:pointer;color:var(--text);font:600 14px/1.25 "Segoe UI",sans-serif;border:1px solid var(--line);padding:10px 14px;border-radius:5px}
+button:hover{border-color:var(--gold)}
+button[aria-pressed=true],#play{background:var(--gold);color:var(--bg);border-color:var(--gold)}
+:focus-visible{outline:3px solid white;outline-offset:3px}
+.stage{display:grid;place-items:center;background:#080a09;position:relative}
+video{width:100%;display:block;aspect-ratio:16/9;max-height:max(220px,calc(100svh - 270px))}
+#notice{position:absolute;background:var(--bg);color:var(--text);padding:10px;max-width:96%;text-align:center}
+p{margin:5px 0 0}
+footer{border-top:1px solid var(--line);padding-top:14px;margin-top:17px}
+#shots [aria-pressed=true]{color:var(--gold);background:#27251e}
+@media(max-width:650px){
+ header,footer,p{font-size:13px}
+ button{padding:9px 10px;font-size:13px}
+ #shots{display:grid;width:100%;grid-template-columns:repeat(3,1fr)}
+ nav{justify-content:space-between;width:100%;gap:6px}
+ nav .group{gap:3px}
+ nav button{padding:9px 8px}
+ video{max-height:none}
+}
+nav .group{gap:4px}
+nav button{padding:10px 12px}
+nav{gap:16px}
+#shots button{min-width:64px}
+#mode{min-height:1.4em}
+@media(max-width:740px){
+ nav{gap:6px}
+ nav button{padding:9px 10px}
+ nav .group{gap:4px}
+}
+</style>
+</head>
+<body>
+<main>
+<header><a href="index.html">← Main gallery</a><span>Brodek Vale · 15 Dec 2026 · Blender staging</span></header>
+<section>
+<div>
+<h1>Vehicle combat by the shop</h1>
+<p><span id="mode"></span></p>
+</div>
+<nav aria-label="Scene and camera">
+<div class="group" role="group" aria-label="Scene">
+<button data-take="armour" aria-pressed="true">Armour</button>
+<button data-take="stopped" aria-pressed="false">Truck A</button><button data-take="moving" aria-pressed="false">Truck B</button>
+</div>
+<div class="group" role="group" aria-label="Height">
+<button data-height="40" aria-pressed="true">40 m</button><button data-height="150" aria-pressed="false">150 m</button><button data-height="detail" aria-pressed="false">Close</button>
+</div>
+</nav>
+</section>
+<div class="stage">
+<video controls playsinline preload="auto"></video>
+<span id="notice" role="status">Loading film…</span>
+</div>
+<section>
+<div class="group">
+<button id="play">Play 7 s</button><button id="slow" aria-pressed="false">¼ speed</button>
+</div>
+<div id="shots" class="group" role="group" aria-label="Pause on a frame">
+</div>
+</section>
+<p>Play with sound or pick a moment to pause. Switch cameras without losing your place.</p>
+<p>Staged with the Brodek Vale models. Live timing and battle performance remain untested.</p>
+<footer><a href="index.html">← Main gallery</a><a href="cab-fire.html">Inspect the cab · earlier close study →</a></footer>
+</main>
+<script>
+const exchangeMedia=__MEDIA__;
+const armourMedia=__ARMOUR__;
+const fps=__FPS__, truckCount=__TRUCK__;
+const clips={
+ armour:{label:'Armour',count:__COUNT__,text:'Fire comes from the right. Watch the side panels and the tracks.',marks:{Start:0,Glance:27,Panel:59,Impact:82,Debris:95,End:166}},
+ stopped:{label:'Truck A',count:truckCount,text:'Fire comes from the right. Switch trucks at the third flash to compare.',marks:{Start:0,Flash:70,Travel:71,Impact:73,Debris:95,End:178}},
+ moving:{label:'Truck B',count:truckCount,text:'Fire comes from the right. Switch trucks at the third flash to compare.',marks:{Start:0,Flash:70,Travel:71,Impact:73,Debris:95,End:178}}
+};
+const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s));
+const movie=$('video'), play=$('#play'), slow=$('#slow'), notice=$('#notice');
+let height='40',take='armour', rate=1, desired=false, pending=0, version=0;
+let count=clips[take].count;
+function time(){return pending??movie.currentTime}
+function finish(){return time()>=(count-2)/fps}
+function message(s){
+ notice.textContent=s;
+ notice.hidden=!s;
+}
+function state(){
+ play.textContent=desired?'Pause':finish()?'Replay':time()<1/fps?'Play '+count/fps+' s':'Play';
+ for(const b of all('[data-f]'))b.setAttribute('aria-pressed',String(!desired&&Math.floor(time()*fps)===Number(b.dataset.f)));
+ slow.setAttribute('aria-pressed',String(rate===.25));
+}
+function start(){
+ const v=version;
+ if(finish()){
+  if(pending!==null)pending=0;
+  else movie.currentTime=0;
+ }
+ desired=true;
+ state();
+ movie.play().catch(error=>{
+  if(v===version&&error.name!=='AbortError'){
+   desired=false;
+   message('Playback failed. Try the player controls or return to the main gallery.');
+   state();
+  }
+ });
+}
+function change(){
+ pending=Math.min(time(),(count-.5)/fps);
+ const resume=desired;
+ version++;
+ movie.pause();
+ const name=take+height+'.mp4';
+ const label=clips[take].label+' · '+(height==='detail'?'Close':height+' m');
+ const heavy=take==='armour';
+ const folder=heavy?'Armour':'Exchange';
+ const hash=(heavy?armourMedia:exchangeMedia)[name];
+ $('#mode').textContent=clips[take].text;
+ $('[data-height=detail]').hidden=!heavy;
+ movie.setAttribute('aria-label',label);
+ for(const b of all('[data-height]'))b.setAttribute('aria-pressed',String(b.dataset.height===height));
+ for(const b of all('[data-take]'))b.setAttribute('aria-pressed',String(b.dataset.take===take));
+ message('Loading '+label+'…');
+ movie.src='../Court/Organic/'+folder+'/review/'+name+'?v='+hash.slice(0,12);
+ movie.playbackRate=rate;
+ if(resume)start();else state();
+}
+movie.onloadedmetadata=()=>{
+ if(pending===null)return;
+ const target=pending;
+ pending=null;
+ movie.playbackRate=rate;
+ if(target>0)movie.currentTime=target;
+ state();
+};
+movie.onloadeddata=()=>{if(!movie.seeking)message('')};
+movie.onseeked=()=>{message('');state()};
+movie.onplay=()=>{if(!movie.paused){desired=true;state()}};
+movie.onplaying=()=>{if(!movie.paused)message('')};
+movie.onpause=()=>{if(movie.paused&&pending===null){desired=false;state()}};
+movie.onended=()=>{if(movie.ended){desired=false;state()}};
+movie.onerror=()=>{if(!movie.error)return;desired=false;message('This local film is unavailable. Switch views or return to the gallery.');state()};
+movie.onratechange=()=>{if(pending===null){rate=movie.playbackRate;state()}};
+play.onclick=()=>{
+ if(desired){desired=false;movie.pause();state()}
+ else start();
+};
+slow.onclick=()=>{rate=rate===.25?1:.25;movie.playbackRate=rate;state()};
+for(const b of all('[data-height]'))b.onclick=()=>{if(height!==b.dataset.height){height=b.dataset.height;change()}};
+function pick(t){
+ const sameScene=(take==='armour')===(t==='armour');
+ if(!sameScene){pending=0;desired=false}
+ take=t;
+ if(take!=='armour'&&height==='detail')height='40';
+ count=clips[take].count;
+ const shots=$('#shots');
+ shots.replaceChildren();
+ for(const [label,f] of Object.entries(clips[take].marks)){
+  const b=document.createElement('button');
+  b.textContent=label;
+  b.dataset.f=f;
+  b.onclick=()=>{
+   desired=false;
+   movie.pause();
+   const target=(f+.25)/fps;
+   if(pending!==null)pending=target;
+   else movie.currentTime=target;
+   state();
+  };
+  shots.append(b);
+ }
+ change();
+}
+for(const b of all('[data-take]'))b.onclick=()=>{if(take!==b.dataset.take)pick(b.dataset.take)};
+pick(take);
+</script>
+</body>
+</html>

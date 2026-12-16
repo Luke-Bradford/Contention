@@ -1,0 +1,82 @@
+{
+  "armour_grit": {
+    "unit": "adc_mbt",
+    "name": "armour_grit",
+    "presentation_only": true,
+    "grid": [
+      8,
+      8
+    ],
+    "tile_px": 256,
+    "frames": 64,
+    "order": "row-major top left",
+    "pivot_uv": [
+      0.5,
+      0.9609375
+    ],
+    "alpha": "straight",
+    "span_m": 10.4,
+    "duration_s": 2.2916666666666665,
+    "loop": false,
+    "base_height_m": 0.0,
+    "colour": "sRGB",
+    "texture": "T_armour_grit.png",
+    "data_linear": [
+      "T_armour_grit_rlt.png",
+      "T_armour_grit_bbf.png"
+    ],
+    "sha256": {
+      "T_armour_grit.png": "dba968e1c63ae147a49c71468517de0b15fe236c6aa6babab7393686c2dd1ece",
+      "T_armour_grit_rlt.png": "5fd3abe023d3f5cddd7f64bd4e88b71bff5ccf249799435005d124d8003a5366",
+      "T_armour_grit_bbf.png": "e6dd99a4e51a75b78f785417311959ec68ed329cb679dbda72ccfbe864f994b5"
+    },
+    "coverage": {
+      "peak": 255,
+      "strongest": 28,
+      "active": [
+        1,
+        57
+      ]
+    }
+  },
+  "armour_haze": {
+    "unit": "adc_mbt",
+    "name": "armour_haze",
+    "presentation_only": true,
+    "grid": [
+      8,
+      8
+    ],
+    "tile_px": 256,
+    "frames": 64,
+    "order": "row-major top left",
+    "pivot_uv": [
+      0.5,
+      0.9609375
+    ],
+    "alpha": "straight",
+    "span_m": 8.9,
+    "duration_s": 5.791666666666667,
+    "loop": false,
+    "base_height_m": 0.86,
+    "colour": "sRGB",
+    "texture": "T_armour_haze.png",
+    "data_linear": [
+      "T_armour_haze_rlt.png",
+      "T_armour_haze_bbf.png"
+    ],
+    "sha256": {
+      "T_armour_haze.png": "bcc0ae78f50afc1a08d3373e60457cc7e4f462e3bbc005c8a11f1ced9ea2a98f",
+      "T_armour_haze_rlt.png": "7690b7bcb0742a66ccd3d14d61e4ba2a2742ca2c9252cb19b4b564f85ee001e7",
+      "T_armour_haze_bbf.png": "77e17c24e9333927b5bfeff7429fa60f52089f54123fb6b8cce13f44931ab974"
+    },
+    "coverage": {
+      "peak": 255,
+      "strongest": 21,
+      "active": [
+        1,
+        59
+      ]
+    }
+  }
+}

@@ -1,0 +1,163 @@
+{
+  "unit": "adc_mbt",
+  "source": "4bfb9d3c4ca19ac79e49c44938e2608c7a75c0bff4b0476af60be2c993cbb434",
+  "front": "-Y",
+  "units": "metres",
+  "presentation_only": true,
+  "parts": {
+    "frame": {
+      "mesh": "SM_adc_mbt_cladding_frame",
+      "bind": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "triangles": 25546,
+      "slots": [
+        "DustPaint",
+        "Weathered",
+        "Steel",
+        "Rubber",
+        "Trim",
+        "Glazing"
+      ],
+      "sha256": "6fb08814b8b690250caadb933ffc26d5a8b9122b183055d04e7cdc3eacd3e194",
+      "meta": "d0de0def81130118c1eb198a59c68c43a459a3b59ccfd0c979ef9647dde6b3d5"
+    },
+    "rear": {
+      "mesh": "SM_adc_mbt_cladding_rear",
+      "bind": [
+        -1.873337,
+        -0.48575,
+        1.177625,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "triangles": 238,
+      "slots": [
+        "DustPaint",
+        "Weathered",
+        "Steel",
+        "Trim"
+      ],
+      "sha256": "d3327e9cb95251b4180dcc418172b6d9c2a5c81d8f8f61d71a9fa61ca64549b0",
+      "meta": "0cb62de1abfb467f7c29218ea74896b6f1e93c91f7e9ed932119ee8c1e099b6b"
+    },
+    "middle": {
+      "mesh": "SM_adc_mbt_cladding_middle",
+      "bind": [
+        -1.873867,
+        -1.283783,
+        1.154374,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "triangles": 238,
+      "slots": [
+        "DustPaint",
+        "Weathered",
+        "Steel",
+        "Trim"
+      ],
+      "sha256": "f1bc5f8c16e173827135924b9191d55bbc85971da30d817a3634b8cbbcc7a010",
+      "meta": "4166773bc8ebca9734ab9d068d8bf4d2e92d9bd39529c2ad50b399c8a13452c4"
+    },
+    "forward": {
+      "mesh": "SM_adc_mbt_cladding_forward",
+      "bind": [
+        -1.8784,
+        -2.032663,
+        1.17189,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "triangles": 238,
+      "slots": [
+        "DustPaint",
+        "Weathered",
+        "Steel",
+        "Trim"
+      ],
+      "sha256": "9c101f51b659e95d49d68084e7f8de0584749fe9c90f3fa7544289d2f33c6ddc",
+      "meta": "35e718743e7acfc66746972e36ddc6875418e32f7c51ddae8daaf3d837cb2d44"
+    },
+    "lid": {
+      "mesh": "SM_adc_mbt_cladding_lid",
+      "bind": [
+        -1.655139,
+        -1.15675,
+        1.713908,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "triangles": 424,
+      "slots": [
+        "Weathered",
+        "Steel",
+        "Trim"
+      ],
+      "sha256": "61eb13db5d88c94587b0525a241bcaea2e5bb7fb40f00df81d456a357e2ee4bf",
+      "meta": "9fddc499fd347060e87820d30d751aba5400f3ae4d7b50fed76fe6f463ae89f2"
+    },
+    "scrape": {
+      "mesh": "SM_adc_mbt_cladding_scrape",
+      "bind": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "triangles": 1008,
+      "slots": [
+        "Primer",
+        "Bare",
+        "Oxide"
+      ],
+      "sha256": "a8dff59a9b442fec70bc9dc2176f63f6730ee95d473261269625f9f75301867d",
+      "meta": "f6e90dba3b25a6335a7e5a07e716906c7cdafda9c944c70a27a38d90b69310c2"
+    }
+  },
+  "contacts": [
+    [
+      -1.9210704565048218,
+      0.4800000786781311,
+      1.1399999856948853
+    ],
+    [
+      -1.9272305965423584,
+      1.1700000762939453,
+      1.2599999904632568
+    ],
+    [
+      -1.932784914970398,
+      1.8400001525878906,
+      1.0299999713897705
+    ],
+    [
+      -1.9079999923706055,
+      -0.4799998998641968,
+      1.3600000143051147
+    ],
+    [
+      -1.9300000667572021,
+      -1.529999852180481,
+      1.2699999809265137
+    ]
+  ],
+  "motion": "851a367c63088a518e26223a29267cf69aa64fd7ac578699ff6ed9eea47a4cac"
+}
