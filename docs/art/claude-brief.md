@@ -33,6 +33,34 @@ Keep the current LOS rules until that decision. Compare the same live 40 m,
 low-sun 150 m, street and churchyard views and add the cut and pond poses
 from vale_proof.py. Report any floating entrances or occluded markers.
 
+## Church junction damage trial for #916
+
+15 December. Please test [west_6 and the two surface responses](../../tools/art/court/STREET_DAMAGE.md)
+in a private Vale battle. The delivery is in Saved/Court/Organic/StreetDamage.
+The gallery study is a timing reference. Keep the existing intact import
+and the gameplay grid unchanged.
+
+- **Unreal** — Check Kit and Motion against the release pins. Use the
+  house variants only when the visible event refers to this upper bay or
+  the corresponding roof section. Test one other bay as a negative control.
+  If the local section is unavailable, record the missing field and leave
+  this variant out of general playback. Ground examples in map metres
+  are asphalt (503.1, 572) and verge (495, 579.1). Check grade contact.
+- **Design and sim** — Confirm what a lost wall or roof means for cover,
+  visibility, movement and later fire. The mesh opening and flying debris
+  carry no rules. Keep hidden contacts hidden, including sound and marks.
+- **Capture** — Centre on (493, 574, 11.8), world yaw −152°, horizontal
+  FOV 50°. Camera positions in map metres are (531.9806, 553.2737, 51.8)
+  with pitch −42.1778° and (593.5956, 520.5124, 161.8) with pitch −52.7817°.
+  Replay both heights from the same seed, no health bars. Include the
+  firing source in a second take, audible arrival, contact, debris settling
+  and a return to the street after the smoke clears.
+- **Budget** — Record a matched control, normal encounter and dense run
+  with several streets visible. Report event counts, GPU and game thread
+  p50 and p95, draw calls, memory, effects culled and the cost after
+  settling. Compare the static swap alone with the optional motion texture.
+  Leave battle acceptance open for the PO.
+
 ## Cab breakage test for #916 and #907
 
 Please use the [bodywork handoff](../../tools/art/court/BODYWORK.md) on
