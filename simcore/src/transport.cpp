@@ -154,7 +154,11 @@ void World::beginMount(std::uint32_t si, std::uint32_t c, MovePace pace) {
 void World::orderDismount(const Command& cmd) {
     const auto act = [&](std::uint32_t t) {
         // arcs.md 4.2: an accepted Dismount hands the carrier's gun back to its hull (a mount that was still
-        // approaching included; the carrier is the one the passengers are mounting).
+        // approaching included; the carrier is the one the passengers are mounting). The switch below has no
+        // refusal: Approaching cancels the mount, Boarding, Aboard and Dismounting start a dismount, and
+        // None, the one case that does nothing, is left out of this condition. The refusals (no squad mounted
+        // on the carrier, a rider with state None) are the `dropOrder` calls outside this lambda, and never
+        // reach it.
         if (squads_[t].mountState != MountState::None && squads_[t].mountCarrier < squads_.size())
             resetGuard(squads_[squads_[t].mountCarrier]);
         switch (squads_[t].mountState) {
