@@ -236,3 +236,11 @@ a proposed look. No services or power outages were simulated.
    #938 and #940. Test dew as a morning surface change independently of
    rain. Snow cover and leaf-on summer need separate art and seasonal
    checks. Please return 40 m and 150 m Battle frames with frame times.
+
+## #904 and #950 follow-up import
+
+Refresh the four puff sheets and building_fire from Saved/Court/Combat/Followup.
+Add puff_dust for dry tracks and soil. Use followup.json for the timing and
+colour space. Compare the unmasked puffs at 40 m and 150 m and scrub the fire
+through frames 16–25. Check M_Loam on instanced craters after reimport before
+retiring the usage workaround. This branch changes the offline importer only.
