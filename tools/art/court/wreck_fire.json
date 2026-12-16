@@ -1,0 +1,81 @@
+{
+  "effects": [
+    {
+      "name": "wreck_flame",
+      "duration_s": 2.5,
+      "loop": true,
+      "frames": 64,
+      "grid": [
+        8,
+        8
+      ],
+      "tile_px": 256,
+      "pivot_uv": [
+        0.5,
+        0.9609375
+      ],
+      "alpha": "straight",
+      "order": "row-major top left",
+      "colour": "linear emissive",
+      "data_linear": [],
+      "texture": "wreck_flame.png"
+    },
+    {
+      "name": "wreck_plume",
+      "duration_s": 5.0,
+      "loop": true,
+      "frames": 64,
+      "grid": [
+        8,
+        8
+      ],
+      "tile_px": 256,
+      "pivot_uv": [
+        0.5,
+        0.9609375
+      ],
+      "alpha": "straight",
+      "order": "row-major top left",
+      "colour": "sRGB",
+      "data_linear": [
+        "wreck_plume_rlt.png",
+        "wreck_plume_bbf.png"
+      ],
+      "texture": "wreck_plume.png"
+    }
+  ],
+  "trail": {
+    "texture": "wreck_curls.png",
+    "grid": [
+      2,
+      2
+    ],
+    "tile_px": 256,
+    "pivot_uv": [
+      0.5,
+      0.5
+    ],
+    "alpha": "straight",
+    "colour": "linear"
+  },
+  "surface": {
+    "texture": "oxide.png",
+    "size_px": 512,
+    "colour": "linear",
+    "tile_m": 2.8,
+    "channels": [
+      "value",
+      "roughness",
+      "height",
+      "unused"
+    ]
+  },
+  "sha256": {
+    "wreck_flame.png": "df6a1a6c0bae9cb8346c962f90cd542d5c487aad5d521c06896bec34a76fed48",
+    "wreck_plume.png": "5a86079b280233363ae2551d7160f412097fec1fa93a3e32bb06e3e1727605e8",
+    "wreck_plume_rlt.png": "b0eaffca8e67d5471cebc30c29a991c7ca001b5b119c15b3f5d8691fe4c832a3",
+    "wreck_plume_bbf.png": "1765ce6ad826f5caf7c8b6675034a7c8985ffd464a57b2738a489f06708ec34e",
+    "oxide.png": "12f9e5fb3ea0a9409f4f2a6b5447b5b3960dbea5e778a27b4f06f766c090f93b",
+    "wreck_curls.png": "df6159f0bc4569945494b304fa485b5c458f6da17362edb7041276cb1d8bdd50"
+  }
+}
