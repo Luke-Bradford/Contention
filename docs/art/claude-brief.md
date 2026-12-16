@@ -61,6 +61,37 @@ and the gameplay grid unchanged.
   settling. Compare the static swap alone with the optional motion texture.
   Leave battle acceptance open for the PO.
 
+## A second hit at the church junction · 16 December 2026 · #916
+
+Please repeat the trial above on the same west_6 instance. The
+[additional room and fire kit](../../tools/art/court/HOUSE_FIRE.md) is
+under Saved/Court/Organic/HouseFire. The first delivery stays in place.
+
+- **Unreal** — Compare the original bay alone, the other corner alone
+  and both orders of damage. Preserve the first opening, fallen pieces,
+  grade and weather. Test roof loss with both bays open, fire behind
+  surviving rafters, a later cold return and the same site after reload.
+  Exclude repeated events and changes leaking to a neighbouring plot.
+  Report which local section, fire state and time fields are available.
+- **Design and sim** — Confirm the authoritative state for ignition,
+  extinguishing, spread, cover, sight and movement. Keep hidden events
+  hidden. None of these decisions follows from the staged sequence.
+- **Capture and audio** — Use the two poses above from one HUD-free replay,
+  including the source and contact sounds. Check whether smoke disappears
+  against dark tile at 150 m and whether flames cross solid walls during
+  an orbit. Repeat under low sun and overcast. Supply the build and seed.
+- **Cost** — Compare the same quiet, active and dense runs with the
+  effect disabled, rectangular sheets and fitted sheets. Also try omitting
+  the animated fragments at 150 m. Report GPU, game and render thread
+  p50/p95/p99, overdraw, memory, dropped events and residual cost after
+  settling. Hold quality, resolution and upscaling fixed.
+- **Surroundings** — The verge and church plots repeat the same mottled
+  colour in both views. Compare [Drslavice](https://www.drslavice.cz/fotogalerie/2021-podzim-v-drslavicich/)
+  and [Slepotice](https://www.frantisekskipala.cz/prodej-domu-se-zahradou-ve-slepoticich-21)
+  for the separate lawns, access tracks, planting and sheds. Please
+  identify which ground and planting masks survive the live import before
+  the next terrain pass. The photographs are for comparison only.
+
 ## Cab breakage test for #916 and #907
 
 Please use the [bodywork handoff](../../tools/art/court/BODYWORK.md) on
