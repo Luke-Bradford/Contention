@@ -5,6 +5,7 @@ const path=require('node:path')
 const assert=require('node:assert/strict')
 const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).href
 
+const {take,cover}=require('./study_cover.cjs')(home,'roof.html')
 ;(async()=>{
  const browser=await chromium.launch({channel:'msedge',headless:true})
  try{
@@ -41,7 +42,8 @@ const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).
   await start()
   await sizes()
   assert.equal(requests.length,1)
-  assert.ok(requests[0].endsWith('/Slate/review/cover.webp'))
+  assert.equal(requests[0],new URL('../Court/Organic/'+cover+'/review/cover.webp',home).href)
+  assert.equal(await page.locator('#premiere a[href="vale.html"]').count(),Number(take))
   await link.click()
   await ready(40)
   await sizes()
