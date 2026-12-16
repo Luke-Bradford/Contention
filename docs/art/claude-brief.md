@@ -23,6 +23,21 @@ Keep the current LOS rules until that decision. Compare the same live 40 m,
 low-sun 150 m, street and churchyard views and add the cut and pond poses
 from vale_proof.py. Report any floating entrances or occluded markers.
 
+## Cab breakage test for #916 and #907
+
+Please use the [bodywork handoff](../../tools/art/court/BODYWORK.md) on
+one matching Motorpool cargo truck. Import and re-import the six pieces.
+Show two outcomes, a survivor and a cold wreck, in one fixed sequence.
+The primary check is whether the missing panels stay missing after moving,
+turning, crossing a detail boundary and returning to the site. Keep detached
+pieces in the world. Use the flat-ground bake only for the parked control.
+
+Return 40 m and 150 m clips with the event trace and the cost of multiple
+simultaneous breakups. The staged cab change is hard to see at 150 m.
+Before adding further parts, test whether the resulting stance and motion
+make that outcome legible without the HUD. Check another hit zone separately.
+Use the same events with debris disabled to verify unchanged results.
+
 ## #916 Vale cottage and barn binding
 
 Use Saved/Court/Organic/Farmsteads/farmsteads.json for the 13 intact
