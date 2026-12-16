@@ -12,6 +12,7 @@ from PIL import Image
 from combat_bake import CUES, ROOT
 from combat_export import HERE, DEST
 from court_fbx import save_json
+from combat_sockets import validate_anchors
 
 
 def digest(path):
@@ -69,11 +70,7 @@ def roster(rows, index):
             if row['unit']!=key or row['state']!=state:
                 raise ValueError(label)
             if state!='detached':
-                if set(row['attach_m'])!={'fire','smoke'}:
-                    raise ValueError(label)
-                for site in row['attach_m'].values():
-                    if not all(x-.001<=v<=y+.001 for x,y,v in zip(*row['bounds'],site,strict=True)):
-                        raise ValueError('Off mesh '+label)
+                validate_anchors(row)
             wanted.add(label)
         if 'detached' in variants:
             if rows[variants['turret_off']]['separation_m']!=rows[variants['detached']]['mount_m']:
