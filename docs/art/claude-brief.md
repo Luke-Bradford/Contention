@@ -1,5 +1,23 @@
 # Art handoff for Brodek Vale
 
+## Damaged vehicles still in play · #916, 16 Dec
+
+Please include one mobile and one immobilised survivor in the Vale replay,
+using the existing authoritative outcome and only what the viewer is allowed
+to see. The [two staged passes](../../tools/art/court/MOBILITY.md) share a
+contact for comparison. They do not set a gameplay rule. Use real transforms
+and timing. A vehicle stopping by choice must keep its running gear. Only
+show a shed track when that specific visual is supported. Leave a surviving
+vehicle visibly distinct from a wreck.
+
+At 40 and 150 m return to the same spot after culling, with bars off. Check
+the motion of the hull, idle sound, terrain contact and settled pieces on the
+actual grade. Include camera changes during separation. Compare pooled or
+baked movement with one merged settled mesh, recording CPU, GPU, memory,
+draws and dropped cues against the existing profile below. The staging kit
+is for one location only. Please flag missing state, placement or visibility
+data before trying to generalise it.
+
 ## One live exchange at the junction · #916, 16 Dec
 
 The [junction film and comparison frames](../../tools/art/court/JUNCTION.md)
