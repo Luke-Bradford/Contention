@@ -115,7 +115,7 @@ def hedge(seed, mats):
     return obj.data, foliage
 
 
-def place(scene, world, h):
+def place(scene, world, h, parish=False):
     # Remove all competing preview vegetation in camera range, including the
     # partly retained green crowns from the earlier look study.
     for obj in scene.objects:
@@ -157,6 +157,9 @@ def place(scene, world, h):
                 ob = instance(mesh, (u, v, elevations(h, u, v)-.054), scale, a)
                 ob['MapID'] = f['id']
                 ob['MapCell'] = [x//2, y//2]
+    if parish:
+        # The planted beds and long grass replace the old rows of off-grid bushes.
+        return
     # Ground cover is deliberately below knee level off the mapped lines.
     for x, y, _, stock, a in roots():
         if stock < 3 or rand.random() > .59:

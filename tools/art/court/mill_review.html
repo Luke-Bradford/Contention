@@ -19,6 +19,8 @@ article,aside{min-width:0}
 #stack{position:relative}
 #layer{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
 #inspect{margin-left:auto}
+#light:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:0 0 1em}
+#powerNote{font-size:.87em;margin:.2em 0;flex-basis:100%;color:#e1cd9f}
 #info select{width:100%;margin:.35em 0}
 #info h2{margin:0;font:normal 1.55rem Georgia,serif}
 #info p{margin:.65em 0}
@@ -43,10 +45,16 @@ footer{margin-top:1.7em;border-top:1px solid #3f4942;padding:16px 0}
 <nav aria-label="Camera"></nav>
 <main data-shots="MILL_DATA" data-game="GAME_DATA">
 <article>
+<div id="light" role="group" aria-label="Lighting study" hidden>
+<button data-sky="now" aria-pressed="true">Day</button>
+<button data-sky="lit" aria-pressed="false">Night · lights on</button>
+<button data-sky="dark" aria-pressed="false">Night · lights off</button>
+<span id="powerNote">Blender lighting study only. Power outages and a day cycle are not simulated in Battle.</span>
+</div>
 <div class="legend"><select aria-label="Earlier image" id="mode">
 <option value="previous">Previous Blender study</option>
 <option value="battle">Unreal · BATTLE_ID capture</option>
-</select><strong>New Blender study</strong><button id="inspect" aria-pressed="false" hidden>Inspect game objects</button></div>
+</select><strong id="caption">New Blender study</strong><button id="inspect" aria-pressed="false" hidden>Inspect game objects</button></div>
 <div id="stack"><img id="now" alt="New Mill Lane render"><img id="before" alt="Earlier camera view"><span id="rule"></span><canvas id="layer" width="1920" height="1080" aria-label="Mapped footprints. Use the object list for keyboard access." hidden></canvas></div>
 <div id="key" hidden><span style="--ink:#f79d63">Opaque</span><span style="--ink:#efda75">Partial</span><span style="--ink:#8fd6fa">See over</span><span style="--ink:#c3ea9a">Tree cell</span></div>
 <input id="split" type="range" min="0" max="100" value="0" aria-label="Share of earlier view">
@@ -69,6 +77,9 @@ footer{margin-top:1.7em;border-top:1px solid #3f4942;padding:16px 0}
 const $=id=>document.getElementById(id)
 const views=JSON.parse(document.querySelector('main').dataset.shots)
 const keys=Object.keys(views)
+let sky='now'
+const lighting=document.querySelectorAll('[data-sky]')
+for(const b of lighting)b.onclick=()=>{sky=b.dataset.sky;$('split').value='0';select()}
 const buttons=new Map()
 for(const key of keys){
  const b=document.createElement('button')
@@ -192,10 +203,23 @@ function select(){
  const key=keys.includes(id)?id:keys[0]
  const v=views[key]
  for(const [k,b] of buttons)b.setAttribute('aria-pressed',String(k===key))
+ $('light').hidden=!v.lit
+ if(!v.lit)sky='now'
+ for(const b of lighting)b.setAttribute('aria-pressed',String(b.dataset.sky===sky))
+ const night=sky!=='now'
+ const other=sky==='lit'?'dark':'lit'
+ const names={now:'New Blender study',lit:'Lights on',dark:'Lights off'}
+ $('mode').hidden=night
  $('mode').options[1].disabled=!v.battle
  if(!v.battle)$('mode').value='previous'
- $('before').src=$('earlier').href=v[$('mode').value]
- $('now').src=$('full').href=v.now
+ $('caption').textContent=night?'Blender · '+names[sky]:names.now
+ $('before').src=$('earlier').href=v[night?other:$('mode').value]
+ $('before').alt=night?names[other]:'Earlier camera view'
+ $('earlier').textContent=night?'Open '+names[other].toLowerCase():'Open earlier image'
+ $('full').textContent=night?'Open '+names[sky].toLowerCase():'Open new image'
+ $('now').src=$('full').href=v[sky]
+ $('now').alt=v.name+' · '+names[sky]
+ $('split').setAttribute('aria-label',night?'Share of '+names[other].toLowerCase():'Share of earlier view')
  $('photo').src=$('original').href=v.photo
  $('credit').href=v.source
  $('credit').textContent=v.author
@@ -203,10 +227,11 @@ function select(){
  $('licence').textContent=v.license
  $('location').textContent=v.village
  $('note').textContent=v.battle?'Drag right to reveal the earlier view. Choose Unreal for the matching Battle camera.':'The gable is an extra 40 m Blender camera. No matching Battle capture exists.'
+ if(night)$('note').textContent='Drag right to reveal the same street with the lights '+(other==='lit'?'on':'off')+'. Both night frames use the same exposure.'
  move()
  inspect(key)
 }
-window.addEventListener('hashchange',select)
+window.addEventListener('hashchange',()=>{$('split').value='0';select()})
 $('mode').onchange=()=>{if($('split').value==='0')$('split').value='50';select()}
 $('split').oninput=move
 select()

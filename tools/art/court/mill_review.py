@@ -14,7 +14,7 @@ SHOTS = [
 ]
 
 
-def view_data(folder, baseline, refs, terrain=False, autumn=False):
+def view_data(folder, baseline, refs, terrain=False, autumn=False, parish=False):
     photos = {r['id']: r for r in json.loads((refs/'credits.json').read_bytes())}
     result = {}
 
@@ -38,24 +38,35 @@ def view_data(folder, baseline, refs, terrain=False, autumn=False):
         filename = shot+'.png'
         gable = key == 'mill_house'
         prior = 'MillLane' if terrain else ('buildings-full' if gable else 'matched/buildings')
-        old = folder.parent/('MillTerrain' if autumn else prior)/filename
+        if autumn:
+            prior = 'MillTerrain'
+        if parish:
+            prior = 'MillAutumn'
+        old = folder.parent/prior/filename
         if old.resolve() == (folder/filename).resolve():
             raise ValueError('Use a separate folder for the new render')
         result[key] = dict(name=name, now=picture(folder/filename), previous=picture(old),
                            battle=None if gable else picture(baseline/filename),
                            photo=picture(ref), village=village, author=row['author'],
                            license=row['license'], rights=row['license_url'], source=row['source'])
+        if parish and not gable:
+            for state in ('lit', 'dark'):
+                result[key][state] = picture(folder/(shot+'-'+state+'.png'))
     return result
 
 
-def build(folder, baseline, refs, terrain=False, autumn=False):
-    data = view_data(folder, baseline, refs, terrain, autumn)
+def build(folder, baseline, refs, terrain=False, autumn=False, parish=False):
+    autumn = autumn or parish
+    data = view_data(folder, baseline, refs, terrain, autumn, parish)
     game = {}
     title = 'Mill Lane · Terrain' if terrain else 'Mill Lane'
     if autumn:
         from mill_layers import inspect_data
+        if parish:
+            from mill_layers import check_night
+            check_night(folder, SHOTS)
         game = inspect_data(folder, SHOTS)
-        title = 'Mill Lane · Late autumn'
+        title = 'Mill Lane · Churchyard' if parish else 'Mill Lane · Late autumn'
     page = (HERE/'mill_review.html').read_text(encoding='utf8')
     battle = '#933' if terrain else '#915'
     if autumn:
@@ -78,4 +89,5 @@ if __name__ == '__main__':
         parser.add_argument(arg, type=Path)
     parser.add_argument('--terrain', action='store_true')
     parser.add_argument('--autumn', action='store_true')
+    parser.add_argument('--parish', action='store_true')
     build(**vars(parser.parse_args()))
