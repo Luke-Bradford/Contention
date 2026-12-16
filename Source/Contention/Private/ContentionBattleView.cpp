@@ -1339,6 +1339,12 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		WantYaw = ContentionUnitArt::SoldierWantYaw(V.Yaw, TargetYaw,
 			Alive ? Speed > ContentionUnitArt::MovingMps : bWounded && Speed > ContentionUnitArt::WoundedMovingMps,
 			bHauling ? -Step : Step, FVector2f(Cur.x, Cur.y), Threat);
+		if (Alive && !TargetYaw.IsSet() && Threat.IsSet() && Speed <= ContentionUnitArt::MovingMps && V.Body && !V.bInWindow &&
+			Sim->soldierCoverRank(S) > 0)
+		{
+			// Behind cover each man looks over it a little off Q, his own way (#908), so neighbours do not point alike.
+			WantYaw += ContentionUnitArt::CoverYawSpreadDeg(S);
+		}
 		V.Yaw = FMath::FixedTurn(V.Yaw, WantYaw, TurnDegPerSec * DeltaSeconds);
 	}
 	// Transport (transport.md 13): a passenger is not drawn; a man who just got out walks from the hull to the ramp
@@ -1464,6 +1470,22 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 					Q = FVector2f(Threat->x, Threat->y);
 				}
 				CoverShiftTarget = ContentionUnitArt::OutOfSolidCell(FVector2f(Cur.x, Cur.y), Q, Solid) - FVector2f(Cur.x, Cur.y);
+			}
+		}
+		else if (DrawnSpeed <= ContentionUnitArt::MovingMps && Sim->soldierCoverRank(S) > 0)
+		{
+			// Loose spacing (#908): the sim's cover cells line a squad up evenly; each halted man behind cover is drawn a
+			// little off his cell by a fixed per-man offset, so the line reads as men, not a ruler. Kept off solid cells.
+			TOptional<FVector2f> Q;
+			if (const std::optional<simcore::Vec2> Threat = Sim->squadCoverThreat(Sim->soldierSquad(S)))
+			{
+				Q = FVector2f(Threat->x, Threat->y);
+			}
+			const FVector2f Loose = ContentionUnitArt::AgainstCoverOffset(S, FVector2f(Cur.x, Cur.y), Q, Solid);
+			const FVector2f At = FVector2f(Cur.x, Cur.y) + Loose;
+			if (!Solid(FMath::FloorToInt(At.X / CellM), FMath::FloorToInt(At.Y / CellM)))
+			{
+				CoverShiftTarget = Loose;
 			}
 		}
 	}
@@ -1602,6 +1624,16 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			In.bHit = Now < V.HitUntil;
 			In.bCrossing = bCrossing;
 			In.CoverRank = Alive && !V.bInWindow ? Sim->soldierCoverRank(S) : 0;
+			if (In.CoverRank > 0 && SquadIndex < Sim->squads().size())
+			{
+				In.bThreatSeen = Sim->squadCoverThreat(SquadIndex).has_value();
+				const simcore::DataTables* RoleData = Subsystem ? Subsystem->GetData() : nullptr;
+				if (RoleData) // the same table the model choice read at spawn; absent only before a battle is loaded
+				{
+					const auto ManRole = static_cast<ContentionUnitArt::ESoldierRole>(ContentionAppearance::SoldierRole(*Sim, *RoleData, S));
+					In.bKeepsKneeling = ManRole == ContentionUnitArt::ESoldierRole::Leader || ManRole == ContentionUnitArt::ESoldierRole::Gunner;
+				}
+			}
 			const ESoldierAnim Was = V.Anim;
 			PlaySoldierAnim(V, ContentionUnitArt::ChooseSoldierAnim(In), DrawnSpeed);
 			if (V.bHitAgain && V.Anim == Was && !ContentionUnitArt::SoldierAnimLoops(V.Anim))
