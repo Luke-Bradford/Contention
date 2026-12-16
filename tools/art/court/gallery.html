@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101311">
-<title>Contention · Model gallery</title>
+<title>Contention · Art review</title>
 <style>
 :root{color-scheme:dark;--ink:#101311;--text:#f5f4ed;--soft:#b8bdb6;--gold:#eabe70;--line:#363b36;--pad:clamp(18px,4vw,78px)}
 *{box-sizing:border-box}
@@ -91,6 +91,71 @@ body:has(dialog[open]){overflow:hidden}
  nav{gap:13px}.counter{display:none}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* The change viewer has no image rail. Only a selected frame gets a source. */
+#changes{max-width:1900px;margin:auto;padding:clamp(12px,3.2vh,48px) var(--pad) 20px;border-top:1px solid var(--line)}
+#changes a{color:var(--gold);text-underline-offset:4px}
+#changes a:hover{color:white}
+#changes :focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.compare-grid{display:grid;grid-template-columns:clamp(240px,20vw,318px) minmax(0,1fr);gap:0 clamp(22px,3vw,58px);align-items:start}
+.intro{grid-column:1;grid-row:1}
+.intro h1{font-size:clamp(32px,3.1vw,52px);margin:10px 0 14px}
+.intro p{font-size:14px;line-height:1.5;color:var(--soft);margin:0 0 22px}
+.intro strong{font-weight:600;color:var(--text)}
+#subjects{border-bottom:1px solid var(--line);margin-bottom:16px}
+#subjects button{display:flex;gap:13px;justify-content:flex-start;width:100%;text-align:left;border-top:1px solid var(--line);padding:18px 12px 18px 5px;font-size:18px;font-weight:600}
+#library{height:46px;border-top:1px solid var(--line);padding:0 var(--pad);justify-content:center;gap:clamp(14px,4vw,54px)}
+#subjects h2{margin:24px 0 9px;color:var(--soft);font:600 12px Bahnschrift,sans-serif;text-transform:uppercase;letter-spacing:.12em}
+#subjects h2:first-child{color:var(--gold)}
+#subjects button{padding-block:14px}
+#location{display:none}
+#subjects span{font-size:14px;font-weight:400;color:var(--soft);margin-left:auto;white-space:nowrap}
+#subjects [aria-pressed=true]{color:var(--gold);background:linear-gradient(90deg,#eabe701c,transparent);box-shadow:inset 3px 0 var(--gold);padding-left:12px}
+.compare-main{grid-column:2;grid-row:1/3;min-width:0}
+.photo-frame{position:relative;width:100%;aspect-ratio:16/9;max-height:calc(100svh - 264px);min-height:260px;overflow:hidden;background:#090c09;display:grid;place-items:center}
+.photo-frame img{display:block;position:absolute;width:100%;height:100%;object-fit:contain;user-select:none}
+.photo-frame.zoomed img{transform:scale(2)}
+.photo-frame output{position:absolute;left:16px;top:16px;padding:6px 12px;background:#101311ed;font:600 13px Bahnschrift,sans-serif;letter-spacing:.1em;text-transform:uppercase}
+#frameMsg{font-size:14px;padding:14px;color:var(--soft)}
+#tools{display:flex;align-items:center;gap:10px;padding:16px 0}
+#tools button{border:1px solid #596057;font-weight:600;font-size:15px;min-height:42px;padding:0 18px}
+#tools button[aria-pressed=true]{background:var(--gold);color:var(--ink);border-color:var(--gold)}
+#tools .sides{display:flex}
+#tools #play{gap:9px}
+#tools #play::before{content:"";width:0;height:0;border:6px solid transparent;border-left:10px solid;border-right:0}
+#tools #play[aria-pressed=true]::before{height:12px;width:4px;border:0 solid;border-inline-width:3px}
+#tools #detail{margin-left:auto}
+#tools a{font-size:14px;margin-left:5px}
+#tools a[aria-disabled=true]{visibility:hidden}
+#change-note{border-top:1px solid var(--line);font-size:clamp(16px,1.18vw,20px);line-height:1.5;margin:0;padding-top:14px;max-width:84ch}
+@media(max-width:990px){
+ .compare-grid{display:block}
+ #location{display:block;width:100%;border:1px solid #50564f;background:var(--ink);color:var(--text);font:inherit;padding:9px 12px;margin:6px 0 14px}
+ #changes #subjects{display:none}
+ .intro h1{display:inline-block;font-size:30px;margin:3px 20px 8px 0}
+ .intro p{display:inline-block;margin:0 0 12px}
+ #subjects{display:flex;gap:6px;border:0;margin-bottom:10px}
+ #subjects button{border:1px solid var(--line);justify-content:center;padding:11px 4px;font-size:16px;gap:8px}
+ #subjects [aria-pressed=true]{box-shadow:inset 0 -2px var(--gold);padding-left:4px}
+ #subjects span{margin-left:0}
+ .photo-frame{min-height:0;max-height:none}
+}
+@media(max-width:760px){
+ body:has(#changes:not([hidden])) header .brand{height:44px;font-size:17px}
+ body:has(#changes:not([hidden])) nav{height:38px}
+ nav button{font-size:clamp(11px,3.25vw,14px)}
+ #changes{padding-top:13px}
+ .intro h1{font-size:27px;margin-bottom:4px}
+ .intro p{display:block;font-size:13px}
+ .intro .eyebrow{margin:0 0 3px}
+ #subjects button{font-size:14px;flex-direction:column;gap:2px;padding-block:7px}
+ #subjects span{font-size:12px}
+ .photo-frame{width:calc(100% + 2 * var(--pad));margin-inline:calc(-1 * var(--pad))}
+ .photo-frame output{left:9px;top:9px;font-size:11px;padding:4px 8px}
+ #tools{gap:6px;flex-wrap:wrap;padding-block:10px}
+ #tools button{padding-inline:10px;font-size:14px}
+ #tools a{font-size:13px;margin-left:auto}
+ #change-note{font-size:15px;padding-top:10px}
+}
 </style>
 </head>
 <body>
@@ -104,7 +169,35 @@ body:has(dialog[open]){overflow:hidden}
  <nav aria-label="Collections" id="categories"></nav>
 </header>
 <p id="message" role="status">Loading the local collection…</p>
+<section id="changes" aria-label="Latest art changes" hidden>
+ <div class="compare-grid">
+  <div class="intro">
+   <div class="eyebrow">15 Dec 2026</div>
+   <h1>Brodek Vale</h1>
+   <select id="location" aria-label="Select a view"></select>
+   <div id="subjects" role="group" aria-label="Changes by view"></div>
+  </div>
+  <div class="compare-main">
+   <div class="photo-frame">
+    <span id="frameMsg" role="status"></span>
+    <img id="comparison" alt="" hidden>
+    <output id="phase" aria-live="off" hidden></output>
+   </div>
+   <div id="tools">
+    <div class="sides" role="group" aria-label="Comparison frame">
+     <button id="before">Before</button>
+     <button id="after">After</button>
+    </div>
+    <button id="play" aria-pressed="false" title="Alternate these two images">Play</button>
+    <button id="detail" aria-pressed="false" title="Magnify the centre of both frames">2×</button>
+    <a id="full">Full PNG ↗</a>
+   </div>
+   <p id="change-note" aria-live="polite"></p>
+  </div>
+ </div>
+</section>
 <main hidden>
+ <nav id="library" aria-label="Gallery sections"></nav>
  <button class="stage" aria-label="Enlarge image" aria-haspopup="dialog">
   <img id="hero" alt="" draggable="false" fetchpriority="high">
   <span class="expand"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></span>
@@ -147,7 +240,7 @@ window.artNow=({template,data,revision})=>{
  }
  if(template!=='__VERSION__'){fail();return}
  displayed=revision;
- const {items,featured,reviews=[]}=data;
+ const {items,featured,reviews=[],changes=[]}=data;
  // Effects is a separate collection available from any picture.
  const millRelease=['MillParish','MillAutumn','MillTerrain','MillLane'].find(name=>reviews.includes(name));
  $('#effects').hidden=!reviews.includes('effects');
@@ -157,6 +250,86 @@ window.artNow=({template,data,revision})=>{
  const rail=$('.rail'),teams=$('.teams'),hero=$('#hero'),zoom=$('dialog');
  const number=n=>String(n).padStart(2,'0');
  let list=[],index=0;
+ const panel=$('#changes'), subjects=$('#subjects'), play=$('#play'), full=$('#full');
+ const pictures=new Map();
+ let current=0, side='after', timer=null, playing=false, request=0;
+ function stop(){
+  playing=false;clearTimeout(timer);timer=null;
+  play.textContent='Play';play.setAttribute('aria-pressed','false');
+ }
+ function frameUrl(row,phase){return row[phase].webp}
+ async function showFrame(phase){
+  const ticket=++request,row=changes[current],src=frameUrl(row,phase);
+  clearTimeout(timer);
+  const old=$('#comparison'), caption=$('#phase'), msg=$('#frameMsg');
+  const title=phase==='after'?'After':'Before';
+  if(old.dataset.view!==row.key){
+   old.hidden=caption.hidden=true;
+   msg.textContent='Loading '+row.title+'…';
+   full.removeAttribute('href');full.setAttribute('aria-disabled','true');
+  }
+  const image=pictures.get(src)||new Image();
+  if(!pictures.has(src)){
+   pictures.set(src,image);
+   image.alt=title+' · '+row.title+' · '+row.height+' m · '+row.source;
+   image.dataset.view=row.key;image.draggable=false;image.src=src;
+  }
+  try{await image.decode()}
+  catch{
+   if(ticket!==request)return;
+   pictures.delete(src);
+   for(const key of ['before','after'])$('#'+key).setAttribute('aria-pressed','false');
+   stop();old.hidden=caption.hidden=true;
+   msg.textContent='Could not load '+row.title+' ('+title+'). Try another frame.';
+   full.removeAttribute('href');full.setAttribute('aria-disabled','true');
+   return;
+  }
+  if(ticket!==request||panel.hidden)return;
+  msg.textContent='';
+  side=phase;
+  if(image!==old){image.id='comparison';old.replaceWith(image)}
+  image.hidden=caption.hidden=false;
+  caption.textContent=title+' · '+row.source+' · '+row.height+' m';
+  for(const key of ['before','after'])$('#'+key).setAttribute('aria-pressed',String(key===side));
+  full.href=row[phase].png;full.removeAttribute('aria-disabled');
+  full.title='Open '+title+' at 1920 × 1080';
+  if(playing)timer=setTimeout(()=>showFrame(side==='after'?'before':'after'),1450);
+ }
+ function magnify(on){
+  $('.photo-frame').classList.toggle('zoomed',on);
+  $('#detail').setAttribute('aria-pressed',String(on));
+ }
+ function changeView(i){
+  stop();magnify(false);
+  current=(i+changes.length)%changes.length;
+  const row=changes[current];
+  for(const [n,b] of $$('#subjects button').entries())b.setAttribute('aria-pressed',String(n===current));
+  $('#location').selectedIndex=current;
+  $('#change-note').textContent=row.note;
+  showFrame('after');
+ }
+ if(changes.length){
+  changes.forEach((row,i)=>{
+   const status=row.source==='Unreal'?'Battle capture':'Blender preview';
+   if(row.source!==changes[i-1]?.source){
+    const heading=document.createElement('h2');
+    heading.textContent=status;subjects.append(heading);
+   }
+   const b=document.createElement('button'),height=document.createElement('span');
+   height.textContent=row.height+' m';
+   b.append(row.title,height);b.onclick=()=>changeView(i);subjects.append(b);
+   $('#location').add(new Option(row.title+' · '+height.textContent+' · '+status,row.key));
+  });
+  $('#location').onchange=e=>changeView(e.target.selectedIndex);
+  for(const key of ['before','after'])$('#'+key).onclick=()=>{stop();showFrame(key)};
+  play.onclick=()=>{
+   if(playing){stop();showFrame(side);return}
+   playing=true;play.textContent='Pause';play.setAttribute('aria-pressed','true');
+   showFrame(side==='after'?'before':'after');
+  };
+  $('#detail').onclick=()=>magnify($('#detail').getAttribute('aria-pressed')!=='true');
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+ }
  function select(i){
   index=(i+list.length)%list.length;
   const item=list[index],title=item.name+' · '+item.label;
@@ -167,7 +340,7 @@ window.artNow=({template,data,revision})=>{
   }
   $('.reviews').hidden=$('#mill').hidden&&$('#effects').hidden&&$('#kills').hidden;
   $('#label').textContent=item.label;
-  $('h1').textContent=item.name;
+  $('main h1').textContent=item.name;
   hero.alt=title;
   hero.src=item.src;
   $('.stage').style.setProperty('--frame','url("'+item.src+'")');
@@ -202,6 +375,10 @@ window.artNow=({template,data,revision})=>{
   node.replaceChildren(...buttons);buttons[0].click();
  }
  function category(name){
+  stop();request++;
+  panel.hidden=name!=='Changes';
+  $('main').hidden=!panel.hidden;
+  if(!panel.hidden){changeView(current);return}
   const rows=name==='Featured'?featured.map(id=>byId.get(id)):items.filter(x=>x.section===name);
   teams.hidden=!['Vehicles','Infantry'].includes(name);
   $('main').classList.toggle('filtered',!teams.hidden);
@@ -222,9 +399,15 @@ window.artNow=({template,data,revision})=>{
  $('dialog .controls').append(controls[1].cloneNode(true));
  for(const b of $$('[data-step]'))b.onclick=()=>select(index+Number(b.dataset.step));
  document.addEventListener('keydown',e=>{
-  if(e.altKey||e.ctrlKey||e.metaKey)return;
+  if(e.altKey||e.ctrlKey||e.metaKey||e.target.tagName==='SELECT')return;
   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
-   e.preventDefault();select(index+(e.key==='ArrowLeft'?-1:1));
+   e.preventDefault();
+   if(!panel.hidden){
+    changeView(current+(e.key==='ArrowLeft'?-1:1));
+    if(subjects.contains(document.activeElement))$$('#subjects button')[current].focus({preventScroll:true});
+    return;
+   }
+   select(index+(e.key==='ArrowLeft'?-1:1));
    if(rail.contains(document.activeElement))rail.children[index].focus({preventScroll:true});
   }
  });
@@ -243,8 +426,22 @@ window.artNow=({template,data,revision})=>{
   });
  }
  hero.onerror=fail;
- message.hidden=true;$('main').hidden=false;
- menu($('#categories'),['Featured','Infantry','Vehicles','Places'],category);
+ message.hidden=true;
+ const sections=['Featured','Infantry','Vehicles','Places'];
+ if(changes.length){
+  menu($('#categories'),['Changes','Gallery'],name=>{
+   if(name==='Changes'){
+    if(panel.hidden||$('#comparison').hidden)category(name);
+   }else if(!list.length){
+    menu($('#library'),sections,category);
+   }else{
+    stop();request++;panel.hidden=true;$('main').hidden=false;
+   }
+  });
+ }else{
+  $('#library').hidden=true;
+  menu($('#categories'),sections,category);
+ }
 };
 // A long-lived local tab may outlast a publish. Only reload on a new revision.
 let checking=false;
