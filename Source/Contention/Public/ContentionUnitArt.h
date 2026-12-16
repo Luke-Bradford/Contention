@@ -119,6 +119,12 @@ CONTENTION_API bool IsSolidFeature(simcore::Feature F);
 // his place along the edge kept. Pos itself when its cell is free or all four neighbours are solid. Cells are
 // simcore::kCellSizeM square. Presentation only: the sim keeps him at the cell.
 CONTENTION_API FVector2f OutOfSolidCell(FVector2f Pos, TOptional<FVector2f> Threat, TFunctionRef<bool(int32, int32)> Solid);
+// A fixed offset (sim metres) for a halted man behind cover so a squad's line is not a ruler (#908): up to LooseSideMetres
+// sideways (across the way he faces; Threat, else the +Y direction) and up to LooseBackMetres away from the threat, both
+// from his soldier id and position only (the same man always stands in the same place). Presentation only.
+CONTENTION_API FVector2f LooseOffset(uint32 SoldierId, FVector2f Pos, TOptional<FVector2f> Threat);
+inline constexpr float LooseSideMetres = 0.35f;
+inline constexpr float LooseBackMetres = 0.3f;
 // How far (metres) past the cell edge he stands, so his body clears the hedge or wall.
 inline constexpr float CoverStandOffMetres = 0.55f;
 // Wall cells (not hedges) he climbs over while crossing: how high he is lifted at the middle of the cell (cm).

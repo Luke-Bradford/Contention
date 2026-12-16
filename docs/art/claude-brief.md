@@ -95,3 +95,161 @@ import sources for the comparison.
    follows the original settings. The Blender lighting differs, especially
    from the low sun. Please return the log, frame times and new captures
    before deciding on the look.
+
+## Intact building comparison after the #933 baseline
+
+The art checkout has [pinned inputs](../../tools/art/court/vale_intact_inputs.json)
+for the two Homes exports and the replacement StreetPass. Keep those
+locations for the first run. Readback of the new western gravel entrance
+at y=501 found 260 panels. The highest corner was 0.107 m above the
+rendered grade. Check the shop approach for daylight under the lip and
+grass coming through the gravel in the live village_40 capture.
+
+After the planned #933 to #935 comparisons, please try the independent
+[weathered exterior set](../../tools/art/court/INTACT.md) in Vale only.
+Use Saved/Court/Organic/Intact in the art checkout. Its intact.json
+has SHA-256
+`8b3dd2f8870d9970f7681c99297d850da73c344f1d4552e7a0ed3b984e6bb634`.
+The [release record](../../tools/art/court/vale_intact_release.json)
+pins every mesh, importer record and texture. All 45 plot variants have
+the fitted silhouettes. They include 21 buildings with gutters, seven
+breaks and five sets of ridge caps. The trims leave with the intact
+mesh on damage. Preserve the current mesh as the fallback. Keep the
+original shared assets on map 01.
+
+Please compare the 40 m facades and 150 m roof colours, check the
+four cottages and nine village barns by ID and post the same five
+Battle poses. Measure the cost of 45 unique LOD0 meshes and their maps
+at 150 m. The set has 1,413,770 source triangles before any runtime
+reduction. The Blender review cannot settle the lighting or frame time.
+
+## Mill Lane look study · #916
+
+Keep the #933–935 and #941 paths, hashes and import order. The new
+private `Saved/Court/Organic/MillLane/index.html` is a Blender comparison
+for PO review. See `tools/art/court/MILL.md`. No new import is requested.
+
+If the PO selects any of this treatment, try just the 150 × 150 m patch
+first. Apply the local grade delta once on top of the Vale landform.
+The ditch is shallow presentation detail. There is no new sight blocker
+requested. The dense planting is provisional and needs a check against
+the sim's cover and sight lines. Please flag any misleading screen of
+trees before wider use. Budget the 707 tree and shrub placements and
+dense individual grass blades for real time before considering adoption.
+Reuse the live shop parking and shelter to avoid duplicate geometry.
+
+For judgement please return the original village 40 m and low-sun 150 m
+Battle poses, the frame times at both, and a check of the gravel fan
+from the road. The gable panel has no matching #915 capture. The three
+new renders use different lighting from Battle.
+
+## Terrain follow-up · #916
+
+The terrain comparison is `Saved/Court/Organic/MillTerrain/index.html`.
+The two Battle choices use the private #933 after shots. The main gallery
+in #936 keeps only the three current Vale pictures. See the preceding
+Mill Lane section for the unchanged engine package order.
+
+At 40 m the #933 entrance meets the ground. The abrupt change from mud
+to pale gravel and the grass within the fan remain visible. For an
+engine trial, sample a continuous ground mask on both the gravel fan
+and the adjoining terrain. Exclude tall plants on the wheel bed and
+keep the approach to the road clear. At 150 m check how the wheel marks
+die away in the turning areas. Avoid showing the old circular patches
+and broad path strips over the new wear.
+
+The study's denser soil surface, furrows, ditch and banks are local
+presentation experiments. Keep the simulation and existing grade files
+unchanged. The extra grade reaches about 0.9 m in the outer folds.
+If that hides a unit from view, flag the location for a sight-line
+decision before carrying the fold into Battle. No new occlusion rule
+is assumed. The dense offline grass and geometry need a real-time
+budget before adoption.
+
+## Late autumn, visible cover and damage · #916
+
+Open `Saved/Court/Organic/MillAutumn/index.html` and select **Inspect game
+objects** for the intact footprints. The two Battle comparisons now use
+the #934 after captures. This is a private Blender target for one 150 m
+square. Leave the #933–935 inputs and hashes alone.
+
+At 40 m the #934 ruts end at a sharp gravel edge and the pavement stops
+in square steps. Carry the wear across the join, recess kerbs at drives
+and keep the road crown drier than the broken edges. At 150 m the dark
+yard ends read as flat polygons. Use the approach direction and actual
+doors for the wear. Keep the foliage, lighting and ground in one season.
+The Vale dressing calls for late autumn under overcast light. Use bare
+fruit, birch, lime and yard crowns here with occasional ivy or privet in
+the hedge. Keep the dry oak and evergreen exceptions elsewhere. Check
+the silhouette of the hedge, brightness of the churchyard coping, damp
+plinths and downpipe stains beside the credited photos.
+
+Please check these in Battle before carrying the study across.
+
+- Bind shop_car, shop_van, shop_delivery and bus_stop to their map IDs.
+  The stop centres on (521, 508), by the pole. Its sight rule is opaque
+  at ground level. The study uses solid panels. The rear delivery trailer
+  occupies cells (273, 245) and (274, 245). Confirm the garages follow
+  their long footprint axes. Retire details with the owning object when
+  it is crushed or destroyed. Avoid a second static copy on the street.
+- Remove hedge stems, retained leaves and attached dressing by damaged
+  cell. Keep the wall low enough to see over. Show thinning, cleared gaps,
+  broken coping, standing and fallen trees. Hide intact finishes, roof
+  seams, shutters and gutter runs with damaged building sections. Check
+  both a fresh frame and a reloaded damaged battle.
+- For surface checks compare the road, wet verge, track, churchyard wall,
+  cars, shelter and shop. SurfaceAt currently requests building plaster
+  for every shed, including the metal stop. Urban concrete can also be
+  chosen on visible gravel. Please keep damage and sight on the simulation
+  cells and consider a visual material override at the contact point.
+  Verify craters affect the visible road and track surface, water stays
+  clear and overlapping feature damage reveals the right ground state.
+- Small verge plants, signposts, paving, rails and utility lines have no
+  independent gameplay footprint here. If any should obstruct sight,
+  grant cover or take persistent damage, please request a design or sim
+  decision. Avoid presenting them as durable barriers in the meantime.
+
+Please return the same two cameras before and after damage, with frame
+times. The inspector shows the initial grid only. It cannot verify live
+visibility, effects or destruction.
+
+## Churchyard and lighting follow-up · #916
+
+The current local comparison is `Saved/Court/Organic/MillParish/index.html`.
+Select a village camera and then Day, Night · lights on or Night · lights
+off. The day comparison still uses #934. The night pair is an art study
+with one fixed exposure. The painted windows, porch lights and lamps are
+a proposed look. No services or power outages were simulated.
+
+1. Preserve the low wall and the church gate between (503, 530) and
+   (503, 536). Carry the limewash, damp plinth and muted individual coping
+   tiles into the existing wall sections. Keep their bases seated on the
+   grade. Retire the cap and face together on section damage. Check that
+   the wall still reads low at both cameras.
+2. Keep grass short on maintained ground and long in the ditch and next
+   to hedges. Use dark mud in traffic and drainage, broken stubble on
+   resting plots, small tended beds and seed heads near graves. Avoid
+   regular stripes, visible scan repeats and abrupt changes at tile edges.
+   These are visual details with no new sight or cover rules.
+3. The Vale dressing calls these low-voltage power poles and wires.
+   The staging street has the wires, poles and arms in one mesh. If
+   outages are wanted, please request a design decision on local supply
+   groups for lamps and buildings, maps without a supply, and what stays
+   lit independently. Keep persistent supply state in the simulation if
+   it affects play. Show the same view before and after loss of supply
+   and after reload. Keep night exposure fixed across the change.
+4. Please separate clock, weather, seasonal art and surface wetness.
+   The #331 look presets and the weather design in #913 cover different
+   work. A low-sun capture alone cannot demonstrate sunrise, sunset or a
+   running clock. Match any future fog and rain to the game state from
+   #938 and #940. Test dew as a morning surface change independently of
+   rain. Snow cover and leaf-on summer need separate art and seasonal
+   checks. Please return 40 m and 150 m Battle frames with frame times.
+
+## #904 and #950 follow-up import
+
+Refresh the four puff sheets and building_fire from Saved/Court/Combat/Followup.
+Add puff_dust for dry tracks and soil. Use followup.json for the timing and
+colour space. Compare the unmasked puffs at 40 m and 150 m and scrub the fire
+through frames 16–25. Check M_Loam on instanced craters after reimport before
+retiring the usage workaround. This branch changes the offline importer only.
