@@ -59,6 +59,19 @@ Vec2 spawnHeading(Vec2 h) {
     return s * (Scalar(1) / std::sqrt(lengthSq(s)));
 }
 
+// orders.md 5.1 (#910): a Move's final heading as a unit vector, or nullopt for "none" (zero, shorter than
+// 1e-6, or not finite). Scaled by its largest component first, like spawnHeading().
+std::optional<Vec2> unitHeading(Vec2 h) {
+    if (!std::isfinite(h.x) || !std::isfinite(h.y)) return std::nullopt;
+    const Scalar m = std::max(std::abs(h.x), std::abs(h.y));
+    if (!(m >= Scalar(1e-6))) return std::nullopt;
+    const Vec2 s{h.x / m, h.y / m};
+    return s * (Scalar(1) / std::sqrt(lengthSq(s)));
+}
+
+// orders.md 5.1: how far ahead of a tracked hull the point it pivots to lies (only the direction matters).
+constexpr Scalar kFinalHeadingAimM = 100;
+
 Scalar dot(Vec2 a, Vec2 b) {
     return a.x * b.x + a.y * b.y;
 }
@@ -585,7 +598,8 @@ void World::applyFiltered(const Command& cmd) {
             static_cast<std::size_t>(cmd.pace) < kMovePaceCount) {
             Squad& s = squads_[cmd.squad];
             if (hasImmobilised(s)) return dropOrder(cmd); // vehicles.md 8.5
-            if (hasInside(s)) {                           // buildings.md 6.4: out first, then the Move
+            s.hasFinalHeading = false; // orders.md 5.1: set again below, only if this Move carries one
+            if (hasInside(s)) {        // buildings.md 6.4: out first, then the Move
                 endMission(s, true);
                 startExit(cmd.squad, ExitOrder::Move, cmd.target, cmd.pace, cmd.formation);
                 break;
@@ -597,6 +611,12 @@ void World::applyFiltered(const Command& cmd) {
             squads_[cmd.squad].fallingBack = s.broken;
             endMission(squads_[cmd.squad], true); // indirect-fire.md 3.1: the tube moved
             orderMove(cmd.squad, cmd.target, cmd.formation);
+            // orders.md 5.1 (#910): kept only while the move is under way (no path = MoveFailed halted it).
+            if (s.moving)
+                if (const auto fh = unitHeading(cmd.finalHeading)) {
+                    s.hasFinalHeading = true;
+                    s.finalHeading = *fh;
+                }
         }
         break;
     case CommandType::Stop:
@@ -779,6 +799,7 @@ void World::orderFallBack(const Command& cmd) {
     s.pace = MovePace::Fast;
     s.focusSquad = kNoSquad;
     s.fallingBack = true;
+    s.hasFinalHeading = false; // orders.md 5.1
     orderMove(cmd.squad, point, s.formation);
 }
 
@@ -892,9 +913,10 @@ void World::stopSquad(std::uint32_t squadIndex) {
     }
     if (s.moving) s.setUpTick = tick_; // indirect-fire.md 3.2: a real halt (lead ruling #186)
     s.moving = false;
-    s.reactUntil = 0;        // drills.md 3: the move is over, so is the reaction
-    s.boundPhase = 0;        // drills.md 4: and the bounding (a halted squad takes cover, 11.2)
-    s.fallingBack = false;   // orders.md 6: the run ends with the move
+    s.hasFinalHeading = false; // orders.md 5.1: a halt that is not an arrival drops the final heading
+    s.reactUntil = 0;          // drills.md 3: the move is over, so is the reaction
+    s.boundPhase = 0;          // drills.md 4: and the bounding (a halted squad takes cover, 11.2)
+    s.fallingBack = false;     // orders.md 6: the run ends with the move
     halted_[squadIndex] = 1; // formations.md 11.2: every halt (Stop, rally, MoveFailed, contact) takes cover
     for (const auto m : s.members)
         facing_[m] = 0; // a Stop also ends a vehicle's Face pivot (orders.md 5)
@@ -1469,6 +1491,8 @@ Vec2 World::threatPoint(const Squad& s, Vec2 centroid, Vec2 heading, bool& guess
     guessed = false;
     if (const auto seen = seenThreat(s, centroid)) return *seen;
     guessed = true;
+    // formations.md 11.3 rule 2a (#910): the facing the player asked for beats the map guesses below.
+    if (s.hasFinalHeading) return centroid + s.finalHeading * rules_->takeCoverGuessAheadM;
     if (const auto zone = zoneThreat(s.owner, centroid))
         return *zone;                                         // rule 3: toward the enemy's start zone
     return centroid + heading * rules_->takeCoverGuessAheadM; // rule 4: the way the squad was going
@@ -1787,6 +1811,12 @@ void World::updateFormations() {
         if (const Scalar lookLen = length(look); lookLen > config_.arriveRadius)
             s.heading = turnToward(s.heading, look * (Scalar(1) / lookLen),
                                    formationTurnStep_[formationIndex(s.formation)]);
+        else if (s.hasFinalHeading && !phaseB && remaining <= config_.arriveRadius)
+            // orders.md 5.1 (#910): the leader is at the end of the route: swing the formation to the heading
+            // the player asked for, at the formation's turn rate; the followers walk round to their new
+            // slots, and the move ends once they are there.
+            s.heading =
+                turnToward(s.heading, s.finalHeading, formationTurnStep_[formationIndex(s.formation)]);
         // formations.md 3.3 (#106): a line or wedge follower keeps his side: the living right-side followers
         // take slots 1, 3, 5, ..., the left-side ones 2, 4, 6, ..., each in slot order. A column is one
         // file: every follower takes the next slot.
@@ -1861,8 +1891,25 @@ void World::updateMovement() {
             }
         }
         if (arrived && config_.grid && s.leader != kNoSoldier && !atGoal(s.leader)) arrived = false;
+        // orders.md 5.1 (#910): an infantry move with a final heading ends once the formation has swung round
+        // to it (updateFormations() turns it at the leader's end of the route; turnToward() lands on it
+        // exactly: vehicle.cpp's turnToward() returns `dir` itself once within one step, so the equality
+        // below is reached, not approached). A hull pivots after the move ends instead, below.
+        if (arrived && s.hasFinalHeading && s.leader != kNoSoldier && !chassisFor(s.leader) &&
+            s.heading != s.finalHeading)
+            arrived = false;
         if (arrived) {
             s.moving = false;
+            if (s.hasFinalHeading && s.leader != kNoSoldier)
+                if (const auto chassis = chassisFor(s.leader); chassis && chassis->minTurnRadius <= 0) {
+                    // orders.md 5.1: a tracked hull pivots in place to the heading, as Face does (a point
+                    // ahead of it along the heading); a wheeled one cannot, and keeps the heading it has.
+                    const Vec2 at = soldierPosition(s.leader);
+                    facing_[s.leader] = 1;
+                    faceX_[s.leader] = at.x + s.finalHeading.x * kFinalHeadingAimM;
+                    faceY_[s.leader] = at.y + s.finalHeading.y * kFinalHeadingAimM;
+                    s.heading = s.finalHeading;
+                }
             s.fallingBack = false; // orders.md 6: the run ends on arrival
             halted_[si] = 1;       // formations.md 11.2 rule 1
             s.setUpTick = tick_;   // indirect-fire.md 3.2
@@ -3428,6 +3475,11 @@ std::uint64_t World::stateHash() const {
             h.add(s.coverThreat.x);
             h.add(s.coverThreat.y);
             h.add(s.coverRetryTick); // #823
+            // #910: hashed only when set, so every scenario without a final heading keeps its hash.
+            if (s.hasFinalHeading) {
+                h.add(s.finalHeading.x);
+                h.add(s.finalHeading.y);
+            }
         }
     }
 

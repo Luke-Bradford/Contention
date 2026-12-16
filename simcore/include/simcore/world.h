@@ -150,6 +150,11 @@ struct Squad {
     // hasCoverThreat. Set only on a World with a grid and combat rules; never cleared (the HUD reads it).
     bool hasCoverThreat = false;
     Vec2 coverThreat{};
+    // orders.md 5.1 (#910): the unit heading of the squad's last Move's final heading, valid while
+    // hasFinalHeading. Set by a Move that carries one and is under way; cleared by the next Move, FallBack,
+    // Face and any halt that is not an arrival (stopSquad). formations.md 11.3 rule 2a reads it for Q.
+    bool hasFinalHeading = false;
+    Vec2 finalHeading{};
     // formations.md 13.4 (#823): the first tick a halted squad shot at may search for cover again. Starts 0.
     Tick coverRetryTick = 0;
     // Drills (#836, drills.md 3, 8). lastShotAt: the last tick a member was shot at (kNeverTick = never).
