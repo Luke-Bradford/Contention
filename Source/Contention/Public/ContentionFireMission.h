@@ -55,6 +55,10 @@ struct FBand
 CONTENTION_API bool InBand(const FBand& Band, float DistanceM);
 
 // The squad's band: the weapon's min_range_m to range_m. False for a squad that is not an indirect squad.
+// The tube's set-up seconds (the weapon's setup_s): what a re-lay waits (arcs.md 6, 10 H-6). 0 for a squad that is not an
+// indirect squad.
+CONTENTION_API float SetUpSecondsOf(const simcore::World& World, uint32 Squad);
+
 CONTENTION_API bool BandOf(const simcore::World& World, const simcore::DataTables& Data, uint32 Squad, FBand& Out);
 
 // The cursor's verdict over every selected indirect squad.

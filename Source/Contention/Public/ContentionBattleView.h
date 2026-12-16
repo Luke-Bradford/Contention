@@ -158,6 +158,11 @@ private:
 		FString UnitId;                         // vehicles with a model: the art they were made from
 		ContentionUnitArt::EVehicleLook Look = ContentionUnitArt::EVehicleLook::Sound; // vehicles: the models drawn now
 		float TurretYaw = 0.f;                  // world degrees
+		// A listed vehicle (arcs.md 10 H-1): the sim's gun yaw at the last two ticks seen (world degrees), the tick of the newer
+		// (UINT32_MAX: none yet), so the turret is drawn between them like the hull's position.
+		float GunFromYaw = 0.f;
+		float GunToYaw = 0.f;
+		uint32 GunTick = UINT32_MAX;
 		TArray<UMaterialInstanceDynamic*> Paint;
 		bool bModelPaint = false;               // Paint is M_Vehicle instances (#379), not BasicShapeMaterial
 		float Driven = 0.f;                     // vehicles: metres driven forward (minus reversed), turns the wheels
