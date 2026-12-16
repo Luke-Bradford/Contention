@@ -539,6 +539,60 @@ def optics_errors(doc: dict, units: dict[str, dict]) -> list[str]:
     return errors
 
 
+ARC_VEHICLE_MOBILITY = ("wheeled", "tracked")  # arcs.md §2.5 check 1
+ARC_TEAM_MOBILITY = "foot"                      # arcs.md §2.5 check 2
+
+
+def arcs_errors(doc: dict, units: dict[str, dict], weapons: dict[str, dict]) -> list[str]:
+    """Cross-checks on combat_rules.json `arcs` (#927, arcs.md §2.5), on a schema-valid file. The block is
+    optional: absent, nothing is checked. The schema owns shapes and ranges, and "no weapon listed twice"
+    (teams.*.weapons has uniqueItems). `units` maps each units.csv id to its row (weapons as a list, as
+    load_rows coerces it); `weapons` maps each weapons.csv id to its row.
+
+    1. every turrets key is a units.csv id with mobility wheeled or tracked, and a class that is not air
+       (a class that is not a unit_classes key cannot be shown to be ground: an error too, as optics);
+    2. every teams key is a units.csv id with mobility foot; each of its weapons is in that unit's weapons;
+    3. every mortars key is a weapons.csv id with an indirect he.weapons row (one with setup_s: on a
+       schema-valid file that is exactly delivery 'indirect', as heDirect has no setup_s)."""
+    if "arcs" not in doc:
+        return []
+    arcs, where = doc["arcs"], "combat_rules.json: arcs"
+    classes = doc["unit_classes"]  # schema $defs/classRow requires `air`
+    errors: list[str] = []
+    for u in arcs["turrets"]:                                                            # 1
+        label = f"{where}.turrets.{u}"
+        if u not in units:
+            errors.append(f"{label}: not a units.csv id")
+            continue
+        mobility, cls = units[u].get("mobility"), units[u].get("class")  # load_rows keeps invalid rows too
+        if mobility not in ARC_VEHICLE_MOBILITY:
+            errors.append(f"{label}: has mobility '{mobility}', not one of {list(ARC_VEHICLE_MOBILITY)}")
+        if cls not in classes:
+            errors.append(f"{label}: class '{cls}' is not a unit class")
+        elif classes[cls]["air"]:
+            errors.append(f"{label}: is class '{cls}', an air class")
+    for u, team in arcs["teams"].items():                                                # 2
+        label = f"{where}.teams.{u}"
+        if u not in units:
+            errors.append(f"{label}: not a units.csv id")
+            continue
+        mobility = units[u].get("mobility")
+        if mobility != ARC_TEAM_MOBILITY:
+            errors.append(f"{label}: has mobility '{mobility}', not '{ARC_TEAM_MOBILITY}'")
+        carried = units[u].get("weapons") or []
+        for w in team["weapons"]:
+            if w not in carried:
+                errors.append(f"{label}.weapons: '{w}' is not one of the unit's weapons {list(carried)}")
+    he_rows = doc["he"]["weapons"]
+    for w in arcs["mortars"]:                                                            # 3
+        label = f"{where}.mortars.{w}"
+        if w not in weapons:
+            errors.append(f"{label}: not a weapons.csv id")
+        elif w not in he_rows or he_rows[w]["delivery"] != "indirect":  # only heIndirect rows have setup_s
+            errors.append(f"{label}: has no indirect he.weapons row (one with setup_s)")
+    return errors
+
+
 BREACH_CLASS = "engineer"  # engineers.md §18 check 5: the only unit class that may carry breach.weapon
 
 
@@ -1044,6 +1098,7 @@ def main() -> int:
         errors.extend(missiles_errors(rules_doc, {w["id"]: w for w in weapons}))
         errors.extend(transport_errors(rules_doc, {u["id"]: u for u in units}))
         errors.extend(optics_errors(rules_doc, {u["id"]: u for u in units}))
+        errors.extend(arcs_errors(rules_doc, {u["id"]: u for u in units}, {w["id"]: w for w in weapons}))
         errors.extend(breach_errors(rules_doc, {w["id"]: w for w in weapons}, {u["id"]: u for u in units}))
         errors.extend(destruction_v2_errors(
             rules_doc, {w["id"]: w for w in weapons}, {u["id"]: u for u in units},

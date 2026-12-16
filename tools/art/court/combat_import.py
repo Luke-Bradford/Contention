@@ -17,11 +17,22 @@ MEL = ue.MaterialEditingLibrary
 TOOLS = ue.AssetToolsHelpers.get_asset_tools()
 
 
+def finish_material(mat, slot, created):
+    if slot == 'Loam' and not mat.get_editor_property('used_with_instanced_static_meshes'):
+        mat.set_editor_property('used_with_instanced_static_meshes', True)
+    elif not created:
+        return mat
+    MEL.recompile_material(mat)
+    if not LIB.save_loaded_asset(mat, False):
+        raise RuntimeError(slot)
+    return mat
+
+
 def paint(slot):
     label = 'M_'+slot
     path = FOLDER+'/'+label
     if LIB.does_asset_exist(path):
-        return LIB.load_asset(path)
+        return finish_material(LIB.load_asset(path), slot, False)
     mat = TOOLS.create_asset(label,FOLDER,ue.Material,ue.MaterialFactoryNew())
     col = MEL.create_material_expression(mat,ue.MaterialExpressionVertexColor,-300,-50)
     prop = ue.MaterialProperty
@@ -33,10 +44,7 @@ def paint(slot):
         node.set_editor_property('r',value)
         if not MEL.connect_material_property(node,'',target):
             raise RuntimeError(slot)
-    MEL.recompile_material(mat)
-    if not LIB.save_loaded_asset(mat,False):
-        raise RuntimeError(slot)
-    return mat
+    return finish_material(mat, slot, True)
 
 
 def texture(path, linear):

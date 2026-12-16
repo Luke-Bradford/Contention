@@ -508,6 +508,27 @@ bool FContentionUnitArtCoverTest::RunTest(const FString&)
 	const FVector2f NoThreat = OutOfSolidCell(FVector2f(7.f, 10.4f), TOptional<FVector2f>(), Wall);
 	TestTrue(TEXT("no threat: the nearest side"), NoThreat.Y < 10.f);
 
+	// Loose spacing (#908): fixed per man, bounded, never toward the threat, and not all the same.
+	const FVector2f Pos(100.f, 100.f);
+	const TOptional<FVector2f> North(FVector2f(100.f, 200.f));
+	TSet<int32> Distinct;
+	bool bBounded = true;
+	bool bAway = true;
+	bool bStable = true;
+	for (uint32 Id = 0; Id < 40; ++Id)
+	{
+		const FVector2f O = LooseOffset(Id, Pos, North);
+		bStable &= O == LooseOffset(Id, Pos, North);
+		bBounded &= FMath::Abs(O.X) <= LooseSideMetres + 1e-4f && FMath::Abs(O.Y) <= LooseBackMetres + 1e-4f;
+		bAway &= O.Y <= 1e-4f; // threat to +Y: never moved toward it
+		Distinct.Add(FMath::RoundToInt(O.X * 100.f));
+	}
+	TestTrue(TEXT("loose offset: same every call"), bStable);
+	TestTrue(TEXT("loose offset: within the side and back limits"), bBounded);
+	TestTrue(TEXT("loose offset: never toward the threat"), bAway);
+	TestTrue(TEXT("loose offset: men differ"), Distinct.Num() > 20);
+	TestEqual(TEXT("no threat: still bounded"), FMath::Abs(LooseOffset(3, Pos, TOptional<FVector2f>()).X) <= LooseSideMetres, true);
+
 	FSoldierAnimInput In;
 	In.StillSeconds = 0.f;
 	In.CoverRank = 2;
@@ -523,6 +544,48 @@ bool FContentionUnitArtCoverTest::RunTest(const FString&)
 	TestEqual(TEXT("heavy cover under fire: flat"), ChooseSoldierAnim(In), ESoldierAnim::Prone);
 	In.Was = ESoldierAnim::Idle;
 	TestEqual(TEXT("... dropping from his feet"), ChooseSoldierAnim(In), ESoldierAnim::Dive);
+	// Pose from sim state (#908): heavy cover with a seen threat lies flat; light cover kneels; leader and gunner kneel.
+	In = FSoldierAnimInput();
+	In.CoverRank = 2;
+	In.bThreatSeen = true;
+	In.Was = ESoldierAnim::Kneel;
+	TestEqual(TEXT("heavy cover, threat seen: flat"), ChooseSoldierAnim(In), ESoldierAnim::Prone);
+	In.bKeepsKneeling = true;
+	TestEqual(TEXT("... but the leader or gunner kneels"), ChooseSoldierAnim(In), ESoldierAnim::Kneel);
+	In = FSoldierAnimInput();
+	In.CoverRank = 1;
+	In.bThreatSeen = true;
+	TestEqual(TEXT("light cover, threat seen: kneels"), ChooseSoldierAnim(In), ESoldierAnim::Kneel);
+	In.bSuppressed = true;
+	In.Was = ESoldierAnim::Kneel;
+	TestEqual(TEXT("light cover, suppressed: flat"), ChooseSoldierAnim(In), ESoldierAnim::Prone);
+
+	// Against the cover face (#908): a wall to the north (+Y), threat north; he is pulled to CoverStandOffMetres of it.
+	const auto WallNorth = [](int32, int32 Y) { return Y == 5; };
+	const FVector2f InCell(11.f, 9.f); // cell (5,4): its north edge is y = 10
+	const TOptional<FVector2f> ThreatN(FVector2f(11.f, 100.f));
+	bool bAgainst = true;
+	TSet<int32> Spots;
+	for (uint32 Id = 0; Id < 30; ++Id)
+	{
+		const FVector2f O = AgainstCoverOffset(Id, InCell, ThreatN, WallNorth);
+		bAgainst &= FMath::IsNearlyEqual((InCell + O).Y, 10.f - CoverStandOffMetres, 1e-3f) && FMath::Abs(O.X) <= LooseSideMetres + 1e-4f;
+		Spots.Add(FMath::RoundToInt(O.X * 100.f));
+	}
+	TestTrue(TEXT("against the wall: CoverStandOffMetres from its face, sideways within the limit"), bAgainst);
+	TestTrue(TEXT("... and men differ along it"), Spots.Num() > 15);
+	TestEqual(TEXT("no wall toward Q: the loose offset"), AgainstCoverOffset(4, InCell, ThreatN, [](int32, int32) { return false; }),
+		LooseOffset(4, InCell, ThreatN));
+	bool bSpread = true;
+	for (uint32 Id = 0; Id < 40; ++Id)
+	{
+		const float Y = FMath::Abs(CoverYawSpreadDeg(Id));
+		bSpread &= Y >= 10.f - 1e-3f && Y <= 25.f + 1e-3f;
+	}
+	TestTrue(TEXT("yaw spread 10 to 25 degrees"), bSpread);
+	TestTrue(TEXT("yaw spread goes both ways"), CoverYawSpreadDeg(1) * CoverYawSpreadDeg(2) < 0.f
+		|| CoverYawSpreadDeg(1) * CoverYawSpreadDeg(3) < 0.f || CoverYawSpreadDeg(1) * CoverYawSpreadDeg(4) < 0.f);
+
 	In = FSoldierAnimInput();
 	In.SpeedMps = 1.5f;
 	In.bCrossing = true;

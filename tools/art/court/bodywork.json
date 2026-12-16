@@ -1,0 +1,131 @@
+{
+  "unit": "adc_logistics",
+  "front": "-Y",
+  "units": "metres",
+  "presentation_only": true,
+  "transform": "xyz qx qy qz qw",
+  "parts": {
+    "frame": {
+      "mesh": "SM_adc_logistics_cab_frame",
+      "bind": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "sha256": "37648e20d9f4fa4354e9bf037854ac6f5f955a390a74c0ecd4183e09137fedbc",
+      "triangles": 13392,
+      "slots": [
+        "DustPaint",
+        "Rubber",
+        "DarkSteel",
+        "Glazing",
+        "Underside"
+      ]
+    },
+    "door": {
+      "mesh": "SM_adc_logistics_cab_door",
+      "bind": [
+        -1.224116,
+        -2.918877,
+        2.39943,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "sha256": "24c0351d974a17d0683c58f1f0bb625ad7b7ebb29123fdb1713e994f1425cfd1",
+      "triangles": 552,
+      "slots": [
+        "DustPaint",
+        "DarkSteel"
+      ]
+    },
+    "glass": {
+      "mesh": "SM_adc_logistics_cab_glass",
+      "bind": [
+        -1.178884,
+        -2.991025,
+        2.667135,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "sha256": "3a8cdb6b8e8c7046880cbd2798aafc8d95863076ac1de11b269d7665d376e87a",
+      "triangles": 4,
+      "slots": [
+        "Glazing"
+      ]
+    },
+    "mirror": {
+      "mesh": "SM_adc_logistics_cab_mirror",
+      "bind": [
+        -1.341375,
+        -3.37116,
+        2.611887,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "sha256": "169baa99609236ecb56a56123453a563ccfa64235dbe3bb2c3711350e1f70d17",
+      "triangles": 168,
+      "slots": [
+        "Rubber",
+        "DarkSteel",
+        "Glazing"
+      ]
+    },
+    "arch": {
+      "mesh": "SM_adc_logistics_cab_arch",
+      "bind": [
+        -1.007446,
+        -2.641147,
+        1.391405,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "sha256": "aad35eb0364ae8ee02546683823e3a069c62c353533f90e47d4310876dc9ce38",
+      "triangles": 200,
+      "slots": [
+        "DustPaint",
+        "DarkSteel"
+      ]
+    },
+    "crushed": {
+      "mesh": "SM_adc_logistics_cab_crushed",
+      "bind": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "sha256": "9c50ab1d75836b55fd1431bd3f8a1dbc5396f5a43e84c253512c6f5aacdf965c",
+      "triangles": 13438,
+      "slots": [
+        "DustPaint",
+        "Rubber",
+        "DarkSteel",
+        "Glazing",
+        "Underside"
+      ]
+    }
+  },
+  "study_frames": {
+    "glass": 17,
+    "mirror": 18,
+    "arch": 34,
+    "door": 50
+  },
+  "motion_sha256": "78a7816b92f0b5ec12747e62dca1416cd1d5c80d408fe72064d9adbd213a7083",
+  "shard_count": 19
+}
