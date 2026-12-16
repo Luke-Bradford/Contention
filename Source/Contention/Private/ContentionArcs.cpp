@@ -137,7 +137,7 @@ TOptional<float> FaceSetUpSecondsOf(const simcore::World& World, TConstArrayView
 	TOptional<float> Out;
 	for (const uint32 Q : Selection)
 	{
-		if (Q >= World.squads().size() || !World.squadArc(Q))
+		if (Q >= World.squads().size() || World.squads()[Q].members.empty() || !World.squadArc(Q))
 		{
 			continue;
 		}
