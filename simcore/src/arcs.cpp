@@ -82,7 +82,7 @@ const TeamArc* World::directedTeam(std::uint32_t i) const {
 
 // The row of the squad's unit (a squad is one unit type), whatever each man carries.
 const TeamArc* World::teamOfSquad(const Squad& s) const {
-    if (teamOf_.empty() || s.members.empty()) return nullptr;
+    if (teamOf_.empty() || s.members.empty() || s.members.front() >= unitType_.size()) return nullptr;
     const std::uint32_t type = unitType_[s.members.front()];
     if (type >= teamOf_.size() || teamOf_[type] == kNoTurret) return nullptr;
     return &rules_->arcs.teams[teamOf_[type]];
@@ -111,9 +111,12 @@ void World::markHalt(Squad& s) {
 
 // The arcs.mortars row of a squad whose first weapon is listed (and indirect); nullptr otherwise.
 const MortarArc* World::mortarOfSquad(const Squad& s) const {
-    if (mortarOf_.empty() || s.members.empty() || !s.hasLay) return nullptr;
+    // Bounds first: readSnapshot() calls this on a squad of a blob it has not finished checking (a failed
+    // `require` does not stop the reads that follow), so no index is trusted here.
+    if (mortarOf_.empty() || s.members.empty() || !s.hasLay || s.members.front() >= unitType_.size())
+        return nullptr;
     const std::uint32_t type = unitType_[s.members.front()];
-    if (type == kNoUnitType || config_.data->units[type].weapons.empty()) return nullptr;
+    if (type >= config_.data->units.size() || config_.data->units[type].weapons.empty()) return nullptr;
     const std::uint32_t weapon = config_.data->units[type].weapons.front();
     if (weapon >= mortarOf_.size() || mortarOf_[weapon] == kNoTurret) return nullptr;
     return &rules_->arcs.mortars[mortarOf_[weapon]];

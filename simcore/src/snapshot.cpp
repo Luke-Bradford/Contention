@@ -1000,7 +1000,8 @@ bool World::readSnapshot(SnapshotReader& in) {
         in.require(s.contactTick <= tick_);
         // #929: packing up runs at most teardown_s (schema maximum 60 s = 1,200 ticks) from a tick already
         // played; a laid bearing is a unit vector, and only a squad whose first weapon is a listed indirect
-        // one has a lay (mortarOfSquad() reads hasLay itself, so the second test is the whole check).
+        // one has a lay (mortarOfSquad() reads hasLay itself, so the second test is the whole check; it
+        // bounds every index it reads, as this blob is not yet checked past this squad).
         in.require(s.packUntil <= tick_ + 60 * 20);
         in.require(!s.hasLay || (nearUnit(s.lay.x, s.lay.y) && mortarOfSquad(s) != nullptr));
         in.require(s.boundPhase <= 2 && std::isfinite(s.boundFrom.x) && std::isfinite(s.boundFrom.y)); // #837
