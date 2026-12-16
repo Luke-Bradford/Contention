@@ -56,27 +56,32 @@ const {pathToFileURL}=require('node:url'),path=require('node:path'),assert=requi
   await page.click('#before');await frame('east',150,'before')
   await page.click('#detail')
   const open=()=>page.getByRole('button',{name:'Effects',exact:true}).click()
-  const ready=()=>page.waitForFunction(()=>{const v=document.querySelector('#movie');return v.readyState>=3&&v.videoWidth===1280&&v.currentTime>0})
+  const ready=()=>page.waitForFunction(()=>{const v=document.querySelector('#movie');return v.readyState>=3&&v.videoWidth===1024&&v.currentTime>0})
   assert.equal(await page.locator('#movie').getAttribute('src'),null)
   await open();await ready()
-  for(let i=0;i<4;i++){
-   if(i>0){await page.locator('#sceneButtons button').nth(i).click();await ready()}
-   const movie=page.locator('#movie')
-   assert.equal(await movie.evaluate(v=>v.duration),8)
-   const key=['pickup','truck','armour','cottage'][i]
-   assert.ok((await movie.getAttribute('src')).includes('/'+key+'.mp4'))
-   if(!i)assert.ok(media.every(url=>url.includes('pickup.mp4')))
-   await movie.evaluate((v,n)=>{v.pause();v.currentTime=n===2?2.25:6.15},i)
-   await page.waitForFunction(()=>!document.querySelector('#movie').seeking)
+  const movie=page.locator('#movie')
+  assert.equal(await movie.evaluate(v=>v.duration),7)
+  assert.ok((await movie.getAttribute('src')).includes('/truck.mp4'))
+  assert.ok(media.every(url=>url.includes('truck.mp4')))
+  assert.ok(images.every(url=>url.includes('.webp')&&!url.includes('TruckDamage')))
+  for(const [i,key] of ['intact.webp','damaged.webp','battle.png'].entries()){
+   await page.locator('#sceneButtons button').nth(i+1).click()
+   await page.waitForFunction(k=>{
+    const still=document.querySelector('#still')
+    return !still.hidden&&still.src.includes(k)&&still.naturalWidth>0
+   },key)
+   assert.ok(await movie.isHidden())
    assert.equal(await page.locator('#movieError').isHidden(),true)
+   assert.ok(await page.locator('#slow').isHidden())
   }
+  await page.locator('#sceneButtons button').first().click();await ready()
   await page.click('#slow');await page.click('#replay');await ready()
   assert.equal(await page.locator('#movie').evaluate(v=>v.playbackRate),.5)
   await page.click('#back')
   await frame('east',150,'before')
   assert.ok(await page.locator('.photo-frame').evaluate(e=>e.classList.contains('zoomed')))
   await page.waitForFunction(()=>!document.querySelector('#movie').hasAttribute('src'))
-  assert.ok(images.every(url=>url.includes('.webp')))
+  assert.ok(images.every(url=>url.includes('.webp')||url.includes('battle.png')))
   for(const w of [1366,1024,820,760,390,320]){
     await page.setViewportSize({width:w,height:w<850?810:768})
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'overflow at '+w)
