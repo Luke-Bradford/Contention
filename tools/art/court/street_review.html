@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Street damage · Brodek Vale · Contention</title>
+<style>
+:root{color-scheme:dark;--bg:#101311;--text:#f5f4ed;--soft:#b8bdb6;--gold:#eabe70;--line:#414740}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 "Segoe UI",sans-serif}
+main{max-width:1340px;margin:0 auto;padding:0 clamp(14px,3vw,30px) 20px}
+header,.row,nav,.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,.row{justify-content:space-between}
+header{padding:16px 0;border-bottom:1px solid var(--line);color:var(--soft);font-size:14px}
+a{color:var(--gold);font-weight:600;text-underline-offset:4px}
+.row{margin:14px 0}
+h1{font:600 clamp(21px,3vw,29px)/1.2 "Segoe UI",sans-serif;margin:0}
+p{font-size:15px;color:var(--soft);margin:6px 0 0}
+button{background:transparent;cursor:pointer;color:var(--text);font:600 14px/1.3 "Segoe UI",sans-serif;border:1px solid var(--line);padding:10px 15px;border-radius:5px}
+button:hover{border-color:var(--gold)}
+button[aria-pressed=true],#start{background:var(--gold);color:var(--bg);border-color:var(--gold)}
+:focus-visible{outline:3px solid white;outline-offset:3px}
+.stage{background:#080a09;display:grid;justify-content:center}
+[aria-label="Inspect a still"] button[aria-pressed=true]{color:var(--gold);background:#27251e}
+video{display:block;width:100%;height:auto;max-height:calc(100vh - 270px);min-height:min(210px,50vw);aspect-ratio:16/9}
+[hidden]{display:none!important}
+footer{margin-top:20px;border-top:1px solid var(--line);padding-top:15px}
+#problem{color:var(--gold)}
+@media(max-width:650px){button{padding:9px 11px;font-size:13px}header,p{font-size:13px}video{max-height:none}
+[aria-label="Inspect a still"]{display:grid;grid-template-columns:repeat(3,1fr);width:100%}}
+</style>
+</head>
+<body>
+<main>
+<header><a href="index.html">← Main gallery</a><span>15 Dec 2026 · Brodek Vale · Blender staging</span></header>
+<div class="row">
+<div><h1>Street damage by the church</h1><p>Three impacts, then the roof gives way. Switch height to see the same moment.</p></div>
+<nav aria-label="Camera height"><button data-view="40" aria-pressed="true">40 m</button><button data-view="150" aria-pressed="false">150 m</button></nav>
+</div>
+<div class="stage">
+<video id="v40" controls playsinline preload="metadata" aria-label="Staged street at 40 metres"></video>
+<video id="v150" controls playsinline preload="none" aria-label="Staged street at 150 metres" hidden></video>
+</div>
+<p id="problem" role="status" hidden></p>
+<div class="row">
+<div class="actions">
+<button id="start">Play 8 s</button>
+<button id="slow" aria-pressed="false">½ speed</button>
+</div>
+<div class="actions" role="group" aria-label="Inspect a still">
+<button data-frame="0">Before</button><button data-frame="30">Road</button><button data-frame="59">Verge</button><button data-frame="91">Wall</button><button data-frame="105">Roof</button><button data-frame="__AFTER__">After</button>
+</div>
+</div>
+<p>Press play for sound. This study uses the game’s audio clips, mixed by hand. The firing source is off screen.</p>
+<p>At 150 m the missing roof stands out more than the torn grass. Live battle playback and performance still need testing.</p>
+<footer><a href="index.html">← Main gallery</a></footer>
+</main>
+<script>
+const streetMedia=__MEDIA__;
+const rate=__FPS__;
+const byId=id=>document.getElementById(id);
+const controls=Array.from(document.querySelectorAll('[data-view]'));
+const start=byId('start'),slow=byId('slow'),problem=byId('problem');
+let active=byId('v40'), target=null, playing=false;
+const beats=document.querySelectorAll('[data-frame]');
+function mark(){
+ const f=Math.floor((target??active.currentTime)*rate);
+ for(const b of beats)b.setAttribute('aria-pressed',String(!playing&&Number(b.dataset.frame)===f));
+}
+function atEnd(){return active.ended||active.currentTime>=__AFTER__/rate}
+function message(text){
+ problem.textContent=text;
+ problem.hidden=!text;
+}
+function show(){
+ start.textContent=playing?'Pause':atEnd()?'Replay':active.currentTime>0?'Play':'Play 8 s';
+ mark();
+}
+function play(){
+ message('');
+ if(atEnd())active.currentTime=0;
+ playing=true;
+ show();
+ const clip=active;
+ clip.play().catch(error=>{
+   if(active===clip&&error.name!=='AbortError'){
+     playing=false;
+     show();
+     message('Playback failed. Check the local film or try the player controls.');
+   }
+ });
+}
+for(const button of controls){
+ const height=button.dataset.view, clip=byId('v'+height);
+ const url=name=>'../Court/Organic/StreetDamage/review/'+name+'?v='+streetMedia[name].slice(0,12);
+ clip.addEventListener('loadedmetadata',()=>{
+   if(active===clip&&target!==null){clip.currentTime=target;target=null}
+ });
+ clip.addEventListener('seeked',()=>{if(active===clip)show()});
+ clip.addEventListener('play',()=>{
+   if(active!==clip){clip.pause();return}
+   playing=true;
+   show();
+ });
+ for(const event of ['ended','pause']){
+   clip.addEventListener(event,()=>{if(clip===active&&clip.paused){playing=false;show()}});
+ }
+ clip.addEventListener('error',()=>{
+   if(active===clip){playing=false;show();message('Could not open the local film. Please return to the main gallery.')}
+ });
+ clip.src=url(height+'.mp4');
+ button.onclick=()=>{
+   if(active===clip)return;
+   const old=active, resume=playing;
+   if(target===null)target=old.currentTime;
+   active=clip;
+   old.pause();
+   old.hidden=true;
+   clip.hidden=false;
+   clip.muted=old.muted;
+   clip.volume=old.volume;
+   clip.playbackRate=old.playbackRate;
+   controls.forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+   if(clip.readyState){clip.currentTime=target;target=null}
+   else clip.preload='metadata';
+   if(resume)play();else show();
+ };
+}
+start.onclick=()=>{if(playing)active.pause();else play()};
+slow.onclick=()=>{
+ const half=slow.getAttribute('aria-pressed')!=='true';
+ slow.setAttribute('aria-pressed',String(half));
+ active.playbackRate=half ? .5 : 1;
+};
+show();
+for(const button of beats){
+ button.onclick=()=>{
+   active.pause();
+   playing=false;
+   target=(Number(button.dataset.frame)+.25)/rate;
+   if(active.readyState){active.currentTime=target;target=null}
+   else active.preload='metadata';
+   show();
+ };
+}
+</script>
+</body>
+</html>

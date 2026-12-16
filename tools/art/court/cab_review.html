@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Truck damage · Brodek Vale</title>
+<style>
+*{box-sizing:border-box}
+body{background:#101311;color:#f5f4ed;margin:0 auto;padding:0 clamp(12px,4vw,58px) 24px;max-width:1600px;font:16px/1.4 "Segoe UI",sans-serif}
+header,.top,nav,footer,.tools,.switches{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,.top,footer{justify-content:space-between}
+header{padding:13px 0;border-bottom:1px solid #353c37;font-size:14px}
+a{color:#efc37b;text-underline-offset:4px}
+a:hover,button:hover{color:white}
+small{font:600 12px Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;color:#e5bb7a}
+.top{padding:14px 0}
+h1{font:normal clamp(25px,3vw,37px) Georgia,serif;letter-spacing:-.025em;margin:3px 0 0}
+.switches{gap:12px 24px}
+nav{gap:3px}
+button{font:600 14px "Segoe UI",sans-serif;background:#1a1f1b;color:#d8ded8;border:1px solid #3b423c;cursor:pointer;padding:8px 13px;border-radius:4px}
+button[aria-pressed=true],#play{color:#151812;background:#ebbe74;border-color:#ebbe74}
+button:hover{border-color:#e3b46d}
+:focus-visible{outline:2px solid #f8d18c;outline-offset:3px}
+#view{background:#070807;display:grid;place-items:center;height:clamp(270px,calc(100svh - 302px),min(51vw,801px));overflow:hidden}
+video,img{height:100%;width:100%;object-fit:contain;min-height:0;min-width:0;grid-area:1/1}
+[hidden]{display:none!important}
+.tools{padding:12px 0;gap:6px}
+.tools button{padding:8px 11px}
+output{font:13px Consolas,monospace;color:#e9c283;margin-left:auto}
+p{font-size:15px;margin:1px 0 13px;color:#d1d6d0}
+footer{color:#b9bdb6;font-size:14px;border-top:1px solid #343a35;padding-top:12px}
+@media(max-width:860px){#view{height:52vw}.tools button,button{font-size:13px;padding:8px 9px}header{font-size:12px}.top{padding:12px 0}p{font-size:14px}.switches{gap:8px}nav{gap:2px}footer{font-size:13px}}
+</style>
+</head>
+<body>
+<header><a href="index.html">← Art gallery</a><span>Brodek Vale &nbsp; / &nbsp; 15 December 2026</span></header>
+<div class="top">
+ <div><small>Blender study · Silent · No HUD</small><h1>Truck damage</h1></div>
+ <div class="switches">
+  <nav aria-label="Outcome"><button data-take="fire">Burning</button><button data-take="cold">No fire</button></nav>
+  <nav aria-label="Camera"><button data-cam="40">40 m</button><button data-cam="150">150 m</button><button data-cam="close">Close</button></nav>
+ </div>
+</div>
+<div id="view">
+ <video controls playsinline muted preload="metadata" aria-label="Staged truck damage in the village"></video>
+ <img hidden alt="Truck on the Vale road">
+</div>
+<div class="tools">
+ <button id="play">Play 1×</button><button id="slow">Slow ¼×</button>
+ <button data-f="1">Intact</button><button data-f="22">Glass</button><button data-f="42">Arch</button>
+ <button data-f="58">Door</button><button data-f="75">Landing</button>
+ <button data-f="120" data-only="cold">After</button>
+ <button data-f="112" data-only="fire">Cab fire</button><button data-f="178" data-only="fire">Road fire</button>
+ <button data-f="217" data-only="fire">After fire</button>
+ <output></output>
+</div>
+<p id="read"></p>
+<footer><span>Three staged hits on a parked truck. Live battle, sound and frame times still need testing.</span><a href="index.html">Back to gallery ↑</a></footer>
+<script>
+const media=__MEDIA__;
+const fireMedia=__FIRE__;
+const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)];
+const film=$('video'), still=$('img'), beats=all('[data-f]');
+let cam='40',take='fire',frame=1,pending=null;
+const notes={
+ fire:{
+  '40':'Watch the truck in the centre. The door lands by the verge. Fire fills the open cab, then spreads onto the road. Switch cameras to pause at the same moment.',
+  '150':'The burning cab is in the centre, across the road from the church. The smoke is visible here. Individual parts are hard to read once they land.',
+  close:'Look through the empty doorway as the cab catches fire. The windscreen frame crosses the flames. The camera moves after five seconds to show the opening.'
+ },
+ cold:{
+  '40':'Six stills with the same staged hits. Follow the broken cab in the centre of the road. The tree hides part of the fallen door.',
+  '150':'Six stills with the same staged hits. Try Intact and After. The damage is hard to pick out at this height.',
+  close:'A five-second film of the same hits without fire. Watch where the mirror, wheel arch and door settle.'
+ }
+};
+function source(name){
+ const hot=take==='fire', pins=hot?fireMedia:media;
+ if(!Object.hasOwn(pins,name)){unavailable();return null}
+ return '../Court/Organic/'+(hot?'CabFire':'Bodywork')+'/review/'+name+'?v='+pins[name].slice(0,16);
+}
+function mark(f){
+ frame=f;
+ beats.forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.f===f)));
+ $('output').textContent=f===217?'Later · still':'Frame '+f+' / '+(take==='fire'?216:120);
+}
+function unavailable(){
+ pending=null;
+ film.pause();
+ film.hidden=still.hidden=true;
+ if(film.hasAttribute('src')){film.removeAttribute('src');film.load()}
+ still.removeAttribute('src');
+ $('#play').hidden=$('#slow').hidden=true;
+ beats.forEach(b=>b.setAttribute('aria-pressed','false'));
+ $('output').textContent='Unavailable';
+ $('#read').textContent='Media unavailable. Return to the gallery and refresh this local review.';
+}
+function seek(){
+ if(pending!==null&&film.readyState>=1){
+  const next=pending;
+  pending=null;
+  film.currentTime=(next-.65)/24;
+ }
+}
+function show(f){
+ film.pause();
+ pending=null;
+ const hot=take==='fire', movable=hot||cam==='close';
+ if(!hot)f=Math.min(120,f);
+ if(!movable)f=[1,22,42,58,75,120].reduce((a,b)=>Math.abs(a-f)<=Math.abs(b-f)?a:b);
+ all('[data-only]').forEach(b=>b.hidden=b.dataset.only!==take);
+ all('[data-take]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.take===take)));
+ all('[data-cam]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.cam===cam)));
+ $('#play').hidden=$('#slow').hidden=!movable;
+ const later=hot&&f===217;
+ film.hidden=later||(!hot&&cam!=='close');
+ still.hidden=!film.hidden;
+ mark(f);
+ $('#read').textContent=f===217?'Separate later still. The cab is blackened, the door is down and the road is stained. The close view returns to the original camera.':notes[take][cam];
+ if(film.hidden){
+  still.alt=(f===217?'After fire':'Cold truck at frame '+f)+' · '+(cam==='close'?'Close':cam+' m');
+  const file=source((later?cam:cam+'-'+f)+'.webp');
+  if(!file)return false;
+  still.src=file;
+ }else{
+  const file=source(hot?cam+'.mp4':'truck.mp4');
+  if(!file)return false;
+  pending=f;
+  if(film.getAttribute('src')!==file)film.src=file;
+  else seek();
+ }
+ return true;
+}
+function current(){
+ return Math.min(take==='fire'?216:120,1+Math.floor(film.currentTime*24));
+}
+function sync(){
+ if(!film.hidden&&!film.seeking&&pending===null&&film.readyState>=1)mark(current());
+}
+film.onloadedmetadata=seek;
+film.ontimeupdate=film.onseeked=sync;
+film.onerror=still.onerror=unavailable;
+beats.forEach(b=>b.onclick=()=>show(+b.dataset.f));
+all('[data-cam]').forEach(b=>b.onclick=()=>{sync();cam=b.dataset.cam;show(frame)});
+all('[data-take]').forEach(b=>b.onclick=()=>{sync();take=b.dataset.take;show(frame)});
+async function play(speed){
+ if(!show(1))return;
+ film.defaultPlaybackRate=film.playbackRate=speed;
+ try{await film.play()}catch(e){if(e.name!=='AbortError')unavailable()}
+}
+$('#play').onclick=()=>play(1);
+$('#slow').onclick=()=>play(.25);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)film.pause()});
+show(1);
+</script>
+</body>
+</html>

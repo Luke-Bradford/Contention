@@ -33,6 +33,34 @@ Keep the current LOS rules until that decision. Compare the same live 40 m,
 low-sun 150 m, street and churchyard views and add the cut and pond poses
 from vale_proof.py. Report any floating entrances or occluded markers.
 
+## Church junction damage trial for #916
+
+15 December. Please test [west_6 and the two surface responses](../../tools/art/court/STREET_DAMAGE.md)
+in a private Vale battle. The delivery is in Saved/Court/Organic/StreetDamage.
+The gallery study is a timing reference. Keep the existing intact import
+and the gameplay grid unchanged.
+
+- **Unreal** — Check Kit and Motion against the release pins. Use the
+  house variants only when the visible event refers to this upper bay or
+  the corresponding roof section. Test one other bay as a negative control.
+  If the local section is unavailable, record the missing field and leave
+  this variant out of general playback. Ground examples in map metres
+  are asphalt (503.1, 572) and verge (495, 579.1). Check grade contact.
+- **Design and sim** — Confirm what a lost wall or roof means for cover,
+  visibility, movement and later fire. The mesh opening and flying debris
+  carry no rules. Keep hidden contacts hidden, including sound and marks.
+- **Capture** — Centre on (493, 574, 11.8), world yaw −152°, horizontal
+  FOV 50°. Camera positions in map metres are (531.9806, 553.2737, 51.8)
+  with pitch −42.1778° and (593.5956, 520.5124, 161.8) with pitch −52.7817°.
+  Replay both heights from the same seed, no health bars. Include the
+  firing source in a second take, audible arrival, contact, debris settling
+  and a return to the street after the smoke clears.
+- **Budget** — Record a matched control, normal encounter and dense run
+  with several streets visible. Report event counts, GPU and game thread
+  p50 and p95, draw calls, memory, effects culled and the cost after
+  settling. Compare the static swap alone with the optional motion texture.
+  Leave battle acceptance open for the PO.
+
 ## Cab breakage test for #916 and #907
 
 Please use the [bodywork handoff](../../tools/art/court/BODYWORK.md) on
@@ -389,3 +417,21 @@ Include the event trace and the same action at 40 m and 150 m. Test two
 different hit regions, movement after a nonfatal hit, an extinguished
 case, a clean replay with VFX off and five active wrecks with frame cost.
 No roster-wide or look approval from this single staged example.
+
+## Truck fire and smoke at the Vale gate · #907 and #916
+
+Please test the [damaged truck](../../tools/art/court/BODYWORK.md)
+cold first, then compare the existing wreck treatment with the
+[cab-specific layers](../../tools/art/court/CAB_FIRE.md) under
+`Saved/Court/Organic/CabFire`. Bind the light and flame to the broken
+opening in the mesh. Check the pillars still occlude the flame during
+an orbit. Anchor smoke above the opening. Keep the mark on the road
+after the glow fades. The offline volume film is the art target only.
+
+Please return matched live 40 m and 150 m views with HUD off, plus an
+uninterrupted run with sound. Hold on the cold and burnt states, move
+away and return. Log frame times, memory and overdraw with the base
+column, lights and decals toggled separately and with five simultaneous
+fires. Confirm the damaged survivor never gets a cosmetic wreck fire.
+Any further gameplay damage, spreading fire or changes to visibility
+need authoritative simulation support. Keep those decisions with the lead.
