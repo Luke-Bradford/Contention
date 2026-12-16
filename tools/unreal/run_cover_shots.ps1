@@ -7,6 +7,8 @@ param(
     [Parameter(Mandatory = $true)][string]$Out,
     [int]$Seconds = 100,
     [string]$Engine = "D:\UE\5.8",
+    # A second enemy MG team, closer, at 6 s, so the squad is suppressed and the men behind the wall lie down (#1006).
+    [switch]$Suppress,
     # "<game seconds>|<camera height m>|<name>|<look x>|<look y>"
     [string[]]$Views = @("45|14|wall_14|620|434", "60|14|wall_14b|620|434", "75|14|wall_14c|620|434", "90|30|wall_30|620|434")
 )
@@ -18,6 +20,9 @@ $schedule = @(
     "5=Contention.Select 0",
     "5.6=Contention.Move 620 428"
 )
+if ($Suppress) {
+    $schedule += @("6=Contention.Order spawn edp_mg_team 1 620 650")
+}
 $names = @()
 foreach ($v in $Views) {
     $t, $h, $n, $x, $y = $v -split '\|'
