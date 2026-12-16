@@ -1627,7 +1627,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			if (In.CoverRank > 0 && SquadIndex < Sim->squads().size())
 			{
 				In.bThreatSeen = Sim->squadCoverThreat(SquadIndex).has_value();
-				const simcore::DataTables* RoleData = Subsystem->GetData();
+				const simcore::DataTables* RoleData = Subsystem ? Subsystem->GetData() : nullptr;
 				if (RoleData) // the same table the model choice read at spawn; absent only before a battle is loaded
 				{
 					const auto ManRole = static_cast<ContentionUnitArt::ESoldierRole>(ContentionAppearance::SoldierRole(*Sim, *RoleData, S));
