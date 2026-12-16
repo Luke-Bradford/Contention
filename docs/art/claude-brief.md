@@ -1,5 +1,15 @@
 # Art handoff for Brodek Vale
 
+## Burnt wreck performance test for #907 and #916
+
+Please compare the current battle wreck with the full Nanite mesh and the
+two [reduced meshes](../../tools/art/court/WRECK_LOD.md) in
+`Saved/Court/Organic/WreckLOD`. Check their five effect sockets against
+the original. Use ten visible examples on the same Vale camera path at
+40 m and 150 m. Please return matching HUD-free views, a slow zoom,
+CPU and GPU timings and memory figures with and without effects.
+Keep the other states and gameplay geometry intact.
+
 ## Terrain request for #916
 
 Keep the five original #915 shots as the baseline. For Vale only, read the
