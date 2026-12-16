@@ -56,6 +56,42 @@ def vale_selection(court):
         return
 
 
+DETAILS = {
+    'Farmsteads': [('cottage-40', 'West cottage · 40 m'), ('barn-40', 'Store barn · 40 m')],
+    'Copse': [('east-150', 'Eastern field row · 150 m'), ('row-40', 'Field edge · 40 m'),
+              ('wood-150', 'Wood margin · 150 m')],
+}
+
+
+def detail_id(stem):
+    return 'vale_'+stem.replace('-', '_')
+
+
+def checked_detail(folder, name, pins):
+    path = folder/name
+    try:
+        expected = pins[folder.name][name]
+        digest = sha256(path.read_bytes()).hexdigest()
+    except (KeyError, OSError, TypeError) as error:
+        raise ValueError('Missing Vale file or digest for '+str(path)) from error
+    if expected != digest:
+        raise ValueError('Changed Vale file '+str(path))
+    return expected
+
+
+def details(court):
+    pins = read(Path(__file__).with_name('vale_detail_frames.json'))
+    for package, views in DETAILS.items():
+        folder = court/'Organic'/package
+        if not (folder/'preview').exists():
+            continue
+        checked_detail(folder, package.lower()+'.json', pins)
+        for stem, title in views:
+            file = 'preview/'+stem+'.png'
+            yield ('Places', detail_id(stem), title,
+                   'Brodek Vale · Blender study', '', folder/file, checked_detail(folder, file, pins))
+
+
 def selection():
     from pool_data import FACTIONS, models
     sides=catalogue()
@@ -82,6 +118,7 @@ def selection():
             if key=='edp_mbt':file='edp63-render.png'
             elif file not in files:file=key+'-base.png'
             yield 'Vehicles', key, row['name'], sides[team]['name'], team, fleet/file, files[file]
+    yield from details(COURT)
     yield from vale_selection(COURT)
     for key,name,region,file in PLACES:
         path=COURT/file
@@ -147,7 +184,12 @@ def rebuild():
         reviews.append(mill[latest[0]])
     if (COURT/'Combat/Followup/index.html').is_file():
         reviews.append('effects')
-    write_site(rows,SITE,(*latest,*FEATURED),reviews=reviews)
+    if (COURT/'Combat/Kills/index.html').is_file():
+        reviews.append('kills')
+    available = {r[1] for r in rows}
+    detail_keys = [detail_id(stem) for views in DETAILS.values() for stem, _ in views
+                   if detail_id(stem) in available]
+    write_site(rows,SITE,(*detail_keys,*latest,*FEATURED),reviews=reviews)
 
 
 if __name__=='__main__':rebuild()

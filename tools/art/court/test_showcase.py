@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from PIL import Image
 from gallery import HERE, decode, publish
-from showcase import MILL_STUDIES, PLACES, rebuild, vale_selection, write_site
+from showcase import DETAILS, MILL_STUDIES, PLACES, details, rebuild, vale_selection, write_site
 
 
 class Showcase(unittest.TestCase):
@@ -93,6 +93,48 @@ class Showcase(unittest.TestCase):
         rows[1][5].unlink()
         with self.assertRaises(FileNotFoundError):
             list(vale_selection(self.root))
+
+    def test_current_details_and_kills(self):
+        self.assertEqual(list(details(self.root)), [])
+        folder = self.root/'Organic/Copse'
+        (folder/'preview').mkdir(parents=True)
+        manifest = folder/'copse.json'
+        manifest.write_bytes(b'{}')
+        with self.assertRaises(ValueError):
+            list(details(self.root))
+        pins = {'copse.json': sha256(manifest.read_bytes()).hexdigest()}
+        for i,(stem,_) in enumerate(DETAILS['Copse']):
+            file = 'preview/'+stem+'.png'
+            Image.new('RGB', (16,10), (58,80+i,44)).save(folder/file)
+            pins[file] = sha256((folder/file).read_bytes()).hexdigest()
+        with patch('showcase.read',return_value={'Copse':pins}):
+            rows = list(details(self.root))
+        self.assertEqual(len(rows), 3)
+        for missing in ['copse.json', 'preview/east-150.png']:
+            subset = {k:v for k,v in pins.items() if k != missing}
+            with patch('showcase.read',return_value={'Copse':subset}), \
+                    self.assertRaisesRegex(ValueError, 'Missing Vale file or digest'):
+                list(details(self.root))
+        kills = self.root/'Combat/Kills'
+        kills.mkdir(parents=True)
+        (kills/'index.html').touch()
+        with patch('gallery.SITE',self.folder), patch('showcase.SITE',self.folder), \
+                patch('showcase.COURT',self.root), patch('showcase.FEATURED',[]), \
+                patch('showcase.selection',return_value=rows+[
+                    ('Places', 'vale_unrelated', *self.item[2:])]):
+            rebuild()
+            data=decode((self.folder/'latest.js').read_bytes(),(HERE/'gallery.html').read_bytes())
+            self.assertEqual(data['featured'], ['vale_east_150','vale_row_40','vale_wood_150'])
+            self.assertEqual(data['reviews'], ['kills'])
+            rows[0][5].write_bytes(self.file.read_bytes())
+            with self.assertRaises(ValueError):
+                rebuild()
+        with patch('showcase.read',return_value={'Copse':pins}):
+            with self.assertRaisesRegex(ValueError, 'Changed Vale file'):
+                list(details(self.root))
+            rows[0][5].unlink()
+            with self.assertRaisesRegex(ValueError, 'Missing Vale file or digest'):
+                list(details(self.root))
 
     def test_unknown_or_mixed_release(self):
         for releases in [('Other',)*3, ('MillLane','MillTerrain','MillTerrain')]:
