@@ -111,20 +111,28 @@ def page(pins):
 
 
 def release(root, ff, publish):
+    pins = evidence(root, ff)
+    deliver(root, publish, pins, page(pins), "Aftermath", FILES)
+
+
+def deliver(root, publish, pins, content, study, files, controls=None):
     from deck_review import snapshot
 
-    folder = site(root, "Aftermath") if publish else None
-    pins = evidence(root, ff)
-    content = page(pins)
+    if study not in ("Aftermath", "Shear"):
+        raise ValueError("Unknown vehicle review")
+    key = study.lower()
+    folder = site(root, study) if publish else None
     record = {"html": sha256(content).hexdigest(), "media": pins}
+    if controls is not None:
+        record["controls"] = controls
     if not publish:
         (root / "candidate.json").write_text(
             json.dumps(record, indent=2) + "\n", encoding="utf8", newline="\n"
         )
         return
-    if record != json.loads((HERE / "aftermath_review.json").read_bytes()):
+    if record != json.loads((HERE / (key + "_review.json")).read_bytes()):
         raise ValueError("Player or media changed")
-    snapshot(root, pins, FILES)
+    snapshot(root, pins, files)
     temp = None
     try:
         with NamedTemporaryFile(dir=folder, suffix=".new", delete=False) as file:
@@ -138,13 +146,13 @@ def release(root, ff, publish):
                 "-B",
                 str(HERE / "vale_take_read.py"),
                 str(root),
-                "aftermath",
+                key,
             ],
             timeout=45,
         )
-        if json.loads(check) != [pins, {}] or temp.read_bytes() != content:
+        if json.loads(check) != [pins, controls or {}] or temp.read_bytes() != content:
             raise ValueError("Review readback failed")
-        temp.replace(folder / "aftermath.html")
+        temp.replace(folder / (key + ".html"))
     finally:
         if temp:
             temp.unlink(missing_ok=True)

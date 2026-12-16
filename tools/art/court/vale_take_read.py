@@ -23,11 +23,11 @@ def hashes(folder, names):
 
 if __name__ == "__main__":
     root = Path(sys.argv[1]).resolve(strict=True)
-    if sys.argv[2:] not in ([], ["aftermath"]):
+    option = sys.argv[2:]
+    if option not in ([], ["aftermath"], ["shear"]):
         raise ValueError("Unexpected record")
-    after = sys.argv[2:] == ["aftermath"]
     record = Path(__file__).with_name(
-        "aftermath_review.json" if after else "vale_take.json"
+        option[0] + "_review.json" if option else "vale_take.json"
     )
     if not record.is_file() or record.is_symlink():
         raise ValueError("Missing or linked record next to the readback script")
@@ -35,13 +35,10 @@ if __name__ == "__main__":
     current = hashes(root / "review", pins["media"])
     if {p.name for p in (root / "review").iterdir()} != set(pins["media"]):
         raise ValueError("Incomplete release")
-    print(
-        json.dumps(
-            [
-                current,
-                {}
-                if after
-                else hashes(root.parent / "Junction/review", pins["earlier"]),
-            ]
-        )
-    )
+    if not option:
+        controls = hashes(root.parent / "Junction/review", pins["earlier"])
+    elif option == ["shear"]:
+        controls = hashes(root.parent / "Aftermath/review", pins["controls"])
+    else:
+        controls = {}
+    print(json.dumps([current, controls]))
