@@ -14,6 +14,7 @@ CUES = {
     'flash_mg': (.09, 73, (1, .52, .13)),
     'flash_tank': (.24, 54, (1, .35, .06)),
     'puff_dirt': (.59, 78, (.55, .416, .29)),
+    'puff_dust': (.66, 93, (.89, .76, .56)),
     'puff_brick': (.64, 15, (.76, .42, .27)),
     'puff_wood': (.56, 27, (.76, .62, .41)),
     'puff_metal': (.38, 43, (.55, .60, .66)),
@@ -57,6 +58,13 @@ def volume(name, phase, rng):
             z = (.053+up*(.32 if collapse else .71))*extent
             drift = .04*age
             strength = smooth(0, .11, age)*(1-smooth(.27, 1, age))
+        if name.startswith('puff_'):
+            # Fit the whole plume in the projection domain, including late lobes.
+            spread *= .66
+            radius *= .65
+            z *= .75
+            if name == 'puff_dust':
+                strength *= .65
         centre = np.array([.5+drift+spread*np.cos(a), .5+spread*np.sin(a), z])*RES
         width = RES*radius
         low = np.maximum(0, (centre-2.4*width).astype(int))
@@ -99,9 +107,14 @@ def flare(name, phase, rng, p, q, f):
             v -= life*.47
         glow = np.exp(-(u/width)**2-((v-.22*reach)/(.46*reach))**2)
         field += glow*(np.sin(np.pi*life)**2 if loop else 1)
+    if loop:
+        # Turbulence modulates a continuous hot core. Thresholding signed
+        # lattice noise here punched rectangular black cells through the fire.
+        core = .72*np.exp(-((x+.024*p)/.186)**4-((h-.13)/.18)**2)
+        intensity = np.exp(.62*np.tanh(f+.42*q))
+        return (field+core)*intensity*smooth(-.035, .022, h)
     heat = np.maximum(0, field*(.88+.63*f+.35*q)-.055)*smooth(-.035, .022, h)
-    if not loop:
-        heat *= 1-smooth(.19 if jet else .1, 1, phase)
+    heat *= 1-smooth(.19 if jet else .1, 1, phase)
     return heat
 
 
@@ -110,7 +123,7 @@ def shards(name, t, rng, colour, opacity):
     for _ in range(26 if metal else 16):
         dx, rise, delay, size = rng.random(4)
         life = max(0, t-delay*.13)
-        run = (dx-.5)*320
+        run = (dx-.5)*238
         h = 70+rise*295
         x, y = 128+run*life, 246-h*life+231*life*life
         if y >= 246 or not 0 < x < 255:
@@ -133,7 +146,12 @@ def frame(name, index):
     rng = np.random.default_rng(seed)
     t = index/(64 if name in LOOPS else 63)
     p, q, f = turbulence(t, seed)
-    if name in LOOPS:
+    if name == 'building_fire':
+        # Both samples travel up the tile. Negative phases would clamp
+        # the upper rows of the lattice, stretching cells into stripes.
+        k = smooth(.04, .84, t)
+        p, q, f = k*np.stack((p, q, f))+(1-k)*turbulence(t+1, seed)
+    elif name in LOOPS:
         # Same moving noise at both ends, with the phase shifted by one turn.
         k = smooth(.32, .96, t)
         p, q, f = (1-k)*np.stack((p, q, f))+k*turbulence(t-1, seed)
@@ -155,6 +173,10 @@ def frame(name, index):
                 if name == 'puff_metal':
                     a *= .36
                 shards(name, t, rng, colour, a)
+                # Feather the low density tails around the plume, including
+                # loose fragments at contact. Leave room for mip filtering.
+                r = np.hypot((X-128)/115, (246-Y)/232)
+                a *= smooth(1, .74, r+.034*np.tanh(f))*smooth(247, 233, Y)
             a *= 1-smooth(.68, 1, t)
     # Feather the tops of the columns before the texture gutter.
     if name in LOOPS:
