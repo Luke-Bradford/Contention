@@ -25,11 +25,20 @@ The live review remains open.
 
 | Gallery link | What to watch |
 | --- | --- |
+| Watch road and verge | Pause on **Asphalt** or **Soil**. Switch to **Earlier**. Compare the four-layer **Lighter** pass at 40 m. Check the deposits in **Aftermath**. |
 | Watch roof collapse | Follow the chimney and roof into the room, then the corner and window. Compare **Old roof** with **Revised**. **After fire** shows the later cold state. |
 | Watch burnout (#983–#985) | Pause on **Fire**. Compare **Revised** with **Old smoke** for the plume and street shadow. Compare **Old smoke** with **Old fire** for the damaged openings. **Drift** shows smoke after the fire dies. **After** shows the road. |
 | Compare wreck fire (#981) | Compare the smoke and the earlier flame treatment at day and dusk. |
 | After the hit (#980) | Watch once at 150 m. Which vehicle can move? At 40 m, follow the loose parts until they settle. |
 | Junction under fire (#979) | Listen through the full exchange. Check the arrival against the first visible damage, then read the street after the dust clears. |
+
+The ground comparison keeps the 15 December street and house in both
+versions. At 40 m the four-layer plume looks less deep. The peak sum of
+dust crop areas falls from 7.35 to 1.27 times the frame area. Start the
+engine trial with four layers at 150 m. Measure overdraw, frame time and
+memory with overlapping effects and a moving camera. These offline
+pixel counts cannot settle the performance question. Check the road
+and verge together with the newer house in the same battle.
 
 The roof study joins the two house breaks in one view. It starts with a
 damaged street and an intact house. The comparison stills isolate the first
