@@ -13,7 +13,7 @@ SIDE = 1024*PPM
 RADII = {'rush': .72, 'grass': .69, 'scrub': 1.18, 'alder': 2.7, 'fruit': 2.05}
 
 
-def sites(world):
+def sites(world, radii=RADII):
     """Build distance bands, then cut exclusion corridors before scattering."""
     from PIL import Image, ImageDraw
     habitat = Image.new('L', (SIDE, SIDE))
@@ -69,7 +69,7 @@ def sites(world):
                 mask.circle(xy, r, 0)
         return np.array(result)
 
-    return np.array(habitat), {k: clearance(r) for k, r in RADII.items()}
+    return np.array(habitat), {k: clearance(r) for k, r in radii.items()}
 
 
 def scatter(world):
