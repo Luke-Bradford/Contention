@@ -117,6 +117,40 @@ def fog(depth, plane, soft):
     return np.clip((depth - plane) / soft, 0, 1)
 
 
+def smoke_origin(centre, smoke, new):
+    return 0.75 * centre + 0.25 * smoke if new else centre + 0.6 * UP
+
+
+def knots(source, right, t, new):
+    # Deterministic pre-roll. Old and revised have the same particle count.
+    rng = np.random.default_rng(916)
+    for born in np.arange(-11.0, 5.0, 0.4):
+        jitter = rng.uniform(-0.6, 0.6, 3)
+        jitter[2] = 0
+        i = rng.integers(4)
+        phi = rng.uniform(-3.0, 3.0)
+        size, life = rng.uniform(0.8, 1.2, 2)
+        age = t - born
+        f = age / (9 * life)
+        if not 0 < f < 1:
+            continue
+        point = source + (age + (0.58 if new else 1.2)) * (UP * 6 + WIND) + jitter
+        if new:
+            point += right * (0.53 * sin(2 * age + t) + 0.22 * sin(4 * age - 2 * t))
+        opacity = (
+            (0.94 if new else 0.55)
+            * min(f / (0.057 if new else 0.08), 1)
+            * (1 - f) ** (1.91 if new else 1.18)
+        )
+        yield (
+            point,
+            i,
+            ((8.38 + 11.2 * f) if new else (2 + 3.2 * f)) * size,
+            opacity,
+            phi + 0.19 * age,
+        )
+
+
 class Court:
     def __init__(self, root, view):
         if view not in VIEWS:
@@ -272,39 +306,10 @@ class Court:
         area = np.s_[y - r : y + r, x - r : x + r]
         self.rgb[area] += self.lit[area] * (1.39 * energy**1.68 if new else 0.54)
         centre = self.sources.mean(axis=0)
-        source = 0.75 * centre + 0.25 * self.smoke if new else centre + 0.6 * UP
-        # Deterministic pre-roll. Old and revised have the same particle count.
+        source = smoke_origin(centre, self.smoke, new)
         t = index * SECONDS / COUNT
-        rng = np.random.default_rng(916)
-        for born in np.arange(-11.0, 5.0, 0.4):
-            jitter = rng.uniform(-0.6, 0.6, 3)
-            jitter[2] = 0
-            i = rng.integers(4)
-            phi = rng.uniform(-3.0, 3.0)
-            size, life = rng.uniform(0.8, 1.2, 2)
-            age = t - born
-            f = age / (9 * life)
-            if not 0 < f < 1:
-                continue
-            point = source + (age + (0.58 if new else 1.2)) * (UP * 6 + WIND) + jitter
-            if new:
-                point += self.right * (
-                    0.53 * sin(2 * age + t) + 0.22 * sin(4 * age - 2 * t)
-                )
-            opacity = (
-                (0.94 if new else 0.55)
-                * min(f / (0.057 if new else 0.08), 1)
-                * (1 - f) ** (1.91 if new else 1.18)
-            )
-            self.layer(
-                point,
-                trail[i],
-                ((8.38 + 11.2 * f) if new else (2 + 3.2 * f)) * size,
-                opacity,
-                0.5,
-                phi + 0.19 * age,
-                0.4,
-            )
+        for point, i, size, opacity, turn in knots(source, self.right, t, new):
+            self.layer(point, trail[i], size, opacity, 0.5, turn, 0.4)
         self.layer(source, plume[k], 12, turn=self.angle, soft=0.4, push=not new)
         if new:
             # The near socket is in front. Do not push either through steel.

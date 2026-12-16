@@ -75,6 +75,47 @@ far trail detail before changing the fire's contact or the burnt silhouette.
 Use the game's fire state and existing transitions to grey smoke and rest.
 Never infer an outcome or an obstruction from an art effect.
 
+## Optional upper smoke mesh · 16 Dec
+
+The wider upper trail is expensive in projected area. Try the single mesh in
+[smoke_bounds.json](smoke_bounds.json) on **wreck_curls.png only**. The private
+copy is `Saved/Court/Organic/WreckBounds/smoke_bounds.json`. The existing
+WreckFire kit and gallery pins stay unchanged. The gallery shows the square
+reference. This geometry is intended to give the same image.
+
+The record contains 12 local UV points and 10 zero-based triangles. For
+each vertex (u, v), put its local position at (u − 0.5, 0.5 − v) on the
+camera right and up axes **before** applying the existing size and rotation.
+Keep the square's centre, full width and orientation. Sample the selected
+cell at ((column + u) / 2, (row + v) / 2) with row zero at the top.
+Use a two-sided pass or check winding after converting the axes. One shared
+shape covers all four cells. No per-particle mesh build is needed.
+
+The generator takes every nonzero alpha value, including the soft edges.
+For the base level and the 2×2 and 4×4 box reductions, it encloses the full
+bilinear filter footprint and adds one source pixel of padding along each
+axis before fitting the outline. A wider filter, deeper mip, atlas bleed
+or compression can change that support. Keep the square fallback for
+unverified sampling modes and compare both silhouettes in motion in Unreal.
+
+| Height | Square mean | Outline mean | Square p95 | Outline p95 |
+| --- | ---: | ---: | ---: | ---: |
+| 40 m | 25.723% | 13.185% | 28.036% | 14.792% |
+| 150 m | 19.415% | 10.173% | 20.511% | 10.742% |
+
+Each figure is projected upper trail area as a percentage of a 1920×1080
+frame, for one staged wreck across 128 daylight frames. Rotate and project
+each particle, clip to the viewport and sum, counting overlaps. The measure
+excludes the flame, base plume, embers, depth rejection and shader cost.
+The extra eight triangles per particle could offset some savings. Test GPU
+time on overlapping plumes in the battle before choosing either geometry.
+
+With the private inputs below, run
+`python -B tools/art/court/smoke_bounds.py verify "$root"` to regenerate
+the mesh and camera figures in memory and compare the record. Run
+`python -B -m unittest discover -s tools/art/court -p test_smoke_bounds.py`
+for the independent topology, clipping and filter checks.
+
 ## Rebuild and checks
 
 Use Blender 5.3 with OpenVDB, Python 3.12+ with NumPy and Pillow, FFmpeg and
