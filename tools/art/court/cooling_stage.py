@@ -180,7 +180,7 @@ def lamps(sc):
     return set_light
 
 
-def render(court, out, h, steps):
+def render(court, out, h, steps, *, replacement=None):
 
     if not steps or h not in REGIONS or not set(steps) <= set(STEPS):
         raise ValueError("Invalid stages")
@@ -216,6 +216,8 @@ def render(court, out, h, steps):
         buckle(step)
         light(step)
         stats[step] = change(step)
+        if replacement is not None:
+            replacement(sc, step)
         sc.view_layers[0].update()
         print("COOL", step, stats[step], flush=True)
         shot(sc, files, out, f"{step:02}")

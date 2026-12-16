@@ -1,0 +1,43 @@
+{
+  "presentation_only": true,
+  "unit": "adc_logistics",
+  "source": "e27aef13a04d12f04b4c2bf8bdf5a106223f769803fa10eeec93d1455f13a858",
+  "meshes": {
+    "scorched": {
+      "sha256": "98e78a17b9a0195cb8c830338c343b75ad37e7ff2130365329821bf0e82ceb5f",
+      "sidecar": "285bfc57e496f8a8a89cd848f7d0c1e224d4f36718aaee5d0ff54019b29cf744",
+      "triangles": 5710,
+      "vertices": 3142
+    },
+    "scorched_far": {
+      "sha256": "52fd25ebbf74e46cfb7f0f8f42b5d5c9ea398229afa6fa9860092b1cc8d2df56",
+      "sidecar": "b757a8663ca360181807e8a95ff29ab6df2cf6ff1bb6838ee33c8cf3ee6c4af4",
+      "triangles": 1394,
+      "vertices": 900
+    },
+    "open": {
+      "sha256": "ff512b5d933edf854832b7606ff27ebeec26b62d1dce827a2d2a6784041e3039",
+      "sidecar": "dd9a2edfe738a2fe89464872df4c8d4177cafed534bc36909459d33b33b53d6e",
+      "triangles": 4127,
+      "vertices": 2348
+    },
+    "open_far": {
+      "sha256": "e81df4d613d1bbdbd9a1db46a5136e2c7125c1e91d83370644bd26633bb338d5",
+      "sidecar": "2ee3f0b80a454e17ba3d70239b670fb61c1961981f49bcb1c0aec33ec497a731",
+      "triangles": 988,
+      "vertices": 695
+    },
+    "spent": {
+      "sha256": "706a99a4171e34ce0ec546e5aa2f4c46eed00517688faa5dc7a6d4a8698fc99c",
+      "sidecar": "5392c211b8e11d2f16b52aebb101fd8b174fbe43a0c9c2901d1678b64a2183c5",
+      "triangles": 1801,
+      "vertices": 1126
+    },
+    "spent_far": {
+      "sha256": "05f8b062446f4ff9a1e70172cb86cae95b978d7ea1815fd19b1188d639057746",
+      "sidecar": "877d33a2f2640b1cd02f2601a21ebc92fd8b8f93c51e7589abd160b3fc36e2b1",
+      "triangles": 395,
+      "vertices": 374
+    }
+  }
+}
