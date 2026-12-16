@@ -49,7 +49,7 @@ const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).
      v.currentSrc.endsWith('/Cooling/review/'+h+'.mp4')&&Math.abs(v.currentTime-n/24)<.028&&
      Math.abs(v.duration-21)<.01&&document.querySelector('#failure').hidden
   },[h,n])
-  await page.goto(home)
+  await page.goto(home+'#truck-40-burning')
   await preview(40,'burning')
   assert.equal(files.length,1)
   for(const width of [1366,1001,934,684,490,375,320]){

@@ -118,7 +118,7 @@ def release(root, ff, publish):
 def deliver(root, publish, pins, content, study, files, controls=None):
     from deck_review import snapshot
 
-    if study not in ("Aftermath", "Shear", "Cooling"):
+    if study not in ("Aftermath", "Shear", "Cooling", "Volley"):
         raise ValueError("Unknown vehicle review")
     key = study.lower()
     folder = site(root, study) if publish else None
