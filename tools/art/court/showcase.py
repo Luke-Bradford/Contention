@@ -125,7 +125,7 @@ def selection():
         yield 'Places',key,name,region,'',path,None
 
 
-def write_site(rows,folder,highlights,*,reviews=()):
+def write_site(rows,folder,highlights,*,reviews=(),changes=()):
     folder=Path(folder)
     media=folder/'media'
     if folder.resolve()!=folder.absolute() or media.resolve()!=media.absolute():
@@ -162,6 +162,8 @@ def write_site(rows,folder,highlights,*,reviews=()):
     doc=dict(items=items,featured=list(highlights))
     if reviews:
         doc['reviews']=list(reviews)
+    if changes:
+        doc['changes']=list(changes)
     publish(doc,folder)
     # This directory contains generated, content-addressed copies. Never
     # traverse subfolders, follow links or remove the source render.
@@ -173,7 +175,9 @@ def write_site(rows,folder,highlights,*,reviews=()):
 
 
 def rebuild():
-    rows=list(selection())
+    from vale_changes import comparisons, current_views
+    changes = comparisons(COURT)
+    rows = current_views(COURT, list(selection()), changes)
     mill={row[1]:row[5].parent.name for row in rows if row[1].startswith('mill_')}
     latest=tuple(key for key,_,_ in MILL_STUDIES if key in mill)
     reviews=[]
@@ -189,7 +193,7 @@ def rebuild():
     available = {r[1] for r in rows}
     detail_keys = [detail_id(stem) for views in DETAILS.values() for stem, _ in views
                    if detail_id(stem) in available]
-    write_site(rows,SITE,(*detail_keys,*latest,*FEATURED),reviews=reviews)
+    write_site(rows,SITE,(*detail_keys,*latest,*FEATURED),reviews=reviews,changes=changes)
 
 
 if __name__=='__main__':rebuild()
