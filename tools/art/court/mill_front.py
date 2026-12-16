@@ -126,7 +126,7 @@ def shop(b, z):
         b.box(524.51, y+.146, 13.82, .05, .292, .18, k)
 
 
-def yards(b, h, autumn):
+def yards(b, h, autumn, parish=False):
     rng = Random(29161)
     # Close-boarded garden fences follow the crown of the lane. Shorter runs and
     # slight differences between individual boards leave worn and missing sections.
@@ -148,6 +148,8 @@ def yards(b, h, autumn):
                 continue
             length = 1.22+.05*sin(x)+rng.uniform(-.046, .048)
             b.box(x, v-.054, z+length*.49, .127, .044, length, rng.choice((6, 6, 10)))
+    if parish:
+        return
     for x, y in ((491, 489), (545, 514), (469, 481), (550, 505), (492, 461)):
         for j in range(5):
             yy = y+1.015*j
@@ -285,7 +287,7 @@ def puddles(h):
     batch.make('Shallow ruts')
 
 
-def apply(scene, h, world, autumn=False):
+def apply(scene, h, world, autumn=False, parish=False):
     g = ground(world)
     paint_cars(scene, h)
     colours = [(.026, .023, .021), (.25, .22, .18), (.021, .073, .062), (.24, .246, .23),
@@ -310,7 +312,7 @@ def apply(scene, h, world, autumn=False):
     else:
         stop(b, elevations(h, *xy)+.16, xy)
     shop(b, scene.objects['vale_shop'].location.z+7.5)
-    yards(b, h, autumn)
+    yards(b, h, autumn, parish)
     cottage(b, h, autumn)
     puddles(h)
     signs_of_use(b, g, h, autumn)

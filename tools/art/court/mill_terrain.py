@@ -63,7 +63,7 @@ def replace_ground(scene, h, x, y):
     instance(mesh)
 
 
-def ground_material(scans, green, masks):
+def ground_material(scans, green, masks, parish=False):
     mat = bpy.data.materials['Vale soil']
     new, link = mat.node_tree.nodes.new, mat.node_tree.links.new
     bs = mat.node_tree.nodes['Principled BSDF']
@@ -135,13 +135,36 @@ def ground_material(scans, green, masks):
     blade, turf_z = pair('Grass004', 2.61, .56)
     loam, mud_z = pair('Ground109', 3.59, -.25)
     grit, stone_z = pair('Gravel043', 2.92, 1.39)
+    if parish:
+        # Cross-fade dissimilar projections before combining the materials.
+        season = new('ShaderNodeTexNoise')
+        link(world, season.inputs[0])
+        season.inputs['Scale'].default_value = .28
+        season.inputs['Detail'].default_value = 3.8
+        weight = new('ShaderNodeMapRange')
+        link(season.outputs[0], weight.inputs[0])
+        weight.inputs[1].default_value, weight.inputs[2].default_value = .32, .67
+
+        def scatter(colour, height, key, repeat, angle):
+            alt, alt_z = pair(key, repeat, angle)
+            return mix(colour, alt, weight.outputs[0]), mix(height, alt_z, weight.outputs[0])
+
+        blade, turf_z = scatter(blade, turf_z, 'Grass004', 3.93, -1.17)
+        loam, mud_z = scatter(loam, mud_z, 'Ground109', 2.32, .89)
+        grit, stone_z = scatter(grit, stone_z, 'Gravel043', 4.26, -.54)
     grain = mix(mix(turf_z, mud_z, soil), stone_z, gravel)
     turf = mix(grass, blade, .19)
     pigment = mix(mix(turf, loam, soil), grit, gravel)
-    pigment = mix(pigment, grain, .54, 'OVERLAY')
+    pigment = mix(pigment, grain, .32 if parish else .54, 'OVERLAY')
     pigment = mix(pigment, (.26, .24, .19, 1), wet, 'MULTIPLY')
     colour, rough, normal = (bs.inputs[k] for k in ('Base Color', 'Roughness', 'Normal'))
-    link(mix(colour.links[0].from_socket, pigment, fade), colour)
+    outer = colour.links[0].from_socket
+    if parish:
+        # The old background field was sunlit summer yellow. Carry the cooler
+        # autumn wash into the peripheral ground visible in the aerial frame.
+        outer = mix(outer, (.084, .087, .047, 1.), .44)
+        outer = mix(outer, (.76, .81, .85, 1.), 1., 'MULTIPLY')
+    link(mix(outer, pigment, fade), colour)
     damp = mix((.86,)*4, (.14,)*4, wet)
     link(mix(rough.links[0].from_socket, damp, fade), rough)
     bump = new('ShaderNodeBump')
@@ -151,12 +174,12 @@ def ground_material(scans, green, masks):
     link(mix(normal.links[0].from_socket, bump.outputs[0], fade), normal)
 
 
-def apply(scene, base, scans, autumn=False):
+def apply(scene, base, scans, autumn=False, parish=False):
     # Two texture samples per mesh interval and a vertex at each metre seam.
     count = (HI-LO)*RATE
     axis = np.linspace(LO, HI, count+1, dtype='f')
     x, y = np.meshgrid(axis, axis)
-    delta, _, _ = terrain(x, y)
+    delta, _, _ = terrain(x, y, parish)
     grade = FineGrade(base, delta)
     replace_ground(scene, grade, x, y)
     size = count*2
@@ -167,7 +190,7 @@ def apply(scene, base, scans, autumn=False):
     for start in range(0, size, band_height):
         band = slice(start, start+band_height)
         x, y = np.meshgrid(axis, axis[band])
-        _, colours[band, :, :3], masks[band] = terrain(x, y)
+        _, colours[band, :, :3], masks[band] = terrain(x, y, parish)
         # The southern gate is only two metres from the boundary. Carry the
         # wheel bed to it and taper the colour over the last metre there.
         gate = smooth(9., 2., abs(x-495))*smooth(444., 438., y)
@@ -175,9 +198,15 @@ def apply(scene, base, scans, autumn=False):
     if autumn:
         from mill_autumn import dormant_ground
         dormant_ground(colours, masks)
-    ground_material(scans, colours, masks)
+    heights = None
+    if parish:
+        from mill_parish import resurface
+        from mill_masonry import borders
+        heights, planting = resurface(colours, masks)
+        borders(grade, planting)
+    ground_material(scans, colours, masks, parish)
     tie_in(scene)
-    sow(grade, masks, autumn)
+    sow(grade, masks, autumn, heights)
     if not autumn:
         beds(grade)
     road_grit(scene)
@@ -218,7 +247,7 @@ def tie_in(scene):
             bm.free()
 
 
-def sow(h, masks, autumn):
+def sow(h, masks, autumn, heights=None):
     """Grass, dry stalks and flowers rooted in the same cover as the ground shader."""
     rng = np.random.default_rng(29431)
     shades = [(.051, .124, .021), (.105, .183, .028), (.147, .232, .046),
@@ -239,8 +268,14 @@ def sow(h, masks, autumn):
         ok = (rng.random(len(x)) < cover*np.where(verge<6, 2.95, .86)) & site
         x, y, cover = x[ok], y[ok], cover[ok]
         tall = np.where(verge[ok]<6, .39, .223)
+        if heights is not None:
+            tall = heights[b[ok],a[ok]]
         size = (.036+tall*cover)*rng.uniform(.68, 1.35, len(x))
-        pale = rng.uniform(0, 4., len(x))+.58*np.sin(y*.65+x*.44)
+        pale = rng.uniform(0, 4., len(x))
+        if heights is None:
+            pale += .58*np.sin(y*.65+x*.44)
+        else:
+            pale += .92*noise(x, y, 2.93, 77)
         count = 10
         length = np.repeat(size, count)*rng.uniform(.52, 1.22, len(size)*count)
         a = rng.uniform(0, 2*np.pi, len(length))
