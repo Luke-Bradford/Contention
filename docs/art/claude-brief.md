@@ -203,3 +203,36 @@ Please check these in Battle before carrying the study across.
 Please return the same two cameras before and after damage, with frame
 times. The inspector shows the initial grid only. It cannot verify live
 visibility, effects or destruction.
+
+## Churchyard and lighting follow-up · #916
+
+The current local comparison is `Saved/Court/Organic/MillParish/index.html`.
+Select a village camera and then Day, Night · lights on or Night · lights
+off. The day comparison still uses #934. The night pair is an art study
+with one fixed exposure. The painted windows, porch lights and lamps are
+a proposed look. No services or power outages were simulated.
+
+1. Preserve the low wall and the church gate between (503, 530) and
+   (503, 536). Carry the limewash, damp plinth and muted individual coping
+   tiles into the existing wall sections. Keep their bases seated on the
+   grade. Retire the cap and face together on section damage. Check that
+   the wall still reads low at both cameras.
+2. Keep grass short on maintained ground and long in the ditch and next
+   to hedges. Use dark mud in traffic and drainage, broken stubble on
+   resting plots, small tended beds and seed heads near graves. Avoid
+   regular stripes, visible scan repeats and abrupt changes at tile edges.
+   These are visual details with no new sight or cover rules.
+3. The Vale dressing calls these low-voltage power poles and wires.
+   The staging street has the wires, poles and arms in one mesh. If
+   outages are wanted, please request a design decision on local supply
+   groups for lamps and buildings, maps without a supply, and what stays
+   lit independently. Keep persistent supply state in the simulation if
+   it affects play. Show the same view before and after loss of supply
+   and after reload. Keep night exposure fixed across the change.
+4. Please separate clock, weather, seasonal art and surface wetness.
+   The #331 look presets and the weather design in #913 cover different
+   work. A low-sun capture alone cannot demonstrate sunrise, sunset or a
+   running clock. Match any future fog and rain to the game state from
+   #938 and #940. Test dew as a morning surface change independently of
+   rain. Snow cover and leaf-on summer need separate art and seasonal
+   checks. Please return 40 m and 150 m Battle frames with frame times.

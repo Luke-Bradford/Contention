@@ -114,7 +114,14 @@ def routes(x, y, grain, broken):
     return drive, foot, tyre
 
 
-def terrain(x, y):
+def plot_edge(x, y, x0, y0, x1, y1):
+    """Rounded headlands with a soft perimeter, in approximate metres."""
+    w, h = (x1-x0)*.5, (y1-y0)*.5
+    u, v = (x-x0)/w-1., (y-y0)/h-1.
+    return ((u**4+v**4)**.25-1.)*min(w, h)
+
+
+def terrain(x, y, parish=False):
     """Return grade delta, linear grass colour, soil, gravel, moisture and plant cover."""
     x, y = (np.asarray(v, 'f') for v in (x, y))
     broad = noise(x, y, 10., 83)
@@ -142,7 +149,8 @@ def terrain(x, y):
     yards = np.zeros_like(x)
     for site in [(462, 440, 477, 452), (481, 438, 501, 442), (459, 475, 473, 482),
                  (546, 481, 559, 497), (538, 521, 557, 535), (450, 568, 472, 578)]:
-        yards = np.maximum(yards, smooth(2.8, -1., rectangle(x, y, *site)+grain*1.24))
+        edge = plot_edge(x, y, *site) if parish else rectangle(x, y, *site)
+        yards = np.maximum(yards, smooth(2.8, -1., edge+grain*1.24))
     wall = rectangle(x, y, 437., 509., 503., 555.)
     church = smooth(1., -1., wall)
     foundation = np.full_like(x, 100.)
@@ -152,7 +160,11 @@ def terrain(x, y):
     cultivated, rows = np.zeros_like(x), np.zeros_like(x)
     for x0, y0, x1, y1, slope, spacing in BEDS:
         q = y-slope*(x-(x1+x0)/2)
-        bed = smooth(.66, -.22, rectangle(x, q, x0, y0, x1, y1)+.36*grain)
+        if parish:
+            edge = plot_edge(x, q, x0, y0, x1, y1)+.93*clump+.54*grain+.74*broad
+            bed = smooth(1.46, -1.32, edge)
+        else:
+            bed = smooth(.66, -.22, rectangle(x, q, x0, y0, x1, y1)+.36*grain)
         across = x+.11*y+.09*clump+.027*broken
         rows += bed*(.5+.5*np.cos(2*np.pi*across/spacing))
         cultivated = np.maximum(cultivated, bed)
@@ -173,6 +185,13 @@ def terrain(x, y):
     bare = np.maximum.reduce([worn, foot, lot, yards, toe, verge*.53])
     wild = np.clip(.56+.31*clump+.26*broken+.21*fleck+.54*bank+.2*verge-.41*church, 0, 1)
     cover = wild*(1-bare)**2*(1-cultivated)*(1-wet*.63)*fade
+
+    if parish:
+        # Resting plots have stubble growing back through the furrows.
+        cover += cultivated*(.37+.21*clump)*(1-bare)*fade
+        soil = np.maximum(0., soil-.36*cultivated*(1-bare))
+        soil *= 1-.36*church*foot
+        gravel *= 1-.61*church*foot
 
     # The road crown, gravel approaches, wall foundations and buildings retain
     # their original levels. The drain and wheel depressions have true depth.
