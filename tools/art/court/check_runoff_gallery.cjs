@@ -3,7 +3,17 @@ const {chromium}=require('playwright')
 const {pathToFileURL}=require('node:url')
 const path=require('node:path')
 const assert=require('node:assert/strict')
-const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).href
+const index=path.resolve(process.argv[2]||'Saved/Art/index.html')
+const home=pathToFileURL(index).href
+const release=require('node:fs').readFileSync(path.join(path.dirname(index),'latest.js'),'utf8').trim()
+const wrapped=/^window\.artNow\(([\s\S]+)\);$/.exec(release)
+assert.ok(wrapped,'Missing release')
+const {reviews}=JSON.parse(wrapped[1]).data
+assert.ok(Array.isArray(reviews),'Missing review list')
+const revised=reviews.includes('volume.html')
+assert.ok(revised||reviews.includes('runoff.html'),'Missing burnout comparison')
+if(process.argv.includes('--require-volume'))assert.ok(revised)
+const initial=revised?'Volume':'Runoff'
 ;(async()=>{
  const browser=await chromium.launch({channel:'msedge',headless:true})
  try{
@@ -19,7 +29,7 @@ const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).
   const link=page.getByRole('link',{name:'Watch burnout',exact:true})
   const checkHome=async()=>{
    await link.waitFor()
-   assert.equal(await link.getAttribute('href'),'runoff.html')
+   assert.equal(await link.getAttribute('href'),revised?'volume.html':'runoff.html')
    await page.waitForFunction(()=>document.querySelector('#premiere img')?.naturalWidth===1280)
    assert.equal(page.url(),home)
   }
@@ -30,25 +40,25 @@ const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'width '+width)
    }
   }
-  const ready=(file,t=0,paused=true,speed=1)=>page.waitForFunction(([file,t,paused,speed])=>{
+  const ready=(file,t=0,paused=true,speed=1,folder=initial)=>page.waitForFunction(([file,t,paused,speed,folder])=>{
    const v=document.querySelector('video')
-   return v&&v.currentSrc.endsWith('/'+file+'.mp4')&&v.readyState>=2&&!v.seeking&&
+   return v&&v.currentSrc.endsWith('/'+folder+'/review/'+file+'.mp4')&&v.readyState>=2&&!v.seeking&&
      v.videoWidth===1920&&v.videoHeight===1080&&Math.abs(v.duration-10)<.01&&
      v.playbackRate===speed&&v.paused===paused&&
      (paused?Math.abs(v.currentTime-t)<.021:v.currentTime>t)
-  },[file,t,paused,speed])
+  },[file,t,paused,speed,folder])
   await page.goto(home)
   await checkHome()
   await widths()
   assert.equal(requests.length,1)
-  assert.ok(requests[0].endsWith('/Runoff/review/impact.webp'))
+  assert.ok(requests[0].endsWith('/'+initial+'/review/impact.webp'))
   await link.click()
   await ready('spill40')
-  assert.ok(requests.slice(1).every(url=>url.endsWith('/spill40.mp4')))
+  assert.ok(requests.slice(1).every(url=>url.endsWith('/'+initial+'/review/spill40.mp4')))
   assert.equal(await page.locator('video').count(),1)
   await widths()
   await click('speed',.25)
-  for(const frame of [23,76,177,248]){
+  for(const frame of [23,revised?77:76,177,248]){
    await page.click('[data-frame="'+frame+'"]')
    const stamp=(frame+.5)*5/128
    for(const height of [40,150]){
@@ -56,6 +66,12 @@ const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).
     for(const take of ['dry','spill']){
      await click('take',take)
      await ready(take+height,stamp,true,.25)
+     if(revised){
+      await click('fire','previous')
+      await ready(take+height,stamp,true,.25,'Runoff')
+      await click('fire','volume')
+      await ready(take+height,stamp,true,.25)
+     }
     }
    }
   }
@@ -68,6 +84,12 @@ const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).
   await ready('dry150',.42,false,.5)
   await click('height',40)
   await ready('dry40',.42,false,.5)
+  if(revised){
+   await click('fire','previous')
+   await ready('dry40',.42,false,.5,'Runoff')
+   await click('fire','volume')
+   await ready('dry40',.42,false,.5)
+  }
   await click('speed',1)
   await ready('spill40',.1,false)
   await ready('spill40',10)

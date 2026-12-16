@@ -1,0 +1,22 @@
+{
+  "texture": "limits.png",
+  "sha256": "628a7856cec74e416cf03ce9e7ac24bbb52fb3f46893c9aee5e6c0e4ddace02b",
+  "volumes_sha256": "23dd3cb9b9f5ed417a7db254069503e29fb1c02713b440d5f323d7754107eb8a",
+  "columns": 64,
+  "order": [
+    "crown",
+    "skirt"
+  ],
+  "rows": [
+    64,
+    40
+  ],
+  "channels": [
+    "min_x",
+    "min_y",
+    "end_x",
+    "end_y"
+  ],
+  "end_exclusive": true,
+  "presentation_only": true
+}

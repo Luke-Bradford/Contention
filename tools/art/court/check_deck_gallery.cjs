@@ -10,8 +10,9 @@ const wrapped=/^window\.artNow\(([\s\S]+)\);$/.exec(release)
 assert.ok(wrapped,'Missing master release')
 const {reviews}=JSON.parse(wrapped[1]).data
 assert.ok(Array.isArray(reviews)&&reviews.includes('wreck-fire.html'),'Missing wreck release')
-const newer=reviews.includes('runoff.html')
-const cover=new URL('../Court/Organic/'+(newer?'Runoff':'WreckFire')+'/review/impact.webp',home).href
+const volume=reviews.includes('volume.html')
+const newer=volume||reviews.includes('runoff.html')
+const cover=new URL('../Court/Organic/'+(volume?'Volume':newer?'Runoff':'WreckFire')+'/review/impact.webp',home).href
 ;(async()=>{
  const browser=await chromium.launch({channel:'msedge',headless:true})
  try{
