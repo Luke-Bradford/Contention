@@ -25,7 +25,8 @@ The live review remains open.
 
 | Gallery link | What to watch |
 | --- | --- |
-| Compare vehicle damage | Use **Earlier** and **Revised** on Latest to see the landing at either height. Open the comparison and select **Replay → At landing**. Switch versions on the paused frame. In the stills, compare **Revised**, **Parked** and **Burnt out** from **Other side** at 150 m. |
+| Watch the full film | Start with **Truck fire** at 150 m. Use **Play from start**. At 11 s the fire and cooldown switch to time-lapse. Compare **Burning** and **Cold wreck** at 40 m. |
+| Compare vehicle damage | Select **Tread landing**. Use **Earlier** and **Revised** on Latest to see the landing at either height. Open the comparison and select **Replay → At landing**. Switch versions on the paused frame. In the stills, compare **Revised**, **Parked** and **Burnt out** from **Other side** at 150 m. |
 | Watch the exchange | Watch at 150 m before pausing. Switch to 40 m, then compare **Earlier** and **Revised** at the same instant. **Lighting** pairs low sun and overcast. **After fire** is a separate still. |
 | Road and verge | Pause on **Asphalt** or **Soil**. Switch to **Earlier**. Compare the four-layer **Lighter** pass at 40 m. Check the deposits in **Aftermath**. |
 | Roof collapse | Follow the chimney and roof into the room, then the corner and window. Compare **Old roof** with **Revised**. **After fire** shows the later cold state. |
@@ -33,6 +34,20 @@ The live review remains open.
 | Wreck fire · Day and dusk (#981) | Compare the smoke and the earlier flame treatment at day and dusk. |
 | After the hit (#980) | Watch once at 150 m. Which vehicle can move? At 40 m, follow the loose parts until they settle. |
 | Watch the exchange → Earlier → Original timing notes and stills (#979) | Check each event against the original sequence. |
+
+The 21-second film follows both vehicles on one clock. The truck
+sheds its door. The cab and the road light up separately. The canvas
+gives way and the exposed hoops buckle. Smoke leaves the vehicle and
+the camera holds on the blackened bed, loose tread, crater and broken
+roof. At 150 m look for the missing cover and dark silhouette. The
+hoops are easier to see at 40 m. Fire duration and spread are illustrative.
+
+The wide view still has a problem. The first small patch of orange in
+the actual encode clears the visibility check five frames later than
+at 40 m. Compare ignition against the sound in battle. Check that
+camera changes never restart the effect. Budget the peak overlap of
+the two plumes, with separate timings for receivers, light and smoke.
+Keep the debris and cold state when the transient effects are culled.
 
 In **Compare vehicle damage**, the two versions share the same timing,
 sound and loose tread. The earlier cloud covers the landing. The revised
