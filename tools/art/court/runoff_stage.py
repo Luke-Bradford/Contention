@@ -310,24 +310,10 @@ class Apron(Court):
         for p, tile, size, amount in self.fronts:
             self.layer(p, tile, size, amount, turn=self.angle * 0.58, soft=0.08)
 
-    def draw(self, index, variant):
-        if index not in range(COUNT) or variant not in VARIANTS:
-            raise ValueError("Bad take")
-        wet = variant == "spill"
-        t = index / FPS
-        active, floor, smoke, grey = levels(t, wet)
-        a = index % 64
-        warm, floor = self.light_cues(t, a, active, floor)
+    def base_pass(self, t, wet):
         self.rgb = self.cold.copy()
-        self.foot = np.zeros(2)
-        self.rgb[self.area] += self.lit[self.area] * warm
-        self.ignite(t, a, floor)
-        if wet and t >= LEAD:
-            self.road_pass(t, warm, floor)
-        x, y = WIDTH // 2, HEIGHT // 2
-        r = self.radius
-        self.bounds = [(x - r, x + r, y - r, y + r)]
-        source = smoke_origin(self.sources.mean(axis=0), self.smoke, True)
+
+    def trail_pass(self, source, t, wet):
         for point, k, size, opacity, turn in knots(
             source, self.right, t, True, end=SECONDS
         ):
@@ -336,6 +322,26 @@ class Apron(Court):
             life = levels(t - age, wet)[2] * (1 - ramp(7.48, 9.48, t))
             if life > 0:
                 self.layer(point, self.trail[k], size, opacity * life, 0.5, turn, 0.4)
+
+    def draw(self, index, variant):
+        if index not in range(COUNT) or variant not in VARIANTS:
+            raise ValueError("Bad take")
+        wet = variant == "spill"
+        t = index / FPS
+        active, floor, smoke, grey = levels(t, wet)
+        a = index % 64
+        warm, floor = self.light_cues(t, a, active, floor)
+        x, y = WIDTH // 2, HEIGHT // 2
+        r = self.radius
+        self.bounds = [(x - r, x + r, y - r, y + r)]
+        self.base_pass(t, wet)
+        self.foot = np.zeros(2)
+        self.rgb[self.area] += self.lit[self.area] * warm
+        self.ignite(t, a, floor)
+        if wet and t >= LEAD:
+            self.road_pass(t, warm, floor)
+        source = smoke_origin(self.sources.mean(axis=0), self.smoke, True)
+        self.trail_pass(source, t, wet)
         if smoke:
             self.layer(
                 source,
