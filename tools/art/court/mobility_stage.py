@@ -26,11 +26,11 @@ from mobility import (
 )
 
 
-def strips(sc, folder, h):
+def strips(sc, folder, h, *, variant="mobility"):
     from armour_bake import ROT
     from armour_motion import travel
 
-    spec = verify(folder)
+    spec = verify(folder, variant=variant)
     samples = json.loads((folder / "poses.json").read_bytes())
     shader = bpy.data.materials.new("Released shoes")
     shader.use_nodes = True
@@ -43,7 +43,7 @@ def strips(sc, folder, h):
 
     def load(key):
         name = key + ("_far" if h == 150 else "")
-        path = folder / ("SM_adc_mbt_mobility_" + name + ".fbx")
+        path = folder / ("SM_adc_mbt_" + variant + "_" + name + ".fbx")
         bpy.ops.wm.fbx_import(
             filepath=str(path), import_colors="LINEAR", use_anim=False
         )

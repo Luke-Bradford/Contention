@@ -1,0 +1,42 @@
+{
+  "source": "4bfb9d3c4ca19ac79e49c44938e2608c7a75c0bff4b0476af60be2c993cbb434",
+  "fps": 24,
+  "start": 82,
+  "end": 124,
+  "pieces": {
+    "anchor": {
+      "mesh": "e6be7e69ae75a2bfbdadd7d0dbeb597a4e503e009709008f059ead8c1e2fc3c0",
+      "sidecar": "55bcd03d3e84c1769eeb1655f54171c2d81bb2764fdfbffb372f1276a1c5d869",
+      "triangles": 5376,
+      "vertices": 3360,
+      "links": 56
+    },
+    "anchor_far": {
+      "mesh": "4200b38e5ff7b6f2b8381bf1db04b84b1acba72474aa553ad526f399b398fcb4",
+      "sidecar": "89d005223ca3bbbc21427a2fe619a8cc885b8b27c1221509e7d9beb2eaf3f203",
+      "triangles": 1344,
+      "vertices": 896,
+      "links": 56
+    },
+    "strip": {
+      "mesh": "0c842eb86397c56bb68d280c96766e39dacf11f64f1381db3c11e149c4490fbd",
+      "sidecar": "fc4ae9d751f9b916af329b4b114252ce7ab96f0ff01457d535988402152130b7",
+      "triangles": 3648,
+      "vertices": 2280,
+      "links": 38
+    },
+    "strip_far": {
+      "mesh": "cc4cdd847fb465d641188884db3e7abe27efb7b45115e8992d2bfb7432008c0a",
+      "sidecar": "7b439fb953f9cfb0b8094f796ec46f9886c25d6d900736267f4f45c9ae4281ea",
+      "triangles": 912,
+      "vertices": 608,
+      "links": 38
+    }
+  },
+  "poses": "98341e0fe4b32563348d9b638d6e6a3aa13616005df86fe037ce17211ce48c46",
+  "contact_frames": [
+    97,
+    96
+  ],
+  "presentation_only": true
+}

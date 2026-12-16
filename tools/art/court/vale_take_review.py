@@ -175,7 +175,7 @@ def page(pins, earlier):
     return template.encode()
 
 
-def site(root):
+def site(root, study="ValeTake"):
     repo = HERE.resolve(strict=True).parents[2]
     saved = (
         repo.parent.parent
@@ -184,7 +184,7 @@ def site(root):
     )
     folder = saved / "Art"
     if (
-        root.resolve(strict=True) != saved / "Court/Organic/ValeTake"
+        root.resolve(strict=True) != saved / "Court/Organic" / study
         or folder.resolve() != folder
         or not all((folder / name).is_file() for name in ("index.html", "latest.js"))
     ):

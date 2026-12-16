@@ -1,0 +1,23 @@
+{
+  "presentation_only": true,
+  "file": "Vale_scrape_ash.png",
+  "sha256": "ee82b4979c8f849ae3b317337b71bdf41abe967cae691102e9513d359c8bbbf2",
+  "size_px": [
+    512,
+    512
+  ],
+  "span_m": [
+    12,
+    12
+  ],
+  "basis": "Original local vehicle space at rest, before export rotation",
+  "uv": [
+    "0.5 + x/12",
+    "0.5 - y/12"
+  ],
+  "linear_rgb": [
+    "dark drag",
+    "exposed aggregate",
+    "burn footprint"
+  ]
+}
