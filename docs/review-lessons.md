@@ -213,3 +213,9 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 81. Python that runs inside Unreal (`asset_import.py`, the `build_*` scripts) is not reached by `unittest`: run the changed
     path once in the editor (an import or a build) before the PR and quote its log line. Read sockets by name with
     `find_socket`; a mesh's socket list is protected from Python (#964 broke every record import, fixed in #968).
+82. A preview or query that mirrors a sim rule (leader choice, formation resolution, cover pick) calls the same
+    function as the real path, never a copy of it; test the dead-leader case (#909).
+83. A diff that adds a `std::` call includes its header in that file; if the include is an unchanged line, a comment at
+    the use says so (#909).
+84. A PR that moves a reference hash and leaves `docs/determinism-runs.md` to the lead: the lead updates the table in
+    the same session it merges, or files an issue for it (#898's three moves went unrecorded for two days).
