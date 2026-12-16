@@ -1,6 +1,6 @@
 # What survives the fight at Brodek Vale
 
-**Review plan for #916 · 15 December 2026 · proposed order for the lead.**
+**Review plan for #916 · updated 16 December 2026 · proposed order for the lead.**
 First prove one engagement on the lane beside the churchyard. Hold the camera
 after the firing stops. Can a player tell which vehicle can still move, which
 wall gave way and where the ground was torn up with the HUD off?
@@ -16,6 +16,19 @@ unchanged.
 | 2 · Damage | A survivor, a cold wreck, a burning wreck and a breached house | Identify the states without labels after the effects clear. |
 | 3 · Street | Surface damage, debris and broken cover | Return to the same corner and still read the fight. |
 | Every pass · Scale | Frame cost and a stress run | Protect the tactical camera under load. Record untested larger cases. |
+
+## Where to look · 16 December
+
+Start at **Latest** on the private `Saved/Art/index.html` gallery. All
+four films are staged in Vale. They share the 40 m and 150 m views.
+The live review remains open.
+
+| Gallery link | What to watch |
+| --- | --- |
+| Watch burnout (#984) | Pause on **Fire**. Switch **Revised** and **Previous** on the same frame. Check where the rising flames meet the damaged openings. **After** shows what remains on the road. |
+| Compare wreck fire (#981) | Compare the smoke and the earlier flame treatment at day and dusk. |
+| After the hit (#980) | Watch once at 150 m. Which vehicle can move? At 40 m, follow the loose parts until they settle. |
+| Junction under fire (#979) | Listen through the full exchange. Check the arrival against the first visible damage, then read the street after the dust clears. |
 
 ## What the existing shots tell us
 
@@ -162,6 +175,36 @@ for fog, smoke and translucency. Do not add the two budgets.
    omit distant brass first. Combine distant cosmetic wisps, retain major
    arrivals and state silhouettes, and follow the existing drop order and
    visibility rules. Off-screen fires must return at their current age.
+
+### What the 15 December load tests missed
+
+**Measure the first frame of destruction.** In each #904 run, the game
+logged all 30 impact requests on one frame. The next timing window
+opened three frames later. It missed the event frame and any hitch then.
+An average above 60 fps can still hide a visible pause.
+
+Both 15 December logs report `greybox_01`, demo, seed 1, 150 m, 1920 × 1080 and an
+RTX 2080 Ti. Each cell gives mean, p95 and worst wall-clock frame time
+in milliseconds. Window names follow the [capture script](../../tools/unreal/run_impact_904.ps1).
+
+| #904 run | Quiet | hits_0_2s | hits_2_5s | smoke_5_10s |
+| --- | --- | --- | --- | --- |
+| load | 14.26 / 16.00 / 17.92 | 16.28 / 18.68 / 20.07 | 15.75 / 18.53 / 22.38 | 15.19 / 17.12 / 18.68 |
+| r10load | 14.30 / 20.24 / 30.98 | 16.55 / 21.24 / 22.92 | 16.21 / 24.16 / 35.31 | 15.22 / 19.65 / 35.27 |
+
+To verify, compare the 30 `Contention.FxImpact` confirmations with the
+`hits_0_2s` start in each private `904/<run>/load.log`. The frame numbers
+are 441 → 444 and 628 → 631. Read the four `Frame window` results.
+Quiet frame times varied between runs. Neither measures GPU cost or
+the new Vale art. The [particle count](../../Source/Contention/Public/ContentionVfxComponent.h)
+reads the component's own array. A zero there cannot establish a zero
+Niagara load.
+
+For the next run, start a continuous frame trace during the quiet period.
+Mark the event frame and keep recording through the smoke and the camera
+return. Report the worst frame around contact separately from the cost of
+sustained fire. Match an effects-off replay at the same ticks. Capture
+Niagara counts and GPU timings alongside the existing summaries.
 
 ## Acceptance record for each revision
 

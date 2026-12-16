@@ -6,7 +6,12 @@ Please follow the [combat roadmap](combat-roadmap.md) for #904 and #907.
 Unreal to repeat the #957 volley with the smoke and firing dust together,
 then capture one continuous engagement at the Vale churchyard junction at
 40 m and 150 m. Include sound, the event trace, the quiet aftermath and
-a separate frame profile. Before testing wreck attachments, please confirm
+a separate frame profile. Start the trace before the first impact. The
+[earlier windows](combat-roadmap.md#what-the-15-december-load-tests-missed)
+missed the burst frame. Include the first hitch if any, Niagara counts
+and GPU cost for the same replay with effects on and off.
+
+Before testing wreck attachments, please confirm
 a successful vehicle import and re-import after #968 / #969. Art will
 check contact, light and damage against the same events at both heights
 before expanding the asset set.
