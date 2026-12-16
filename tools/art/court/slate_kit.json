@@ -1,0 +1,449 @@
+{
+  "presentation_only": true,
+  "meshes": [
+    {
+      "name": "SM_Vale_west_6_Pitch",
+      "units": "metres",
+      "front": "-Y",
+      "size": [
+        20.858675003051758,
+        12.866803169250488,
+        9.05958080291748
+      ],
+      "bounds": [
+        [
+          -12.006656646728516,
+          -7.348677635192871,
+          0.0
+        ],
+        [
+          8.852018356323242,
+          5.518125534057617,
+          9.05958080291748
+        ]
+      ],
+      "slots": [
+        "LimeRender",
+        "ClayTile",
+        "FiredBrick",
+        "TimberBoard",
+        "ProfileSheet",
+        "CastMineral",
+        "PaintedJoinery",
+        "OpaqueGlazing",
+        "Zinc",
+        "ValeFracture"
+      ],
+      "triangles": 44974,
+      "sha256": "9f28be5a6d5e0e19910d0505dbebb97c15bcbebb383806a094e0986ac3a9989c",
+      "parent": "65b4e001bec3a3978e36a7d5fc247641de5fe568c8a23a5e56d7bbb70908da03",
+      "plot": "west_6",
+      "weather": {
+        "uv": 2,
+        "file": "T_Vale_west_6.png",
+        "sha256": "7fb2682e190f565822176310665858d5edd20a3c6fac593d2a3bfc98e398dbc8",
+        "slots": [
+          "LimeRender",
+          "ClayTile",
+          "FiredBrick",
+          "TimberBoard",
+          "ProfileSheet",
+          "CastMineral"
+        ]
+      },
+      "state": "Pitch",
+      "wear_uv": 3,
+      "mask": "T_west_6_Split.png",
+      "mask_sha256": "2709807eb8369ab86fecc383015da46d85a89c06d02b579b55510c0b2676479a"
+    },
+    {
+      "name": "SM_Vale_west_6_Pitch_Far",
+      "units": "metres",
+      "front": "-Y",
+      "size": [
+        20.858776092529297,
+        12.861600399017334,
+        9.036393165588379
+      ],
+      "bounds": [
+        [
+          -12.006757736206055,
+          -7.343474864959717,
+          -1.1102230246251565e-16
+        ],
+        [
+          8.852018356323242,
+          5.518125534057617,
+          9.036393165588379
+        ]
+      ],
+      "slots": [
+        "LimeRender",
+        "ClayTile",
+        "FiredBrick",
+        "TimberBoard",
+        "ProfileSheet",
+        "CastMineral",
+        "PaintedJoinery",
+        "OpaqueGlazing",
+        "Zinc",
+        "ValeFracture"
+      ],
+      "triangles": 10193,
+      "sha256": "dcc673de92fa18e3f0fccfd7b0391e9cce517a223d45a2f7676ff3425f82b12e",
+      "parent": "65b4e001bec3a3978e36a7d5fc247641de5fe568c8a23a5e56d7bbb70908da03",
+      "plot": "west_6",
+      "weather": {
+        "uv": 2,
+        "file": "T_Vale_west_6.png",
+        "sha256": "7fb2682e190f565822176310665858d5edd20a3c6fac593d2a3bfc98e398dbc8",
+        "slots": [
+          "LimeRender",
+          "ClayTile",
+          "FiredBrick",
+          "TimberBoard",
+          "ProfileSheet",
+          "CastMineral"
+        ]
+      },
+      "state": "Pitch",
+      "wear_uv": 3,
+      "mask": "T_west_6_Split.png",
+      "mask_sha256": "2709807eb8369ab86fecc383015da46d85a89c06d02b579b55510c0b2676479a",
+      "near": "9f28be5a6d5e0e19910d0505dbebb97c15bcbebb383806a094e0986ac3a9989c"
+    },
+    {
+      "name": "SM_Vale_west_6_BrokenBay",
+      "units": "metres",
+      "front": "-Y",
+      "size": [
+        20.858675003051758,
+        12.866803169250488,
+        9.05958080291748
+      ],
+      "bounds": [
+        [
+          -12.006656646728516,
+          -7.348677635192871,
+          0.0
+        ],
+        [
+          8.852018356323242,
+          5.518125534057617,
+          9.05958080291748
+        ]
+      ],
+      "slots": [
+        "LimeRender",
+        "ClayTile",
+        "FiredBrick",
+        "TimberBoard",
+        "ProfileSheet",
+        "CastMineral",
+        "PaintedJoinery",
+        "OpaqueGlazing",
+        "Zinc",
+        "ValeFracture"
+      ],
+      "triangles": 52352,
+      "sha256": "04647465a0bd21091d9d025d4a3ec238df8751e81ac284aedebd93c4564dc8cb",
+      "parent": "65b4e001bec3a3978e36a7d5fc247641de5fe568c8a23a5e56d7bbb70908da03",
+      "plot": "west_6",
+      "weather": {
+        "uv": 2,
+        "file": "T_Vale_west_6.png",
+        "sha256": "7fb2682e190f565822176310665858d5edd20a3c6fac593d2a3bfc98e398dbc8",
+        "slots": [
+          "LimeRender",
+          "ClayTile",
+          "FiredBrick",
+          "TimberBoard",
+          "ProfileSheet",
+          "CastMineral"
+        ]
+      },
+      "state": "BrokenBay",
+      "wear_uv": 3,
+      "mask": "T_west_6_Split.png",
+      "mask_sha256": "2709807eb8369ab86fecc383015da46d85a89c06d02b579b55510c0b2676479a"
+    },
+    {
+      "name": "SM_Vale_west_6_BrokenBay_Far",
+      "units": "metres",
+      "front": "-Y",
+      "size": [
+        20.858776092529297,
+        12.862211227416992,
+        9.036393847921715
+      ],
+      "bounds": [
+        [
+          -12.006757736206055,
+          -7.344085693359375,
+          -6.823333364991413e-07
+        ],
+        [
+          8.852018356323242,
+          5.518125534057617,
+          9.036393165588379
+        ]
+      ],
+      "slots": [
+        "LimeRender",
+        "ClayTile",
+        "FiredBrick",
+        "TimberBoard",
+        "ProfileSheet",
+        "CastMineral",
+        "PaintedJoinery",
+        "OpaqueGlazing",
+        "Zinc",
+        "ValeFracture"
+      ],
+      "triangles": 12847,
+      "sha256": "18c1fee96ce25720bd80c0d784a80aae3d1e2134c6095b894ec8164ab2664db1",
+      "parent": "65b4e001bec3a3978e36a7d5fc247641de5fe568c8a23a5e56d7bbb70908da03",
+      "plot": "west_6",
+      "weather": {
+        "uv": 2,
+        "file": "T_Vale_west_6.png",
+        "sha256": "7fb2682e190f565822176310665858d5edd20a3c6fac593d2a3bfc98e398dbc8",
+        "slots": [
+          "LimeRender",
+          "ClayTile",
+          "FiredBrick",
+          "TimberBoard",
+          "ProfileSheet",
+          "CastMineral"
+        ]
+      },
+      "state": "BrokenBay",
+      "wear_uv": 3,
+      "mask": "T_west_6_Split.png",
+      "mask_sha256": "2709807eb8369ab86fecc383015da46d85a89c06d02b579b55510c0b2676479a",
+      "near": "04647465a0bd21091d9d025d4a3ec238df8751e81ac284aedebd93c4564dc8cb"
+    },
+    {
+      "name": "SM_Vale_west_6_Split",
+      "units": "metres",
+      "front": "-Y",
+      "size": [
+        20.978928565979004,
+        12.866803169250488,
+        9.05958080291748
+      ],
+      "bounds": [
+        [
+          -12.006656646728516,
+          -7.348677635192871,
+          0.0
+        ],
+        [
+          8.972271919250488,
+          5.518125534057617,
+          9.05958080291748
+        ]
+      ],
+      "slots": [
+        "LimeRender",
+        "ClayTile",
+        "FiredBrick",
+        "TimberBoard",
+        "ProfileSheet",
+        "CastMineral",
+        "PaintedJoinery",
+        "OpaqueGlazing",
+        "Zinc",
+        "ValeFracture"
+      ],
+      "triangles": 66792,
+      "sha256": "c3b71a2293f631d196bbbdb0b12893d52ddff0a787f9410d8cf4c53858ac9f83",
+      "parent": "65b4e001bec3a3978e36a7d5fc247641de5fe568c8a23a5e56d7bbb70908da03",
+      "plot": "west_6",
+      "weather": {
+        "uv": 2,
+        "file": "T_Vale_west_6.png",
+        "sha256": "7fb2682e190f565822176310665858d5edd20a3c6fac593d2a3bfc98e398dbc8",
+        "slots": [
+          "LimeRender",
+          "ClayTile",
+          "FiredBrick",
+          "TimberBoard",
+          "ProfileSheet",
+          "CastMineral"
+        ]
+      },
+      "state": "Split",
+      "wear_uv": 3,
+      "mask": "T_west_6_Split.png",
+      "mask_sha256": "2709807eb8369ab86fecc383015da46d85a89c06d02b579b55510c0b2676479a"
+    },
+    {
+      "name": "SM_Vale_west_6_Split_Far",
+      "units": "metres",
+      "front": "-Y",
+      "size": [
+        20.93152618408203,
+        12.863328456878662,
+        9.036393847921715
+      ],
+      "bounds": [
+        [
+          -12.007162094116211,
+          -7.345202922821045,
+          -6.823333364991413e-07
+        ],
+        [
+          8.92436408996582,
+          5.518125534057617,
+          9.036393165588379
+        ]
+      ],
+      "slots": [
+        "LimeRender",
+        "ClayTile",
+        "FiredBrick",
+        "TimberBoard",
+        "ProfileSheet",
+        "CastMineral",
+        "PaintedJoinery",
+        "OpaqueGlazing",
+        "Zinc",
+        "ValeFracture"
+      ],
+      "triangles": 16099,
+      "sha256": "dbc7361ff8f3f0e9e90186a892c3ac113332f31b375a44f6b9656ae78af995c4",
+      "parent": "65b4e001bec3a3978e36a7d5fc247641de5fe568c8a23a5e56d7bbb70908da03",
+      "plot": "west_6",
+      "weather": {
+        "uv": 2,
+        "file": "T_Vale_west_6.png",
+        "sha256": "7fb2682e190f565822176310665858d5edd20a3c6fac593d2a3bfc98e398dbc8",
+        "slots": [
+          "LimeRender",
+          "ClayTile",
+          "FiredBrick",
+          "TimberBoard",
+          "ProfileSheet",
+          "CastMineral"
+        ]
+      },
+      "state": "Split",
+      "wear_uv": 3,
+      "mask": "T_west_6_Split.png",
+      "mask_sha256": "2709807eb8369ab86fecc383015da46d85a89c06d02b579b55510c0b2676479a",
+      "near": "c3b71a2293f631d196bbbdb0b12893d52ddff0a787f9410d8cf4c53858ac9f83"
+    },
+    {
+      "name": "SM_Vale_west_6_Exposed",
+      "units": "metres",
+      "front": "-Y",
+      "size": [
+        20.871597290039062,
+        13.139280319213867,
+        9.05958080291748
+      ],
+      "bounds": [
+        [
+          -12.006656646728516,
+          -7.62115478515625,
+          0.0
+        ],
+        [
+          8.864940643310547,
+          5.518125534057617,
+          9.05958080291748
+        ]
+      ],
+      "slots": [
+        "LimeRender",
+        "ClayTile",
+        "FiredBrick",
+        "TimberBoard",
+        "ProfileSheet",
+        "CastMineral",
+        "PaintedJoinery",
+        "OpaqueGlazing",
+        "Zinc",
+        "ValeFracture"
+      ],
+      "triangles": 75692,
+      "sha256": "e784f40ccaae8c2b35dd66d2102c38c7d003b67179d4d8a8c7b75391898b6229",
+      "parent": "65b4e001bec3a3978e36a7d5fc247641de5fe568c8a23a5e56d7bbb70908da03",
+      "plot": "west_6",
+      "weather": {
+        "uv": 2,
+        "file": "T_Vale_west_6.png",
+        "sha256": "7fb2682e190f565822176310665858d5edd20a3c6fac593d2a3bfc98e398dbc8",
+        "slots": [
+          "LimeRender",
+          "ClayTile",
+          "FiredBrick",
+          "TimberBoard",
+          "ProfileSheet",
+          "CastMineral"
+        ]
+      },
+      "state": "Exposed",
+      "wear_uv": 3,
+      "mask": "T_west_6_Exposed.png",
+      "mask_sha256": "b093e2ea5d804fca79fca51a6ee324f25af05ab40537f3dfccd311b29fb5cdee"
+    },
+    {
+      "name": "SM_Vale_west_6_Exposed_Far",
+      "units": "metres",
+      "front": "-Y",
+      "size": [
+        20.86845588684082,
+        13.128496170043945,
+        9.057816132574658
+      ],
+      "bounds": [
+        [
+          -12.007081985473633,
+          -7.610370635986328,
+          -5.808168452858808e-07
+        ],
+        [
+          8.861373901367188,
+          5.518125534057617,
+          9.057815551757812
+        ]
+      ],
+      "slots": [
+        "LimeRender",
+        "ClayTile",
+        "FiredBrick",
+        "TimberBoard",
+        "ProfileSheet",
+        "CastMineral",
+        "PaintedJoinery",
+        "OpaqueGlazing",
+        "Zinc",
+        "ValeFracture"
+      ],
+      "triangles": 18485,
+      "sha256": "3fab59d245351b5b216083f03c8e0dd09e0b630dfdf770038302ba34d75be760",
+      "parent": "65b4e001bec3a3978e36a7d5fc247641de5fe568c8a23a5e56d7bbb70908da03",
+      "plot": "west_6",
+      "weather": {
+        "uv": 2,
+        "file": "T_Vale_west_6.png",
+        "sha256": "7fb2682e190f565822176310665858d5edd20a3c6fac593d2a3bfc98e398dbc8",
+        "slots": [
+          "LimeRender",
+          "ClayTile",
+          "FiredBrick",
+          "TimberBoard",
+          "ProfileSheet",
+          "CastMineral"
+        ]
+      },
+      "state": "Exposed",
+      "wear_uv": 3,
+      "mask": "T_west_6_Exposed.png",
+      "mask_sha256": "b093e2ea5d804fca79fca51a6ee324f25af05ab40537f3dfccd311b29fb5cdee",
+      "near": "e784f40ccaae8c2b35dd66d2102c38c7d003b67179d4d8a8c7b75391898b6229"
+    }
+  ]
+}
