@@ -123,9 +123,12 @@ void World::orderMount(const Command& cmd) {
     if (s.mountCarrier == c && (s.mountState == MountState::Approaching ||
                                 s.mountState == MountState::Boarding || s.mountState == MountState::Aboard))
         return dropOrder(cmd); // 5
-    resetGuard(squads_[c]);    // arcs.md 4.2: an accepted Mount hands the carrier's gun back to its hull
-    endMission(s, true);       // indirect-fire.md 3.1: the tube moves
-    if (hasInside(s)) {        // buildings.md 10: out of the building first; the approach starts once out
+    // arcs.md 4.2: an accepted Mount hands the carrier's gun back to its hull. Every refusal (1-5 above) has
+    // returned by here; what follows (exit first, dismount first, the approach) only starts an accepted
+    // Mount.
+    resetGuard(squads_[c]);
+    endMission(s, true); // indirect-fire.md 3.1: the tube moves
+    if (hasInside(s)) {  // buildings.md 10: out of the building first; the approach starts once out
         s.exitCarrier = c;
         return startExit(cmd.squad, ExitOrder::Mount, soldierPosition(squads_[c].members[0]), cmd.pace,
                          Formation::Auto);

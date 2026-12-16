@@ -419,7 +419,14 @@ TEST_CASE("arcs: an accepted Mount or Dismount hands the carrier's gun back to i
     CHECK_FALSE(w.soldierGuard(0)); // an accepted Mount
     REQUIRE(w.squads()[1].mountState != MountState::None);
 
+    // A Mount the rules refuse (4.1 rule 5: this squad is already mounting that carrier) leaves the guard.
     face();
+    mount.tick = w.tick();
+    w.submit(mount);
+    w.step();
+    CHECK(countOf(w, CombatEventType::OrderDropped, 1) == 1);
+    CHECK(w.soldierGuard(0));
+
     w.submit(order(CommandType::Dismount, 1, w.tick())); // the rider squad is released
     w.step();
     CHECK_FALSE(w.soldierGuard(0));
