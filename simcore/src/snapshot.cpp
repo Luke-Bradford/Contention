@@ -153,7 +153,8 @@ void writeCommand(SnapshotWriter& out, const Command& c) {
     out.u8(static_cast<std::uint8_t>(c.fireMode));
     out.u32(c.targetSquad);
     out.u8(static_cast<std::uint8_t>(c.shell));
-    out.boolean(c.on); // #838 (version 20)
+    out.boolean(c.on);        // #838 (version 20)
+    out.vec2(c.finalHeading); // #910 (version 27)
 }
 
 // Commands are stored as given: an out-of-range enum is a valid command that the World ignores (orders.md 7),
@@ -174,9 +175,10 @@ Command readCommand(SnapshotReader& in) {
     c.targetSquad = in.u32();
     c.shell = static_cast<Shell>(in.u8());
     c.on = in.boolean();
+    c.finalHeading = in.vec2();
     return c;
 }
-constexpr std::size_t kCommandBytes = 4 + 1 + 1 + 4 + 8 + 4 + 4 + 8 + 1 + 1 + 1 + 4 + 1 + 1;
+constexpr std::size_t kCommandBytes = 4 + 1 + 1 + 4 + 8 + 4 + 4 + 8 + 1 + 1 + 1 + 4 + 1 + 1 + 8;
 
 void writeCommands(SnapshotWriter& out, const std::vector<Command>& v) {
     out.count(v.size());
@@ -542,6 +544,8 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         out.boolean(s.fallingBack);
         out.boolean(s.hasCoverThreat);
         out.vec2(s.coverThreat);
+        out.boolean(s.hasFinalHeading); // #910 (version 27)
+        out.vec2(s.finalHeading);
         out.u32(s.coverRetryTick); // #823 (version 18)
         out.u32(s.lastShotAt);     // #836 (version 19)
         out.u32(s.reactUntil);
@@ -894,6 +898,8 @@ bool World::readSnapshot(SnapshotReader& in) {
         s.fallingBack = in.boolean();
         s.hasCoverThreat = in.boolean();
         s.coverThreat = in.vec2();
+        s.hasFinalHeading = in.boolean();
+        s.finalHeading = in.vec2();
         s.coverRetryTick = in.u32();
         s.lastShotAt = in.u32();
         s.reactUntil = in.u32();

@@ -98,6 +98,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_optics.cpp
         tests/test_suppression.cpp
         tests/test_takecover.cpp
+        tests/test_planhalt.cpp
         tests/test_path.cpp
         tests/test_props.cpp
         tests/test_pathmove.cpp

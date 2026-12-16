@@ -11,6 +11,7 @@ class UContentionSimSubsystem;
 class UDecalComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
+class UNiagaraSystem;
 class UPointLightComponent;
 class UStaticMesh;
 namespace simcore
@@ -49,15 +50,31 @@ public:
 	// (vfx.json brew_up burn_s), and a small puff of dust where a swap happened (Radius m across). Cosmetic, from sim events.
 	void AddFire(const FVector& At, float Now, uint32 Seed);
 	void SwapDust(const FVector& At, float RadiusM, float Time, uint32 Seed);
+	// True when open-ground blasts play the layered Niagara impact (#904), which carries its own soil dust.
+	bool ShellImpactActive() const;
 	// Look-dev only (`Contention.VfxTest`): one of each effect at the camera's focus, no sim event behind it.
 	void DebugBurst(float Now);
+	// Look-dev only (`Contention.FxImpact <weapon> <x> <y>`, #904): the blast of this weapon at a sim point (metres), now.
+	void DebugBlast(const FString& WeaponId, FVector2f At, float Now);
+	// Look-dev (Contention.FxFire, #904): a weapon's muzzle at From firing at To and its impact there, now (sim metres).
+	void DebugFire(const FString& WeaponId, FVector2f From, FVector2f To, float Now);
+	// Look-dev (#907): a wreck at the sim point (metres), now: brewed up, or knocked out and catching fire after CatchAfterS
+	// (< 0: it never catches).
+	void DebugWreck(FVector2f At, bool bBrewUp, float CatchAfterS, float Now);
 	// "N tracers, M flashes, ..." for the -ContentionSeconds summary line.
 	FString Summary() const;
 	// Live particles now (the `Contention.FrameWindow` measurement, #819).
 	int32 LiveParticles() const { return Particles.Num(); }
 
 private:
-	enum class EKind : uint8 { Puff, Glow, Flash, Streak };
+	enum class EKind : uint8 { Puff, Glow, Flash, Streak, Flip };
+	// Codex's follow-up flipbooks (#904, build_vfx.py FLIPBOOKS), one instanced mesh each: EKind::Flip particles name theirs.
+	// #907 adds the wreck clips: ammunition cook-off jets, the deck fire, the black oil column's base and grey smoke.
+	enum class EBook : uint8
+	{
+		FlashRifle, FlashMg, FlashTank, PuffDirt, PuffBrick, PuffWood, PuffMetal, CookoffJet, WreckFire, OilColumn, GreySmoke,
+		PuffDust, BlastDust, Num
+	};
 	enum class EPool : uint8 { Tracers, Flashes, Impacts, Blasts, None };
 
 	struct FParticle
@@ -81,6 +98,9 @@ private:
 		bool bLinger = false; // smoke left hanging after a blast or along a streak (#819): outside the pools, capped by LingerCap
 		EKind Kind = EKind::Puff;
 		uint8 Cell = 0; // puff atlas cell 0..3
+		bool bFastStart = false; // EKind::Flip: the clip runs ahead early and slows later (age 1 - (1 - t)^2): a blast's burst (#904)
+		EBook Book = EBook::PuffDirt; // EKind::Flip: which flipbook
+		FVector Axis = FVector::UpVector; // EKind::Flip: the world direction the clip grows along (its tile's up), from its foot at Pos
 	};
 
 	struct FTracer
@@ -102,6 +122,15 @@ private:
 		bool bResolved = false;
 		uint32 Shooter = 0, Target = 0, Weapon = 0, ImpactTick = 0;
 		float TrailA = 0.f;
+	};
+
+	// #904: a Niagara blast waiting for its time (a shell still in flight); spawned by Render.
+	struct FPendingFx
+	{
+		float Time = 0.f;
+		FVector At = FVector::ZeroVector;
+		FLinearColor Soil = FLinearColor::Black;
+		float Size = 1.f; // the weapon's blast size relative to the size the system is built at
 	};
 
 	struct FLight
@@ -138,12 +167,15 @@ private:
 		uint32 Seed = 0; // the blast's cosmetic seed: the decal's yaw
 	};
 
-	// A brewed-up vehicle (#151): flames and a smoke column from Start for Config.BrewUp.BurnS.
+	// A wreck (#151, #907): a brewed-up or knocked-out vehicle, its fire and smoke from Start until WreckEndS.
 	struct FBurning
 	{
 		FVector At = FVector::ZeroVector; // the hull's roof
 		float Start = 0.f;
 		float EmittedTo = 0.f; // age up to which flames and smoke have been emitted
+		float FireFromS = 0.f; // ContentionVfx::WreckLevels: 0 brewed up, later a knocked-out vehicle that catches, < 0 never
+		float Phase = 0.f;     // where its looping clips start, 0..1
+		bool bBrewUp = false;  // the ammunition cooks off (jets from the hatches) for the first CookoffS
 		FRandomStream Random;
 	};
 
@@ -191,6 +223,10 @@ private:
 	FVector AimPoint(uint32 Shooter, uint32 Target, FVector2f* OutEnd2 = nullptr) const;
 	// This frame's flames and smoke for every burning vehicle; burnt-out ones are dropped.
 	void EmitBurning(float Now);
+	// A wreck from now: its fire, smoke and light (look-dev, and the sim's VehicleDamaged events).
+	FBurning& AddWreck(const FVector& Roof, float Start, bool bBrewUp, uint32 Seed);
+	// The cosmetic drift of wreck smoke (cm/s), FBrewUp.WindMps toward WindToDeg.
+	FVector WindCmps() const;
 	void Sparks(const FVector& At, int32 Count, float SpeedCm, float SizeCm, float Time, uint32 Effect, FRandomStream& R);
 	void AddTracer(const FVector& From, const FVector& To, float Born, float Arrive, float LengthCm, float WidthCm,
 		const FLinearColor& Colour, uint32 Effect);
@@ -214,9 +250,16 @@ private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Glows;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Flashes;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Streaks;
+	UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> Flips; // by EBook; empty when the flipbook materials are missing
+	bool FlipsReady() const;
+	// A flipbook quad: its foot at At, growing along Axis; Size0/Size1 across the tile (cm).
+	FParticle& AddFlip(EBook Book, const FVector& At, const FVector& Axis, float Time, float Life, float Size0, float Size1,
+		const FLinearColor& Colour, uint32 Effect);
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Lights;
 	UPROPERTY() TArray<TObjectPtr<UDecalComponent>> Decals;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ScorchMaterial;
+	// #904: the layered Niagara shell impact (tools/unreal/build_vfx.py); null = the old quad blast.
+	UPROPERTY() TObjectPtr<UNiagaraSystem> ShellImpactFx;
 	UPROPERTY() TObjectPtr<UContentionSimSubsystem> Subsystem;
 	UPROPERTY() TObjectPtr<AContentionBattleView> BattleView;
 
@@ -230,6 +273,8 @@ private:
 	TArray<FShake> Shakes;
 	TArray<FBurning> Burning;
 	TArray<FScheduledDecal> PendingDecals;
+	TArray<FPendingFx> PendingFx;
+	void SpawnPendingFx(float Now);
 	TArray<FLive> Live[static_cast<int32>(EPool::None)];
 	TMap<uint32, float> CloudRadius; // smoke cloud id -> drawn radius (m), eased (6)
 	TArray<float> ImpactTimes;       // spawn times in the last second (impacts_per_s)
@@ -239,7 +284,7 @@ private:
 	// Tallies for the summary line.
 	int32 NumTracers = 0, NumFlashes = 0, NumImpacts = 0, NumBlasts = 0, NumDropped = 0, PeakParticles = 0, PeakClouds = 0;
 	// Vehicle damage (#151): armour hits drawn by the sim's own verdict, and vehicles set burning.
-	int32 NumBounces = 0, NumPenetrations = 0, NumBrewUps = 0;
+	int32 NumBounces = 0, NumPenetrations = 0, NumBrewUps = 0, NumKnockouts = 0;
 	// Missiles (#388): launched, struck (Hit or CoverHit), lost (MissileLost) and missed (vanished with no event).
 	int32 NumMissilesLaunched = 0, NumMissilesStruck = 0, NumMissilesLost = 0, NumMissilesMissed = 0;
 	// #819: lingering smoke puffs live (counted each frame) and their peak; fireballs drawn.

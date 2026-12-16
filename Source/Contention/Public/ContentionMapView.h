@@ -136,6 +136,7 @@ private:
 	void BuildFeatures();
 	void BuildProps(); // map props (#307): dressed meshes, or grey blocks and fence panels
 	void BuildBuildings();
+	void BuildValePlants(); // Brodek Vale only (#935): Codex's supplemental planting as hierarchical instances, cosmetic
 	void BuildValeStreet(); // Brodek Vale only (#915): the one street mesh with its footway, signs and churchyard path
 	void DrawBuilding(int32 Index, int32 State); // (re)draws one building in a damage state
 	// The ruin kit's pieces and decals of a building in its drawn state (#633): false if the kit is not imported
@@ -390,6 +391,11 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMesh> CraterSmall;
 	UPROPERTY() TObjectPtr<UStaticMesh> CraterLarge;
 	bool bCraterTried = false;
+	// Rim diameter (m) of the loaded small / large crater mesh when it is one of Codex's #906 craters (scaled by rim); 0 = an
+	// older mesh, scaled by its bounds.
+	float CraterRimM[2] = {0.f, 0.f};
+	// Where craters were drawn: one crater per shell, not one per blasted cell (ContentionGroundDamage::FCraterSpacing).
+	ContentionGroundDamage::FCraterSpacing CraterSpacing;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> CraterIsmSmall;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> CraterIsmLarge;
 	TSet<FIntPoint> GapCells; // every cell of every breach drawn so far
