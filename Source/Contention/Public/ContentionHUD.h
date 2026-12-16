@@ -87,6 +87,10 @@ private:
 	void DrawMemberRings(const class AContentionPlayerController& PC, const class AContentionBattleView& View,
 		const UContentionSimSubsystem& Sim);
 	void DrawMoveLines(const class AContentionPlayerController& PC, const simcore::World& World);
+	// Right button held on ground (#911): a ghost per man where he would halt, coloured by cover rank (green heavy, yellow
+	// light, red none, blue hidden), a shield at each squad that would be in cover, the facing arrow and, for several
+	// squads, the line they spread along. Reads the controller's preview, which reads the sim; draws only.
+	void DrawOrderPreview(const class AContentionPlayerController& PC, const class AContentionBattleView& View);
 	void DrawDragBox();
 	// Breaching (engineers.md 13, #450): the facade cell a click would aim at while a Breach is armed, the cell each
 	// selected squad's breach is aimed at, and the countdown over each own charge.

@@ -83,6 +83,45 @@ bool FContentionSelectionGroupMoveTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionSelectionDragTest, "Contention.Selection.RightDrag",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionSelectionDragTest::RunTest(const FString&)
+{
+	const FVector2f A(100.f, 100.f);
+	TestFalse(TEXT("a short drag is a click"), DragIsOrder(A, FVector2f(100.5f, 100.f), 1.f));
+	TestTrue(TEXT("a long drag is an order"), DragIsOrder(A, FVector2f(110.f, 100.f), 1.f));
+	TestFalse(TEXT("not finite"), DragIsOrder(A, FVector2f(NAN, 100.f), 1.f));
+
+	// One squad: goes to A, faces along the drag.
+	const TArray<FVector2f> One = {FVector2f(0.f, 0.f)};
+	TestTrue(TEXT("one squad goes to A"), LineTargets(One, A, FVector2f(140.f, 100.f))[0].Equals(A));
+	TestTrue(TEXT("one squad faces the drag"), DragFacing(One, A, FVector2f(100.f, 130.f)).Equals(FVector2f(0.f, 1.f)));
+	TestTrue(TEXT("no length, no facing"), DragFacing(One, A, A).IsZero());
+
+	// Three squads south of the line, listed out of order: evenly along A -> B, each in its own place (no crossing).
+	const FVector2f B(140.f, 100.f);
+	const TArray<FVector2f> Three = {FVector2f(135.f, 50.f), FVector2f(105.f, 40.f), FVector2f(120.f, 60.f)};
+	const TArray<FVector2f> Line = LineTargets(Three, A, B);
+	TestTrue(TEXT("west squad takes the west end"), Line[1].Equals(FVector2f(100.f, 100.f)));
+	TestTrue(TEXT("middle squad takes the middle"), Line[2].Equals(FVector2f(120.f, 100.f)));
+	TestTrue(TEXT("east squad takes the east end"), Line[0].Equals(B));
+	// They stand south of the line, so they face north (away from where they came from) whichever way it is drawn.
+	TestTrue(TEXT("faces away from the squads"), DragFacing(Three, A, B).Equals(FVector2f(0.f, 1.f)));
+	TestTrue(TEXT("drawn the other way, the same facing"), DragFacing(Three, B, A).Equals(FVector2f(0.f, 1.f)));
+	// Tied projections: the lower squad index goes first.
+	const TArray<FVector2f> Tied = LineTargets({FVector2f(120.f, 0.f), FVector2f(120.f, 10.f)}, A, B);
+	TestTrue(TEXT("tie: lower index first"), Tied[0].Equals(A) && Tied[1].Equals(B));
+	TestTrue(TEXT("no squads"), LineTargets({}, A, B).IsEmpty());
+
+	using ContentionSelection::ECoverGhost;
+	TestTrue(TEXT("rank 2 is heavy"), CoverGhost(2, false) == ECoverGhost::Heavy);
+	TestTrue(TEXT("rank 2 unseen is hidden"), CoverGhost(2, true) == ECoverGhost::Hidden);
+	TestTrue(TEXT("rank 1 is light"), CoverGhost(1, false) == ECoverGhost::Light);
+	TestTrue(TEXT("rank 0 is none"), CoverGhost(0, false) == ECoverGhost::None);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionOrderSettingsTest, "Contention.Selection.Settings",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
