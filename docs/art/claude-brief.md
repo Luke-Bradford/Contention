@@ -37,6 +37,15 @@ coordinates between versions, including the original height at the focus.
 | Street front, 40 m | 519.3533 | 412.3198 | 51.7967 | -42.1778 | -116 | 50 |
 | Village, 150 m | 406.2903 | 365.5465 | 161.9999 | -52.7817 | -56 | 50 |
 
+## #907 vehicle art delivery
+
+Read attach_m.hatches from the existing 72 body JSONs in
+Saved/Court/Combat/Import/Vehicles. Refresh the cached records, with
+the active body variant supplying its own points. No mesh reimport
+is needed. Use Combat/Kills/kills.json for the three sheets and decal.
+Test the glow inside the body and check for a hovering scorch on grades.
+Please return the 40 m and 150 m battle shots for timing and exposure.
+
 ## Other art inputs
 
 The local review page and editable scene are index.html and
