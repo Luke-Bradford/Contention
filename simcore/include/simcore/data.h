@@ -704,6 +704,49 @@ struct DrillRules {
     std::int32_t casMinFighters = 0;
 };
 
+// combat_rules.json -> arcs (#912, arcs.md 2; loaded by #928). The block is optional: absent = nothing is
+// directed and every unit fires all round as before. Rows are in file order and keyed by id; the World
+// resolves unit ids to unit indexes. Cosines are computed once at load by cosDegreesSeries() (never std::cos,
+// ADR-0003): for a half-angle above 90 degrees it is -cosDegreesSeries(180 - half). Only the turrets are read
+// by the World so far (S-ARC-1); the teams and mortars are parsed, validated and hashed now, so the data hash
+// moves once, and are read by S-ARC-2 (#929).
+struct TurretArc {
+    std::string unit;
+    Scalar traverseDegs = 0;
+    Scalar stepRad = 0; // traverse_degs x kRadiansPerDegree x 0.05: radians a tick (arcs.md 4.1 step 2)
+};
+struct TeamArc {
+    std::string unit;
+    std::vector<std::string> weapons; // weapons.csv ids of the directed weapons
+    Scalar arcDeg = 0;
+    Scalar cosHalfArc = 0; // cos(arc_deg / 2); -1 for 360
+    Scalar setupS = 0;
+    Scalar teardownS = 0;
+};
+struct MortarArc {
+    std::string weapon;
+    Scalar layHalfDeg = 0;
+    Scalar cosLayHalf = 0; // cos(lay_half_deg)
+};
+struct ArcRules {
+    bool enabled = false; // the block was loaded
+    std::vector<TurretArc> turrets;
+    std::vector<TeamArc> teams;
+    std::vector<MortarArc> mortars;
+    Scalar aiRefaceS = 0;
+
+    const TurretArc* turret(std::string_view unit) const {
+        for (const TurretArc& t : turrets)
+            if (t.unit == unit) return &t;
+        return nullptr;
+    }
+    const TeamArc* team(std::string_view unit) const {
+        for (const TeamArc& t : teams)
+            if (t.unit == unit) return &t;
+        return nullptr;
+    }
+};
+
 struct CombatRules {
     // los
     std::int32_t peekCells = 0;
@@ -743,6 +786,7 @@ struct CombatRules {
     HeRules he;                         // #186 (indirect-fire.md 2)
     SmokeRules smoke;                   // #195, #196 (combat.md 6)
     DrillRules drills;                  // #820, #836 (drills.md 2); not enabled = every drill off
+    ArcRules arcs;                      // #928 (arcs.md 2); not enabled = no unit is directed
     GarrisonRules garrison;             // #225 (buildings.md 2)
     BuildingDamageRules buildingDamage; // #295 (buildings.md 19)
     TransportRules transport;           // #400 (transport.md 2)

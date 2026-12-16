@@ -123,6 +123,7 @@ void World::orderMount(const Command& cmd) {
     if (s.mountCarrier == c && (s.mountState == MountState::Approaching ||
                                 s.mountState == MountState::Boarding || s.mountState == MountState::Aboard))
         return dropOrder(cmd); // 5
+    resetGuard(squads_[c]);    // arcs.md 4.2: an accepted Mount hands the carrier's gun back to its hull
     endMission(s, true);       // indirect-fire.md 3.1: the tube moves
     if (hasInside(s)) {        // buildings.md 10: out of the building first; the approach starts once out
         s.exitCarrier = c;
@@ -149,6 +150,10 @@ void World::beginMount(std::uint32_t si, std::uint32_t c, MovePace pace) {
 // 4.2, after the ownership check.
 void World::orderDismount(const Command& cmd) {
     const auto act = [&](std::uint32_t t) {
+        // arcs.md 4.2: an accepted Dismount hands the carrier's gun back to its hull (a mount that was still
+        // approaching included; the carrier is the one the passengers are mounting).
+        if (squads_[t].mountState != MountState::None && squads_[t].mountCarrier < squads_.size())
+            resetGuard(squads_[squads_[t].mountCarrier]);
         switch (squads_[t].mountState) {
         case MountState::Approaching: // mount cancelled; it halts (take cover) as a Stop
             cancelMount(squads_[t]);

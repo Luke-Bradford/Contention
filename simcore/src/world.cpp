@@ -354,6 +354,15 @@ World::World(const WorldConfig& config)
             if (const auto u = config.data->unitIndex(id); u && !smokeOverride_[*u])
                 smokeOverride_[*u] = carrier;
     }
+    // arcs.md 2.1 (#928): arcs.turrets rows by unit index (an id the units table does not have, or one that
+    // does not drive, is the validator's error and is ignored here; the first row for an id wins).
+    if (rules_ && rules_->arcs.enabled && config.data) {
+        turretOf_.assign(config.data->units.size(), kNoTurret);
+        for (std::uint32_t k = 0; k < rules_->arcs.turrets.size(); ++k)
+            if (const auto u = config.data->unitIndex(rules_->arcs.turrets[k].unit);
+                u && config.data->units[*u].drives() && turretOf_[*u] == kNoTurret)
+                turretOf_[*u] = k;
+    }
     // transport.md 3 (#400): seats by unit index (an id the units table does not have is the validator's
     // error and is ignored here; the first entry for an id wins).
     if (rules_ && config.data) {
@@ -611,11 +620,15 @@ void World::applyFiltered(const Command& cmd) {
             squads_[cmd.squad].fallingBack = s.broken;
             endMission(squads_[cmd.squad], true); // indirect-fire.md 3.1: the tube moved
             orderMove(cmd.squad, cmd.target, cmd.formation);
+            resetGuard(s); // arcs.md 4.2: back to hull; a final heading sets G below
             // orders.md 5.1 (#910): kept only while the move is under way (no path = MoveFailed halted it).
             if (s.moving)
                 if (const auto fh = unitHeading(cmd.finalHeading)) {
                     s.hasFinalHeading = true;
                     s.finalHeading = *fh;
+                    for (const auto m : s.members)
+                        if (hp_[m] > 0 && isTurret(m))
+                            setGuard(m, soldierPosition(m), soldierPosition(m) + *fh);
                 }
         }
         break;
@@ -669,6 +682,7 @@ void World::applyFiltered(const Command& cmd) {
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) {
             if (hasImmobilised(squads_[cmd.squad])) return dropOrder(cmd); // vehicles.md 8.5
             endMission(squads_[cmd.squad], true);                          // indirect-fire.md 3.1
+            resetGuard(squads_[cmd.squad]);                                // arcs.md 4.2
             orderFallBack(cmd);
         }
         break;
@@ -738,7 +752,9 @@ World::BrokenOrder World::brokenFilter(const Command& cmd) const {
 }
 
 // orders.md 5. Validity first (OrderDropped): a finite point inside the map (any finite point without a
-// grid) more than arriveRadius from the leader, and not for a wheeled vehicle. Then the squad halts where it
+// grid) more than arriveRadius from the leader, and not for a wheeled vehicle that arcs.turrets does not list
+// (a listed one takes the order and only its gun turns, arcs.md 4.2: the guard is set and nothing else
+// changes). Then the squad halts where it
 // stands (Stop's halt: a fall-back ends, a vehicle starts braking) and turns:
 // - a tracked vehicle (a chassis with no minimum turn radius pivots in place; mobility.csv gives the
 //   tracked row radius 0 and the wheeled row a radius above 0, #97) yaws toward P in moveOne() until it
@@ -758,11 +774,18 @@ void World::orderFace(const Command& cmd) {
     const Scalar dSq = lengthSq(p - lead);
     bool valid = std::isfinite(dSq) && dSq > config_.arriveRadius * config_.arriveRadius && onMap(p);
     const std::optional<ChassisParams> chassis = chassisFor(s.leader);
-    if (valid && chassis && chassis->minTurnRadius > 0) valid = false; // wheeled: cannot pivot
+    // arcs.md 4.2: a wheeled vehicle cannot pivot, but a listed one takes the order: only its gun turns.
+    const bool gunOnly = chassis && chassis->minTurnRadius > 0 && isTurret(s.leader);
+    if (valid && chassis && chassis->minTurnRadius > 0 && !gunOnly) valid = false; // wheeled: cannot pivot
     // buildings.md 6.4: an exiting squad cannot turn; a garrison (Entering, Garrisoned) turns its windows:
     // Q = the point, reslot now (6.3).
     if (valid && s.garrisonState == GarrisonState::Exiting) valid = false;
     if (!valid) return dropOrder(cmd);
+    // arcs.md 4.2: the guard is the bearing from each listed vehicle to P (a world bearing, not "left of the
+    // hull"). A wheeled one is done: no halt, no pivot, `moving` unchanged.
+    for (const auto m : s.members)
+        if (hp_[m] > 0 && isTurret(m)) setGuard(m, soldierPosition(m), p);
+    if (gunOnly) return;
     if (hasInside(s)) {
         s.coverThreat = p;
         s.hasCoverThreat = true;
@@ -1021,6 +1044,11 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         faceY_.push_back(0);
         facing_.push_back(0);
         drives_.push_back(def && def->drives() ? 1 : 0);
+        gunX_.push_back(squad.heading.x); // arcs.md 4.1: the gun starts on the spawn heading, guard hull
+        gunY_.push_back(squad.heading.y);
+        guardX_.push_back(0);
+        guardY_.push_back(0);
+        guardMode_.push_back(0);
         side_.push_back(i % 2 == 0 && i != 0 ? 1 : 0); // formations.md 3.3: odd k right (0), even k left (1)
         wounded_.push_back(0);
         dragging_.push_back(kNoSoldier);
@@ -2242,17 +2270,26 @@ void World::updateCombat() {
             soldierRushing(i)) { // drills.md 6: a dragger picks no target
             target_[i] = kNoTarget;
             if (cooldown_[i] > 0) --cooldown_[i];
+            if (isTurret(i))
+                gunStep(i, kNoTarget); // arcs.md 4.1: nothing to shoot, the gun goes to its guard
             continue;
         }
         if (cooldown_[i] > 0) {
             --cooldown_[i];
+            // arcs.md 4.1 step 3: the gun keeps swinging while the weapon reloads, so one that arrives with
+            // its cooldown at 0 fires on the tick it snaps.
+            if (isTurret(i)) gunStep(i, target_[i]);
             continue;
         }
         const WeaponDef& w = weapons[weapon_[i]];
-        if (!firesDirect(weapon_[i])) continue;
+        if (!firesDirect(weapon_[i])) {
+            if (isTurret(i)) gunStep(i, kNoTarget);
+            continue;
+        }
         // combat.md 4.4: a broken squad keeps no target and does not fire (its cooldowns still count down).
         if (squads_[squadOf_[i]].broken) {
             target_[i] = kNoTarget;
+            if (isTurret(i)) gunStep(i, kNoTarget);
             continue;
         }
         const Scalar range = Scalar(w.rangeM);
@@ -2275,6 +2312,9 @@ void World::updateCombat() {
         }
         if (t == kNoTarget) t = findTarget(i, rangeSq, minRangeSq, focus);
         target_[i] = t;
+        // arcs.md 4.1: the gun turns one step toward the target (else its guard) and the weapon fires only on
+        // a tick the gun is on that bearing; a gun still swinging keeps its target and its cooldown at 0.
+        if (isTurret(i) && !gunStep(i, t)) continue;
         if (t == kNoTarget) continue;
         // indirect-fire.md 4: the target is picked exactly as built, whatever the delivery; only then does
         // the target's class choose the round (direct_soft: HE at a soft target, the built AP shot at
@@ -3356,6 +3396,13 @@ std::uint64_t World::stateHash() const {
             h.add(immobilised_[i]); // vehicle damage (#149, vehicles.md 8.7)
             h.add(disarmed_[i]);
             h.add(shakenUntil_[i]);
+            if (isTurret(i)) { // arcs.md 9 (#928): the gun yaw and the guard of a listed vehicle only
+                h.add(gunX_[i]);
+                h.add(gunY_[i]);
+                h.add(guardMode_[i]);
+                h.add(guardX_[i]);
+                h.add(guardY_[i]);
+            }
         }
         h.add(owner_[i]);
         h.add(squadOf_[i]);

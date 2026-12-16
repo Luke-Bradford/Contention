@@ -15,6 +15,14 @@
 
 namespace simcore {
 
+namespace {
+// A direction a save may hold: its length within 1% of 1.
+bool nearUnit(float x, float y) {
+    const float l = x * x + y * y;
+    return l > 0.98f && l < 1.02f;
+}
+} // namespace
+
 // ---- Encoding ------------------------------------------------------------------------------------------
 
 void SnapshotWriter::array(const std::vector<std::uint8_t>& v) {
@@ -515,6 +523,9 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
     out.array(spotSignature_);
     out.array(wounded_); // #839 (version 21)
     out.array(dragging_);
+    for (const auto* v : {&gunX_, &gunY_, &guardX_, &guardY_}) // #928 (version 28)
+        out.array(*v);
+    out.array(guardMode_);
 
     out.count(squads_.size());
     for (const Squad& s : squads_) {
@@ -866,6 +877,9 @@ bool World::readSnapshot(SnapshotReader& in) {
     in.arrayOf(spotSignature_, n);
     in.arrayOf(wounded_, n);
     in.arrayOf(dragging_, n);
+    for (auto* v : {&gunX_, &gunY_, &guardX_, &guardY_}) // #928 (version 28)
+        in.arrayOf(*v, n);
+    in.arrayOf(guardMode_, n);
     if (!in.ok()) return false;
 
     const std::size_t nSquads = in.count(64);
@@ -1014,6 +1028,14 @@ bool World::readSnapshot(SnapshotReader& in) {
         const bool drives = unitType_[i] < nUnits && config_.data->units[unitType_[i]].drives();
         in.require(drives_[i] == (drives ? 1 : 0));
         in.require(side_[i] <= 1);
+        // #928: the guard mode is 0 or 1, the gun and guard values are finite, and a guard exists only on a
+        // soldier whose unit has a gun (nothing would ever read it). A gun yaw and a set guard are unit
+        // vectors (turnToward() assumes it), to a tolerance well above float noise.
+        in.require(guardMode_[i] <= 1 && std::isfinite(gunX_[i]) && std::isfinite(gunY_[i]) &&
+                   std::isfinite(guardX_[i]) && std::isfinite(guardY_[i]));
+        in.require(guardMode_[i] == 0 || isTurret(i));
+        if (isTurret(i)) in.require(nearUnit(gunX_[i], gunY_[i]));
+        if (guardMode_[i] != 0) in.require(nearUnit(guardX_[i], guardY_[i]));
         in.require(wounded_[i] <= 1 &&
                    (wounded_[i] == 0 || hp_[i] <= 0)); // #839: a wounded man is a casualty
         // #839: a drag links a living man to a wounded one of his own squad, and no wounded man is dragged by

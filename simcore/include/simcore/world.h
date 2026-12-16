@@ -440,11 +440,12 @@ enum class SuppressionState : std::uint8_t { None = 0, Suppressed = 1, Pinned = 
 // OrderDropped (#119, orders.md 1, `squad`, `order` = the command's type): a valid order for the player's own
 // squad that a rule refused: Engage on a squad that does not exist, is the player's own, or has no living
 // member; Face at a point that is not finite, is off the map or within arriveRadius of the leader, or for a
-// wheeled vehicle (orders.md 5); FallBack in a World without combat rules (no fall-back distance); Move to a
-// point that is not finite, or so far off that its squared distance from the leader is not finite (#95: the
-// squad is left exactly as it was; a finite point off the map is clamped into it, not refused). Orders for
-// other players' squads, for squads with no living member (Face, FallBack, a refused Move), out-of-range enum
-// values and a SpawnSquad whose centre is not finite are ignored silently.
+// wheeled vehicle that arcs.turrets does not list (orders.md 5, arcs.md 4.2); FallBack in a World without
+// combat rules (no fall-back distance); Move to a point that is not finite, or so far off that its squared
+// distance from the leader is not finite (#95: the squad is left exactly as it was; a finite point off the
+// map is clamped into it, not refused). Orders for other players' squads, for squads with no living member
+// (Face, FallBack, a refused Move), out-of-range enum values and a SpawnSquad whose centre is not finite are
+// ignored silently.
 enum class CombatEventType : std::uint8_t {
     Shot,
     Hit,
@@ -764,6 +765,17 @@ struct CellDamage {
     std::int32_t points = 0;
 };
 
+// What the player may plan with before an order is sent (arcs.md 9, #928): the combat_rules.json -> arcs row
+// of a unit type. `kind` None = unlisted (all round, no set-up).
+struct UnitArc {
+    enum class Kind : std::uint8_t { None, Turret, Team };
+    Kind kind = Kind::None;
+    Scalar traverseDegs = 0; // Turret
+    Scalar arcDeg = 0;       // Team: full width, 360 = no cone
+    Scalar setupS = 0;       // Team
+    Scalar teardownS = 0;    // Team
+};
+
 class World {
   public:
     // Prefer create() where the config comes from outside the program. A World built here from a config
@@ -897,6 +909,20 @@ class World {
     bool squadScreenMoves(std::uint32_t s) const { return squads_[s].screenMoves; }
     // Casualties (#839, drills.md 6, 8): a wounded man is dead for every other rule (hp 0, not alive) and
     // lies where he fell, crawls to cover, or is dragged. kNoSoldier = none.
+    // Firing arcs (#928, arcs.md 4, 9): a vehicle listed in arcs.turrets has a gun with its own yaw: a world
+    // bearing (unit vector) that the hull's turn does not drag, set from the spawn heading and turned toward
+    // the target or the guard by the gun step. soldierGunYaw() is nullopt for any other soldier. The guard is
+    // where the gun points with nothing to shoot: soldierGuard() is the bearing G an order set, or nullopt
+    // for `hull` (straight ahead of the hull; also for an unlisted soldier). unitArc() is the data row of a
+    // unit type (kind None for an unlisted one, an unknown index or tables without the block).
+    std::optional<Vec2> soldierGunYaw(std::uint32_t i) const {
+        return isTurret(i) ? std::optional<Vec2>(Vec2{gunX_[i], gunY_[i]}) : std::nullopt;
+    }
+    std::optional<Vec2> soldierGuard(std::uint32_t i) const {
+        return isTurret(i) && guardMode_[i] != 0 ? std::optional<Vec2>(Vec2{guardX_[i], guardY_[i]})
+                                                 : std::nullopt;
+    }
+    UnitArc unitArc(std::uint32_t unitType) const;
     bool soldierWounded(std::uint32_t i) const { return wounded_[i] != 0; }
     std::uint32_t soldierDragging(std::uint32_t i) const { return dragging_[i]; }
     std::uint32_t soldierDraggedBy(std::uint32_t i) const { return draggedBy_[i]; }
@@ -1181,6 +1207,17 @@ class World {
                                                         std::uint32_t leader, Vec2 target) const;
     // Face and Fall back (#120, orders.md 5-6), after the ownership check.
     void orderFace(const Command& cmd);
+    // Firing arcs (#928, arcs.md 4); in arcs.cpp. isTurret(): the soldier's unit is in arcs.turrets.
+    // gunStep(): arcs.md 4.1 steps 1-2 for a living, armed listed vehicle: desired bearing = `target` (a
+    // soldier, or kNoTarget for the guard), turn the gun one tick; true when it is on that bearing (the fire
+    // gate). setGuard() / resetGuard(): 4.2.
+    bool isTurret(std::size_t i) const {
+        return i < unitType_.size() && unitType_[i] < turretOf_.size() &&
+               turretOf_[unitType_[i]] != kNoTurret;
+    }
+    bool gunStep(std::uint32_t i, std::uint32_t target);
+    void setGuard(std::uint32_t i, Vec2 from, Vec2 to);
+    void resetGuard(const Squad& s);
     void orderFallBack(const Command& cmd);
     // orders.md 6's run point: fallback_m from `centroid`, away from `threat` if given, else from the nearest
     // spotted enemy ground soldier, else away from the heading. Needs combat rules.
@@ -1694,6 +1731,11 @@ class World {
     // Vehicle damage (#149, vehicles.md 8.7): set only on armoured targets, so hashed inside the drives_
     // block of stateHash() (armoured classes all drive). shakenUntil_ 0 = never shaken.
     std::vector<std::uint8_t> immobilised_, disarmed_;
+    // Firing arcs (#928, arcs.md 9): gun yaw Y (gunX_, gunY_), guard mode (0 hull, 1 bearing) and bearing G
+    // (guardX_, guardY_), per soldier; only a soldier whose unit is in arcs.turrets (turretOf_, below) ever
+    // changes them, and only those are hashed. Spawn: Y = the spawn heading, guard hull.
+    std::vector<Scalar> gunX_, gunY_, guardX_, guardY_;
+    std::vector<std::uint8_t> guardMode_;
     std::vector<Tick> shakenUntil_;
     std::vector<PlayerId> owner_;
     std::vector<std::uint32_t> squadOf_;
@@ -1989,6 +2031,10 @@ class World {
     // for a weapon that resolves at once (resolved like heRuleOf_; empty without the missiles rules).
     // missiles_: in flight, in launch order; hashed only when not empty.
     std::vector<std::uint32_t> missileRuleOf_;
+    // arcs.turrets rows by unit index (#928): the row's index, kNoTurret for an unlisted unit; empty without
+    // the arcs block. An id the units table does not have is the validator's error and is ignored here.
+    static constexpr std::uint32_t kNoTurret = UINT32_MAX;
+    std::vector<std::uint32_t> turretOf_;
     std::vector<MissileInFlight> missiles_;
     // Smoke reflexes (#385, vehicles.md 10.6), in the order scheduled; hashed only when not empty.
     std::vector<SmokeReflex> reflexes_;

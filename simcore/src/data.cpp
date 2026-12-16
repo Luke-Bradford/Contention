@@ -2351,6 +2351,106 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
                        "must be between 0 and " + std::to_string(int(kMaxRuleSeconds)) + " seconds");
         }
     }
+    // arcs (#912, #928, arcs.md 2): the whole block, every key required when the block is present, exactly
+    // the schema's keys and ranges (the World divides by none of them, but a zero traverse would freeze a gun
+    // and a zero-width arc would never fire). The cross-file checks (turret ids are vehicles, team weapons
+    // are the unit's, mortar ids are indirect weapons) are the validator's (#927). Cosines of the half-angles
+    // are computed once here by cosDegreesSeries(), never std::cos (ADR-0003); above 90 degrees the series is
+    // out of its range, so the cosine is -cosDegreesSeries(180 - half).
+    if (const JsonValue* av = doc->find("arcs")) {
+        if (av->kind != JsonValue::Kind::Object) {
+            r.fail("arcs", "must be an object");
+        } else {
+            ArcRules& a = c.arcs;
+            a.enabled = true;
+            constexpr std::string_view p = "arcs";
+            for (const auto& member : av->members)
+                if (member.first != "doc" && member.first != "turrets" && member.first != "teams" &&
+                    member.first != "mortars" && member.first != "ai_reface_s")
+                    r.fail(p, "unknown key '" + member.first + "'");
+            const auto cosHalf = [](Scalar halfDeg) {
+                return halfDeg > Scalar(90) ? -cosDegreesSeries(Scalar(180) - halfDeg)
+                                            : cosDegreesSeries(halfDeg);
+            };
+            // Written as !(inside) so that a NaN fails too (r.number() already refuses non-finite).
+            const auto inRange = [&](Scalar v, bool openLow, Scalar lo, Scalar hi, const std::string& path) {
+                if (!((openLow ? v > lo : v >= lo) && v <= hi))
+                    r.fail(path, std::string("must be ") + (openLow ? "greater than " : "at least ") +
+                                     std::to_string(int(lo)) + " and at most " + std::to_string(int(hi)));
+            };
+            const auto rowKeys = [&](const JsonValue& row, const std::string& path,
+                                     std::initializer_list<std::string_view> keys) {
+                for (const auto& member : row.members)
+                    if (std::find(keys.begin(), keys.end(), member.first) == keys.end())
+                        r.fail(path, "unknown key '" + member.first + "'");
+            };
+            if (const JsonValue* ts = r.object(*av, "turrets", p))
+                for (const auto& [id, row] : ts->members) {
+                    const std::string path = "arcs.turrets." + id;
+                    if (row.kind != JsonValue::Kind::Object) {
+                        r.fail(path, "must be an object");
+                        continue;
+                    }
+                    rowKeys(row, path, {"traverse_degs"});
+                    TurretArc t;
+                    t.unit = id;
+                    t.traverseDegs = r.number(row, "traverse_degs", path);
+                    inRange(t.traverseDegs, true, 0, 360, path + ".traverse_degs");
+                    t.stepRad = t.traverseDegs * kRadiansPerDegree * Scalar(0.05);
+                    a.turrets.push_back(std::move(t));
+                }
+            if (const JsonValue* ts = r.object(*av, "teams", p))
+                for (const auto& [id, row] : ts->members) {
+                    const std::string path = "arcs.teams." + id;
+                    if (row.kind != JsonValue::Kind::Object) {
+                        r.fail(path, "must be an object");
+                        continue;
+                    }
+                    rowKeys(row, path, {"weapons", "arc_deg", "setup_s", "teardown_s"});
+                    TeamArc t;
+                    t.unit = id;
+                    if (const JsonValue* ws = r.member(row, "weapons", path)) {
+                        if (ws->kind != JsonValue::Kind::Array || ws->items.empty())
+                            r.fail(path + ".weapons", "must be a non-empty array of weapon ids");
+                        else
+                            for (const JsonValue& wv : ws->items) {
+                                if (wv.kind != JsonValue::Kind::String) {
+                                    r.fail(path + ".weapons", "must be a non-empty array of weapon ids");
+                                    continue;
+                                }
+                                if (std::find(t.weapons.begin(), t.weapons.end(), wv.text) != t.weapons.end())
+                                    r.fail(path + ".weapons", "lists '" + wv.text + "' twice");
+                                t.weapons.push_back(wv.text);
+                            }
+                    }
+                    t.arcDeg = r.number(row, "arc_deg", path);
+                    t.setupS = r.number(row, "setup_s", path);
+                    t.teardownS = r.number(row, "teardown_s", path);
+                    inRange(t.arcDeg, false, 10, 360, path + ".arc_deg");
+                    inRange(t.setupS, false, 0, 120, path + ".setup_s");
+                    inRange(t.teardownS, false, 0, 60, path + ".teardown_s");
+                    t.cosHalfArc = t.arcDeg >= Scalar(360) ? Scalar(-1) : cosHalf(t.arcDeg / Scalar(2));
+                    a.teams.push_back(std::move(t));
+                }
+            if (const JsonValue* ms = r.object(*av, "mortars", p))
+                for (const auto& [id, row] : ms->members) {
+                    const std::string path = "arcs.mortars." + id;
+                    if (row.kind != JsonValue::Kind::Object) {
+                        r.fail(path, "must be an object");
+                        continue;
+                    }
+                    rowKeys(row, path, {"lay_half_deg"});
+                    MortarArc m;
+                    m.weapon = id;
+                    m.layHalfDeg = r.number(row, "lay_half_deg", path);
+                    inRange(m.layHalfDeg, false, 0, 180, path + ".lay_half_deg");
+                    m.cosLayHalf = cosHalf(m.layHalfDeg);
+                    a.mortars.push_back(std::move(m));
+                }
+            a.aiRefaceS = r.number(*av, "ai_reface_s", p);
+            inRange(a.aiRefaceS, true, 0, 600, "arcs.ai_reface_s");
+        }
+    }
     // drills (#820, #836, drills.md 2): the whole block, every key required when the block is present. The
     // schema holds the ranges; they are checked here too. Only `react` is read by the World so far; the rest
     // is parsed, validated and hashed now so the data hash moves once. The schema cannot compare two keys:
@@ -3046,6 +3146,31 @@ std::uint64_t DataTables::contentHash() const {
             for (const bool listed : m.warningClasses)
                 h.add(static_cast<std::uint8_t>(listed));
             h.add(m.warningReactS);
+        }
+        // #928 (arcs.md 2): the whole arcs block, every row (ids and numbers; the cosines and the per-tick
+        // step derive from them), so the data hash moves once. Nothing for tables without it.
+        if (const ArcRules& a = c.arcs; a.enabled) {
+            h.add(static_cast<std::uint64_t>(a.turrets.size()));
+            for (const TurretArc& t : a.turrets) {
+                hashString(h, t.unit);
+                h.add(t.traverseDegs);
+            }
+            h.add(static_cast<std::uint64_t>(a.teams.size()));
+            for (const TeamArc& t : a.teams) {
+                hashString(h, t.unit);
+                h.add(static_cast<std::uint64_t>(t.weapons.size()));
+                for (const std::string& w : t.weapons)
+                    hashString(h, w);
+                h.add(t.arcDeg);
+                h.add(t.setupS);
+                h.add(t.teardownS);
+            }
+            h.add(static_cast<std::uint64_t>(a.mortars.size()));
+            for (const MortarArc& m : a.mortars) {
+                hashString(h, m.weapon);
+                h.add(m.layHalfDeg);
+            }
+            h.add(a.aiRefaceS);
         }
         // #836 (drills.md 2): the whole drills block, every sub-block, so the data hash moves once. Nothing
         // for tables without it.
