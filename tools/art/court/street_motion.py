@@ -83,26 +83,28 @@ def mesh(group, key, first, pose):
     return ob
 
 
-def texture(folder, tracks):
+def texture(folder, tracks, *, table=TABLE, height=HEIGHT, rows=ROWS):
     # Signed displacements in local art metres. RGB is data, alpha stays one
     # so that premultiplication cannot change the RGB channels.
     image = bpy.data.images.new(
-        TABLE, width=WIDTH, height=HEIGHT, float_buffer=True, alpha=True
+        table, width=WIDTH, height=height, float_buffer=True, alpha=True
     )
     image.colorspace_settings.name = "Non-Color"
-    values = np.zeros((HEIGHT, WIDTH, 4), dtype="f")
+    if len(tracks) * rows > height or tracks.shape[1] > rows * WIDTH:
+        raise ValueError("Displacement table overflow")
+    values = np.zeros((height, WIDTH, 4), dtype="f")
     values[:, :, 3] = 1
     delta = tracks - tracks[-1]
     for age, d in enumerate(delta):
-        values[age * ROWS : (age + 1) * ROWS].reshape(-1, 4)[: len(d), :3] = d
+        values[age * rows : (age + 1) * rows].reshape(-1, 4)[: len(d), :3] = d
     image.pixels.foreach_set(values[::-1].copy().ravel())
     settings = bpy.context.scene.render.image_settings
     settings.file_format = "OPEN_EXR"
     settings.color_depth = "16"
     settings.color_mode = "RGBA"
     settings.exr_codec = "ZIP"
-    image.save_render(str(folder / TABLE), scene=bpy.context.scene)
-    raw = bpy.data.images.load(str(folder / TABLE), check_existing=False)
+    image.save_render(str(folder / table), scene=bpy.context.scene)
+    raw = bpy.data.images.load(str(folder / table), check_existing=False)
     raw.colorspace_settings.name = "Non-Color"
     result = np.empty_like(values)
     raw.pixels.foreach_get(result.ravel())
@@ -112,7 +114,7 @@ def texture(folder, tracks):
     return result
 
 
-def check(folder, spec, first, poses, values):
+def check(folder, spec, first, poses, values, *, rows=ROWS):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.wm.fbx_import(
         filepath=str(folder / (spec["name"] + ".fbx")),
@@ -130,14 +132,14 @@ def check(folder, spec, first, poses, values):
         raise ValueError("Unexpected motion mesh")
     uv = np.array([d.uv[:] for d in m.uv_layers["Motion"].data])
     x = np.floor(uv[:, 0] * WIDTH).astype(int)
-    row = np.floor((1 - uv[:, 1]) * HEIGHT).astype(int)
+    row = np.floor((1 - uv[:, 1]) * len(values)).astype(int)
     idx = row * WIDTH + x - first
     if sorted(set(idx)) != list(range(poses.shape[1])):
         raise ValueError("Incomplete coordinates")
     base = np.array([m.vertices[loop.vertex_index].co[:] for loop in m.loops])
     worst = 0.0
     for age, p in enumerate(poses):
-        moved = values[age * ROWS + row, x, :3] + base
+        moved = values[age * rows + row, x, :3] + base
         worst = max(worst, float(np.linalg.norm(moved - p[idx], axis=1).max()))
     if not np.isfinite(base).all() or worst > 0.01:
         raise ValueError("Playback drift " + str(worst))
