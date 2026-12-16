@@ -49,7 +49,7 @@ def check_viewer(page):
 
 def publish(doc, folder=SITE):
     """Commit the complete, validated collection last. Ignore unchanged refreshes."""
-    if folder.resolve()==SITE.resolve() and set(doc)-{'reviews'}!={'items','featured'}:
+    if folder.resolve()==SITE.resolve() and set(doc)-{'reviews','changes'}!={'items','featured'}:
         raise ValueError('Use showcase.rebuild() for the live gallery')
     template=(HERE/"gallery.html").read_bytes()
     # View order sets the first image, so a reorder is also a publishable change.

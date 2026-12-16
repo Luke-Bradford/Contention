@@ -46,6 +46,7 @@ class TestGallery(unittest.TestCase):
         doc=json.loads(current[len("window.artNow("):-2])
         html=(self.site/"index.html").read_text(encoding="utf8")
         self.assertIn(doc["template"],html)
+        # The model gallery also links the current offline review players.
         self.assertEqual(set(re.findall(r'<a\b[^>]*\bhref="([^"]+)"', html)), {
             '../Court/Organic/MillLane/index.html', '../Court/Combat/Followup/index.html',
             '../Court/Combat/Kills/index.html'})
