@@ -4,6 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 import json
 import sys
+from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -128,22 +129,48 @@ class Junction(TestCase):
                 stills["sun", "before"][area] = 20
 
     def test_publication_location(self):
-        repo = Path(__file__).resolve().parent / "fixture"
-        saved = repo / "Saved"
-        expected = saved / "Court/Organic/Junction"
-        for code in (repo, saved / "Court/916-junction"):
-            with (
-                patch.object(film, "HERE", code / "tools/art/court"),
-                patch.object(Path, "is_file", return_value=True),
-            ):
-                self.assertEqual(film.site_for(expected), saved / "Art")
-                for bad in (
-                    repo,
-                    saved / "Court/Organic/Other",
-                    repo / "wrong/Saved/Court/Organic/Junction",
-                ):
-                    with self.assertRaises(ValueError):
-                        film.site_for(bad)
+        with TemporaryDirectory() as directory:
+            repo = Path(directory).resolve()
+            saved = repo / "Saved"
+            expected = saved / "Court/Organic/Junction"
+            expected.mkdir(parents=True)
+            site = saved / "Art"
+            site.mkdir()
+            for name in ("index.html", "latest.js"):
+                (site / name).touch()
+            for code in (repo, saved / "Court/916-junction"):
+                with patch.object(film, "HERE", code / "tools/art/court"):
+                    self.assertEqual(film.site_for(expected), site)
+                    for bad in (
+                        repo,
+                        saved / "Court/Organic/Other",
+                        repo / "wrong/Saved/Court/Organic/Junction",
+                    ):
+                        with self.assertRaises(ValueError):
+                            film.site_for(bad)
+
+    def test_linked_gallery_is_refused(self):
+        with TemporaryDirectory() as directory:
+            repo = Path(directory).resolve()
+            root = repo / "Saved/Court/Organic/Junction"
+            root.mkdir(parents=True)
+            target = repo / "external"
+            target.mkdir()
+            for name in ("index.html", "latest.js"):
+                (target / name).touch()
+            link = repo / "Saved/Art"
+            if sys.platform == "win32":
+                # A real Windows directory junction needs no symlink privilege.
+                from _winapi import CreateJunction
+
+                CreateJunction(str(target), str(link))
+            else:
+                link.symlink_to(target, target_is_directory=True)
+            self.assertTrue((link / "index.html").is_file())
+            self.assertEqual(link.resolve(), target)
+            with patch.object(film, "HERE", repo / "tools/art/court"):
+                with self.assertRaises(ValueError):
+                    film.site_for(root)
 
     def test_still_metadata(self):
         # A transposed frame would pass a byte-count check.
