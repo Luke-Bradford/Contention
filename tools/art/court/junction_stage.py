@@ -12,6 +12,7 @@ from mathutils import Matrix, Vector
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from junction_clock import (
     COUNT,
+    FPS,
     ARMOUR,
     HOUSE,
     CAB,
@@ -20,6 +21,10 @@ from junction_clock import (
     VIEWS,
     SKIES,
     REGION,
+    CENTRE,
+    ANGLE,
+    LENS,
+    BACK,
     roll,
     released,
     beats,
@@ -31,12 +36,13 @@ def deps(vehicles, street):
     sys.path[:0] = [str(vehicles), str(street)]
     import armour_motion as plate
     from bodywork_stage import BEATS
-    from street_timing import BEATS as damage
-    from bodywork_rules import HIT
+    from street_timing import BEATS as damage, FPS as street_fps
+    from bodywork_rules import HIT, FPS as cab_fps
 
     if (
-        plate.HITS != ARMOUR
-        or tuple(t + STREET for t in list(damage.values())[:3]) != HOUSE
+        not FPS == plate.FPS == street_fps == cab_fps
+        or plate.HITS != ARMOUR
+        or tuple(damage[name] + STREET for name in ("road", "verge", "facade")) != HOUSE
         or tuple(t + TRUCK for t, _ in BEATS) != CAB
         or HIT["door"] + TRUCK != CAB[-1]
     ):
@@ -78,8 +84,10 @@ def camera(sc, height):
 
     bands, _, fov = config()
     back, lens, _ = framing(height, bands, fov)
-    centre = Vector((500.0, 574.1, 12.0))
-    angle = -0.335
+    if abs(back - BACK[height]) > 1e-5 or abs(lens - LENS) > 1e-5:
+        raise ValueError("Game camera changed. Recheck the cue windows.")
+    centre = Vector(CENTRE)
+    angle = ANGLE
     cam = sc.camera
     cam.data.lens = lens
     cam.location = centre + Vector((cos(angle) * back, sin(angle) * back, height))
@@ -234,6 +242,18 @@ def assemble(court, h, sky, samples):
     folder = root / "Armour"
     tracks = motion.verify(folder / "Bodywork")
     verify(root / "StreetDamage")
+    from bodywork_rules import validate
+    from cab_fire import START, TAIL_START
+    from junction_air import LAST, COOL
+
+    validate(root / "Bodywork/Cab")
+    for subdir, start in (("Solve", START), ("Tail", TAIL_START)):
+        for tick in range(1, COUNT - TRUCK - start + 1):
+            p = root / "CabFire" / subdir / "data" / f"fluid_data_{tick:04}.vdb"
+            if not p.is_file():
+                raise FileNotFoundError(p)
+    if max(LAST, COOL) >= COUNT:
+        raise ValueError("Smoke outlasts take")
     # Scene-local placements for the two reused rigs in this standalone Blender job.
     bodywork_stage.BASE = cab_stage.BASE = LOADER
     armour.BIND = LEAD
@@ -299,9 +319,11 @@ def render(court, h, sky, directory, samples, frames):
         or samples < 1
     ):
         raise ValueError("Camera, sky or folder")
+    if any(s != "cold" and not 0 <= int(s) < COUNT for s in frames):
+        raise ValueError("Frame outside take")
     out = court / "Organic/Junction" / directory
     out.mkdir(exist_ok=False)
-    sc, pose, marks, port = assemble(court, h, sky, samples)
+    sc, pose, _, _ = assemble(court, h, sky, samples)
 
     def shot(f, label, cold=False):
         if not 0 <= f < COUNT:

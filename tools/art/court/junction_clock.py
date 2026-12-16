@@ -15,6 +15,11 @@ CAB = (128, 145, 161)
 VIEWS = (40, 150)
 SKIES = ("sun", "cloud")
 REGION = (184, 130, 760, 478)
+CENTRE = (500.0, 574.1, 12.0)
+ANGLE = -0.335
+# Frozen game camera for offline checks. Confirm against game_camera at render.
+BACK = {40: 44.1482275, 150: 113.9315564}
+LENS = 38.60112457
 
 
 # Illustration only. Offset from the stopped truck along the lane.
@@ -49,7 +54,8 @@ def beats():
 def trace():
     record = json.loads((HERE / "junction_take.json").read_bytes())
     if (
-        record["fps"] != FPS
+        record["map"] != "Brodek Vale"
+        or record["fps"] != FPS
         or record["frames"] != COUNT
         or record["presentation_only"] is not True
     ):
@@ -60,6 +66,8 @@ def trace():
         for name in ("from_m", "to_m"):
             if len(row[name]) != 3 or not all(map(isfinite, row[name])):
                 raise ValueError(name)
+        if row["from_m"] == row["to_m"]:
+            raise ValueError("Coincident points")
     return record["events"]
 
 

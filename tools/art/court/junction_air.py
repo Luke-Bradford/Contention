@@ -3,11 +3,10 @@
 from pathlib import Path
 from random import Random
 import sys
-import json
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from junction_clock import HERE
+from junction_clock import trace
 
 PIVOT = (510.1, 581.0, 11.78)
 SIDE = "junction"
@@ -25,7 +24,7 @@ def local(p):
 
 def plumes():
     r = Random(932).uniform
-    events = json.loads((HERE / "junction_take.json").read_bytes())["events"]
+    events = trace()
     for event, mass in zip(events, ENERGY, strict=True):
         a = local(event["from_m"])
         d = local(event["to_m"]) - a
