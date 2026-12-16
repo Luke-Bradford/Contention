@@ -55,9 +55,9 @@ def paint_cars(scene, h):
             obj.data.materials[i] = m
 
 
-def stop(b, z):
+def stop(b, z, xy, panel=4):
     # The existing pole and bus flag sit at (517.95, 505). Face the bench west.
-    x, y = 519.4, 504.2
+    x, y = xy
     b.box(x, y, z-.16, 2.32, 4.68, .32, 1)
     for r in (-.76, .76):
         b.box(x+r, y, z+2.31, .08, 4.21, .073, 2)
@@ -68,14 +68,14 @@ def stop(b, z):
             b.box(x+dx, v, z+.07, .153, .153, .14, 3)
         for level in (.28, .37, 1.02, 2.14):
             b.box(x, v, z+level, 1.68, .042, .041, 2)
-        b.box(x, v, z+1.21, 1.6, .011, 1.8, 4)
+        b.box(x, v, z+1.21, 1.6, .011, 1.8, panel)
     for j in range(50):
         v = y-2.14+.087*j
         b.box(x, v, z+2.38+.016*(j % 2), 2.13, .087, .022, 5)
     for level in (.28, 1.02, 2.14):
         b.box(x+.82, y, z+level, .044, 3.9, .042, 2)
     for j in range(3):
-        b.box(x+.83, y+(j-1)*1.29, z+1.22, .018, 1.264, 1.79, 4)
+        b.box(x+.83, y+(j-1)*1.29, z+1.22, .018, 1.264, 1.79, panel)
     for u in (-1.33, .48):
         b.box(x+.38, y+u, z+.21, .47, .061, .42, 2)
     for j in range(4):
@@ -126,7 +126,7 @@ def shop(b, z):
         b.box(524.51, y+.146, 13.82, .05, .292, .18, k)
 
 
-def yards(b, h):
+def yards(b, h, autumn):
     rng = Random(29161)
     # Close-boarded garden fences follow the crown of the lane. Shorter runs and
     # slight differences between individual boards leave worn and missing sections.
@@ -139,12 +139,12 @@ def yards(b, h):
             v = y+slope*(x-start)+.09*sin(x*.89)
             z = elevations(h, x, v)
             if j % 14 == 0:
-                b.box(x, v, z+.56, .128, .124, 1.48, 6)
+                b.box(x, v, z+(.223 if autumn else .56), .128, .124, .67 if autumn else 1.48, 6)
                 if prev:
-                    for a in (.34, .94):
+                    for a in ((.21, .445) if autumn else (.34, .94)):
                         b.rod((prev[0], prev[1], prev[2]+a), (x, v, z+a), .061, 6, sides=4)
                 prev = (x, v, z)
-            if rng.random() < .057:
+            if autumn or rng.random() < .057:
                 continue
             length = 1.22+.05*sin(x)+rng.uniform(-.046, .048)
             b.box(x, v-.054, z+length*.49, .127, .044, length, rng.choice((6, 6, 10)))
@@ -155,7 +155,7 @@ def yards(b, h):
             b.box(x, yy, z-.026, 6.14, .83, .21, 11)
             for side in (-1, 1):
                 b.box(x, yy+side*.42, z+.065, 6.16, .056, .19, 10)
-            if j % 3 != 2:
+            if j % 3 != 2 and not autumn:
                 for i in range(14):
                     u = x-2.82+i*.43
                     for leaf in range(9):
@@ -168,10 +168,10 @@ def yards(b, h):
                                rng.choice((12, 12, 13)))
 
 
-def signs_of_use(b, g, h):
+def signs_of_use(b, g, h, autumn):
     rng = Random(1123)
     # Fragment the edges and omit sections of the old paint on the running surface.
-    for start in range(437, 580, 6):
+    for start in (() if autumn else range(437, 580, 6)):
         for j in range(16):
             y = start+j*.147
             if rng.random() < .096 or abs(y-501) < 4.2:
@@ -228,7 +228,7 @@ def litter(h):
     instance(triangles('Late leaves', faces, mats, np.repeat(rng.integers(0, 4, len(p)), 2)))
 
 
-def cottage(b, h):
+def cottage(b, h, autumn):
     # Small cold frame and a timber lean-to against the gable of west_4.
     z = elevations(h, 478., 482.)
     for y in (479., 480.91, 482.82, 484.73):
@@ -239,8 +239,15 @@ def cottage(b, h):
         p = [(476.52, y, z+2.16), (480.09, y, z+2.9),
              (480.09, y+.159, z+2.9), (476.52, y+.159, z+2.16)]
         b.prism(p, (0, 0, .022 if j % 2 else .041), 5)
-    for j in range(9):
+    for j in range(2 if autumn else 9):
         b.box(478.21, 479., z+.167+j*.199, 3.47, .12, .184, 6 if j % 4 else 10)
+    if autumn:
+        # A low empty cold frame cannot be mistaken for a shelter.
+        for v in (489.6, 491.1):
+            b.box(496.2, v, elevations(h, 496.2, v)+.14, 3.1, .087, .38, 10)
+        for u in (494.68, 497.72):
+            b.box(u, 490.35, elevations(h, u, 490.35)+.14, .087, 1.5, .38, 10)
+        return
     x, y = 496.2, 491.
     z = elevations(h, x, y)
     for side in (-1, 1):
@@ -278,7 +285,7 @@ def puddles(h):
     batch.make('Shallow ruts')
 
 
-def apply(scene, h, world):
+def apply(scene, h, world, autumn=False):
     g = ground(world)
     paint_cars(scene, h)
     colours = [(.026, .023, .021), (.25, .22, .18), (.021, .073, .062), (.24, .246, .23),
@@ -292,11 +299,20 @@ def apply(scene, h, world):
     bs.inputs['Alpha'].default_value = .39
     bs.inputs['Roughness'].default_value = .114
     b = Batch(mats)
-    stop(b, elevations(h, 519.4, 504.2)+.16)
+    xy = (519.4, 504.2)
+    if autumn:
+        from mill_layers import shelter
+        xy = shelter(world)
+        # Give the mapped structure its own mesh so damage can retire it.
+        shell = Batch(mats)
+        stop(shell, elevations(h, *xy)+.16, xy, panel=5)
+        shell.make('Mill shelter')['MapID'] = 'bus_stop'
+    else:
+        stop(b, elevations(h, *xy)+.16, xy)
     shop(b, scene.objects['vale_shop'].location.z+7.5)
-    yards(b, h)
-    cottage(b, h)
+    yards(b, h, autumn)
+    cottage(b, h, autumn)
     puddles(h)
-    signs_of_use(b, g, h)
+    signs_of_use(b, g, h, autumn)
     b.make('Mill shop and gardens')
     litter(h)

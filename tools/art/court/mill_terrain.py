@@ -151,7 +151,7 @@ def ground_material(scans, green, masks):
     link(mix(normal.links[0].from_socket, bump.outputs[0], fade), normal)
 
 
-def apply(scene, base, scans):
+def apply(scene, base, scans, autumn=False):
     # Two texture samples per mesh interval and a vertex at each metre seam.
     count = (HI-LO)*RATE
     axis = np.linspace(LO, HI, count+1, dtype='f')
@@ -172,10 +172,14 @@ def apply(scene, base, scans):
         # wheel bed to it and taper the colour over the last metre there.
         gate = smooth(9., 2., abs(x-495))*smooth(444., 438., y)
         colours[band, :, 3] = np.maximum(envelope(x, y), gate*smooth(LO, LO+1.2, y))
+    if autumn:
+        from mill_autumn import dormant_ground
+        dormant_ground(colours, masks)
     ground_material(scans, colours, masks)
     tie_in(scene)
-    sow(grade, masks)
-    beds(grade)
+    sow(grade, masks, autumn)
+    if not autumn:
+        beds(grade)
     road_grit(scene)
     return grade
 
@@ -214,11 +218,14 @@ def tie_in(scene):
             bm.free()
 
 
-def sow(h, masks):
+def sow(h, masks, autumn):
     """Grass, dry stalks and flowers rooted in the same cover as the ground shader."""
     rng = np.random.default_rng(29431)
     shades = [(.051, .124, .021), (.105, .183, .028), (.147, .232, .046),
               (.219, .276, .067), (.349, .279, .081), (.48, .379, .144)]
+    if autumn:
+        shades = [(.08, .081, .039), (.111, .114, .052), (.17, .155, .069),
+                  (.234, .206, .093), (.27, .226, .11), (.31, .252, .134)]
     grasses = [surface('Sward', rgb, through=.24) for rgb in shades]
     flowers = [surface('Meadow', rgb) for rgb in
                ((.69, .58, .368), (.74, .72, .639), (.67, .402, .024))]
@@ -247,6 +254,8 @@ def sow(h, masks):
         blades = np.stack((base-edge, base+edge, top), axis=1)
         instance(triangles('Clumps', blades, grasses, slots))
         # Groups of seed heads and occasional blooms at taller sites.
+        if autumn:
+            continue
         chosen = np.flatnonzero((length>.165) & (rng.random(len(q)) < .021))
         centre = top[chosen]
         arm = rng.uniform(.009, .03, (len(chosen), 1))

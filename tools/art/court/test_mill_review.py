@@ -69,6 +69,36 @@ class ReviewTests(unittest.TestCase):
             build(out, self.battle, self.refs, terrain=True)
         self.assertEqual((out/'index.html').read_text(encoding='utf8'), page)
 
+    def test_autumn_selects_latest_battle_and_only_its_own_overlay(self):
+        prior = self.folder.parent/'MillTerrain'
+        battle = self.folder.parent/'934/after'
+        prior.mkdir()
+        battle.mkdir(parents=True)
+        for key, _, shot, _, _ in SHOTS:
+            (prior/(shot+'.png')).write_bytes(b'prior')
+            if key != 'mill_house':
+                (battle/(shot+'.png')).write_bytes(b'battle')
+        with patch('mill_layers.inspect_data', return_value={'views': {}, 'label': 'MILL_DATA kept'}) as inspect:
+            build(self.folder, battle, self.refs, autumn=True)
+            inspect.assert_called_once_with(self.folder, SHOTS)
+        page = self.page.read_text(encoding='utf8')
+        self.assertIn('#934 capture', page)
+        self.assertIn('MillTerrain/plots-40.png', page)
+        self.assertIn('Mill Lane · Late autumn', page)
+        self.assertNotIn('GAME_DATA', page)
+        self.assertIn('MILL_DATA kept', page)
+        self.assertNotIn('matched/buildings', page)
+        with self.assertRaises(FileNotFoundError):
+            build(self.folder, battle, self.refs, autumn=True)
+        self.assertEqual(self.page.read_text(encoding='utf8'), page)
+
+    def test_tokens_in_picture_metadata_are_literal(self):
+        marker = 'MILL_DATA MILL_TITLE GAME_DATA BATTLE_ID'
+        self.credits[0]['author'] = marker
+        self.save_credits()
+        build(*self.args)
+        self.assertIn(marker, self.page.read_text(encoding='utf8'))
+
     def test_incomplete_refresh(self):
         build(*self.args)
         previous = self.page.read_bytes()
