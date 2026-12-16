@@ -11,6 +11,18 @@ a separate frame profile. Start the trace before the first impact. The
 missed the burst frame. Include the first hitch if any, Niagara counts
 and GPU cost for the same replay with effects on and off.
 
+For the four flashes in #997 keep the trace running at least through
+the four-second take. The staged [smoke coverage](combat-roadmap.md#how-long-to-profile-a-volley)
+peaks nearly a second after the light. Check the #957 control before
+experimenting with the four-clip sheet. Preserve the earlier package.
+
+The local **Latest → Volley** review is available. For the lead, #971
+inherits a failing validation job through the old #757 gallery branch.
+The remaining 416 Pyflakes diagnostics span 208 older art files, including
+an editor importer. Please coordinate that separate cleanup and the
+import test with Unreal before merging the gallery chain. Keep the
+current checks enabled.
+
 Before testing wreck attachments, please confirm
 a successful vehicle import and re-import after #968 / #969. Art will
 check contact, light and damage against the same events at both heights

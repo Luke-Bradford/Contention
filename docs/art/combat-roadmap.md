@@ -25,6 +25,7 @@ The live review remains open.
 
 | Gallery link | What to watch |
 | --- | --- |
+| Watch the volley (#997) | Choose **Volley**. Compare **Earlier** with **Revised** at the same flash, then **Play from start**. Pause on **Smoke** and switch heights. This is a four-second source study with identical sound and smoke in both cuts. |
 | Watch the full film | Start with **Truck fire** at 150 m. Use **Play from start**. At 11 s the fire and cooldown switch to time-lapse. Compare **Burning** and **Cold wreck** at 40 m. |
 | Compare vehicle damage | Select **Tread landing**. Use **Earlier** and **Revised** on Latest to see the landing at either height. Open the comparison and select **Replay → At landing**. Switch versions on the paused frame. In the stills, compare **Revised**, **Parked** and **Burnt out** from **Other side** at 150 m. |
 | Watch the exchange | Watch at 150 m before pausing. Switch to 40 m, then compare **Earlier** and **Revised** at the same instant. **Lighting** pairs low sun and overcast. **After fire** is a separate still. |
@@ -34,6 +35,13 @@ The live review remains open.
 | Wreck fire · Day and dusk (#981) | Compare the smoke and the earlier flame treatment at day and dusk. |
 | After the hit (#980) | Watch once at 150 m. Which vehicle can move? At 40 m, follow the loose parts until they settle. |
 | Watch the exchange → Earlier → Original timing notes and stills (#979) | Check each event against the original sequence. |
+
+The four-vehicle study uses the earlier flash artwork beside the new
+four-variation sheet. The straight white base has receded. At 40 m the
+first and third flashes still have a similar fork. At 150 m all four
+sources remain visible at the selected instant. Check again in a live
+volley with tracers, moving vehicles and fog. The study ends without an
+arrival. Keep the continuous exchange as the timing test.
 
 The 21-second film follows both vehicles on one clock. The truck
 sheds its door. The cab and the road light up separately. The canvas
@@ -239,6 +247,32 @@ for fog, smoke and translucency. Do not add the two budgets.
    arrivals and state silhouettes, and follow the existing drop order and
    visibility rules. Off-screen fires must return at their current age.
 
+### How long to profile a volley
+
+Keep profiling through the dispersal. In #997, light starts on frame
+18. At both heights the sum of appreciably visible smoke and dust peaks
+on frame 41. The sum of sample regions peaks later on frame 57. All
+indices start at zero. At 24 fps these peaks are about 0.96 s and 1.63 s
+after the first light. Neither peak establishes when the GPU works hardest.
+
+| Staged camera | Peak pixels above 0.015 alpha | Peak pixels in sample regions | Last frame above threshold |
+| --- | ---: | ---: | ---: |
+| 40 m | 248,568 | 6,579,922 | 88 |
+| 150 m | 26,569 | 705,612 | 88 |
+
+To reproduce on the #997 checkout, use the 1280 × 720 Blender passes
+and the private Drift light data for the same camera. For each frame
+18–95, run the smoke and dust pass once. For each return from
+`sheet_point` inside `airborne` in `volley_movie.py`, count
+`(a > 0.015).sum()` and `a.size` after depth fade. Sum across particles
+within the frame, then take each column's maximum across frames.
+The two cuts share this pass. It peaks at 52 particles. Even at frame
+95, some still submit samples. Overlap counts repeatedly, including
+the generous empty margins in the second column of counts. These are
+offline sampling figures only. Multiple faint contributions can still
+be visible together. Test any proposed cull against the complete image
+and measure the actual translucent draw cost in battle.
+
 ### What the 15 December load tests missed
 
 **Measure the first frame of destruction.** In each #904 run, the game
@@ -286,4 +320,5 @@ legibility. Acceptance requires the live battle and the PO's verdict.
 | --- | --- | --- | --- | --- | --- |
 | 16 Dec · Vale roof study · staged | 40 m and 150 m · daylight | Two openings remain after the fire. The ground pattern and the church wall still stand out. | At 150 m the static version retains 812 of 824 visible debris pixels in the geometry check. Battle cost unmeasured. | Open | Unreal playback, art review |
 | 16 Dec · Vale junction revision · staged | 40 m and 150 m · low sun film and matched stills under both skies | The road, verge, cab and roof keep their changes in the cold stills. The tread and small panels are hard to read at 150 m. | 11 s at 24 fps. Battle cost unmeasured. | Open | Unreal replay and timings, art review |
+| 16 Dec · Vale volley #997 · staged | 40 m and 150 m · low sun | All four source flashes clear the visibility check. The new sheet reduces the white patches. Fog and moving vehicles untested. | Guide sound peaks one frame after first light. Overlap peaks later. Battle cost unmeasured. | Open | Unreal material trial, art review |
 | Pending Vale engagement | 40 m and 150 m | Untested | Unmeasured | Open | Unreal capture, art review |
