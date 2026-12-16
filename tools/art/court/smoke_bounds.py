@@ -47,15 +47,20 @@ def area(poly):
 def support(alpha, step):
     # One nonzero sample can influence the full filter square from the
     # preceding sample centre to the following one in each direction.
-    if step not in MIPS or alpha.shape != (4, N, N) or alpha.dtype != np.uint8:
+    if (
+        step not in MIPS
+        or alpha.shape not in ((4, N, N), (64, 128, 128), (2, 128, 128))
+        or alpha.dtype != np.uint8
+    ):
         raise ValueError("Bad trail or mip")
-    mask = alpha.reshape(4, N // step, step, N // step, step).max(axis=(2, 4))
+    count, n, _ = alpha.shape
+    mask = alpha.reshape(count, n // step, step, n // step, step).max(axis=(2, 4))
     if not mask.any(axis=(1, 2)).all():
         raise ValueError("Empty cell")
     y, x = np.nonzero(mask.any(axis=0))
     centres = (np.column_stack((x, y)) + 0.5) * step
     corners = (centres[:, None, :] + step * (2 * SQUARE - 1)).reshape(-1, 2)
-    if corners.min() < 1 or corners.max() > N - 1:
+    if corners.min() < 1 or corners.max() > n - 1:
         raise ValueError("Insufficient guard")
     return corners
 
@@ -71,17 +76,22 @@ def contains(poly, points):
     return True
 
 
-def outline(alpha):
-    corners = np.concatenate([support(alpha, step) for step in MIPS])
-    poly = SQUARE * N
+def outline(alpha, *, steps=MIPS):
+    if steps not in (MIPS, (1,)):
+        raise ValueError("Unknown filter footprint")
+    corners = np.concatenate([support(alpha, step) for step in steps])
+    npx = alpha.shape[-1]
+    poly = SQUARE * npx
     for n in NORMALS:
         # Include a further source pixel along both axes for rounding.
         poly = clip(poly, n, np.max(corners @ n) + abs(n[0]) + abs(n[1]))
-    poly = np.round(poly / N, 8)
+    poly = np.round(poly / npx, 8)
+    # Parallel supports can produce the same corner after rounding.
+    poly = poly[np.any(poly != np.roll(poly, 1, axis=0), axis=1)]
     if (
         not 3 <= len(poly) <= len(NORMALS)
         or not 0 < area(poly) < 1
-        or not contains(poly, corners / N)
+        or not contains(poly, corners / npx)
     ):
         raise ValueError("Support escaped the outline")
     triangles = [[0, i, i + 1] for i in range(1, len(poly) - 1)]

@@ -1,8 +1,9 @@
 # Fire in the wreck · Brodek Vale · 16 Dec 2026
 
 Open the private `Saved/Art/index.html` gallery. Choose **Latest → Watch
-burnout**. Play the revised spill through once at 150 m, then press
-**Fire** and change to **Previous**. Check the shape at 40 m, especially
+burnout**. In the [current player](DRIFT.md), select **Old smoke**
+for this study. Play the spill once at 150 m, then press **Fire** and
+change to **Old fire**. Check the shape at 40 m, especially
 where steel hides a flame or the wet road catches its light. **After**
 shows the cooled surface. No HUD appears in either take.
 

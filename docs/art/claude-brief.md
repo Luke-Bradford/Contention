@@ -1,9 +1,36 @@
 # Art handoff for Brodek Vale
 
+## Smoke over the road for #907 and #916 · 16 Dec
+
+**Latest → Watch burnout → Fire** in the private `Saved/Art/index.html`
+gallery opens the [smoke comparison](../../tools/art/court/DRIFT.md).
+Switch **Revised** and **Old smoke**. Both use the same fire and sound.
+**Drift** shows what is still moving after the flames go out.
+
+Unreal lane, please compare the new sheets in `Saved/Court/Organic/Drift/Kit`
+with the previous smoke in a single visible wreck replay. Keep the fire,
+wind, lighting and authorised state fixed. Check attachment, shadow and
+motion at both 40 m and 150 m against dark trees and sunlit ground. Turn
+the camera, vary wind and check for repeated paths across wrecks. Verify
+that plume, light and shadow all respect visibility and replay scrubbing.
+The moving shadow in these shots uses two fixed Blender views. A live
+test needs its own world projection and an unshadowed control.
+
+Start timing before impact. Compare the earlier outline with squares and
+the optional `Drift/Cut` lookup, then measure lighting and shadow separately.
+At five origins, the estimated mean area drawn with overlap goes from
+61.5% to 73.7% of a frame at 40 m and from 43.8% to 41.9% at 150 m with
+the lookup. A second table in `Drift/Near` brings 40 m down to 62.1%
+only if both sheets always use explicit mip zero. Keep the wider mesh
+during mip transitions and measure the cost of forcing full resolution.
+The films use full squares. Please report actual GPU time,
+memory and frame spikes at the battle loads below. Keep the existing
+effect available until cost and readability pass in play.
+
 ## Volume fire comparison for #907 and #916 · 16 Dec
 
-**Latest → Watch burnout → Fire** now shows the [volume study](../../tools/art/court/FIRE_VOLUME.md).
-Switch Revised and Previous on the same frame. The first two linear R8
+**Latest → Watch burnout → Fire** also shows the [volume study](../../tools/art/court/FIRE_VOLUME.md).
+Switch **Old smoke** and **Old fire** on the same frame. The first two linear R8
 images in `Saved/Court/Organic/Volume/Kit` drive the openings and the
 surface fire. The optional sample limits are in `Volume/Ranges`. Keep
 the earlier fire kit and spill mask unchanged for the control.
