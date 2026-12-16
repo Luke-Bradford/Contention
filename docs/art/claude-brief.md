@@ -23,6 +23,14 @@ off. Keep the older Map01 observations separate. The gallery at
 `Saved/Art/index.html` shows staging under **Latest → Compare wreck fire**.
 The battle result, performance and PO decision are open.
 
+For the upper trail alone, please compare the original square with the
+[shared outline](../../tools/art/court/WRECK_FIRE.md#optional-upper-smoke-mesh--16-dec)
+on the same texture and replay. One staged wreck at 150 m sums to 19.415%
+of the screen in projected upper trail squares, or 10.173% with the
+outline. Check for clipped wisps across mip transitions and camera changes.
+Keep the square if the material needs wider filtering or the extra geometry
+costs more than it saves.
+
 ## Damaged vehicles still in play · #916, 16 Dec
 
 Please include one mobile and one immobilised survivor in the Vale replay,
