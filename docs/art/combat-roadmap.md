@@ -25,7 +25,7 @@ The live review remains open.
 
 | Gallery link | What to watch |
 | --- | --- |
-| Compare vehicle damage | Switch between **Parked**, **Stranded** and **Burnt out**. **Earlier** restores the straight lengths of tread. **Replay** follows the revised break for three seconds. Try **Other side** at 150 m. |
+| Compare vehicle damage | Use **Earlier** and **Revised** on Latest to see the landing at either height. Open the comparison and select **Replay → At landing**. Switch versions on the paused frame. In the stills, compare **Revised**, **Parked** and **Burnt out** from **Other side** at 150 m. |
 | Watch the exchange | Watch at 150 m before pausing. Switch to 40 m, then compare **Earlier** and **Revised** at the same instant. **Lighting** pairs low sun and overcast. **After fire** is a separate still. |
 | Road and verge | Pause on **Asphalt** or **Soil**. Switch to **Earlier**. Compare the four-layer **Lighter** pass at 40 m. Check the deposits in **Aftermath**. |
 | Roof collapse | Follow the chimney and roof into the room, then the corner and window. Compare **Old roof** with **Revised**. **After fire** shows the later cold state. |
@@ -34,14 +34,23 @@ The live review remains open.
 | After the hit (#980) | Watch once at 150 m. Which vehicle can move? At 40 m, follow the loose parts until they settle. |
 | Watch the exchange → Earlier → Original timing notes and stills (#979) | Check each event against the original sequence. |
 
-In **Compare vehicle damage** one end stays with the vehicle and the
-other length falls onto the walk. The two landing sounds follow the new
-poses. A cold wreck leaves a carbon mark. At 150 m the wreck reads from
-both sides. The stranded survivor still looks parked from some angles.
-The cloud hides the moment of landing. Check the resting shapes after
-the cloud passes. Use a moving game camera, remove labels and return
-after culling. Confirm the real state against the simulation. The stills
-show three alternatives and the clip shows only the stranded case.
+In **Compare vehicle damage**, the two versions share the same timing,
+sound and loose tread. The earlier cloud covers the landing. The revised
+version separates the smoke, kicks dust off the pavement on contact
+and leaves a folded, blackened edge visible from across the road. The
+three-second clips show the stranded survivor. The stills add the
+parked and burnt alternatives. At 150 m the wreck reads from both
+sides. The dark patch on the survivor is visible but does it tell
+a player what happened? Confirm with the HUD off, a moving camera and
+a return after culling. Compare the answer against the simulation.
+
+Test the reduced smoke against the detailed one under the same street
+load. In a projection of 30 overlapping clouds, cropping four layers
+to the visible density reduced peak summed area from 11.01 to 2.37
+frames at 40 m and from 1.42 to 0.25 at 150 m. Those are projected
+areas. Measure actual GPU time, overdraw, retained memory and frame
+spikes in the battle. Check whether the cheaper smoke covers up the
+landing at 40 m.
 
 **Watch the exchange** uses the earlier tread with the first
 roof drop, surface dust and the cab fire on one clock. Listen for separate landing
