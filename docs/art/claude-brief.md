@@ -1,5 +1,28 @@
 # Art handoff for Brodek Vale
 
+## Burnout and road contact trial for #907 and #916 · 16 Dec
+
+**Latest → Watch burnout** on the private art site compares a dry surface
+and a spill at the same point in an accelerated burn. Both start with an
+already burnt vehicle. [Runoff](../../tools/art/court/RUNOFF.md) records
+the Vale placement and the small linear mask in `Saved/Court/Organic/Runoff/Kit`.
+This mask only fits this pose and road.
+
+Unreal lane, please test this as an optional visual layer on the same
+replay as the wreck trial. Does the sim already supply a leak event,
+surface point, ignition state and ages for a wreck? Without these, keep
+the dry control in play and use a forced comparison only in staging.
+The sim owns spread, additional damage, persistence and visibility.
+
+Check the kerb from both sides, a camera orbit, a return after leaving
+view and a cold wreck with no direct glow. Keep the stain fixed to the
+world. Compare dry, stain only and full effects under the same load as
+below. Report the incremental GPU and CPU cost, decal count and any
+popping when reducing detail at 150 m. Test overlap with existing
+craters, wet weather and moving units when those cases are available.
+The effects cannot reveal a hidden unit. Leave the trial open until
+there are HUD-free battle captures at both heights and a PO decision.
+
 ## Wreck fire trial for #907 and #916 · 16 Dec
 
 Unreal lane, please compare the [dedicated fire and oil set](../../tools/art/court/WRECK_FIRE.md)

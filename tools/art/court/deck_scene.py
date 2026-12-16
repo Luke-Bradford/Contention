@@ -174,24 +174,17 @@ def capture(sc, out, sources):
             bpy.data.images.remove(img)
 
 
-def scene(court, h, sky, name, samples):
+def stage(court, h, sky, samples, base, aim, bearing):
     from street_stage import setup, site, fragments, tiles
     from junction_verge import dress
     from mobility_lane import ruts
     from game_camera import config, framing
     from deck_fire import VALE
 
-    if (
-        h not in HEIGHTS
-        or sky not in ("sun", "dusk")
-        or not re.fullmatch("[A-Za-z0-9_]+", name)
-        or not 1 <= samples <= 4096
-    ):
+    if h not in HEIGHTS or sky not in ("sun", "dusk") or not 1 <= samples <= 4096:
         raise ValueError("Look")
     root = court / "Organic"
     checked(root / "ValeOrganic.blend", VALE)
-    out = root / "WreckFire" / name
-    out.mkdir(exist_ok=False)
     sc = setup(root, h, WIDTH, samples)
     sc.cycles.device = "CPU"
     sc.cycles.denoiser = "OPENIMAGEDENOISE"
@@ -213,12 +206,6 @@ def scene(court, h, sky, name, samples):
     ruts(sc)
     for pose in (site(sc, root, h == 150), fragments(sc), tiles(sc)):
         pose(191)
-    base = (
-        Matrix.Translation((501.62, 585.26, 11.925))
-        @ Matrix.Rotation(1.769, 4, "Z")
-        @ Matrix.Rotation(0.012, 4, "X")
-        @ Matrix.Rotation(pi / 2, 4, "Z")
-    )
     road(sc, court, base)
     points = wreck(sc, root, h, base)
     emit = [base @ Vector(point) for point in [points["fire"], points["hatches"][1]]]
@@ -235,9 +222,8 @@ def scene(court, h, sky, name, samples):
     bg = sc.world.node_tree.nodes["Background"]
     bg.inputs[1].default_value = 0.72 if sky == "sun" else 0.093
     cam = sc.camera
-    aim = Vector((501.46, 585.15, 14.45))
     back, lens, _ = framing(h, config()[0], config()[2], WIDTH)
-    eye = Vector((cos(BEARING) * back, sin(BEARING) * back, h))
+    eye = Vector((cos(bearing) * back, sin(bearing) * back, h))
     cam.location = aim + eye
     cam.rotation_euler = (-eye).to_track_quat("-Z", "Y").to_euler()
     cam.data.lens = lens
@@ -257,6 +243,25 @@ def scene(court, h, sky, name, samples):
         width=WIDTH,
         presentation_only=True,
     )
+    return sc, rec, lamps
+
+
+def scene(court, h, sky, name, samples):
+    if not re.fullmatch("[A-Za-z0-9_]+", name):
+        raise ValueError("Look")
+    out = court / "Organic/WreckFire" / name
+    if out.exists():
+        raise FileExistsError(out)
+    base = (
+        Matrix.Translation((501.62, 585.26, 11.925))
+        @ Matrix.Rotation(1.769, 4, "Z")
+        @ Matrix.Rotation(0.012, 4, "X")
+        @ Matrix.Rotation(pi / 2, 4, "Z")
+    )
+    sc, rec, lamps = stage(
+        court, h, sky, samples, base, Vector((501.46, 585.15, 14.45)), BEARING
+    )
+    out.mkdir(exist_ok=False)
     (out / "scene.json").write_text(json.dumps(rec, indent=2) + "\n", encoding="utf8")
     capture(sc, out, lamps)
 

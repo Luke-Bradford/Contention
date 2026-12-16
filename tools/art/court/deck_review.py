@@ -1,5 +1,6 @@
 """Decode the exact staging clips, pin their bytes and publish only a checked set."""
 
+from fractions import Fraction
 import json
 import re
 from pathlib import Path
@@ -12,7 +13,7 @@ import numpy as np
 from PIL import Image
 
 from deck_check import verify
-from deck_film import RATE, LENGTH, FILES as MOVIES
+from deck_film import RATE, FILES as MOVIES
 from deck_draw import VIEWS, LOOKS, COUNT, SECONDS
 from deck_fire import WIDTH, HEIGHT, HERE, digest
 
@@ -21,7 +22,8 @@ FILES = MOVIES | {COVER}
 LINK = "wreck-fire.html"
 
 
-def inspect(root, label, ff):
+def inspect(root, label, ff, count=COUNT, seconds=SECONDS):
+    length = RATE * seconds
     movie = root / "light" / (label + ".mp4")
     probe = Path(ff).with_name("ffprobe" + Path(ff).suffix)
     video, audio = json.loads(
@@ -29,15 +31,19 @@ def inspect(root, label, ff):
             [probe, "-v", "error", "-show_streams", "-of", "json", movie]
         )
     )["streams"]
+    try:
+        rate = Fraction(video["avg_frame_rate"])
+    except (KeyError, TypeError, ValueError, ZeroDivisionError) as error:
+        raise ValueError("Wrong format " + label) from error
     if (
         video["codec_name"] != "h264"
         or (video["width"], video["height"]) != (WIDTH, HEIGHT)
-        or int(video["nb_frames"]) != COUNT
-        or video["avg_frame_rate"] != f"{COUNT}/{SECONDS}"
+        or int(video["nb_frames"]) != count
+        or rate != Fraction(count, seconds)
         or audio["codec_name"] != "aac"
         or int(audio["sample_rate"]) != RATE
         or audio["channels"] != 2
-        or any(abs(float(s["duration"]) - SECONDS) > 0.002 for s in (video, audio))
+        or any(abs(float(s["duration"]) - seconds) > 0.002 for s in (video, audio))
     ):
         raise ValueError("Wrong format " + label)
     decode = [ff, "-v", "error", "-xerror", "-nostdin", "-i", movie]
@@ -55,13 +61,13 @@ def inspect(root, label, ff):
             "-",
         ]
     )
-    pixels = np.frombuffer(raw, np.uint8).reshape(COUNT, 360, 640).astype("f")
+    pixels = np.frombuffer(raw, np.uint8).reshape(count, 360, 640).astype("f")
     raw = subprocess.check_output([*decode, "-map", "0:a", "-f", "s16le", "-"])
-    stereo = np.frombuffer(raw, "<i2").reshape(-1, 2)[:LENGTH]
+    stereo = np.frombuffer(raw, "<i2").reshape(-1, 2)[:length]
     with wave.open(str(root / (label + ".wav")), "rb") as src:
-        if src.getparams()[:4] != (2, 2, RATE, LENGTH):
+        if src.getparams()[:4] != (2, 2, RATE, length):
             raise ValueError("Sound format")
-        pcm = np.frombuffer(src.readframes(LENGTH), "<i2").reshape(-1, 2)
+        pcm = np.frombuffer(src.readframes(length), "<i2").reshape(-1, 2)
     corr = [
         float(np.corrcoef(a, b)[0, 1]) for a, b in zip(pcm.T, stereo.T, strict=True)
     ]
@@ -92,7 +98,7 @@ def compare(a, b):
     )
 
 
-def cover(root, ff):
+def cover(root, ff, source="day40_new.mp4", at="2.28"):
     folder = root / "light"
     subprocess.run(
         [
@@ -102,9 +108,9 @@ def cover(root, ff):
             "-nostdin",
             "-n",
             "-ss",
-            "2.28",
+            at,
             "-i",
-            folder / "day40_new.mp4",
+            folder / source,
             "-vf",
             "scale=1280:720",
             "-frames:v",
@@ -124,24 +130,28 @@ def evidence(root, ff):
     pins = read_media(root / "light")
     for view in VIEWS:
         compare(*(inspect(root, view + "_" + take, ff) for take in LOOKS))
+    check_cover(root)
+    return pins
+
+
+def check_cover(root):
     with Image.open(root / "light" / COVER) as image:
         if image.format != "WEBP" or image.size != (1280, 720):
             raise ValueError("Wrong cover")
         image.load()
-    return pins
 
 
-def page(pins):
+def page(pins, files=FILES, template="deck_review.html"):
     if (
-        set(pins) != FILES
+        set(pins) != files
         or not all(
             isinstance(v, str) and re.fullmatch("[a-f0-9]{64}", v)
             for v in pins.values()
         )
-        or len(set(pins.values())) != len(FILES)
+        or len(set(pins.values())) != len(files)
     ):
         raise ValueError("Incomplete review")
-    html = (HERE / "deck_review.html").read_text(encoding="utf8")
+    html = (HERE / template).read_text(encoding="utf8")
     if html.count("__MEDIA__") != 1:
         raise ValueError("Wrong template")
     return html.replace(
@@ -149,7 +159,9 @@ def page(pins):
     ).encode()
 
 
-def gallery(root):
+def gallery(root, collection="WreckFire"):
+    if collection not in ("WreckFire", "Runoff"):
+        raise ValueError("Unexpected collection")
     repo = HERE.parents[2]
     saved = (
         repo.parent.parent
@@ -157,24 +169,24 @@ def gallery(root):
         else repo / "Saved"
     )
     site = saved / "Art"
-    if root.resolve() != saved / "Court/Organic/WreckFire" or site.resolve() != site:
+    if root.resolve() != saved / "Court/Organic" / collection or site.resolve() != site:
         raise ValueError("Unexpected release directory")
     if not all((site / item).is_file() for item in ("index.html", "latest.js")):
         raise ValueError("Missing main gallery")
     return site
 
 
-def read_media(folder):
+def read_media(folder, files=FILES):
     # Canonicalise caller aliases at entry. Keep the final review directory
     # and its files direct children for the gallery's no-links policy.
     if sys.version_info < (3, 12):
         raise RuntimeError("Gallery media checks require Python 3.12 or newer")
     if folder.is_symlink() or folder.is_junction():
         raise ValueError("Linked release")
-    if {entry.name for entry in folder.iterdir()} != FILES:
+    if {entry.name for entry in folder.iterdir()} != files:
         raise ValueError("Unexpected release contents")
     pins = {}
-    for name in sorted(FILES):
+    for name in sorted(files):
         path = folder / name
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"Not regular media: {name}")
@@ -182,12 +194,12 @@ def read_media(folder):
     return pins
 
 
-def check_snapshot(folder, pins):
-    if read_media(folder) != pins:
+def check_snapshot(folder, pins, files=FILES):
+    if read_media(folder, files) != pins:
         raise ValueError("Changed release media")
 
 
-def check_reader(folder, pins):
+def check_reader(folder, pins, script="deck_review.py"):
     # This checks reopening as the publisher only. The gallery account
     # needs a separate manual refresh as described in WRECK_FIRE.md.
     try:
@@ -195,7 +207,7 @@ def check_reader(folder, pins):
             [
                 sys.executable,
                 "-B",
-                str(HERE / "deck_review.py"),
+                str(HERE / script),
                 "read-media",
                 str(folder),
             ],
@@ -216,7 +228,9 @@ def check_reader(folder, pins):
         raise ValueError("Refresh saw different media")
 
 
-def snapshot(root, pins):
+def snapshot(root, pins, files=FILES):
+    if any(not re.fullmatch(r"[a-z0-9_]+\.(mp4|webp)", name) for name in files):
+        raise ValueError("Unsafe release filename")
     # The player and gallery share one write-once copy. Never point playback
     # at the encoder's work directory or replace an earlier private release.
     root = root.resolve(strict=True)
@@ -227,9 +241,9 @@ def snapshot(root, pins):
         stage = root / ("stage-" + uuid4().hex)
         stage.mkdir()
         try:
-            for name in sorted(FILES):
+            for name in sorted(files):
                 (stage / name).write_bytes((root / "light" / name).read_bytes())
-            check_snapshot(stage, pins)
+            check_snapshot(stage, pins, files)
             try:
                 stage.rename(dest)
             except OSError as error:
@@ -241,36 +255,51 @@ def snapshot(root, pins):
                     ) from error
         finally:
             if stage.exists():
-                for name in FILES:
+                for name in files:
                     (stage / name).unlink(missing_ok=True)
                 stage.rmdir()
-    check_snapshot(dest, pins)
+    check_snapshot(dest, pins, files)
     return dest
 
 
-def release(root, ff, publish):
+def release(
+    root,
+    ff,
+    publish,
+    *,
+    evidence_fn=evidence,
+    files=FILES,
+    collection="WreckFire",
+    module="deck_review",
+    link=LINK,
+):
     from hashlib import sha256
 
+    if (collection, module, link) not in {
+        ("WreckFire", "deck_review", LINK),
+        ("Runoff", "runoff_review", "runoff.html"),
+    }:
+        raise ValueError("Unknown player")
     if publish:
-        site = gallery(root)
-    pins = evidence(root, ff)
-    content = page(pins)
+        site = gallery(root, collection)
+    pins = evidence_fn(root, ff)
+    content = page(pins, files, module + ".html")
     record = dict(html=sha256(content).hexdigest(), media=pins)
     if not publish:
         (root / "candidate.json").write_text(
             json.dumps(record, indent=2) + "\n", encoding="utf8", newline="\n"
         )
         return
-    if record != json.loads((HERE / "deck_review.json").read_bytes()):
+    if record != json.loads((HERE / (module + ".json")).read_bytes()):
         raise ValueError("Not reviewed")
-    published = snapshot(root, pins)
+    published = snapshot(root, pins, files)
     temp = None
     try:
         with NamedTemporaryFile(dir=site, suffix=".new", delete=False) as out:
             temp = Path(out.name)
             out.write(content)
-        check_reader(published, pins)
-        temp.replace(site / LINK)
+        check_reader(published, pins, module + ".py")
+        temp.replace(site / link)
     finally:
         if temp is not None:
             temp.unlink(missing_ok=True)

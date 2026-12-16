@@ -42,6 +42,18 @@ still splits into two similar tongues in some frames. At 150 m in dusk,
 dark smoke over foliage loses contrast. Check those first in a moving battle.
 The longer trail increases screen coverage even at the same particle count.
 
+### Depth correction for subsequent renders
+
+The table describes the original #981 films, preserved with their original
+pins. In checking [road contact](RUNOFF.md), projecting positions back onto
+the surveyed street showed that these Cycles Z passes already hold camera
+forward depth. Dividing by the off-axis ray length factor again moved the
+ground toward the eye. With that conversion removed, the revised flame
+loss over 64 daylight phases is 3.90–7.99% at 40 m and 7.26–14.26% at
+150 m. The control remains at zero. Use the #981 source at 70af565 to
+rebuild the earlier look. Fresh renders with the corrected depth will
+differ from those published files.
+
 ## Engine handoff
 
 Use the six private textures under `Saved/Court/Organic/WreckFire/Kit/Textures`.

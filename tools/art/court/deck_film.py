@@ -15,34 +15,37 @@ LENGTH = SECONDS * RATE
 FILES = {f"{view}_{take}.mp4" for view in VIEWS for take in LOOKS}
 
 
-def sound(height, energy):
+def sound(height, energy, loops=1):
     if (
         height not in HEIGHTS
-        or np.shape(energy) != (COUNT,)
+        or loops not in (1, 2)
+        or np.shape(energy) != (COUNT * loops,)
         or not np.isfinite(energy).all()
     ):
         raise ValueError("Audio inputs")
     # All original synthesis. Dry crackle over low, gusting filtered noise.
     rng = np.random.default_rng(19916)
-    x = np.arange(LENGTH) / RATE
-    hz = np.fft.rfftfreq(LENGTH, 1 / RATE)
+    length = LENGTH * loops
+    seconds = SECONDS * loops
+    x = np.arange(length) / RATE
+    hz = np.fft.rfftfreq(length, 1 / RATE)
 
     def band(lo, hi):
-        spectrum = np.fft.rfft(rng.normal(size=LENGTH))
+        spectrum = np.fft.rfft(rng.normal(size=length))
         gain = 1 / np.sqrt((1 + (hz / hi) ** 4) * (1 + (lo / np.maximum(hz, 1)) ** 4))
         data = np.fft.irfft(spectrum * gain)
         return data / data.std()
 
     gust = band(0.45, 3)
-    swell = np.interp(x, np.arange(COUNT) * SECONDS / COUNT, energy)
+    swell = np.interp(x, np.arange(COUNT * loops) * SECONDS / COUNT, energy)
     base = (
         (0.037 * band(51, 161) + 0.015 * band(230, 680) + 0.006 * band(1100, 6100))
         * np.clip(1 + 0.14 * gust, 0.6, 1.4)
         * swell**1.8
     )
     stereo = np.stack([base + 0.01 * band(140, 1400) for _ in range(2)], axis=-1)
-    for i in range(184):
-        start = int(rng.uniform(0.009, SECONDS - 0.09) * RATE)
+    for i in range(184 * loops):
+        start = int(rng.uniform(0.009, seconds - 0.09) * RATE)
         t = x[:3100]
         pulse = np.exp(-t * rng.uniform(75, 380)) * rng.normal(size=len(t))
         click = pulse * (0.008 + 0.111 * rng.random() ** 5) * swell[start]
@@ -57,7 +60,7 @@ def sound(height, energy):
             )
             * 0.42
         )
-    stereo *= np.clip(np.minimum(x, SECONDS - x) / 0.021, 0, 1)[:, None]
+    stereo *= np.clip(np.minimum(x, seconds - x) / 0.021, 0, 1)[:, None]
     return np.rint(np.tanh(1.51 * stereo) * 32767).astype("<i2")
 
 

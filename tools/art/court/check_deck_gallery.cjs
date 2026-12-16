@@ -3,7 +3,15 @@ const {chromium}=require('playwright')
 const {pathToFileURL}=require('node:url')
 const path=require('node:path')
 const assert=require('node:assert/strict')
-const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).href
+const index=path.resolve(process.argv[2]||'Saved/Art/index.html')
+const home=pathToFileURL(index).href
+const release=require('node:fs').readFileSync(path.join(path.dirname(index),'latest.js'),'utf8').trim()
+const wrapped=/^window\.artNow\(([\s\S]+)\);$/.exec(release)
+assert.ok(wrapped,'Missing master release')
+const {reviews}=JSON.parse(wrapped[1]).data
+assert.ok(Array.isArray(reviews)&&reviews.includes('wreck-fire.html'),'Missing wreck release')
+const newer=reviews.includes('runoff.html')
+const cover=new URL('../Court/Organic/'+(newer?'Runoff':'WreckFire')+'/review/impact.webp',home).href
 ;(async()=>{
  const browser=await chromium.launch({channel:'msedge',headless:true})
  try{
@@ -41,7 +49,8 @@ const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).
   await checkHome()
   await widths()
   assert.equal(requests.length,1)
-  assert.ok(requests[0].endsWith('/WreckFire/review/impact.webp'))
+  assert.equal(requests[0],cover,'Cover must match the independent release record')
+  assert.equal(await page.getByRole('link',{name:'Watch burnout',exact:true}).isVisible(),newer)
   await link.click()
   await ready('day40_new')
   assert.ok(requests.slice(1).every(url=>url.endsWith('/day40_new.mp4')))
