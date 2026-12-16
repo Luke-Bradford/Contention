@@ -1,5 +1,28 @@
 # Art handoff for Brodek Vale
 
+## Wreck fire trial for #907 and #916 · 16 Dec
+
+Unreal lane, please compare the [dedicated fire and oil set](../../tools/art/court/WRECK_FIRE.md)
+on the #973 burnt vehicle in Vale. The private handoff is
+`Saved/Court/Organic/WreckFire/Kit`. Only try this on the wreck path.
+On main at 7e7bba0 the two wreck flames share building art, use world
+offsets and get the general half-card shift toward the camera. That can
+put both flames in front of steel. Keep the other effects unchanged.
+Use the body anchors, a short depth fade and the game's actual fire state.
+Please check the active fire through the handoff to grey smoke and a cold
+wreck, including a moving camera, terrain contact, a different body heading,
+night contrast and return after leaving view.
+
+Capture HUD-free matched previous and revised daylight and dusk on Brodek
+Vale at 40 m and 150 m. Lock replay, exposure, wind and camera within
+each pair. For cost, record hardware, build, resolution, frame times
+(mean, p95, p99), CPU and GPU separately, peak live particles and
+translucency cost for zero and five fires, then a busy multi-village
+exchange with overlapping smoke. Repeat with far embers and extra light
+off. Keep the older Map01 observations separate. The gallery at
+`Saved/Art/index.html` shows staging under **Latest → Compare wreck fire**.
+The battle result, performance and PO decision are open.
+
 ## Damaged vehicles still in play · #916, 16 Dec
 
 Please include one mobile and one immobilised survivor in the Vale replay,
