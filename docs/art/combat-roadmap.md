@@ -25,6 +25,7 @@ The live review remains open.
 
 | Gallery link | What to watch |
 | --- | --- |
+| Compare truck wrecks (#1001) | Choose **Truck wreck**. Switch **Earlier** and **Revised** at 40 m. Compare **Film model** with **Revised** at 150 m, then follow **Watch the truck fire** for the preceding sequence. |
 | Watch the volley (#997) | Choose **Volley**. Compare **Earlier** with **Revised** at the same flash, then **Play from start**. Pause on **Smoke** and switch heights. This is a four-second source study with identical sound and smoke in both cuts. |
 | Watch the full film | Start with **Truck fire** at 150 m. Use **Play from start**. At 11 s the fire and cooldown switch to time-lapse. Compare **Burning** and **Cold wreck** at 40 m. |
 | Compare vehicle damage | Select **Tread landing**. Use **Earlier** and **Revised** on Latest to see the landing at either height. Open the comparison and select **Replay → At landing**. Switch versions on the paused frame. In the stills, compare **Revised**, **Parked** and **Burnt out** from **Other side** at 150 m. |
@@ -183,6 +184,13 @@ away and back. Preserve earlier damage on the same object.
 | Burning wreck with a leak, plus a dry control | If the state supports a leak, show an irregular dark wet trail below the body, reflected firelight, a few fading splashes and a scorched margin. | A broken silhouette, stain and char stay after the flame dies. The dry case stays dry. |
 | Same house, two different bays, then roof loss | Follow `BuildingHit`, `SectionDamaged`, `RoofDamaged` and `FloorLost`. Reveal wall layers, a dark interior and debris underneath the opening. | Keep the surviving roof pitch, footprint and colour. Read intact, breached and partially collapsed by the missing mass. |
 
+For #1001, first replay a truck that lost its door. Compare the old
+burnt mesh and the new one on the same frame. Neither a camera return
+nor a level change should restore that door. Repeat with a different
+damage history to catch an unconditional swap. Keep ground deposits
+and settled panels in both distance tests. At 150 m check the truck
+against an intact open-bed vehicle before accepting the silhouette.
+
 **Three follow-ups for the lead to scope.** Use existing events first.
 
 1. **Unreal, then sim if needed.** Trace two simultaneous hits on one moving
@@ -321,4 +329,5 @@ legibility. Acceptance requires the live battle and the PO's verdict.
 | 16 Dec · Vale roof study · staged | 40 m and 150 m · daylight | Two openings remain after the fire. The ground pattern and the church wall still stand out. | At 150 m the static version retains 812 of 824 visible debris pixels in the geometry check. Battle cost unmeasured. | Open | Unreal playback, art review |
 | 16 Dec · Vale junction revision · staged | 40 m and 150 m · low sun film and matched stills under both skies | The road, verge, cab and roof keep their changes in the cold stills. The tread and small panels are hard to read at 150 m. | 11 s at 24 fps. Battle cost unmeasured. | Open | Unreal replay and timings, art review |
 | 16 Dec · Vale volley #997 · staged | 40 m and 150 m · low sun | All four source flashes clear the visibility check. The new sheet reduces the white patches. Fog and moving vehicles untested. | Guide sound peaks one frame after first light. Overlap peaks later. Battle cost unmeasured. | Open | Unreal material trial, art review |
+| 16 Dec · Burnt truck #1001 · staged | 40 m and 150 m · street and cab side | The old wreck fills the doorway. Both new exports preserve it. The opening is hard to see at 150 m. Ground stain absent from this comparison. | 29,763 and 11,618 triangles. Cost and transition timing unmeasured. | Open | Unreal replay with settled parts and ground mark, art review |
 | Pending Vale engagement | 40 m and 150 m | Untested | Unmeasured | Open | Unreal capture, art review |
