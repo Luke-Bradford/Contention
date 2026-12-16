@@ -2,6 +2,7 @@
 import argparse
 from html import escape
 import json
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -13,7 +14,7 @@ SHOTS = [
 ]
 
 
-def view_data(folder, baseline, refs):
+def view_data(folder, baseline, refs, terrain=False, autumn=False):
     photos = {r['id']: r for r in json.loads((refs/'credits.json').read_bytes())}
     result = {}
 
@@ -23,6 +24,8 @@ def view_data(folder, baseline, refs):
         return path.resolve().as_uri()
 
     for key, name, shot, photo, village in SHOTS:
+        if photo not in photos:
+            raise ValueError('Missing photo ID '+photo)
         row = photos[photo]
         if not all(isinstance(row.get(k), str) and row[k].strip()
                    for k in ('author', 'license', 'license_url', 'source', 'photo')):
@@ -34,7 +37,10 @@ def view_data(folder, baseline, refs):
             raise ValueError('Photo outside the reference folder')
         filename = shot+'.png'
         gable = key == 'mill_house'
-        old = folder.parent/('buildings-full' if gable else 'matched/buildings')/filename
+        prior = 'MillLane' if terrain else ('buildings-full' if gable else 'matched/buildings')
+        old = folder.parent/('MillTerrain' if autumn else prior)/filename
+        if old.resolve() == (folder/filename).resolve():
+            raise ValueError('Use a separate folder for the new render')
         result[key] = dict(name=name, now=picture(folder/filename), previous=picture(old),
                            battle=None if gable else picture(baseline/filename),
                            photo=picture(ref), village=village, author=row['author'],
@@ -42,10 +48,23 @@ def view_data(folder, baseline, refs):
     return result
 
 
-def build(folder, baseline, refs):
-    data = view_data(folder, baseline, refs)
+def build(folder, baseline, refs, terrain=False, autumn=False):
+    data = view_data(folder, baseline, refs, terrain, autumn)
+    game = {}
+    title = 'Mill Lane · Terrain' if terrain else 'Mill Lane'
+    if autumn:
+        from mill_layers import inspect_data
+        game = inspect_data(folder, SHOTS)
+        title = 'Mill Lane · Late autumn'
     page = (HERE/'mill_review.html').read_text(encoding='utf8')
-    page = page.replace('MILL_DATA', escape(json.dumps(data), quote=True))
+    battle = '#933' if terrain else '#915'
+    if autumn:
+        number = baseline.parent.name
+        battle = '#'+number if number.isdecimal() and baseline.name=='after' else 'Battle'
+    # Substitute only in the template. Captions and IDs can contain template words.
+    values = dict(MILL_TITLE=title, BATTLE_ID=battle, GAME_DATA=json.dumps(game, separators=(',', ':')),
+                  MILL_DATA=json.dumps(data))
+    page = re.sub('|'.join(map(re.escape, values)), lambda m: escape(values[m[0]], quote=True), page)
     target = folder/'index.html'
     with TemporaryDirectory(dir=folder, prefix='.review-') as scratch:
         pending = Path(scratch)/'index.html'
@@ -57,4 +76,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     for arg in ('folder', 'baseline', 'refs'):
         parser.add_argument(arg, type=Path)
+    parser.add_argument('--terrain', action='store_true')
+    parser.add_argument('--autumn', action='store_true')
     build(**vars(parser.parse_args()))

@@ -129,7 +129,7 @@ def light(scene):
     scene.view_settings.look = 'AgX - Medium High Contrast'
 
 
-def render(scene, folder, samples, width):
+def render(scene, folder, samples, width, h=None):
     scene.render.engine = 'CYCLES'
     scene.cycles.device = 'CPU'
     scene.cycles.samples = samples
@@ -149,12 +149,23 @@ def render(scene, folder, samples, width):
     cam.data.clip_end = 4000
     cam.data.dof.use_dof = False
     cam.data.lens = 18/math.tan(math.radians(config()[2]/2))
+    views = {}
+
+    def frame(name):
+        path = folder/(name+'.png')
+        scene.render.filepath = str(path)
+        bpy.ops.render.render(write_still=True)
+        if h is not None:
+            projection = cam.calc_matrix_camera(bpy.context.evaluated_depsgraph_get(),
+                                                x=width, y=scene.render.resolution_y)
+            views[name] = dict(matrix=np.asarray(projection @ cam.matrix_world.inverted()).tolist(),
+                               sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+
     for name, (x, y, metres, pitch) in PLAN['views'].items():
         focus = Vector((x, y, height(x, y)))
         cam.location = focus+Vector((0, -metres/math.tan(math.radians(pitch)), metres))
         cam.rotation_euler = (focus-cam.location).to_track_quat('-Z', 'Y').to_euler()
-        scene.render.filepath = str(folder/(name+'.png'))
-        bpy.ops.render.render(write_still=True)
+        frame(name)
 
     # One separate 40 m oblique view of the gables, matching #925's street front.
     x, y, yaw, metres = SHOTS['plots']
@@ -164,11 +175,14 @@ def render(scene, folder, samples, width):
     focus = Vector((x, y, height(x, y)))
     cam.location = focus+Vector((-distance*math.cos(a), -distance*math.sin(a), metres))
     cam.rotation_euler = (focus-cam.location).to_track_quat('-Z', 'Y').to_euler()
-    scene.render.filepath = str(folder/'plots-40.png')
-    bpy.ops.render.render(write_still=True)
+    frame('plots-40')
+    if h is not None:
+        from mill_layers import save_grid
+        save_grid(folder, views, h)
 
 
-def main(out, scans, draft):
+def main(out, scans, draft, terrain=False, autumn=False):
+    terrain = terrain or autumn
     if not out.parent.is_dir():
         raise FileNotFoundError(out.parent)
     if out.exists() or out.is_symlink():
@@ -192,18 +206,41 @@ def main(out, scans, draft):
             raise ValueError('Missing Vale study object '+name)
     if 'Vale soil' not in bpy.data.materials or scene.camera is None:
         raise ValueError('The study needs Vale soil and an active camera')
+    if terrain:
+        import mill_terrain
+        mill_terrain.detail_inputs(scans)
+        for name in ('Headlands and lanes', 'SM_ValeStreet'):
+            if name not in scene.objects or scene.objects[name].type != 'MESH':
+                raise ValueError('Missing terrain mesh '+name)
+    if autumn:
+        import mill_autumn
+        import mill_winterwood
+        from mill_layers import survey_hash
+        if survey_hash() != study['map_sha256_lf']:
+            raise ValueError('The current map and the staged survey must match')
+        mill_autumn.validate(scans)
+    survey = json.loads(world)
     h = sculpt(scene)
-    ground(scans)
+    if terrain:
+        h = mill_terrain.apply(scene, h, scans, autumn)
+    else:
+        ground(scans)
     light(scene)
-    grow(h)
-    verge(h)
-    mill_front.apply(scene, h, json.loads(world))
+    if autumn:
+        mill_winterwood.place(scene, survey, h)
+    else:
+        grow(h)
+    if not terrain:
+        verge(h)
+    mill_front.apply(scene, h, survey, autumn)
     mill_finish.apply(scene, scans)
-    mill_court.front(h)
+    mill_court.front(h, autumn)
+    if autumn:
+        mill_autumn.apply(scene, h, scans, survey)
     with TemporaryDirectory(dir=out.parent, prefix='.mill-') as scratch:
         pending = Path(scratch)/'frames'
         pending.mkdir()
-        render(scene, pending, 10 if draft else 36, 1440 if draft else 1920)
+        render(scene, pending, 10 if draft else 36, 1440 if draft else 1920, h if autumn else None)
         for name in (*PLAN['views'], 'plots-40'):
             if not (pending/(name+'.png')).stat().st_size:
                 raise ValueError('Empty render '+name)
@@ -217,5 +254,7 @@ if __name__ == '__main__':
     parser.add_argument('out', type=Path)
     parser.add_argument('scans', type=Path)
     parser.add_argument('--draft', action='store_true')
+    parser.add_argument('--terrain', action='store_true')
+    parser.add_argument('--autumn', action='store_true')
     args = parser.parse_args(sys.argv[sys.argv.index('--')+1:])
-    main(args.out.absolute(), args.scans.resolve(), args.draft)
+    main(args.out.absolute(), args.scans.resolve(), args.draft, args.terrain, args.autumn)

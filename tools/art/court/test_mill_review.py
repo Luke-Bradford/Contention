@@ -50,6 +50,55 @@ class ReviewTests(unittest.TestCase):
         self.assertNotIn('<script>bad()', page)
         self.assertNotIn('MILL_DATA', page)
 
+    def test_terrain_replaces_previous_camera_set(self):
+        out = self.folder.parent/'MillTerrain'
+        out.mkdir()
+        for _, _, shot, _, _ in SHOTS:
+            (out/(shot+'.png')).write_bytes(b'new grade')
+        with self.assertRaisesRegex(ValueError, 'separate folder'):
+            build(*self.args, terrain=True)
+        build(out, self.battle, self.refs, terrain=True)
+        page = (out/'index.html').read_text(encoding='utf8')
+        self.assertIn('#933 capture', page)
+        self.assertIn('value="0"', page)
+        self.assertNotIn('matched/buildings', page)
+        for _, _, shot, _, _ in SHOTS:
+            self.assertIn((self.folder/(shot+'.png')).as_uri(), page)
+        (self.folder/'plots-40.png').unlink()
+        with self.assertRaises(FileNotFoundError):
+            build(out, self.battle, self.refs, terrain=True)
+        self.assertEqual((out/'index.html').read_text(encoding='utf8'), page)
+
+    def test_autumn_selects_latest_battle_and_only_its_own_overlay(self):
+        prior = self.folder.parent/'MillTerrain'
+        battle = self.folder.parent/'934/after'
+        prior.mkdir()
+        battle.mkdir(parents=True)
+        for key, _, shot, _, _ in SHOTS:
+            (prior/(shot+'.png')).write_bytes(b'prior')
+            if key != 'mill_house':
+                (battle/(shot+'.png')).write_bytes(b'battle')
+        with patch('mill_layers.inspect_data', return_value={'views': {}, 'label': 'MILL_DATA kept'}) as inspect:
+            build(self.folder, battle, self.refs, autumn=True)
+            inspect.assert_called_once_with(self.folder, SHOTS)
+        page = self.page.read_text(encoding='utf8')
+        self.assertIn('#934 capture', page)
+        self.assertIn('MillTerrain/plots-40.png', page)
+        self.assertIn('Mill Lane · Late autumn', page)
+        self.assertNotIn('GAME_DATA', page)
+        self.assertIn('MILL_DATA kept', page)
+        self.assertNotIn('matched/buildings', page)
+        with self.assertRaises(FileNotFoundError):
+            build(self.folder, battle, self.refs, autumn=True)
+        self.assertEqual(self.page.read_text(encoding='utf8'), page)
+
+    def test_tokens_in_picture_metadata_are_literal(self):
+        marker = 'MILL_DATA MILL_TITLE GAME_DATA BATTLE_ID'
+        self.credits[0]['author'] = marker
+        self.save_credits()
+        build(*self.args)
+        self.assertIn(marker, self.page.read_text(encoding='utf8'))
+
     def test_incomplete_refresh(self):
         build(*self.args)
         previous = self.page.read_bytes()
