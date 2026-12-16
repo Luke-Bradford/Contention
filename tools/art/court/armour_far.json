@@ -1,0 +1,132 @@
+{
+  "source": "4bfb9d3c4ca19ac79e49c44938e2608c7a75c0bff4b0476af60be2c993cbb434",
+  "parts": {
+    "closed": {
+      "mesh": "SM_adc_mbt_cladding_far_closed",
+      "bind": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "triangles": 26684,
+      "slots": [
+        "CladdingPaint"
+      ],
+      "sha256": "c6b04d0284c60214b415a2e083d4792512ae503e5d76042b9ad686cb1f5a7393",
+      "meta": "7f26b8613893970c7cd44117a5479aea5f44f7b39e08612f1462fc461a26768e"
+    },
+    "open": {
+      "mesh": "SM_adc_mbt_cladding_far_open",
+      "bind": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "triangles": 26446,
+      "slots": [
+        "CladdingPaint"
+      ],
+      "sha256": "dcaa099d84f38f0864d1477cc2bad96758735509ae30c923590b36d0eb693e2b",
+      "meta": "849570afb00acb4aaae5b694bccd6788344b3b67e01b3584ae76374ec260eee8"
+    },
+    "bare": {
+      "mesh": "SM_adc_mbt_cladding_far_bare",
+      "bind": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "triangles": 25546,
+      "slots": [
+        "CladdingPaint"
+      ],
+      "sha256": "4c3f38f6ac5bd881158e10d0a9ef968a122543e8bb022889ca99a32c1cec7a12",
+      "meta": "e9021193b0be13916970bf55c478954d48d76653da80b0e0ee0cce5ede2a6764"
+    },
+    "rear": {
+      "mesh": "SM_adc_mbt_cladding_far_rear",
+      "bind": [
+        -1.873337,
+        -0.48575,
+        1.177625,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "triangles": 238,
+      "slots": [
+        "CladdingPaint"
+      ],
+      "sha256": "3e3bf44f981d12ae9161e468e22c1591cd3296f7cf02c36ea90ba8125c01dc36",
+      "meta": "cd4955076bb24968b1b6b92d898cf371d820f92c75cd0d6d0134f6df95c164e9"
+    },
+    "middle": {
+      "mesh": "SM_adc_mbt_cladding_far_middle",
+      "bind": [
+        -1.873867,
+        -1.283783,
+        1.154374,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "triangles": 238,
+      "slots": [
+        "CladdingPaint"
+      ],
+      "sha256": "bdbbbe47753c557631641f0484804c6922d5657a3d450f0a0d59e9e869853f32",
+      "meta": "7bbb67213105d3ee4f5fd70df25714a8915af5653f6c865a1634473dbac1d973"
+    },
+    "forward": {
+      "mesh": "SM_adc_mbt_cladding_far_forward",
+      "bind": [
+        -1.8784,
+        -2.032663,
+        1.17189,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "triangles": 238,
+      "slots": [
+        "CladdingPaint"
+      ],
+      "sha256": "a0f4a3a2039bb1c0397c90be0cb62dbc67f0e56c9fe6cf26a1fbf999e4930bae",
+      "meta": "262eacf8cdcafea9fe67dcc8fc1aeb0b372d72a1bee8720560c7f1a830504ff4"
+    },
+    "lid": {
+      "mesh": "SM_adc_mbt_cladding_far_lid",
+      "bind": [
+        -1.655139,
+        -1.15675,
+        1.713908,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "triangles": 424,
+      "slots": [
+        "CladdingPaint"
+      ],
+      "sha256": "3d0f67c8f572f9310de49f5420d5aacfc40b30523f105398d40e8281ffcfb9e0",
+      "meta": "9a69838f04c96ad48e559ea65eb0c62947bb485c17eb64797cf10654a28d6e1c"
+    }
+  },
+  "presentation_only": true
+}

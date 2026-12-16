@@ -59,7 +59,7 @@ class Drive:
         )
 
 
-def carrier(court, sc):
+def carrier(court, sc, departures=None):
     source = court / "Field/Motorpool/Yard/edp_ifv.blend"
     with bpy.data.libraries.load(str(source)) as (src, dest):
         keys = [
@@ -82,13 +82,13 @@ def carrier(court, sc):
     transform = BASE @ Matrix.Translation(SOURCE) @ Matrix.Rotation(pi - 0.062, 4, "Z")
     origin = transform @ Vector((1.89, 0, 2.56))
 
+    if departures is None:
+        departures = tuple(at - lag for at, lag in zip(CONTACTS, FLIGHTS, strict=True))
+
     def pose(f):
         sway = sum(
             sin(19 * t) * exp(-6.1 * t)
-            for t in (
-                max(0, f - at + lag) / FPS
-                for at, lag in zip(CONTACTS, FLIGHTS, strict=True)
-            )
+            for t in (max(0, f - at) / FPS for at in departures)
         )
         for ob, m in roots.items():
             fixed = ob.name.startswith(("Linked tread", "Recessed wheels"))
