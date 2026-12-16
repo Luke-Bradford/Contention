@@ -20,7 +20,11 @@ Assets (Content/ is Perforce, never git), all under /Game/Fx:
   NS_FxShellImpact          the layered shell impact on open ground: flash and light, fireball, dirt column, debris (mesh, collides
                             with the ground), ground dust, lingering smoke. User.SoilColour (linear) tints the debris from the
                             ground the shell hit; User.Scale = the weapon's size (vfx.json column_m / 8 m) x the far-camera read (both set by the C++).
-The effect is cosmetic and plays from the sim's Impact event (ContentionVfxComponent::Blast); nothing here feeds a rule.
+  Textures/T_FxFlip_*, M_FxFlip_*
+                            Codex's follow-up flipbooks (--flip-dir): muzzle flashes (rifle, MG, big gun; unlit) and impact puffs
+                            (dirt, brick, wood, metal; lit, round-masked). Never streamed. Instanced quads, not Niagara: per-instance
+                            custom data R, G, B, alpha, age 0-1 picks the frame. `--flip-only` rebuilds just these (editor running).
+The effects are cosmetic and play from the sim's events (ContentionVfxComponent::Blast, Muzzle, ImpactPuff); nothing here feeds a rule.
 fx_interim_textures.py made the placeholder atlas used before #906; kept for tests without the art checkout.
 """
 import argparse
@@ -44,6 +48,28 @@ TEXTURES = {
     "T_FxFireLoop": ("fire_loop.png", False),     # linear emissive, loops
 }
 PIVOT = {"x": 0.5, "y": 0.9609375}
+# Codex's follow-up flipbooks (Saved/Court/Combat/Followup): key -> (file in --flip-dir, emissive, round mask). Same 8 x 8 layout
+# and ground pivot. Drawn by ContentionVfxComponent as instanced camera-facing quads (EKind::Flip), not Niagara: small arms fire
+# hundreds of these a second, and one instanced mesh per book draws them all in one call. Per-instance custom data: R, G, B,
+# alpha, age 0-1. Round mask: the impact puffs' later frames outgrow their tile (fire4); the wreck clips (#907) stay inside
+# theirs (alpha 0 on every tile edge, measured) and are tall, so a round mask would cut their tops. An optional fourth flag, foot
+# fade: the fire's frames are solid flame down to the tile's foot (made to stand in a building), a hard flat base on a hull
+# deck or the ground (#907 w2), so the bottom eighth of the quad fades out.
+FLIPBOOKS = {
+    "flash_rifle": ("flash_rifle.png", True, False), "flash_mg": ("flash_mg.png", True, False),
+    "flash_tank": ("flash_tank.png", True, False),
+    "puff_dirt": ("puff_dirt.png", False, True), "puff_brick": ("puff_brick.png", False, True),
+    "puff_wood": ("puff_wood.png", False, True), "puff_metal": ("puff_metal.png", False, True),
+    "cookoff_jet": ("cookoff_jet.png", True, False), "building_fire": ("building_fire.png", True, False, True),
+    "oil_column": ("oil_column.png", False, False), "building_smoke": ("building_smoke.png", False, False),
+    # #904, the tank gun's blast: the muzzle gas ahead of the barrel and the dust it lifts round the hull (a ground-hugging dome
+    # that sits on the tile's foot, so its base is faded rather than masked round).
+    "puff_dust": ("puff_dust.png", False, True), "collapse_dust": ("collapse_dust.png", False, False, True),
+}
+# Codex's six-way lighting maps for the lit smoke books (#904): linear, same grid; rlt = lit from the right, left, top; bbf = from
+# below, behind (through the thin edges), in front. Alpha = density, as the colour atlas.
+SIX_WAY = {"oil_column": ("oil_column_rlt.png", "oil_column_bbf.png"),
+           "building_smoke": ("building_smoke_rlt.png", "building_smoke_bbf.png")}
 GLOW_TEXTURE = "/Game/Vfx/Textures/T_VfxGlow.T_VfxGlow"   # setup_vfx.py's self-made round glow
 DEBRIS_MESH = "/Game/Bench/Court/Combat/Debris/SM_fragment_clod_2.SM_fragment_clod_2"  # Codex #906 clod, 13 cm (combat_import.py)
 
@@ -158,6 +184,161 @@ def fire_flipbook(name, tex):
     m.link(m.mul(atlas, "A", pc, "A"), "", fade, "Opacity")
     m.out(fade, "", "MP_Opacity")
     return m.finish()
+
+
+def six_way_shade(m, uv8, rlt_tex, bbf_tex):
+    """0..1: how much of the sun reaches this texel of the smoke, from Codex's six-way maps (#904). The sun's direction (toward it, the
+    sky atmosphere's light 0) in the quad's tangent space weights the six maps by how far it lies to each side; the weights are
+    divided by their sum so a sun on any axis gives that map alone. SixWayAxes (1, 1, 1) flips an axis if the quad's tangents run the
+    other way from the maps (right = +U, below = +V, front = toward the camera)."""
+    sun = m.node("Transform", TransformSourceType="TRANSFORMSOURCE_World", TransformType="TRANSFORM_Tangent")
+    m.link(m.node("SkyAtmosphereLightDirection"), "", sun, "")
+    axes = m.node("VectorParameter", ParameterName="SixWayAxes", DefaultValue={"R": 1.0, "G": 1.0, "B": 1.0, "A": 1.0})
+    lt = m.mul(sun, "", axes, "RGB")
+    pos = m.node("Saturate")
+    m.link(lt, "", pos, "")
+    neg = m.node("Saturate")
+    m.link(m.mul(lt, "", m.node("Constant", R=-1.0), ""), "", neg, "")
+
+    def pick(src, channel):
+        mask = m.node("ComponentMask", R=channel == "R", G=channel == "G", B=channel == "B", A=False)
+        m.link(src, "", mask, "")
+        return mask
+
+    def vec3(a, b, c):
+        ab = m.node("AppendVector")
+        m.link(a, "", ab, "A")
+        m.link(b, "", ab, "B")
+        abc = m.node("AppendVector")
+        m.link(ab, "", abc, "A")
+        m.link(c, "", abc, "B")
+        return abc
+
+    w_rlt = vec3(pick(pos, "R"), pick(neg, "R"), pick(neg, "G"))      # right (+U), left, top (-V)
+    w_bbf = vec3(pick(pos, "G"), pick(neg, "B"), pick(pos, "B"))      # below (+V), behind, front (+N, the camera side)
+    rlt = m.node("TextureSampleParameter2D", ParameterName="SixWayRLT", Texture=rlt_tex, SamplerType="SAMPLERTYPE_LinearColor")
+    bbf = m.node("TextureSampleParameter2D", ParameterName="SixWayBBF", Texture=bbf_tex, SamplerType="SAMPLERTYPE_LinearColor")
+    m.link(uv8, "", rlt, "UVs")
+    m.link(uv8, "", bbf, "UVs")
+    d1 = m.node("DotProduct")
+    m.link(rlt, "RGB", d1, "A")
+    m.link(w_rlt, "", d1, "B")
+    d2 = m.node("DotProduct")
+    m.link(bbf, "RGB", d2, "A")
+    m.link(w_bbf, "", d2, "B")
+    lit = m.node("Add")
+    m.link(d1, "", lit, "A")
+    m.link(d2, "", lit, "B")
+    absl = m.node("Abs")
+    m.link(lt, "", absl, "")
+    total = m.node("DotProduct")
+    m.link(absl, "", total, "A")
+    m.link(m.node("Constant3Vector", Constant={"R": 1.0, "G": 1.0, "B": 1.0, "A": 1.0}), "", total, "B")
+    safe = m.node("Max")
+    m.link(total, "", safe, "A")
+    m.link(m.node("Constant", R=0.001), "", safe, "B")
+    shade = m.node("Divide")
+    m.link(lit, "", shade, "A")
+    m.link(safe, "", shade, "B")
+    # Lerp(SixWayShadow, 1, shade): the shadowed side keeps the sky's share; the volumetric lighting still sets the overall level.
+    out = m.node("LinearInterpolate")
+    m.link(m.node("ScalarParameter", ParameterName="SixWayShadow", DefaultValue=0.3), "", out, "A")
+    m.link(m.node("Constant", R=1.0), "", out, "B")
+    m.link(shade, "", out, "Alpha")
+    return out
+
+
+def flip_material(key, tex, emissive, round_mask, foot_fade=False, six_way=None):
+    """An instanced quad playing one of Codex's 8 x 8 flipbooks by its per-instance age (custom data 4, 0-1): frame = floor(age x 64),
+    UV = (quad UV + (frame mod 8, floor(frame / 8))) / 8. Flashes: unlit, emissive = colour (HDR) x the linear atlas. Puffs: lit
+    translucent like the shell impact's dust. Opacity = atlas alpha x alpha (custom data 3), soft at the ground."""
+    props = dict(BlendMode="BLEND_Translucent", bUsedWithInstancedStaticMeshes=True)
+    props.update(ShadingModel="MSM_Unlit") if emissive else props.update(
+        ShadingModel="MSM_DefaultLit", TranslucencyLightingMode="TLM_VolumetricPerVertexNonDirectional")
+    m = Mat(f"M_FxFlip_{key}", **props)
+    cd = [m.node("PerInstanceCustomData", DataIndex=i, ConstDefaultValue=1.0 if i < 4 else 0.0) for i in range(5)]
+    rg = m.node("AppendVector")
+    m.link(cd[0], "", rg, "A")
+    m.link(cd[1], "", rg, "B")
+    rgb = m.node("AppendVector")
+    m.link(rg, "", rgb, "A")
+    m.link(cd[2], "", rgb, "B")
+    frame = m.node("Floor")
+    m.link(m.mul(cd[4], "", m.node("Constant", R=63.99), ""), "", frame, "")
+    col = m.node("Fmod")
+    m.link(frame, "", col, "A")
+    m.link(m.node("Constant", R=8.0), "", col, "B")
+    row = m.node("Floor")
+    m.link(m.mul(frame, "", m.node("Constant", R=0.125), ""), "", row, "")
+    cell = m.node("AppendVector")
+    m.link(col, "", cell, "A")
+    m.link(row, "", cell, "B")
+    uv = m.node("Add")
+    m.link(m.node("TextureCoordinate"), "", uv, "A")
+    m.link(cell, "", uv, "B")
+    atlas = m.node("TextureSampleParameter2D", ParameterName="Atlas", Texture=tex)
+    uv8 = m.mul(uv, "", m.node("Constant", R=0.125), "")
+    m.link(uv8, "", atlas, "UVs")
+    colour = m.mul(atlas, "RGB", rgb, "")
+    if six_way:
+        colour = m.mul(colour, "", six_way_shade(m, uv8, *six_way), "")
+    m.out(colour, "", "MP_EmissiveColor" if emissive else "MP_BaseColor")
+    alpha = m.mul(atlas, "A", cd[3], "")
+    if round_mask:
+        # Codex's later puff frames grow past their tile, so the atlas alpha ends on the tile's straight edges (fire4: brown
+        # boxes). A soft round mask over the quad hides the cut: 1 inside 0.3 of the centre, 0 at 0.5.
+        centre = m.node("Constant2Vector", R=0.5, G=0.55)
+        d = m.node("Distance")
+        m.link(m.node("TextureCoordinate"), "", d, "A")
+        m.link(centre, "", d, "B")
+        edge = m.node("Subtract")
+        m.link(m.node("Constant", R=0.5), "", edge, "A")
+        m.link(d, "", edge, "B")
+        mask = m.node("Saturate")
+        m.link(m.mul(edge, "", m.node("Constant", R=5.0), ""), "", mask, "")
+        alpha = m.mul(alpha, "", mask, "")
+    if foot_fade:
+        # V runs down the tile: 0 at the top, 1 at the foot; 1 above 7/8 of the way down, 0 at the foot.
+        v = m.node("ComponentMask", R=False, G=True, B=False, A=False)
+        m.link(m.node("TextureCoordinate"), "", v, "")
+        rest = m.node("OneMinus")
+        m.link(v, "", rest, "")
+        foot = m.node("Saturate")
+        m.link(m.mul(rest, "", m.node("Constant", R=8.0), ""), "", foot, "")
+        alpha = m.mul(alpha, "", foot, "")
+    fade = m.node("DepthFade", FadeDistanceDefault=40.0)
+    m.link(alpha, "", fade, "Opacity")
+    m.out(fade, "", "MP_Opacity")
+    if not emissive:
+        m.out(m.node("Constant", R=1.0), "", "MP_Roughness")
+        m.out(m.node("Constant", R=0.0), "", "MP_Specular")
+    return m.finish()
+
+
+def build_flipbooks(flip_dir):
+    for key, (file, emissive, round_mask, *foot) in FLIPBOOKS.items():
+        delete_if_exists(f"{ROOT}/M_FxFlip_{key}")   # users first, as in main
+        name = f"T_FxFlip_{key}"
+        delete_if_exists(f"{ROOT}/Textures/{name}")
+        src = os.path.abspath(os.path.join(flip_dir, file))
+        call(f"{TEX_TS}.import_file", folder_path=f"{ROOT}/Textures", asset_name=name, source_file=src.replace("\\", "/"))
+        # Never streamed: a flash lives 0.1 s, far too short to wait for its mips; streamed in a short run it drew from a 32 px mip,
+        # where the tiles bleed into each other (blurred blocks and a white triangle, fire3).
+        set_props(obj(f"{ROOT}/Textures/{name}"), SRGB=not emissive, NeverStream=True, LODGroup="TEXTUREGROUP_Effects")
+        call(f"{ASSET_TS}.save_assets", asset_paths=[f"{ROOT}/Textures/{name}"])
+        six = None
+        if key in SIX_WAY:
+            six = []
+            for side, file6 in zip(("RLT", "BBF"), SIX_WAY[key]):
+                name6 = f"{name}_{side}"
+                delete_if_exists(f"{ROOT}/Textures/{name6}")
+                src6 = os.path.abspath(os.path.join(flip_dir, file6))
+                call(f"{TEX_TS}.import_file", folder_path=f"{ROOT}/Textures", asset_name=name6, source_file=src6.replace("\\", "/"))
+                set_props(obj(f"{ROOT}/Textures/{name6}"), SRGB=False, NeverStream=True, LODGroup="TEXTUREGROUP_Effects")
+                call(f"{ASSET_TS}.save_assets", asset_paths=[f"{ROOT}/Textures/{name6}"])
+                six.append(obj(f"{ROOT}/Textures/{name6}"))
+        flip_material(key, obj(f"{ROOT}/Textures/{name}"), emissive, round_mask, bool(foot and foot[0]), six)
+        print(f"flipbook {key}: built")
 
 
 def build_materials(tex):
@@ -430,8 +611,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tex-dir", default="Saved/Court/Combat/Import/Textures")  # Codex's package (CONTENTION_COMBAT)
     ap.add_argument("--skip-materials", action="store_true")
+    ap.add_argument("--flip-dir", default="Saved/Court/Combat/Followup/Textures")  # Codex's follow-up pack
+    ap.add_argument("--flip-only", action="store_true", help="build only the instanced flipbook materials (muzzle flashes, puffs)")
     args = ap.parse_args()
     ue_mcp.connect()
+    if args.flip_only:
+        build_flipbooks(args.flip_dir)
+        return
     # Codex's crater material (#906 staging, combat_import.py) lacks the instanced-mesh usage flag; the map view draws craters as
     # instances, so without it the game falls back to the default material (grey craters, r12 barrage). Set it here until the
     # importer does.
@@ -458,6 +644,8 @@ def main():
         mats = {k: obj(f"{ROOT}/{n}") for k, n in MATERIALS.items()}
     else:
         mats = build_materials(textures)
+    if not args.skip_materials:
+        build_flipbooks(args.flip_dir)
     state, issues = build_system(mats)
     print(f"compile: {state.get('aggregateStatus')}, errors {state.get('bHasErrors')}, warnings {state.get('bHasWarnings')}")
     errors = 0

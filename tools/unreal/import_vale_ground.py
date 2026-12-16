@@ -1,0 +1,254 @@
+"""Brodek Vale's battle ground (#934): Codex's unique ground maps under the battle's own material.
+
+Run headless from the worktree root, under the editor lock (Saved/Court/Editor.lock):
+  set CONTENTION_VALE_GROUND=D:/Repos/Contention/Saved/Court/Organic     (ground.json and its two PNGs, vale_ground.py)
+  set CONTENTION_CC0=D:/Contention/tools/cc0/ambientcg
+  UnrealEditor-Cmd.exe <worktree>/Contention.uproject -run=pythonscript -unattended -nullrhi -script="<worktree>/tools/unreal/import_vale_ground.py"
+
+Checks first (tools/art/court/GROUND.md): each PNG's SHA-256 against ground.json, and ground.json's map_sha256 against the
+map the game loads (data/maps/brodek_vale/map.json, in the LF or the CRLF form, as the art study records). Then imports
+  /Game/Environment/Vale/T_ValeGround_Albedo      4096 square, sRGB, 0.25 m a pixel
+  /Game/Environment/Vale/T_ValeGround_Substrate   4096 square, linear: R roughness, G exposed soil, B moisture
+  /Game/Environment/Vale/M_ValeGround             AContentionMapView::BuildTerrain draws the Vale ground with it
+The first pixel is the south-west corner and rows run north, so v = y / 1024 in sim metres (world Y is -y, hence the sign).
+
+M_ValeGround: base colour is the unique albedo; the three CC0 scans (Grass004 meadow, Ground109 soil, Ground112 mud;
+GROUND.md) add the fine grain as a ratio to their own mean colour (a read of the scan's smallest mip), so they change the
+texture of the ground and leave Codex's colour alone. Soil is mixed over grass by the substrate's green and mud over both by
+its blue. Each scan is read twice, at two scales, one turned 31 degrees, and both reads are shifted by a slow warp read from
+a large-scale mask, so the repeat length (3.4-4.7 m) draws no grid. At distance the mips fade the ratio to 1. Roughness is the
+substrate's red channel (lower in wheel hollows and puddles); the scans' normals are blended the same way.
+"""
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+
+import unreal
+
+REPO = Path(os.environ.get("CONTENTION_REPO", Path(__file__).resolve().parents[2]))
+SRC = Path(os.environ.get("CONTENTION_VALE_GROUND", "D:/Repos/Contention/Saved/Court/Organic"))
+CC0 = Path(os.environ.get("CONTENTION_CC0", "D:/Contention/tools/cc0/ambientcg"))
+MAP = REPO / "data/maps/brodek_vale/map.json"
+FOLDER = "/Game/Environment/Vale"
+MAP_M = 1024.0
+
+# (set, tile m, turned read's tile m): the long repeats are from GROUND.md; the second read is a different, unrelated scale.
+SETS = {"grass": ("Grass004", 3.8, 1.63), "soil": ("Ground109", 4.7, 2.03), "mud": ("Ground112", 3.37, 1.43)}
+TURN_DEG = 31.0
+WARP_SET, WARP_TILE_M, WARP_M = "Ground109", 41.0, 1.7   # the slow warp: a displacement scan read at 41 m, +-1.7 m
+DETAIL = 0.9          # share of the scan's own contrast kept in the ratio (1 = all of it)
+NORMAL_NEAR = 0.7     # scan normal strength
+SPECULAR = 0.35       # as M_Terrain
+
+mel = unreal.MaterialEditingLibrary
+eal = unreal.EditorAssetLibrary
+tools = unreal.AssetToolsHelpers.get_asset_tools()
+WRAP = unreal.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS
+CLAMP = unreal.SamplerSourceMode.SSM_CLAMP_WORLD_GROUP_SETTINGS
+
+
+def sha(path_or_bytes):
+    data = path_or_bytes if isinstance(path_or_bytes, bytes) else Path(path_or_bytes).read_bytes()
+    return hashlib.sha256(data).hexdigest()
+
+
+def verify():
+    info = json.loads((SRC / "ground.json").read_text())
+    for key in ("albedo", "substrate"):
+        if Path(info[key]["file"]).name != info[key]["file"]:
+            raise ValueError(f"ground.json names {info[key]['file']!r}: a file name beside ground.json is expected")
+        got = sha(SRC / info[key]["file"])
+        if got != info[key]["sha256"]:
+            raise ValueError(f"{info[key]['file']}: sha256 {got} does not match ground.json {info[key]['sha256']}")
+    lf = MAP.read_bytes().replace(b"\r\n", b"\n")
+    if info["map_sha256"] not in (sha(lf), sha(lf.replace(b"\n", b"\r\n"))):
+        raise ValueError(f"ground.json map_sha256 {info['map_sha256']} is not the map {MAP}")
+    if info["channels"] != ["roughness", "soil", "moisture"] or info["origin"] != "southwest" or info["pixels_per_m"] != 4:
+        raise ValueError(f"unexpected ground.json layout: {info['channels']} {info['origin']} {info['pixels_per_m']}")
+    print("CONTENTION vale ground: verified", info["albedo"]["sha256"][:12], info["substrate"]["sha256"][:12], "map", info["map_sha256"][:12])
+    return info
+
+
+def import_texture(path, name, kind):
+    if not Path(path).is_file():
+        raise ValueError(f"missing texture {path} (CONTENTION_CC0 = the ambientCG folder with the 2K-JPG sets)")
+    task = unreal.AssetImportTask()
+    task.filename = str(path)
+    task.destination_path = FOLDER
+    task.destination_name = name
+    task.automated = True
+    task.replace_existing = True
+    task.save = False
+    tools.import_asset_tasks([task])
+    tex = unreal.load_asset(f"{FOLDER}/{name}")
+    if tex is None:
+        raise ValueError(f"import of {path} failed")
+    if kind == "normal":
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+        tex.set_editor_property("srgb", False)
+    elif kind == "mask":
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
+        tex.set_editor_property("srgb", False)
+    elif kind == "colour":
+        tex.set_editor_property("srgb", True)
+    tex.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_WORLD)
+    tex.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_FROM_TEXTURE_GROUP)
+    eal.save_loaded_asset(tex)
+    return tex
+
+
+class G:
+    """MaterialEditingLibrary with the columns and the checked links the other material scripts use."""
+
+    def __init__(self, mat):
+        self.mat, self.row = mat, {}
+
+    def node(self, cls, col, **props):
+        y = self.row.get(col, 0)
+        self.row[col] = y + 150
+        e = mel.create_material_expression(self.mat, cls, -320 * col, y)
+        for k, v in props.items():
+            e.set_editor_property(k, v)
+        return e
+
+    def link(self, a, out, b, pin):
+        if not mel.connect_material_expressions(a, out, b, pin):
+            raise RuntimeError(f"cannot connect {a.get_name()}.{out!r} -> {b.get_name()}.{pin!r}")
+
+    def op(self, cls, col, a, b, a_out="", b_out=""):
+        e = self.node(cls, col)
+        for v, out, pin, const in ((a, a_out, "A", "const_a"), (b, b_out, "B", "const_b")):
+            if isinstance(v, (int, float)):
+                e.set_editor_property(const, float(v))
+            else:
+                self.link(v, out, e, pin)
+        return e
+
+    def mul(self, col, a, b, a_out="", b_out=""):
+        return self.op(unreal.MaterialExpressionMultiply, col, a, b, a_out, b_out)
+
+    def add(self, col, a, b, a_out="", b_out=""):
+        return self.op(unreal.MaterialExpressionAdd, col, a, b, a_out, b_out)
+
+    def sub(self, col, a, b, a_out="", b_out=""):
+        return self.op(unreal.MaterialExpressionSubtract, col, a, b, a_out, b_out)
+
+    def div(self, col, a, b, a_out="", b_out=""):
+        return self.op(unreal.MaterialExpressionDivide, col, a, b, a_out, b_out)
+
+    def lerp(self, col, a, b, alpha, a_out="", b_out="", alpha_out=""):
+        e = self.node(unreal.MaterialExpressionLinearInterpolate, col)
+        for v, out, pin, const in ((a, a_out, "A", "const_a"), (b, b_out, "B", "const_b"), (alpha, alpha_out, "Alpha", "const_alpha")):
+            if isinstance(v, (int, float)):
+                e.set_editor_property(const, float(v))
+            else:
+                self.link(v, out, e, pin)
+        return e
+
+    def chan(self, col, src, c):
+        """One channel of src as a float."""
+        m = self.node(unreal.MaterialExpressionComponentMask, col, r=c == "R", g=c == "G", b=c == "B", a=c == "A")
+        self.link(src, "", m, "")
+        return m
+
+    def vec(self, col, a, b):
+        e = self.node(unreal.MaterialExpressionAppendVector, col)
+        self.link(a, "", e, "A")
+        self.link(b, "", e, "B")
+        return e
+
+    def const3(self, col, rgb):
+        return self.node(unreal.MaterialExpressionConstant3Vector, col, constant=unreal.LinearColor(*rgb, 1.0))
+
+    def tex(self, col, texture, uv, kind, source=WRAP, **extra):
+        st = {"colour": unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, "normal": unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL,
+              "mask": unreal.MaterialSamplerType.SAMPLERTYPE_MASKS}[kind]
+        s = self.node(unreal.MaterialExpressionTextureSample, col, texture=texture, sampler_type=st, sampler_source=source, **extra)
+        self.link(uv, "", s, "UVs")
+        return s
+
+
+def build_material(albedo, substrate, sets, warp_tex):
+    path = f"{FOLDER}/M_ValeGround"
+    if eal.does_asset_exist(path):
+        eal.delete_asset(path)
+    mat = tools.create_asset("M_ValeGround", FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+    g = G(mat)
+    wp = g.node(unreal.MaterialExpressionWorldPosition, 12)
+    xy = g.node(unreal.MaterialExpressionComponentMask, 11, r=True, g=True, b=False, a=False)
+    g.link(wp, "", xy, "")
+    metres = g.mul(10, xy, 0.01)                 # world metres: x east, y = -sim y
+    mx, my = g.chan(9, metres, "R"), g.chan(9, metres, "G")
+    # The two maps: u = x / 1024, v = y / 1024 (the first row is the south).
+    map_uv = g.vec(8, g.mul(8, mx, 1.0 / MAP_M), g.mul(8, my, -1.0 / MAP_M))
+    alb = g.tex(7, albedo, map_uv, "colour", CLAMP)
+    sub = g.tex(7, substrate, map_uv, "mask", CLAMP)
+    rough_map, soil, mud = (g.chan(6, sub, c) for c in "RGB")
+
+    # A slow warp, so no two reads of a scan line up: a 41 m scan read at unrelated tiles gives a shift in metres, each axis
+    # from its own read.
+    def warp_axis(tile):
+        s = g.tex(7, warp_tex, g.vec(8, g.mul(8, mx, 1.0 / tile), g.mul(8, my, 1.0 / tile)), "mask")
+        return g.mul(6, g.sub(6, g.chan(5, s, "R"), 0.5), 2.0 * WARP_M)
+
+    warp_a = g.vec(5, warp_axis(WARP_TILE_M), warp_axis(WARP_TILE_M * 0.61))
+    warp_b = g.vec(5, warp_axis(WARP_TILE_M * 0.37), warp_axis(WARP_TILE_M * 0.73))
+    cs, sn = math.cos(math.radians(TURN_DEG)), math.sin(math.radians(TURN_DEG))
+    ra = g.node(unreal.MaterialExpressionDotProduct, 9)
+    rb = g.node(unreal.MaterialExpressionDotProduct, 9)
+    g.link(metres, "", ra, "A")
+    g.link(g.node(unreal.MaterialExpressionConstant2Vector, 9, r=cs, g=-sn), "", ra, "B")
+    g.link(metres, "", rb, "A")
+    g.link(g.node(unreal.MaterialExpressionConstant2Vector, 9, r=sn, g=cs), "", rb, "B")
+    turned_m = g.vec(8, ra, rb)
+    centre = g.node(unreal.MaterialExpressionConstant2Vector, 5, r=0.5, g=0.5)
+
+    ratios, normals = {}, {}
+    for key, (aid, tile_a, tile_b, colour, normal) in sets.items():
+        mean = g.tex(5, colour, centre, "colour", WRAP, mip_value_mode=unreal.TextureMipValueMode.TMVM_MIP_LEVEL, const_mip_value=11.0)
+        uv_a = g.mul(6, g.add(6, metres, warp_a), 1.0 / tile_a)
+        uv_b = g.mul(6, g.add(6, turned_m, warp_b), 1.0 / tile_b)
+        ca, cb = g.tex(4, colour, uv_a, "colour"), g.tex(4, colour, uv_b, "colour")
+        # ratio to the scan's mean colour, the two reads multiplied, then the contrast eased by DETAIL
+        raw = g.mul(3, g.div(3, ca, mean), g.div(3, cb, mean))
+        ratios[key] = g.lerp(2, 1.0, raw, DETAIL)
+        na, nb = g.tex(4, normal, uv_a, "normal"), g.tex(4, normal, uv_b, "normal")
+        normals[key] = g.add(3, na, g.sub(3, nb, g.const3(3, (0.0, 0.0, 1.0))))
+
+    def mix(parts):
+        over_soil = g.lerp(1, parts["grass"], parts["soil"], soil)
+        return g.lerp(1, over_soil, parts["mud"], mud)
+
+    base = g.mul(0, alb, mix(ratios))
+    mel.connect_material_property(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    flat = g.const3(0, (0.0, 0.0, 1.0))
+    nrm = g.lerp(0, flat, mix(normals), NORMAL_NEAR)
+    nrm_n = g.node(unreal.MaterialExpressionNormalize, 0)
+    g.link(nrm, "", nrm_n, "")
+    mel.connect_material_property(nrm_n, "", unreal.MaterialProperty.MP_NORMAL)
+    mel.connect_material_property(rough_map, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(g.node(unreal.MaterialExpressionConstant, 0, r=SPECULAR), "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.recompile_material(mat)
+    eal.save_loaded_asset(mat)
+    return mat
+
+
+def run():
+    info = verify()
+    albedo = import_texture(SRC / info["albedo"]["file"], "T_ValeGround_Albedo", "colour")
+    substrate = import_texture(SRC / info["substrate"]["file"], "T_ValeGround_Substrate", "mask")
+    sets = {}
+    for key, (aid, tile_a, tile_b) in SETS.items():
+        base = CC0 / aid / f"{aid}_2K-JPG_"
+        colour = import_texture(str(base) + "Color.jpg", f"T_{aid}_Color", "colour")
+        normal = import_texture(str(base) + "NormalDX.jpg", f"T_{aid}_NormalDX", "normal")
+        sets[key] = (aid, tile_a, tile_b, colour, normal)
+    warp_tex = import_texture(str(CC0 / WARP_SET / f"{WARP_SET}_2K-JPG_Displacement.jpg"), f"T_{WARP_SET}_Height", "mask")
+    build_material(albedo, substrate, sets, warp_tex)
+    print("CONTENTION vale ground ready:", f"{FOLDER}/M_ValeGround")
+
+
+if __name__ in ("__main__", "__builtin__"):
+    run()

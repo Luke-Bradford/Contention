@@ -61,6 +61,9 @@ constexpr float MuzzleLightCandela = 0.06f;
 constexpr float BlastLightCandela = 2.f;
 constexpr int32 MuzzleLightPool = 16; // vfx.json budget.muzzle_lights caps the ones used
 constexpr int32 BlastLightPool = 8;
+constexpr int32 FireLightPool = 6; // #907: the burning wrecks nearest the camera's focus light the ground
+constexpr float FireLightRadiusCm = 1800.f;
+constexpr float FireLightCandela = 1.5f; // beside BlastLightCandela: this scale's exposure (a blast flash is about 2)
 constexpr uint32 MuzzleSalt = 0x4D5A4Cu; // a muzzle's cosmetic stream, apart from its event's other effects
 constexpr float PuffLift = 0.35f;    // puff centre above its point, x its size
 constexpr float BurstGapS = 0.07f;   // 3.5: flashes of one Shot's visual rounds
@@ -190,6 +193,58 @@ TAutoConsoleVariable<float> CVarGlowScale(TEXT("Contention.VfxGlowScale"), 1.f,
 TAutoConsoleVariable<int32> CVarFxNiagara(TEXT("Contention.FxNiagara"), 1,
 	TEXT("1: blasts on open ground use the Niagara shell impact (/Game/Fx, tools/unreal/build_vfx.py); 0: the old sprite blast."));
 
+// #904: 1 = muzzle flashes and bullet impact puffs play Codex's flipbooks (EKind::Flip); 0 = the old quads (before/after shots).
+TAutoConsoleVariable<int32> CVarFxFlip(TEXT("Contention.FxFlip"), 1,
+	TEXT("1: muzzle flashes and impact puffs use Codex's flipbooks (/Game/Fx/M_FxFlip_*, build_vfx.py); 0: the old quads."));
+
+// Codex's follow-up flipbooks (Saved/Court/Combat/Followup/followup.json), in EBook order: material, clip length (s), sort priority.
+struct FBookArt
+{
+	const TCHAR* Material;
+	float ClipS;
+	int32 Sort;
+};
+const FBookArt BookArt[] = {
+	{TEXT("/Game/Fx/M_FxFlip_flash_rifle.M_FxFlip_flash_rifle"), 0.10f, 3},
+	{TEXT("/Game/Fx/M_FxFlip_flash_mg.M_FxFlip_flash_mg"), 0.09f, 3},
+	{TEXT("/Game/Fx/M_FxFlip_flash_tank.M_FxFlip_flash_tank"), 0.24f, 3},
+	{TEXT("/Game/Fx/M_FxFlip_puff_dirt.M_FxFlip_puff_dirt"), 0.59f, 1},
+	{TEXT("/Game/Fx/M_FxFlip_puff_brick.M_FxFlip_puff_brick"), 0.64f, 1},
+	{TEXT("/Game/Fx/M_FxFlip_puff_wood.M_FxFlip_puff_wood"), 0.56f, 1},
+	{TEXT("/Game/Fx/M_FxFlip_puff_metal.M_FxFlip_puff_metal"), 0.38f, 1},
+	// #907, the wreck: over the smoke the fire, over the fire the cook-off jets.
+	{TEXT("/Game/Fx/M_FxFlip_cookoff_jet.M_FxFlip_cookoff_jet"), 0.68f, 3},
+	{TEXT("/Game/Fx/M_FxFlip_building_fire.M_FxFlip_building_fire"), 2.5f, 2},
+	{TEXT("/Game/Fx/M_FxFlip_oil_column.M_FxFlip_oil_column"), 5.0f, 1},
+	{TEXT("/Game/Fx/M_FxFlip_building_smoke.M_FxFlip_building_smoke"), 5.0f, 1},
+	// #904, the tank gun's blast: the muzzle gas, and the dust lifted round the hull (Codex's collapse_dust clip).
+	{TEXT("/Game/Fx/M_FxFlip_puff_dust.M_FxFlip_puff_dust"), 0.66f, 1},
+	{TEXT("/Game/Fx/M_FxFlip_collapse_dust.M_FxFlip_collapse_dust"), 3.8f, 1},
+};
+// The clips' foot (ground pivot) sits this far below the tile's centre, as a fraction of the tile (pivot v 0.9609375).
+constexpr float FlipFootDrop = 0.4609375f;
+// An impact puff is held a little longer than its clip so a burst's fall of shot reads in a still (the clip is 0.4-0.6 s).
+constexpr float FlipPuffHoldX = 1.6f;
+// #904: the linear mean colour of the lit smoke atlases (measured over alpha > 0.5). The clip's tint is the matching puffs' colour
+// divided by this, so the clip's base and the puffs carrying it up are one colour on average; the six-way maps then shade it.
+// Codex's oil column averages 0.005: tinted white it was 14x darker than its puffs, one flat black shape whatever the sun did.
+constexpr float OilAtlasMean = 0.0048f;
+constexpr float GreyAtlasMean = 0.038f;
+// #904, the tank gun's blast dust: this many domes (Codex's collapse_dust) round the hull, this far out, each tile this wide.
+// A 120 mm blast lifts dust some 15-20 m across round the vehicle; five 9 m domes 3.5 m out cover about that.
+constexpr int32 BlastDomes = 5;
+constexpr float BlastDomeRingCm = 350.f;
+constexpr float BlastDomeCm = 900.f;
+// HDR gain on the flash clips (linear emissive atlases, already flash-coloured).
+constexpr float FlipFlashGain = 0.3f; // 3 and 1 burnt the tank flash to a white triangle (fire2, fire4)
+
+#if !UE_BUILD_SHIPPING
+// Look-dev: turns every flipbook quad about the camera axis, to find which way the tile's up lies on the plane mesh.
+TAutoConsoleVariable<float> CVarFlipRoll(TEXT("Contention.FxFlipRoll"), 0.f, TEXT("Look-dev: extra roll (degrees) of flipbook quads."));
+// Look-dev: plays flipbook clips this many times slower, so a still catches a 0.1 s muzzle flash.
+TAutoConsoleVariable<float> CVarFlipSlow(TEXT("Contention.FxFlipSlow"), 1.f, TEXT("Look-dev: muzzle flash clips play this many times slower."));
+#endif
+
 #if !UE_BUILD_SHIPPING
 FAutoConsoleCommandWithWorldAndArgs FxImpactCommand(TEXT("Contention.FxImpact"),
 	TEXT("Contention.FxImpact <weapon id> <x> <y>: look-dev only, that weapon's blast at the sim point (metres), now (#904)."),
@@ -205,6 +260,46 @@ FAutoConsoleCommandWithWorldAndArgs FxImpactCommand(TEXT("Contention.FxImpact"),
 			if (It->GetWorld() == World)
 			{
 				It->DebugBlast(Args[0], At, World->GetTimeSeconds());
+			}
+		}
+	}));
+FAutoConsoleCommandWithWorldAndArgs FxFireCommand(TEXT("Contention.FxFire"),
+	TEXT("Contention.FxFire <weapon id> <x> <y> <tx> <ty>: look-dev only, that weapon's muzzle at (x, y) firing at (tx, ty) and its "
+		 "impact there, now (sim metres, #904)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		FVector2f From, To;
+		if (Args.Num() != 5 || !LexTryParseString(From.X, *Args[1]) || !LexTryParseString(From.Y, *Args[2])
+			|| !LexTryParseString(To.X, *Args[3]) || !LexTryParseString(To.Y, *Args[4]))
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.FxFire <weapon id> <x> <y> <tx> <ty>"));
+			return;
+		}
+		for (TObjectIterator<UContentionVfxComponent> It; It; ++It)
+		{
+			if (It->GetWorld() == World)
+			{
+				It->DebugFire(Args[0], From, To, World->GetTimeSeconds());
+			}
+		}
+	}));
+FAutoConsoleCommandWithWorldAndArgs FxWreckCommand(TEXT("Contention.FxWreck"),
+	TEXT("Contention.FxWreck <brew|ko> <x> <y> [catch_s]: look-dev only, a wreck at the sim point (metres), now (#907): brewed up, or "
+		 "knocked out and catching fire after catch_s (default: never)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		FVector2f At;
+		float CatchS = -1.f;
+		const bool bBrew = Args.Num() > 0 && Args[0] == TEXT("brew");
+		if (Args.Num() < 3 || Args.Num() > 4 || !(bBrew || Args[0] == TEXT("ko")) || !LexTryParseString(At.X, *Args[1])
+			|| !LexTryParseString(At.Y, *Args[2]) || (Args.Num() == 4 && !LexTryParseString(CatchS, *Args[3])))
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.FxWreck <brew|ko> <x> <y> [catch_s]"));
+			return;
+		}
+		for (TObjectIterator<UContentionVfxComponent> It; It; ++It)
+		{
+			if (It->GetWorld() == World)
+			{
+				It->DebugWreck(At, bBrew, CatchS, World->GetTimeSeconds());
 			}
 		}
 	}));
@@ -274,7 +369,29 @@ bool UContentionVfxComponent::Init(UContentionSimSubsystem* InSubsystem, AConten
 	Glows = MakeIsm(GlowMat, 3, 2);
 	Flashes = MakeIsm(FlashMat, 3, 3);
 	Streaks = MakeIsm(StreakMat, 3, 2);
-	for (int32 I = 0; I < MuzzleLightPool + BlastLightPool; ++I)
+	// Codex's flipbooks (#904): all or none, so a half-built set never mixes looks. Custom data: R, G, B, alpha, age 0-1.
+	static_assert(UE_ARRAY_COUNT(BookArt) == static_cast<int32>(EBook::Num), "one BookArt row per EBook");
+	TArray<UMaterialInterface*> BookMats;
+	for (const FBookArt& B : BookArt)
+	{
+		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, B.Material, nullptr, LOAD_NoWarn | LOAD_Quiet))
+		{
+			BookMats.Add(M);
+		}
+	}
+	if (BookMats.Num() == UE_ARRAY_COUNT(BookArt))
+	{
+		for (int32 I = 0; I < BookMats.Num(); ++I)
+		{
+			Flips.Add(MakeIsm(BookMats[I], 5, BookArt[I].Sort));
+		}
+	}
+	else
+	{
+		UE_LOG(LogContention, Warning, TEXT("Combat effects: %d of %d flipbook materials (run tools/unreal/build_vfx.py --flip-only); "
+			"muzzle flashes and impact puffs use the old quads"), BookMats.Num(), UE_ARRAY_COUNT(BookArt));
+	}
+	for (int32 I = 0; I < MuzzleLightPool + BlastLightPool + FireLightPool; ++I)
 	{
 		UPointLightComponent* L = NewObject<UPointLightComponent>(GetOwner());
 		L->SetIntensityUnits(ELightUnits::Candelas);
@@ -381,6 +498,23 @@ void UContentionVfxComponent::Evict(uint32 Id)
 
 // --- Spawning ---
 
+bool UContentionVfxComponent::FlipsReady() const { return Flips.Num() > 0 && CVarFxFlip.GetValueOnGameThread() != 0; }
+
+UContentionVfxComponent::FParticle& UContentionVfxComponent::AddFlip(EBook Book, const FVector& At, const FVector& Axis, float Time,
+	float Life, float Size0, float Size1, const FLinearColor& Colour, uint32 Effect)
+{
+#if !UE_BUILD_SHIPPING
+	if (Book < EBook::PuffDirt) // flashes only: the puffs read at their own pace
+	{
+		Life *= FMath::Max(1.f, CVarFlipSlow.GetValueOnGameThread());
+	}
+#endif
+	FParticle& P = Add(EKind::Flip, At, Time, Life, Size0, Size1, Colour, Effect);
+	P.Book = Book;
+	P.Axis = Axis.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+	return P;
+}
+
 UContentionVfxComponent::FParticle& UContentionVfxComponent::Add(EKind Kind, const FVector& Pos, float Born, float Life,
 	float Size0, float Size1, const FLinearColor& Colour, uint32 Effect)
 {
@@ -448,10 +582,27 @@ void UContentionVfxComponent::Muzzle(const FWeaponClass& Class, const FVector& A
 	++NumFlashes;
 	FRandomStream R(static_cast<int32>(Seed));
 	const FVector Tip = At + Dir * M.FlashM * 40.f;
+	// Codex's flash clips (#904): the rifle's, the machine gun's, or the big gun's star of jets. Rockets, missiles and rocket
+	// artillery keep the round flash (their look is the motor and the backblast).
+	const FString& C = Class.Name;
+	const bool bRifle = C == TEXT("rifle") || C == TEXT("agl");
+	const bool bMg = C == TEXT("mg") || C == TEXT("hmg");
+	const bool bBig = C == TEXT("autocannon") || C == TEXT("tank_gun") || C == TEXT("mortar") || C == TEXT("howitzer");
+	const bool bFlip = FlipsReady() && (bRifle || bMg || bBig);
+	const EBook Book = bRifle ? EBook::FlashRifle : bMg ? EBook::FlashMg : EBook::FlashTank;
 	for (int32 K = 0; K < Class.VisualRounds; ++K)
 	{
 		const float T = Time + BurstGapS * K;
 		const float Size = M.FlashM * CmPerMetre * R.FRandRange(0.8f, 1.2f);
+		if (bFlip)
+		{
+			// The clip's tile is a little longer than the flame (its foot sits near the bottom edge): flash_m is the flame.
+			FParticle& F = AddFlip(Book, At, Dir, T, BookArt[static_cast<int32>(Book)].ClipS, Size * 1.1f, Size * 1.1f,
+				FLinearColor(FlipFlashGain, FlipFlashGain, FlipFlashGain), Id);
+			F.MinPx = Config.FlashMinPx;
+			F.Read = Config.ReadPrimary;
+			continue;
+		}
 		FParticle& F = Add(EKind::Flash, Tip, T, M.FlashS, Size, Size * 0.7f, WarmFlash * FlashGlow, Id);
 		F.Roll = R.FRandRange(0.f, 360.f);
 		F.MinPx = Config.FlashMinPx;
@@ -475,6 +626,35 @@ void UContentionVfxComponent::Muzzle(const FWeaponClass& Class, const FVector& A
 	{
 		// The blast lifts a low dust ring around the vehicle (3.5), fading over 3 s.
 		const FVector Base(At.X, At.Y, At.Z - MuzzleUpCm[1] + 60.f);
+		if (FlipsReady())
+		{
+			// #904: from above, the dust the blast throws up round the hull is what says a tank fired (#957's frames showed
+			// nothing once the flash had gone). Codex's ground-hugging dust dome, BlastDomes of them round the hull and one
+			// pushed out under the muzzle, and the muzzle gas: two dust bursts down the line of fire.
+			const FVector Ground0(At.X, At.Y, At.Z - MuzzleUpCm[1]);
+			const FVector Flat = FVector(Dir.X, Dir.Y, 0.f).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+			const float DomeClipS = BookArt[static_cast<int32>(EBook::BlastDust)].ClipS;
+			for (int32 K = 0; K <= BlastDomes; ++K)
+			{
+				const float A = K * UE_TWO_PI / BlastDomes + R.FRandRange(-0.3f, 0.3f);
+				const FVector Off = K == BlastDomes ? Flat * BlastDomeRingCm * 2.f
+					: FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * BlastDomeRingCm * R.FRandRange(0.8f, 1.2f);
+				const float Across = BlastDomeCm * R.FRandRange(0.85f, 1.15f);
+				FParticle& D = AddFlip(EBook::BlastDust, Ground0 + Off, FVector::UpVector, Time, DomeClipS * R.FRandRange(0.9f, 1.1f),
+					Across, Across, FLinearColor::White, Id);
+				D.Read = Config.ReadBlast;
+				D.bFastStart = true; // the clip's dome grows over most of 3.8 s; a blast's dust is out in a fraction of one
+			}
+			for (int32 K = 0; K < 2; ++K)
+			{
+				const float Across = Smoke * (K == 0 ? 0.6f : 0.85f);
+				FParticle& G = AddFlip(EBook::PuffDust, Tip + Dir * (Smoke * (0.35f + 0.5f * K)) - FVector(0, 0, Across * 0.3f),
+					FVector::UpVector, Time + 0.03f * K, BookArt[static_cast<int32>(EBook::PuffDust)].ClipS * FlipPuffHoldX * 1.5f,
+					Across, Across, FLinearColor(0.9f, 0.9f, 0.88f), Id);
+				G.Read = Config.ReadBlast;
+			}
+			return;
+		}
 		for (int32 K = 0; K < 10; ++K)
 		{
 			const FVector Out = FVector(FMath::Cos(K * UE_TWO_PI / 10.f), FMath::Sin(K * UE_TWO_PI / 10.f), 0.f);
@@ -531,6 +711,26 @@ void UContentionVfxComponent::ImpactPuff(const FString& Surface, float Scale, co
 	++NumImpacts;
 	FRandomStream R(static_cast<int32>(Seed));
 	const float Size = SizeM * CmPerMetre;
+	// Codex's impact clips (#904) by the surface's look; the tint shifts the brick clip toward grey stone and concrete.
+	const bool bFlip = FlipsReady() && S.Look != TEXT("water");
+	if (bFlip)
+	{
+		const FString& L = S.Look;
+		const bool bMetal = L == TEXT("metal");
+		const bool bLeaf = L == TEXT("foliage");
+		const bool bMasonry = L == TEXT("stone") || L == TEXT("concrete") || L == TEXT("asphalt") || L == TEXT("plaster");
+		const EBook Book = bMetal ? EBook::PuffMetal : bLeaf ? EBook::PuffWood : bMasonry ? EBook::PuffBrick
+			: L == TEXT("dust") ? EBook::PuffDust : EBook::PuffDirt;
+		const FLinearColor Tint = bLeaf ? FLinearColor(0.85f, 0.95f, 0.7f)
+			: L == TEXT("plaster")     ? FLinearColor(1.f, 0.95f, 0.9f)
+			: bMasonry                 ? FLinearColor(0.75f, 0.82f, 0.9f)
+									   : FLinearColor::White;
+		// The clip's tile holds the whole puff with a margin: twice the data's puff size across.
+		const float Across = Size * 2.f * R.FRandRange(0.85f, 1.15f);
+		FParticle& P = AddFlip(Book, At, FVector::UpVector, Time, BookArt[static_cast<int32>(Book)].ClipS * FlipPuffHoldX, Across,
+			Across, Tint, Id);
+		P.Read = Config.ReadPrimary;
+	}
 	if (S.Look == TEXT("metal"))
 	{
 		Sparks(At, 6 + static_cast<int32>(Scale * 2.f), 700.f, 6.f * FMath::Sqrt(Scale), Time, Id, R);
@@ -552,7 +752,7 @@ void UContentionVfxComponent::ImpactPuff(const FString& Surface, float Scale, co
 	// The puff grows with its drawn size (ReadScale), so it is thrown up as far in proportion (#341).
 	const float Spread = FMath::Sqrt(ReadScaleAt(At));
 	const FLinearColor Dust = ImpactDust(S.Colour, Config);
-	const int32 PuffCount = Scale >= 3.f ? 5 : 3;
+	const int32 PuffCount = bFlip ? 0 : Scale >= 3.f ? 5 : 3; // the clip is the puff
 	for (int32 K = 0; K < PuffCount; ++K)
 	{
 		FParticle& P = Add(EKind::Puff, At + RandomUnit(R) * Size * 0.15f, Time, S.LifeS * R.FRandRange(0.8f, 1.2f),
@@ -1634,29 +1834,54 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			EndMissile(Ti, End, Now);
 		}
 	}
-	// A vehicle that brewed up (#151, vehicles.md 8.5) burns from the moment its death plays: after the Kill loop above,
-	// so a round still in flight sets it alight when it lands. Shown whoever can see the vehicle: a burning tank's
+	// A vehicle that brewed up (#151, vehicles.md 8.5) or was knocked out (#907) burns or smokes from the moment its death
+	// plays: after the Kill loop above, so a round still in flight sets it alight when it lands. Shown whoever can see the vehicle: a burning tank's
 	// smoke stands over the fog of war as a penetration's flash does.
 	for (int32 I = 0; I < Events.Num(); ++I)
 	{
 		const CombatEvent& E = Events[I];
-		if (E.type != CombatEventType::VehicleDamaged || E.outcome != simcore::VehicleOutcome::BrewedUp || !Valid(E.target))
+		const bool bBrewUp = E.outcome == simcore::VehicleOutcome::BrewedUp;
+		if (E.type != CombatEventType::VehicleDamaged || !(bBrewUp || E.outcome == simcore::VehicleOutcome::KnockedOut)
+			|| !Valid(E.target))
 		{
 			continue;
 		}
 		const float* Delay = OutDeathDelay.Find(E.target);
-		FBurning& B = Burning.AddDefaulted_GetRef();
-		B.At = Ground(Pos(E.target), BurningRoofCm);
-		B.Start = Now + (Delay ? *Delay : 0.f);
-		B.Random.Initialize(static_cast<int32>(HashCombine(Step, static_cast<uint32>(I) + BurningSalt)));
-		++NumBrewUps;
+		AddWreck(Ground(Pos(E.target), BurningRoofCm), Now + (Delay ? *Delay : 0.f), bBrewUp,
+			HashCombine(Step, static_cast<uint32>(I) + BurningSalt));
+		++(bBrewUp ? NumBrewUps : NumKnockouts);
 	}
+}
+
+UContentionVfxComponent::FBurning& UContentionVfxComponent::AddWreck(const FVector& Roof, float Start, bool bBrewUp, uint32 Seed)
+{
+	const FBrewUp& Look = Config.BrewUp;
+	FBurning& B = Burning.AddDefaulted_GetRef();
+	B.At = Roof;
+	B.Start = Start;
+	B.bBrewUp = bBrewUp;
+	B.Random.Initialize(static_cast<int32>(Seed));
+	B.Phase = B.Random.FRand();
+	// A knocked-out vehicle catches KoFireChance of the time, a little after it stops (never at 0, which is a brew-up's
+	// at-once fire in WreckLevels).
+	const bool bCatches = B.Random.FRand() < Look.KoFireChance;
+	B.FireFromS = bBrewUp ? 0.f : bCatches ? FMath::Max(0.1f, B.Random.FRandRange(Look.KoFireFromS, Look.KoFireToS)) : -1.f;
+	return B;
+}
+
+FVector UContentionVfxComponent::WindCmps() const
+{
+	const FBrewUp& Look = Config.BrewUp;
+	const float Rad = FMath::DegreesToRadians(Look.WindToDeg);
+	return ContentionCoords::ToWorld(FMath::Sin(Rad), FMath::Cos(Rad)) * Look.WindMps; // ToWorld is linear: a direction in cm
 }
 
 void UContentionVfxComponent::EmitBurning(float Now)
 {
 	const FBrewUp& Look = Config.BrewUp;
-	Burning.RemoveAllSwap([&](const FBurning& B) { return Now - B.Start >= Look.BurnS; });
+	Burning.RemoveAllSwap([&](const FBurning& B) { return Now - B.Start >= WreckEndS(B.FireFromS, Look); });
+	const bool bFlips = FlipsReady();
+	const FVector Wind = WindCmps();
 	for (FBurning& B : Burning)
 	{
 		const float Age = Now - B.Start;
@@ -1664,28 +1889,50 @@ void UContentionVfxComponent::EmitBurning(float Now)
 		{
 			continue; // not alight yet (the round is in flight), or no time has passed
 		}
-		const float Level = BrewUpLevel(Age, Look);
+		const FWreckLevels Level = WreckLevels(Age, B.FireFromS, Look);
 		FRandomStream& R = B.Random;
-		// Flames: short-lived glows low on the hull, licking upward. Effect 0: the fire is outside the impact budget
-		// (it is one long effect, capped by the rates), and it is never dropped.
-		for (int32 K = BrewUpDue(B.EmittedTo, Age, Look.FlamesPerS, Level); K > 0; --K)
+		// Cook-off (#907): jets of flame from the hatches, tilted a little, for the first CookoffS of a brew-up. Codex's clip
+		// is the whole jet; Effect 0 as the fire below.
+		if (bFlips && B.bBrewUp)
+		{
+			const float To = FMath::Min(Age, Look.CookoffS);
+			const int32 First = B.EmittedTo == 0.f && Look.JetsPerS > 0.f ? 1 : 0; // the first goes with the blast
+			for (int32 K = B.EmittedTo < Look.CookoffS ? First + BrewUpDue(B.EmittedTo, To, Look.JetsPerS, 1.f) : 0; K > 0; --K)
+			{
+				const FVector Hatch(R.FRandRange(-120.f, 120.f), R.FRandRange(-120.f, 120.f), R.FRandRange(0.f, 40.f));
+				const FVector Axis(R.FRandRange(-0.35f, 0.35f), R.FRandRange(-0.35f, 0.35f), 1.f);
+				const float Size = Look.JetM * CmPerMetre * R.FRandRange(0.7f, 1.15f);
+				FParticle& J = AddFlip(EBook::CookoffJet, B.At + Hatch, Axis, Now, BookArt[static_cast<int32>(EBook::CookoffJet)].ClipS,
+					Size, Size, FLinearColor(FlipFlashGain, FlipFlashGain, FlipFlashGain), 0);
+				J.MinPx = Config.FlashMinPx;
+				J.Read = Config.ReadSecondary;
+			}
+		}
+		// Flames: without the flipbooks, short-lived glows low on the hull, licking upward (Render draws the clip otherwise).
+		// Effect 0: the fire is outside the impact budget (it is one long effect, capped by the rates), and never dropped.
+		for (int32 K = bFlips ? 0 : BrewUpDue(B.EmittedTo, Age, Look.FlamesPerS, Level.Fire); K > 0; --K)
 		{
 			const FVector Off(R.FRandRange(-90.f, 90.f), R.FRandRange(-90.f, 90.f), R.FRandRange(-60.f, 30.f));
-			const float Size = Look.FlameM * CmPerMetre * R.FRandRange(0.6f, 1.f) * FMath::Lerp(0.5f, 1.f, Level);
+			const float Size = Look.FlameM * CmPerMetre * R.FRandRange(0.6f, 1.f) * FMath::Lerp(0.5f, 1.f, Level.Fire);
 			FParticle& F = Add(EKind::Glow, B.At + Off, Now, Look.FlameLifeS * R.FRandRange(0.7f, 1.2f), Size, Size * 0.4f,
 				Look.FlameColour * FireballGlow, 0);
 			F.Vel = FVector(0, 0, R.FRandRange(150.f, 320.f));
 			F.MinPx = Config.FlashMinPx;
 			F.Read = Config.ReadSecondary;
 		}
-		// Smoke: dark puffs that rise, spread and thin into a column.
-		for (int32 K = BrewUpDue(B.EmittedTo, Age, Look.SmokePerS, Level); K > 0; --K)
+		// Smoke: dark puffs that rise, spread and thin into a column over the fire, drifting with the breeze; grey ones,
+		// fewer and paler, over a smoking deck or a smoulder. The clip (Render) is the column's dense base; these carry it up.
+		const float Rate = Look.SmokePerS * Level.Fire + Look.SmokePerS * 0.5f * Level.Grey;
+		for (int32 K = BrewUpDue(B.EmittedTo, Age, Rate, 1.f); K > 0; --K)
 		{
-			const float Size = Look.SmokeM * CmPerMetre * R.FRandRange(0.8f, 1.2f);
-			FParticle& P = Add(EKind::Puff, B.At + FVector(R.FRandRange(-60.f, 60.f), R.FRandRange(-60.f, 60.f), 40.f), Now,
-				Look.SmokeLifeS * R.FRandRange(0.8f, 1.2f), Size, Size * Look.SmokeGrow, Look.SmokeColour, 0);
-			P.Vel = FVector(R.FRandRange(-60.f, 60.f), R.FRandRange(-60.f, 60.f), Look.SmokeRiseMps * CmPerMetre);
-			P.Alpha0 = 0.8f;
+			const bool bBlack = R.FRand() * (Level.Fire + 0.5f * Level.Grey) < Level.Fire;
+			const float Size = Look.SmokeM * CmPerMetre * R.FRandRange(0.8f, 1.2f) * (bBlack ? 1.f : 0.7f);
+			const float Lift = bBlack && bFlips ? Look.OilClipM * CmPerMetre * 0.6f : 40.f; // from the top of the clip's column
+			const FLinearColor Colour = bBlack ? Look.SmokeColour : Look.GreySmokeColour;
+			FParticle& P = Add(EKind::Puff, B.At + FVector(R.FRandRange(-60.f, 60.f), R.FRandRange(-60.f, 60.f), Lift), Now,
+				Look.SmokeLifeS * R.FRandRange(0.8f, 1.2f), Size, Size * Look.SmokeGrow, Colour, 0);
+			P.Vel = Wind + FVector(R.FRandRange(-60.f, 60.f), R.FRandRange(-60.f, 60.f), Look.SmokeRiseMps * CmPerMetre * (bBlack ? 1.f : 0.5f));
+			P.Alpha0 = bBlack ? 0.55f : 0.45f; // 0.8 over near-black made one flat black blob (w1)
 			P.FadeIn = 0.08f;
 			P.Cell = static_cast<uint8>(R.RandRange(0, 3));
 			P.Roll = R.FRandRange(0.f, 360.f);
@@ -1859,6 +2106,23 @@ void UContentionVfxComponent::DebugBurst(float Now)
 	AddTracer(Gun, F + Side * 0.5 + FVector(0, 0, 100), Now, Now + 0.3f, 900.f, 6.f, FLinearColor(1.f, 0.25f, 0.1f) * TracerGlow, 0);
 }
 
+void UContentionVfxComponent::DebugFire(const FString& WeaponId, FVector2f From, FVector2f To, float Now)
+{
+	if (!bReady)
+	{
+		return;
+	}
+	const FWeaponClass& Class = Config.ClassOf(WeaponId);
+	const FVector Muzzle0 = Ground(From, 120.f);
+	const FVector End = Ground(To, 20.f);
+	const FString Surface = SurfaceAt(Subsystem->GetGrid(), To);
+	UE_LOG(LogContention, Display, TEXT("Contention.FxFire %s (%s) from (%.1f, %.1f) at (%.1f, %.1f) on %s"), *WeaponId, *Class.Name, From.X,
+		From.Y, To.X, To.Y, Surface.IsEmpty() ? TEXT("open") : *Surface);
+	const uint32 Seed = HashCombine(GetTypeHash(WeaponId), HashCombine(GetTypeHash(From), GetTypeHash(To)));
+	Muzzle(Class, Muzzle0, (End - Muzzle0).GetSafeNormal(), Now, Seed);
+	ImpactPuff(Surface.IsEmpty() ? FString(TEXT("open")) : Surface, Class.ImpactScale, End, Now, ContentionVfx::ERung::HitPuff, Seed);
+}
+
 void UContentionVfxComponent::DebugBlast(const FString& WeaponId, FVector2f At, float Now)
 {
 	if (!bReady)
@@ -1867,6 +2131,20 @@ void UContentionVfxComponent::DebugBlast(const FString& WeaponId, FVector2f At, 
 	}
 	UE_LOG(LogContention, Display, TEXT("Contention.FxImpact %s at (%.1f, %.1f)"), *WeaponId, At.X, At.Y);
 	Blast(WeaponId, Ground(At), Now, HashCombine(GetTypeHash(WeaponId), GetTypeHash(At)));
+}
+
+void UContentionVfxComponent::DebugWreck(FVector2f At, bool bBrewUp, float CatchAfterS, float Now)
+{
+	if (!bReady)
+	{
+		return;
+	}
+	UE_LOG(LogContention, Display, TEXT("Contention.FxWreck %s at (%.1f, %.1f)"), bBrewUp ? TEXT("brew") : TEXT("ko"), At.X, At.Y);
+	FBurning& B = AddWreck(Ground(At, BurningRoofCm), Now, bBrewUp, GetTypeHash(At));
+	if (!bBrewUp)
+	{
+		B.FireFromS = CatchAfterS < 0.f ? -1.f : FMath::Max(0.1f, CatchAfterS);
+	}
 }
 
 void UContentionVfxComponent::SpawnPendingFx(float Now)
@@ -1956,9 +2234,33 @@ void UContentionVfxComponent::UpdateLights(float Now)
 	{
 		Light(MuzzleLightPool + I, *BlastLights[I], 1.f);
 	}
+	// #907: the burning wrecks nearest the focus light the hull and the ground round it, flickering (at dusk and night most).
+	TArray<TPair<const FBurning*, float>> Fires;
+	for (const FBurning& W : Burning)
+	{
+		const float Fire = CVarVfx.GetValueOnGameThread() != 0 ? WreckLevels(Now - W.Start, W.FireFromS, Config.BrewUp).Fire : 0.f;
+		if (Fire > 0.f)
+		{
+			Fires.Add({&W, Fire});
+		}
+	}
+	Fires.Sort([&Focus](const TPair<const FBurning*, float>& A, const TPair<const FBurning*, float>& B) {
+		return FVector::DistSquared(A.Key->At, Focus) < FVector::DistSquared(B.Key->At, Focus);
+	});
+	const int32 UseFire = FMath::Min(Fires.Num(), FireLightPool);
+	for (int32 I = 0; I < UseFire; ++I)
+	{
+		UPointLightComponent* C = Lights[MuzzleLightPool + BlastLightPool + I];
+		C->SetWorldLocation(Fires[I].Key->At + FVector(0, 0, 150.f));
+		C->SetAttenuationRadius(FireLightRadiusCm);
+		C->SetIntensity(FireLightCandela * Fires[I].Value * CVarGlowScale.GetValueOnGameThread() * FMath::FRandRange(0.75f, 1.f));
+		C->SetVisibility(true);
+	}
 	for (int32 I = 0; I < Lights.Num(); ++I)
 	{
-		const bool bUsed = I < MuzzleLightPool ? I < UseMuzzle : I - MuzzleLightPool < UseBlast;
+		const bool bUsed = I < MuzzleLightPool			   ? I < UseMuzzle
+			: I < MuzzleLightPool + BlastLightPool ? I - MuzzleLightPool < UseBlast
+												   : I - MuzzleLightPool - BlastLightPool < UseFire;
 		if (!bUsed && Lights[I]->IsVisible())
 		{
 			Lights[I]->SetVisibility(false);
@@ -2026,6 +2328,32 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	const float GlowScale = CVarGlowScale.GetValueOnGameThread();
 	TArray<FTransform> PuffXf, GlowXf, FlashXf, StreakXf;
 	TArray<float> PuffData, GlowData, FlashData, StreakData, PuffDist;
+	TArray<FTransform> FlipXf[static_cast<int32>(EBook::Num)];
+	TArray<float> FlipData[static_cast<int32>(EBook::Num)];
+#if !UE_BUILD_SHIPPING
+	const float FlipRoll = CVarFlipRoll.GetValueOnGameThread();
+#else
+	const float FlipRoll = 0.f;
+#endif
+	// A flipbook quad: the clip grows from its foot along Axis, so the quad is turned for the tile's up to follow Axis on screen
+	// and slid for the foot to sit on Foot. Axis seen end-on (straight at the camera) falls back to screen up. Age: 0..1 through
+	// the clip.
+	auto PushFlip = [&](EBook Book, const FVector& Foot, const FVector& Axis, float Size, const FLinearColor& Colour, float Alpha,
+						float Age) {
+		const float Sx = static_cast<float>(FVector::DotProduct(Axis, CameraView.Right));
+		const float Sy = static_cast<float>(FVector::DotProduct(Axis, CameraView.Up));
+		const float Len2 = Sx * Sx + Sy * Sy;
+		const bool bSide = Len2 > 0.01f;
+		const float Cos = bSide ? Sx * FMath::InvSqrt(Len2) : 0.f;
+		const float Sin = bSide ? Sy * FMath::InvSqrt(Len2) : 1.f;
+		const FVector OnScreen = CameraView.Right * Cos + CameraView.Up * Sin;
+		// Slid toward the camera by half its size: a quad turned down the screen (a shot toward the camera) otherwise reaches
+		// below the ground, which cuts it off in a straight line (calib2: flat-bottomed flashes).
+		const FVector Centre = Foot + OnScreen * (Size * FlipFootDrop) - CameraView.Forward * (Size * 0.5f);
+		const int32 B = static_cast<int32>(Book);
+		FlipXf[B].Add(Billboard(Centre, Size, FMath::RadiansToDegrees(FMath::Atan2(Sin, Cos)) - 90.f + FlipRoll));
+		FlipData[B].Append({Colour.R, Colour.G, Colour.B, Alpha, Age});
+	};
 	Particles.RemoveAllSwap([Now](const FParticle& P) { return P.Born < 0.f || Now > P.Born + P.Life; });
 	PeakParticles = FMath::Max(PeakParticles, Particles.Num());
 	LingerLive = 0;
@@ -2049,6 +2377,12 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		const float Size = FMath::Max(P.Read > 0.f ? ReadSize(Real, ReadScaleAt(P.Pos), P.Read) : Real, PxToCm(P.Pos, P.MinPx));
 		// A puff's billboard stands on its point rather than straddling it: a cloud born on the ground would otherwise
 		// be half under it (and the soft-depth fade eats the rest).
+		if (P.Kind == EKind::Flip)
+		{
+			const float In = P.FadeIn > 0.f ? FMath::Min(1.f, T / P.FadeIn) : 1.f;
+			PushFlip(P.Book, P.Pos, P.Axis, Size, P.Colour, P.Alpha0 * In, P.bFastStart ? FastStartAge(T) : T);
+			continue;
+		}
 		const FVector Draw = P.Kind == EKind::Puff ? P.Pos + FVector(0, 0, Size * PuffLift) : P.Pos;
 		const FTransform Xf = Billboard(Draw, Size, P.Roll + P.Spin * (Now - P.Born));
 		if (P.Kind == EKind::Puff)
@@ -2066,6 +2400,42 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 			TArray<float>& D = P.Kind == EKind::Flash ? FlashData : GlowData;
 			X.Add(Xf);
 			D.Append({C.R, C.G, C.B});
+		}
+	}
+	// The wrecks' looping clips (#907): the deck fire, the black oil column's base over it leaning with the breeze, and the
+	// grey smoke of a knocked-out deck or a smoulder. Each fades and shrinks with its level; EmitBurning's puffs carry the
+	// smoke on up.
+	if (FlipsReady())
+	{
+		const FBrewUp& Look = Config.BrewUp;
+		const FVector Lean = FVector(0, 0, 1) + WindCmps() / FMath::Max(1.f, Look.SmokeRiseMps * CmPerMetre);
+		for (const FBurning& W : Burning)
+		{
+			const float Age = Now - W.Start;
+			const FWreckLevels L = WreckLevels(Age, W.FireFromS, Look);
+			const float Read = ReadScaleAt(W.At);
+			if (L.Fire > 0.f)
+			{
+				const float Fire = Look.FireClipM * CmPerMetre * FMath::Lerp(0.5f, 1.f, L.Fire);
+				// Codex's fire atlas is already flame-coloured and bright: 0.6 burnt it white (w1); a little warmer than the atlas.
+				const FLinearColor Gain = FLinearColor(1.f, 0.8f, 0.6f) * (FlipFlashGain * 0.8f);
+				for (int32 K = 0; K < 2; ++K) // two flames out of step, side by side on the deck
+				{
+					const FVector Off(K == 0 ? -60.f : 70.f, K == 0 ? 30.f : -40.f, 0.f);
+					PushFlip(EBook::WreckFire, W.At + Off - FVector(0, 0, 40.f), FVector::UpVector, Fire * (K == 0 ? 1.f : 0.8f),
+						Gain, FMath::Min(1.f, L.Fire * 1.5f),
+						LoopAge(Age, BookArt[static_cast<int32>(EBook::WreckFire)].ClipS, W.Phase + 0.5f * K));
+				}
+				const float Oil = Look.OilClipM * CmPerMetre * FMath::Lerp(0.6f, 1.f, L.Fire) * FMath::Max(1.f, Read * 0.5f + 0.5f);
+				PushFlip(EBook::OilColumn, W.At + FVector(0, 0, 60.f), Lean, Oil, Look.SmokeColour * (1.f / OilAtlasMean), 0.85f * L.Fire,
+					LoopAge(Age, BookArt[static_cast<int32>(EBook::OilColumn)].ClipS, W.Phase));
+			}
+			if (L.Grey > 0.f)
+			{
+				const float Grey = Look.GreyClipM * CmPerMetre * FMath::Lerp(0.6f, 1.f, L.Grey) * FMath::Max(1.f, Read * 0.5f + 0.5f);
+				PushFlip(EBook::GreySmoke, W.At, Lean, Grey, Look.GreySmokeColour * (1.f / GreyAtlasMean), 0.85f * L.Grey,
+					LoopAge(Age, BookArt[static_cast<int32>(EBook::GreySmoke)].ClipS, W.Phase + 0.3f));
+			}
 		}
 	}
 	if (Subsystem && Subsystem->GetSim())
@@ -2165,7 +2535,12 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		PuffData = MoveTemp(D);
 	}
 	const bool bOn = CVarVfx.GetValueOnGameThread() != 0;
-	for (UInstancedStaticMeshComponent* Ism : {Puffs.Get(), Glows.Get(), Flashes.Get(), Streaks.Get()})
+	TArray<UInstancedStaticMeshComponent*> Isms = {Puffs.Get(), Glows.Get(), Flashes.Get(), Streaks.Get()};
+	for (UInstancedStaticMeshComponent* Flip : Flips)
+	{
+		Isms.Add(Flip); // the flipbooks too (#907: a wreck's clips last minutes)
+	}
+	for (UInstancedStaticMeshComponent* Ism : Isms)
 	{
 		if (Ism->IsVisible() != bOn)
 		{
@@ -2176,6 +2551,10 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	FlushInstances(Glows, GlowXf, GlowData, 3);
 	FlushInstances(Flashes, FlashXf, FlashData, 3);
 	FlushInstances(Streaks, StreakXf, StreakData, 3);
+	for (int32 B = 0; B < Flips.Num(); ++B)
+	{
+		FlushInstances(Flips[B], FlipXf[B], FlipData[B], 5);
+	}
 	if (!bOn)
 	{
 		LightRequests.Reset();
@@ -2195,8 +2574,8 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 FString UContentionVfxComponent::Summary() const
 {
 	return FString::Printf(TEXT("Combat effects: %d tracers, %d muzzle flashes, %d impacts, %d blasts, %d dropped (caps), "
-								"peak %d particles, up to %d smoke clouds; armour: %d bounces, %d penetrations, %d brewed up; "
+								"peak %d particles, up to %d smoke clouds; armour: %d bounces, %d penetrations, %d brewed up, %d knocked out; "
 								"missiles: %d launched, %d struck, %d lost, %d missed; %d fireballs, peak %d lingering smoke puffs"),
 		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds, NumBounces, NumPenetrations,
-		NumBrewUps, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger);
+		NumBrewUps, NumKnockouts, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger);
 }

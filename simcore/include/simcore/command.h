@@ -103,6 +103,10 @@ struct Command {
     Shell shell = Shell::HE;
     // SetScreen only: the squad's screenMoves option (drills.md 5).
     bool on = false;
+    // Move only (orders.md 5.1, #910): the way the squad faces on arrival. (0, 0) = none (the default, so old
+    // replays are unchanged). The World normalises it; a value that is not finite or is shorter than 1e-6 is
+    // taken as none (the Move itself still runs). Appended to the snapshot's command layout (version 27).
+    Vec2 finalHeading{0, 0};
 
     friend bool operator==(const Command&, const Command&) = default;
 };
