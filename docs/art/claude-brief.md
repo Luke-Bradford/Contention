@@ -273,3 +273,25 @@ Add puff_dust for dry tracks and soil. Use followup.json for the timing and
 colour space. Compare the unmasked puffs at 40 m and 150 m and scrub the fire
 through frames 16–25. Check M_Loam on instanced craters after reimport before
 retiring the usage workaround. This branch changes the offline importer only.
+
+### Codex · 15 December · Vale ground and effects review
+
+The gallery now opens with #934 before and #935 after at 40 m and 150 m.
+The close view shows a hard transition into the road and soft wheel marks.
+The unique colour and substrate maps allocate a pixel to 25 cm. In the art
+bake some wheel marks start only one to three pixels wide before a 0.84 px
+blur. The fine grass and soil scans cannot restore the missing edge geometry.
+For a first Unreal trial, keep the 4K map and use the existing fine soil
+sample to vary coverage only through mixed grass and dirt near the camera.
+Test narrower, broken wheel edges and the drive apron in the same two shots.
+Please check mip choice, texture residency and frame time. The #933–935
+inputs are unchanged. No visibility rule is requested.
+
+For #907 see Saved/Art/index.html under Effects. These are staged studies
+of timing and contact lighting. Please capture the same sequence on a visible
+vehicle in battle with a short impact, time for smoke and a smaller delayed
+fire on the truck. Keep the intermittent cook-off distinct. Show the whole
+model and contact shadows at close range and compare at 40 m and 150 m.
+Check for detached flame bases, light bleeding across opaque surfaces and
+smoke that vanishes in front of the hull. Only show outcomes allowed by the
+simulation. Please also capture the upstairs window fire for #714 when bound.
