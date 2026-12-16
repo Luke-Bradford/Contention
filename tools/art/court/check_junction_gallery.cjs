@@ -2,6 +2,7 @@
 const {chromium}=require('playwright')
 const {pathToFileURL}=require('node:url')
 const path=require('node:path')
+const {readFileSync}=require('node:fs')
 const assert=require('node:assert/strict')
 const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).href
 ;(async()=>{
@@ -30,11 +31,19 @@ const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).
   await link.waitFor()
   await page.waitForFunction(()=>document.querySelector('#premiere img').naturalWidth===1280)
   assert.equal(requests.length,1)
-  assert.ok(requests[0].endsWith('sun40-fire.webp'))
+  const source=readFileSync(new URL('latest.js',home),'utf8').trim()
+  const release=/^window\.artNow\(([\s\S]+)\);$/.exec(source)
+  assert.ok(release,'Expected the published gallery data')
+  const {reviews}=JSON.parse(release[1]).data
+  assert.ok(reviews.includes('junction.html'))
+  const outcomes=reviews.includes('mobility.html')
+  assert.equal(await page.locator('#premiere a[href="mobility.html"]').count(),Number(outcomes))
+  const cover=outcomes?'/Mobility/review/impact.webp':'/Junction/review/sun40-fire.webp'
+  assert.ok(requests[0].endsWith(cover))
   for(const w of widths)await size(w)
   await link.click()
   await ready(40,0)
-  assert.ok(requests.every(x=>x.endsWith('/40.mp4')||x.endsWith('/sun40-fire.webp')))
+  assert.ok(requests.every(x=>x.endsWith('/40.mp4')||x.endsWith(cover)))
   for(const w of widths)await size(w)
   await page.click('summary')
   for(const f of [24,44,55,72,82,104,128,161,226]){
