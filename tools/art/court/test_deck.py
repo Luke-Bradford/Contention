@@ -167,6 +167,12 @@ class Publication(TestCase):
             self.assertFalse((root / "review").exists())
             (source / review.COVER).write_bytes(review.COVER.encode())
             dest = review.snapshot(root, pins)
+            review.check_reader(dest, pins)
+            extra = dest / "unreviewed.mp4"
+            extra.write_bytes(b"surprise")
+            with self.assertRaisesRegex(ValueError, "Unexpected release contents"):
+                review.snapshot(root, pins)
+            extra.unlink()
             (source / review.COVER).write_bytes(b"changed later")
             review.snapshot(root, pins)
             self.assertEqual(digest(dest / review.COVER), pins[review.COVER])

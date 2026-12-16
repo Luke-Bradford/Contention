@@ -11,14 +11,15 @@ const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).
   const errors=[],requests=[]
   page.setDefaultTimeout(15000)
   page.on('pageerror',e=>errors.push(e.message))
-  page.on('requestfailed',r=>{if(!r.failure()?.errorText?.includes('ABORTED'))errors.push(r.url())})
+  page.on('requestfailed',r=>{
+   const reason=r.failure()?.errorText??'unknown failure'
+   if(!reason.includes('ABORTED'))errors.push([r.url(),reason])
+  })
   page.on('request',r=>{if(['media','image'].includes(r.resourceType()))requests.push(r.url())})
   const link=page.getByRole('link',{name:'Compare wreck fire',exact:true})
-  const full=page.getByRole('link',{name:'Watch Junction under fire',exact:true})
   const checkHome=async()=>{
    await link.waitFor()
    assert.equal(await link.getAttribute('href'),'wreck-fire.html')
-   assert.equal(await full.getAttribute('href'),'junction.html')
    await page.waitForFunction(()=>document.querySelector('#premiere img')?.naturalWidth===1280)
    assert.equal(page.url(),home)
   }

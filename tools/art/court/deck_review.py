@@ -121,14 +121,13 @@ def cover(root, ff):
 
 def evidence(root, ff):
     verify(root / "Kit")
-    pins = {name: digest(root / "light" / name) for name in sorted(FILES)}
+    pins = read_media(root / "light")
     for view in VIEWS:
         compare(*(inspect(root, view + "_" + take, ff) for take in LOOKS))
     with Image.open(root / "light" / COVER) as image:
         if image.format != "WEBP" or image.size != (1280, 720):
             raise ValueError("Wrong cover")
         image.load()
-    check_snapshot(root / "light", pins)
     return pins
 
 
@@ -165,17 +164,36 @@ def gallery(root):
     return site
 
 
-def check_snapshot(folder, pins):
-    if set(pins) != FILES:
-        raise ValueError("Incomplete release manifest")
-    if folder.resolve() != folder:
-        raise ValueError(
-            f"Expected a direct release directory, got {folder} -> {folder.resolve()}"
-        )
+def read_media(folder):
+    # Canonicalise caller aliases at entry. Keep the final review directory
+    # and its files direct children for the gallery's no-links policy.
+    if folder.is_symlink() or getattr(folder, "is_junction", lambda: False)():
+        raise ValueError("Linked release")
+    if {entry.name for entry in folder.iterdir()} != FILES:
+        raise ValueError("Unexpected release contents")
+    pins = {}
     for name in sorted(FILES):
         path = folder / name
-        if path.resolve() != path or not path.is_file() or digest(path) != pins[name]:
-            raise ValueError(f"Changed release media: {name}")
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Not regular media: {name}")
+        pins[name] = digest(path)
+    return pins
+
+
+def check_snapshot(folder, pins):
+    if read_media(folder) != pins:
+        raise ValueError("Changed release media")
+
+
+def check_reader(folder, pins):
+    # Reopen the installed directory in a fresh process on every publish.
+    # It uses the caller's account. Also exercise the actual gallery refresh
+    # under its own account before announcing a release.
+    raw = subprocess.check_output(
+        [sys.executable, "-B", str(HERE / "deck_review.py"), "read-media", str(folder)]
+    )
+    if json.loads(raw) != pins:
+        raise ValueError("Refresh saw different media")
 
 
 def snapshot(root, pins):
@@ -231,7 +249,7 @@ def release(root, ff, publish):
         with NamedTemporaryFile(dir=site, suffix=".new", delete=False) as out:
             temp = Path(out.name)
             out.write(content)
-        check_snapshot(published, pins)
+        check_reader(published, pins)
         temp.replace(site / LINK)
     finally:
         if temp is not None:
@@ -239,6 +257,10 @@ def release(root, ff, publish):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["read-media"]:
+        (folder,) = sys.argv[2:]
+        print(json.dumps(read_media(Path(folder))))
+        sys.exit(0)
     command, folder, exe = sys.argv[1:]
     root = Path(folder).resolve(strict=True)
     if command == "cover":

@@ -69,8 +69,12 @@ def fire_tile(density, flame, phase):
     # Bring the two uneven patches at the foot into view, preserving the gap.
     # Hot eddies stretch upward, with the smaller tongues breaking up first.
     fine = np.clip(0.46 + lift * 2.35, 0, 1.52)
-    u = 65.5 + 92 * x + fine * (1.23 * p + 0.52 * grain)
-    v = 11.7 + 34 * lift + fine * (1.87 * q - 0.76 * grain) + 1.5 * p
+    # Crop in voxels around the centre line and inlet plane. The visible
+    # window is an art choice, independent of the domain's headroom.
+    centre = (SETUP["flame"][0][0] - 1) * 0.5
+    inlet, width, rise = 11.7, 92, 34
+    u = centre + width * x + fine * (1.23 * p + 0.52 * grain)
+    v = inlet + rise * lift + fine * (1.87 * q - 0.76 * grain) + 1.5 * p
     heat = bilinear(integral, u, v)
     heat *= np.exp(0.61 * grain - 0.32 * q - 0.16 * p)
     heat *= 1 - smooth(0.71, 0.91, lift + 0.018 * p)
