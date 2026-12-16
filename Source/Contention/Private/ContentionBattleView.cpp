@@ -1628,8 +1628,11 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			{
 				In.bThreatSeen = Sim->squadCoverThreat(SquadIndex).has_value();
 				const simcore::DataTables* RoleData = Subsystem->GetData();
-				const auto ManRole = static_cast<ContentionUnitArt::ESoldierRole>(ContentionAppearance::SoldierRole(*Sim, *RoleData, S));
-				In.bKeepsKneeling = ManRole == ContentionUnitArt::ESoldierRole::Leader || ManRole == ContentionUnitArt::ESoldierRole::Gunner;
+				if (RoleData) // the same table the model choice read at spawn; absent only before a battle is loaded
+				{
+					const auto ManRole = static_cast<ContentionUnitArt::ESoldierRole>(ContentionAppearance::SoldierRole(*Sim, *RoleData, S));
+					In.bKeepsKneeling = ManRole == ContentionUnitArt::ESoldierRole::Leader || ManRole == ContentionUnitArt::ESoldierRole::Gunner;
+				}
 			}
 			const ESoldierAnim Was = V.Anim;
 			PlaySoldierAnim(V, ContentionUnitArt::ChooseSoldierAnim(In), DrawnSpeed);
