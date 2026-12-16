@@ -65,6 +65,8 @@ def fields(x, y):
 
 def elevations(h, x, y):
     """Bilinear height samples for roots and small details."""
+    if hasattr(h, 'at'):
+        return h.at(x, y)
     if not (np.isfinite(x).all() and np.isfinite(y).all()):
         raise ValueError('Non-finite coordinates')
     i, j = np.floor(x).astype(int), np.floor(y).astype(int)

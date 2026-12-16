@@ -133,3 +133,26 @@ For judgement please return the original village 40 m and low-sun 150 m
 Battle poses, the frame times at both, and a check of the gravel fan
 from the road. The gable panel has no matching #915 capture. The three
 new renders use different lighting from Battle.
+
+## Terrain follow-up · #916
+
+The current art comparison is `Saved/Court/Organic/MillTerrain/index.html`.
+The two Battle choices use the private #933 after shots. The main gallery
+in #936 keeps only the three current Vale pictures. See the preceding
+Mill Lane section for the unchanged engine package order.
+
+At 40 m the #933 entrance meets the ground. The abrupt change from mud
+to pale gravel and the grass within the fan remain visible. For an
+engine trial, sample a continuous ground mask on both the gravel fan
+and the adjoining terrain. Exclude tall plants on the wheel bed and
+keep the approach to the road clear. At 150 m check how the wheel marks
+die away in the turning areas. Avoid showing the old circular patches
+and broad path strips over the new wear.
+
+The study's denser soil surface, furrows, ditch and banks are local
+presentation experiments. Keep the simulation and existing grade files
+unchanged. The extra grade reaches about 0.9 m in the outer folds.
+If that hides a unit from view, flag the location for a sight-line
+decision before carrying the fold into Battle. No new occlusion rule
+is assumed. The dense offline grass and geometry need a real-time
+budget before adoption.

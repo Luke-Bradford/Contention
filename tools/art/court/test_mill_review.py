@@ -50,6 +50,25 @@ class ReviewTests(unittest.TestCase):
         self.assertNotIn('<script>bad()', page)
         self.assertNotIn('MILL_DATA', page)
 
+    def test_terrain_replaces_previous_camera_set(self):
+        out = self.folder.parent/'MillTerrain'
+        out.mkdir()
+        for _, _, shot, _, _ in SHOTS:
+            (out/(shot+'.png')).write_bytes(b'new grade')
+        with self.assertRaisesRegex(ValueError, 'separate folder'):
+            build(*self.args, terrain=True)
+        build(out, self.battle, self.refs, terrain=True)
+        page = (out/'index.html').read_text(encoding='utf8')
+        self.assertIn('#933 capture', page)
+        self.assertIn('value="0"', page)
+        self.assertNotIn('matched/buildings', page)
+        for _, _, shot, _, _ in SHOTS:
+            self.assertIn((self.folder/(shot+'.png')).as_uri(), page)
+        (self.folder/'plots-40.png').unlink()
+        with self.assertRaises(FileNotFoundError):
+            build(out, self.battle, self.refs, terrain=True)
+        self.assertEqual((out/'index.html').read_text(encoding='utf8'), page)
+
     def test_incomplete_refresh(self):
         build(*self.args)
         previous = self.page.read_bytes()

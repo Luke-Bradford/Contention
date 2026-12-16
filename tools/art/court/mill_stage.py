@@ -168,7 +168,7 @@ def render(scene, folder, samples, width):
     bpy.ops.render.render(write_still=True)
 
 
-def main(out, scans, draft):
+def main(out, scans, draft, terrain=False):
     if not out.parent.is_dir():
         raise FileNotFoundError(out.parent)
     if out.exists() or out.is_symlink():
@@ -192,11 +192,21 @@ def main(out, scans, draft):
             raise ValueError('Missing Vale study object '+name)
     if 'Vale soil' not in bpy.data.materials or scene.camera is None:
         raise ValueError('The study needs Vale soil and an active camera')
+    if terrain:
+        import mill_terrain
+        mill_terrain.detail_inputs(scans)
+        for name in ('Headlands and lanes', 'SM_ValeStreet'):
+            if name not in scene.objects or scene.objects[name].type != 'MESH':
+                raise ValueError('Missing terrain mesh '+name)
     h = sculpt(scene)
-    ground(scans)
+    if terrain:
+        h = mill_terrain.apply(scene, h, scans)
+    else:
+        ground(scans)
     light(scene)
     grow(h)
-    verge(h)
+    if not terrain:
+        verge(h)
     mill_front.apply(scene, h, json.loads(world))
     mill_finish.apply(scene, scans)
     mill_court.front(h)
@@ -217,5 +227,6 @@ if __name__ == '__main__':
     parser.add_argument('out', type=Path)
     parser.add_argument('scans', type=Path)
     parser.add_argument('--draft', action='store_true')
+    parser.add_argument('--terrain', action='store_true')
     args = parser.parse_args(sys.argv[sys.argv.index('--')+1:])
-    main(args.out.absolute(), args.scans.resolve(), args.draft)
+    main(args.out.absolute(), args.scans.resolve(), args.draft, args.terrain)
