@@ -414,6 +414,24 @@ bool ContentionUnitArt::IsSolidFeature(simcore::Feature F)
 		   F == simcore::Feature::Building;
 }
 
+FVector2f ContentionUnitArt::LooseOffset(uint32 SoldierId, FVector2f Pos, TOptional<FVector2f> Threat)
+{
+	// Two independent fractions in [0, 1) from his id (an integer hash, no random state).
+	uint32 H = SoldierId * 2654435761u + 0x9E3779B9u;
+	H ^= H >> 15;
+	H *= 2246822519u;
+	H ^= H >> 13;
+	const float A = static_cast<float>(H & 0xFFFFu) / 65536.f;
+	const float B = static_cast<float>((H >> 16) & 0xFFFFu) / 65536.f;
+	FVector2f Toward(0.f, 1.f);
+	if (Threat && FVector2f::DistSquared(*Threat, Pos) >= 0.01f)
+	{
+		Toward = (*Threat - Pos).GetSafeNormal();
+	}
+	const FVector2f Across(-Toward.Y, Toward.X);
+	return Across * ((A * 2.f - 1.f) * LooseSideMetres) - Toward * (B * LooseBackMetres);
+}
+
 FVector2f ContentionUnitArt::OutOfSolidCell(FVector2f Pos, TOptional<FVector2f> Threat, TFunctionRef<bool(int32, int32)> Solid)
 {
 	constexpr float Cell = static_cast<float>(simcore::kCellSizeM);
