@@ -3,6 +3,7 @@
 import json
 from math import exp, sin, isfinite
 from pathlib import Path
+from functools import cache
 
 HERE = Path(__file__).resolve().parent
 FPS = 24
@@ -38,6 +39,7 @@ def released(f, when):
     return roll(when) + v * t * (1 - t / 2.24)
 
 
+@cache
 def beats():
     events = [
         (key, end - delay, end)
@@ -48,7 +50,7 @@ def beats():
         )
         for end, delay in zip(ends, gaps, strict=True)
     ]
-    return sorted(events, key=lambda e: e[2])
+    return tuple(sorted(events, key=lambda e: e[2]))
 
 
 def trace():

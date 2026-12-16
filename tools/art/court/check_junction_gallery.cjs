@@ -20,7 +20,7 @@ const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).
    return v&&!v.hidden&&v.currentSrc.endsWith('/'+h+'.mp4')&&v.readyState>=2&&!v.seeking&&
     v.videoWidth===1280&&v.videoHeight===720&&Math.abs(v.duration-11)<.01&&
     v.paused===paused&&(paused?Math.abs(v.currentTime-t)<.021:v.currentTime>t)
-  },[h,t,paused])
+  },[h,t,paused],{timeout:paused?15000:25000})
   const size=async w=>{
    await page.setViewportSize({width:w,height:820})
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'width '+w)

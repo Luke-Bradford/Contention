@@ -302,8 +302,9 @@ def aftermath(stills, sky, h):
     cold = stills[sky, "later"]
     change = abs(cold - stills[sky, "before"])
     glow = stills[sky, "fire"] - cold
-    cab = max(row["contact"] for row in trace() if row["group"] == "cab")
-    for row in trace():
+    events = trace()
+    cab = max(row["contact"] for row in events if row["group"] == "cab")
+    for row in events:
         if row["contact"] != cab and row["group"] != "street":
             continue
         x, y = screen(row["to_m"], h)
@@ -315,6 +316,28 @@ def aftermath(stills, sky, h):
             raise ValueError(f"Unexpected late glow {sky} {h} at {row['contact']}")
 
 
+def check_still(path, ff):
+    probe = Path(ff).with_name("ffprobe" + Path(ff).suffix)
+    meta = json.loads(
+        subprocess.check_output(
+            [
+                probe,
+                "-v",
+                "error",
+                "-select_streams",
+                "v",
+                "-show_entries",
+                "stream=codec_name,width,height",
+                "-of",
+                "json",
+                path,
+            ]
+        )
+    )
+    if meta["streams"] != [dict(codec_name="webp", width=SIZE[0], height=SIZE[1])]:
+        raise ValueError(f"Expected one {SIZE} WebP image at {path}")
+
+
 def evidence(root, ff):
     dest = root / "review"
     for h in VIEWS:
@@ -323,6 +346,7 @@ def evidence(root, ff):
         for sky in SKIES:
             for key, frame in MOMENTS.items():
                 path = dest / f"{sky}{h}-{key}.webp"
+                check_still(path, ff)
                 raw = subprocess.check_output(
                     [
                         ff,
@@ -369,14 +393,31 @@ def page(pins):
     ).encode()
 
 
+def site_for(root):
+    # This tool runs either in the repository or a source-only art worktree
+    # under its shared Saved/Court. Never derive a write target from an
+    # arbitrary ancestor of a command-line path.
+    repo = HERE.parents[2]
+    saved = repo / "Saved"
+    if repo.parent.name == "Court" and repo.parent.parent.name == "Saved":
+        saved = repo.parent.parent
+    expected = saved / "Court/Organic/Junction"
+    site = saved / "Art"
+    if root.resolve() != expected or site.resolve() != site:
+        raise ValueError(
+            "Publish only the private Saved/Court/Organic/Junction release"
+        )
+    if not (site / "index.html").is_file() or not (site / "latest.js").is_file():
+        raise ValueError("Missing main gallery")
+    return site
+
+
 def publish(root, pins):
+    site = site_for(root)
     expected = json.loads((HERE / "junction_review.json").read_bytes())
     html = page(pins)
     if pins != expected["media"] or sha256(html).hexdigest() != expected["html"]:
         raise ValueError("Unreviewed media or page")
-    site = root.parents[2] / "Art"
-    if not (site / "index.html").is_file():
-        raise ValueError("Missing main gallery")
     temp = None
     try:
         with NamedTemporaryFile(

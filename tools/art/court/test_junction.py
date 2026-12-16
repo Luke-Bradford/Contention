@@ -127,6 +127,37 @@ class Junction(TestCase):
                     film.aftermath(stills, "sun", 150)
                 stills["sun", "before"][area] = 20
 
+    def test_publication_location(self):
+        repo = Path(__file__).resolve().parent / "fixture"
+        saved = repo / "Saved"
+        expected = saved / "Court/Organic/Junction"
+        for code in (repo, saved / "Court/916-junction"):
+            with (
+                patch.object(film, "HERE", code / "tools/art/court"),
+                patch.object(Path, "is_file", return_value=True),
+            ):
+                self.assertEqual(film.site_for(expected), saved / "Art")
+                for bad in (
+                    repo,
+                    saved / "Court/Organic/Other",
+                    repo / "wrong/Saved/Court/Organic/Junction",
+                ):
+                    with self.assertRaises(ValueError):
+                        film.site_for(bad)
+
+    def test_still_metadata(self):
+        # A transposed frame would pass a byte-count check.
+        for w, h in [(720, 1280), (1280, 720)]:
+            probe = json.dumps(
+                {"streams": [dict(codec_name="webp", width=w, height=h)]}
+            ).encode()
+            with patch.object(film.subprocess, "check_output", return_value=probe):
+                if w == 1280:
+                    film.check_still("sample.webp", "ffmpeg")
+                else:
+                    with self.assertRaises(ValueError):
+                        film.check_still("sample.webp", "ffmpeg")
+
     def test_published_record(self):
         record = json.loads((clk.HERE / "junction_review.json").read_bytes())
         self.assertEqual(set(record["media"]), film.FILES)
