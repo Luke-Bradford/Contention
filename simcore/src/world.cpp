@@ -620,7 +620,10 @@ void World::applyFiltered(const Command& cmd) {
             squads_[cmd.squad].fallingBack = s.broken;
             endMission(squads_[cmd.squad], true); // indirect-fire.md 3.1: the tube moved
             orderMove(cmd.squad, cmd.target, cmd.formation);
-            resetGuard(s); // arcs.md 4.2: back to hull; a final heading sets G below
+            // arcs.md 4.2: back to hull; a final heading sets G below. This Move is accepted: an unusable
+            // point (apply()) and an immobilised vehicle (above) returned before reaching here, with the
+            // guard untouched.
+            resetGuard(s);
             // orders.md 5.1 (#910): kept only while the move is under way (no path = MoveFailed halted it).
             if (s.moving)
                 if (const auto fh = unitHeading(cmd.finalHeading)) {

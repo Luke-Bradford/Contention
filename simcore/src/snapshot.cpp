@@ -1034,7 +1034,8 @@ bool World::readSnapshot(SnapshotReader& in) {
         in.require(guardMode_[i] <= 1 && std::isfinite(gunX_[i]) && std::isfinite(gunY_[i]) &&
                    std::isfinite(guardX_[i]) && std::isfinite(guardY_[i]));
         in.require(guardMode_[i] == 0 || isTurret(i));
-        if (isTurret(i)) in.require(nearUnit(gunX_[i], gunY_[i]));
+        in.require(
+            nearUnit(gunX_[i], gunY_[i])); // every soldier's gun is its spawn heading until a gun turns
         if (guardMode_[i] != 0) in.require(nearUnit(guardX_[i], guardY_[i]));
         in.require(wounded_[i] <= 1 &&
                    (wounded_[i] == 0 || hp_[i] <= 0)); // #839: a wounded man is a casualty

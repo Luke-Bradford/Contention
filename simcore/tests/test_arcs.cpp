@@ -432,6 +432,48 @@ TEST_CASE("arcs: an accepted Mount or Dismount hands the carrier's gun back to i
     CHECK(w.soldierGuard(0));
 }
 
+TEST_CASE("arcs: a refused Move leaves the guard as it is") {
+    Rig r({{{300, 300}, AdcLtv}, {{320, 300}, AdcLtv}});
+    r.w.submit(order(CommandType::Face, 0, r.w.tick(), {400, 300}));
+    r.w.submit(order(CommandType::Face, 1, r.w.tick(), {400, 300}));
+    r.step();
+    REQUIRE(r.w.soldierGuard(0));
+    REQUIRE(r.w.soldierGuard(1));
+    Command nan = order(CommandType::Move, 0, r.w.tick(), {std::numeric_limits<Scalar>::quiet_NaN(), 300});
+    nan.pace = MovePace::Normal;
+    r.w.submit(nan);
+    // An immobilised vehicle's Move is dropped (vehicles.md 8.5) and must not clear its guard either.
+    WorldTestAccess::setVehicleDamage(r.w, 1, true, false, 0);
+    Command stuck = order(CommandType::Move, 1, r.w.tick(), {300, 400});
+    stuck.pace = MovePace::Normal;
+    r.w.submit(stuck);
+    r.step();
+    CHECK(countOf(r.w, CombatEventType::OrderDropped, 0) == 1);
+    CHECK(countOf(r.w, CombatEventType::OrderDropped, 1) == 1);
+    CHECK(r.w.soldierGuard(0));
+    CHECK(r.w.soldierGuard(1));
+}
+
+TEST_CASE("arcs: with guard hull the gun lands exactly on the hull heading of the last tick") {
+    // The fire gate compares the gun with its desired bearing exactly: turnToward() returns that bearing
+    // itself within one step. The hull of a Kordan pivots 1 degree a tick, the gun may turn 1.5, so each
+    // tick the gun is the hull heading as it stood at the end of the tick before.
+    Rig r({{{300, 300}, EdpMbt}});
+    r.go();
+    Command m = order(CommandType::Move, 0, r.w.tick(), {400, 300}, 1);
+    m.pace = MovePace::Normal;
+    r.w.submit(m);
+    Vec2 hullBefore = r.w.soldierHeading(0);
+    int turning = 0;
+    for (int n = 0; n < 60; ++n) {
+        r.step();
+        CHECK(*r.w.soldierGunYaw(0) == hullBefore);
+        if (!(r.w.soldierHeading(0) == hullBefore)) ++turning;
+        hullBefore = r.w.soldierHeading(0);
+    }
+    CHECK(turning >= 30); // the hull really was swinging round while the gun kept up
+}
+
 TEST_CASE("arcs: Stop, Engage and SetFireMode leave the guard as it is") {
     Rig r({{{300, 300}, AdcLtv}, {{300, 900}, TargetT}});
     r.w.submit(order(CommandType::Face, 0, r.w.tick(), {400, 300}));
