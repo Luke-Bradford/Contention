@@ -389,3 +389,21 @@ Include the event trace and the same action at 40 m and 150 m. Test two
 different hit regions, movement after a nonfatal hit, an extinguished
 case, a clean replay with VFX off and five active wrecks with frame cost.
 No roster-wide or look approval from this single staged example.
+
+## Truck fire and smoke at the Vale gate · #907 and #916
+
+Please test the [damaged truck](../../tools/art/court/BODYWORK.md)
+cold first, then compare the existing wreck treatment with the
+[cab-specific layers](../../tools/art/court/CAB_FIRE.md) under
+`Saved/Court/Organic/CabFire`. Bind the light and flame to the broken
+opening in the mesh. Check the pillars still occlude the flame during
+an orbit. Anchor smoke above the opening. Keep the mark on the road
+after the glow fades. The offline volume film is the art target only.
+
+Please return matched live 40 m and 150 m views with HUD off, plus an
+uninterrupted run with sound. Hold on the cold and burnt states, move
+away and return. Log frame times, memory and overdraw with the base
+column, lights and decals toggled separately and with five simultaneous
+fires. Confirm the damaged survivor never gets a cosmetic wreck fire.
+Any further gameplay damage, spreading fire or changes to visibility
+need authoritative simulation support. Keep those decisions with the lead.
