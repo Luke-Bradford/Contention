@@ -414,6 +414,9 @@ void World::entryStep(std::uint32_t si) {
     for (const auto m : s.members)
         if (hp_[m] > 0 && !inside(m)) return;
     s.garrisonState = GarrisonState::Garrisoned;
+    // arcs.md 5.2 (#929): a directed team that walks into a house sets up at its windows. Listed teams only:
+    // any other squad keeps the setUpTick it had ("an unlisted unit behaves exactly as today", arcs.md 1).
+    if (teamOfSquad(s)) s.setUpTick = tick_;
     s.path.clear();
     s.pathNext = 0;
     emitGarrison(CombatEventType::GarrisonEntered, si, b);

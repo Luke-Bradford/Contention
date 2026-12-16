@@ -75,6 +75,7 @@ if(SIMCORE_BUILD_TESTS)
     add_executable(simcore_tests
         tests/test_main.cpp
         tests/test_arcs.cpp
+        tests/test_arcs_teams.cpp
         tests/test_breach.cpp
         tests/test_building.cpp
         tests/test_combat.cpp
@@ -137,8 +138,10 @@ if(SIMCORE_BUILD_TESTS)
             "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|4800|--advance-to|512,520" -DEXPECT_EXIT=0
             "-DEXPECT=shots [1-9][0-9]* kills" -P ${SIMCLI_CHECK})
         # T-COV-12 (#173, formations.md 11.10): defenders halting by map 01's wall take cover, so rounds hit it.
+        # --arcs 0 (#929): the geometry was found before crew weapons had arcs and set-up; the MG teams of this
+        # fixture would sit out their set-up and fire only inside 90 degrees, which is arcs.md's own test.
         add_test(NAME simcli_hold_wall COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
-            "-DARGS=${SIMCLI_MAP01_ARGS}|--scenario|hold_wall|--ticks|9600|--advance-to|620,428" -DEXPECT_EXIT=0
+            "-DARGS=${SIMCLI_MAP01_ARGS}|--scenario|hold_wall|--ticks|9600|--advance-to|620,428|--arcs|0" -DEXPECT_EXIT=0
             "-DEXPECT=cover hits [1-9][0-9]* " -P ${SIMCLI_CHECK})
         # T-HE-11 (#186, indirect-fire.md 10): the mortar duel launches and lands rounds.
         add_test(NAME simcli_duel COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
@@ -159,9 +162,10 @@ if(SIMCORE_BUILD_TESTS)
             "-DARGS=--data|${CMAKE_CURRENT_SOURCE_DIR}/../data|--firefight|100,light,light|--seeds|4294967301" -DEXPECT_EXIT=2
             "-DEXPECT=--seeds 1-10000" -P ${SIMCLI_CHECK})
         # --drill bound (#837, drills.md 9): the squad bounds (A and B phases), team A's leader goes at least 15 m
-        # in an A phase on average, and no rusher fires.
+        # in an A phase on average, and no rusher fires. --arcs 0 (#929): its MG team fires all round, as when the
+        # fixture was written (arcs.md 5 has its own tests).
         add_test(NAME simcli_drill_bound COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
-            "-DARGS=--seed|1|--data|${CMAKE_CURRENT_SOURCE_DIR}/../data|--drill|bound" -DEXPECT_EXIT=0
+            "-DARGS=--seed|1|--data|${CMAKE_CURRENT_SOURCE_DIR}/../data|--drill|bound|--arcs|0" -DEXPECT_EXIT=0
             "-DEXPECT=drill bound: phases [1-9][0-9]* A [1-9][0-9]* mean [0-9.]+ ticks, B [1-9][0-9]* mean [0-9.]+ ticks, A advance (1[5-9]|[2-9][0-9])[.][0-9]+ m, rusher shots 0," -P ${SIMCLI_CHECK})
         # T-SMK-10 (#195, combat.md 6.10): map 01's advance with every carrier using smoke at contact; the
         # grenades and salvos go out (the counts and the hash are in the PR that added it).

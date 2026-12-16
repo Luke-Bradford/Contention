@@ -1128,11 +1128,19 @@ void Commander::tactics(World& world, bool assaultStarted) {
             m.faced = false;
             continue;
         }
-        if (m.faced || !arrived(w, s)) continue;
+        if (!arrived(w, s)) continue;
+        if (m.faced) { // arcs.md 8.2: after the arrival's look, a directed team may turn to a new contact
+            refaceTeam(world, s);
+            continue;
+        }
+        // arcs.md 8.1: a vehicle listed in arcs.turrets (it has a gun yaw) faces on arrival too, whatever its
+        // job; any other vehicle keeps its hull pointed by the drive, as before.
+        const bool listedVehicle = sq.leader != kNoSoldier && w.soldierIsVehicle(sq.leader) &&
+                                   w.soldierGunYaw(sq.leader).has_value();
         const bool faces = m.job == AiJob::Guard || m.job == AiJob::Hold || m.job == AiJob::Reinforce ||
                            m.job == AiJob::Spent || m.job == AiJob::Support ||
-                           (m.job == AiJob::Attack && plan_.phase == AiPhase::Stage);
-        if (!faces || sq.leader == kNoSoldier || w.soldierIsVehicle(sq.leader)) continue;
+                           (m.job == AiJob::Attack && plan_.phase == AiPhase::Stage) || listedVehicle;
+        if (!faces || sq.leader == kNoSoldier || (w.soldierIsVehicle(sq.leader) && !listedVehicle)) continue;
         m.faced = true; // once per arrival, whether or not a Face goes out
         // F: the nearest fresh contact, else the nearest enemy home point, else none.
         bool hasF = false;
@@ -1164,9 +1172,59 @@ void Commander::tactics(World& world, bool assaultStarted) {
         const Vec2 to = F - lead;
         const Scalar len = length(to);
         if (!(len > Scalar(1))) continue; // too close to turn toward (Face would be dropped)
-        if (dot(sq.heading, to * (Scalar(1) / len)) < level_.faceMinCos)
+        // The 45-degree test is against where the weapon rests: the guard bearing of a listed vehicle (else
+        // its hull heading, the gun's resting bearing with guard `hull`), the squad's heading for infantry.
+        Vec2 facing = sq.heading;
+        if (listedVehicle) facing = w.soldierGuard(sq.leader).value_or(w.soldierHeading(sq.leader));
+        if (dot(facing, to * (Scalar(1) / len)) < level_.faceMinCos) {
             submit(world, {.type = CommandType::Face, .target = F}, s);
+            m.lastReface = now_; // arcs.md 8.2: the arrival Face counts as one re-face
+        }
     }
+}
+
+// arcs.md 8.2. For squad `s`, halted and arrived (R5, after its arrival look): a listed team with an arc
+// under 360 degrees that has no fresh contact inside its arc within its directed weapon's range, and has one
+// outside it within that range, faces the nearest such contact (tested from the centroid, as the sim tests an
+// arc). At most once per arcs.ai_reface_s per squad. True when a Face went out.
+bool Commander::refaceTeam(World& world, std::uint32_t s) {
+    const World& w = world;
+    const DataTables* data = w.data();
+    if (!data || !data->combat || !data->combat->arcs.enabled) return false;
+    const Squad& sq = w.squads()[s];
+    if (sq.members.empty() || sq.moving || sq.leader == kNoSoldier || sq.garrisonState != GarrisonState::None)
+        return false;
+    const std::uint32_t type = w.soldierUnitType(sq.members.front());
+    if (type >= data->units.size()) return false;
+    const TeamArc* team = data->combat->arcs.team(data->units[type].id);
+    if (!team || !(team->arcDeg < Scalar(360)) || team->weapons.empty()) return false;
+    const auto weapon = data->weaponIndex(team->weapons.front());
+    if (!weapon) return false;
+    Memo& m = memo_[s];
+    if (m.lastReface != kNever && now_ - m.lastReface < ticksOf(data->combat->arcs.aiRefaceS)) return false;
+    const Scalar range = Scalar(data->weapons[*weapon].rangeM);
+    const Vec2 from = view_[s].centroid;
+    bool hasOut = false;
+    Vec2 F{};
+    Scalar bestSq = 0;
+    for (const auto& c : contacts_) {
+        if (now_ - c.seen > freshTicks_) continue;
+        const Scalar dSq = lengthSq(c.pos - from);
+        if (dSq > range * range) continue;
+        if (World::inArc(from, c.pos, sq.heading, team->cosHalfArc))
+            return false; // one inside: it has a target
+        if (!hasOut || dSq < bestSq) {
+            hasOut = true;
+            F = c.pos;
+            bestSq = dSq;
+        }
+    }
+    if (!hasOut) return false;
+    const Vec2 to = F - w.soldierPosition(sq.leader);
+    if (!(length(to) > Scalar(1))) return false; // too close to turn toward (Face would be dropped)
+    submit(world, {.type = CommandType::Face, .target = F}, s);
+    m.lastReface = now_;
+    return true;
 }
 
 // engineers.md 11, R4b, for squad `s` with job Attack. Not an engineer squad (its unit's weapons list does
@@ -1443,6 +1501,7 @@ std::uint64_t Commander::stateHash() const {
         h.add(static_cast<std::uint8_t>(m.lastPace));
         h.add(m.lastCmdTick);
         h.add(static_cast<std::uint8_t>(m.faced));
+        h.add(m.lastReface); // arcs.md 8 (#929)
         h.add(static_cast<std::uint8_t>(m.running));
         h.add(m.restUntil);
         h.add(static_cast<std::uint8_t>(m.smoked));

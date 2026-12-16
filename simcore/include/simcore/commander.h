@@ -195,9 +195,12 @@ class Commander {
         MovePace lastPace = MovePace::Normal;
         Tick lastCmdTick = UINT32_MAX; // execution tick of our last command to it
         bool faced = false;            // 6.4: the Face check ran since the last Move
-        bool running = false;          // R1: broken or falling back at the last think (or a FallBack sent)
-        Tick restUntil = 0;            // R4
-        bool smoked = false;           // 6.2: a pinned squad off its point threw smoke at its last think
+        // arcs.md 8 (#929): the tick of the last Face the commander sent this squad for facing (the arrival
+        // Face or a directed team's re-face); kNever before the first. Hashed and saved like `faced`.
+        Tick lastReface = UINT32_MAX;
+        bool running = false; // R1: broken or falling back at the last think (or a FallBack sent)
+        Tick restUntil = 0;   // R4
+        bool smoked = false;  // 6.2: a pinned squad off its point threw smoke at its last think
         // Transport (transport.md 12, #401), used on carrier squads only: the squad it carries (kNoSquad =
         // none), the think it was paired, and whether its one ride of the match is over.
         std::uint32_t rider = kNoSquad;
@@ -287,6 +290,8 @@ class Commander {
     // engineers.md 11, R4b for engineer squad `s` with job Attack: true when R5 must send it nothing this
     // think (its breach runs, its charge waits for the fuse, or a Breach went out now).
     bool breachTactic(World& world, std::uint32_t s);
+    // arcs.md 8.2: a halted directed team turns to a fresh contact outside its arc when none is inside.
+    bool refaceTeam(World& world, std::uint32_t s);
 
     PlayerId player_;
     AiLevel level_;

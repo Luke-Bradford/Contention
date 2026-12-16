@@ -83,6 +83,10 @@ const DataTables& tables() {
         // These tests pin the blast and cover numbers on a fresh patch of ground; a shelled field gets
         // craters (destruction.md 6), which are cover. Destruction has its own tests (test_destruction.cpp).
         if (out.tables.combat) out.tables.combat->destruction = {};
+        // The numbers here are indirect-fire.md's set-up and ranging counted from the first halt. The mortar
+        // lay of arcs.md 6 (a mission outside +-15 degrees of the laid bearing restarts set-up, #929) has its
+        // own tests (test_arcs_teams.cpp T-ARC-10), so these tests pin the data without the arcs block.
+        if (out.tables.combat) out.tables.combat->arcs = {};
         return out;
     }();
     REQUIRE(r.ok());

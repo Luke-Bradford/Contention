@@ -189,6 +189,14 @@ struct Squad {
     Vec2 rangingPoint{};
     std::uint32_t rangedCount = 0;
     Tick setUpTick = 0;
+    // Firing arcs (#929, arcs.md 5.4, 6, 9). packUntil: a halted directed team that accepted a moving order
+    // is packing up while tick < packUntil (0 = not): it is `moving` but no man gets a goal. lay / hasLay: a
+    // listed mortar squad's laid bearing L (a unit vector), set at every halt and by a re-lay. Hashed (with
+    // the snapshot) for a squad that is a directed team or has a lay only, so a run with no listed unit is
+    // unchanged.
+    Tick packUntil = 0;
+    Vec2 lay{};
+    bool hasLay = false;
     // Smoke (#195, combat.md 6.1, 6.3): the squad's source and uses left, fixed at spawn from its unit type
     // (smoke.unit_overrides first, then smoke.carriers by class; a generic spawn or a World without combat
     // rules carries none), and the first tick it may use smoke again. Hashed with combat rules.
@@ -562,7 +570,11 @@ enum class CombatEventType : std::uint8_t {
     // window; sent in step 4 when he throws instead of firing. Its landing, `delay_s` later, is an Impact
     // (`shooter` = the thrower, `weapon` = the grenade, `at` = P) with `interior` true for a grenade that
     // went in. Output only.
-    GrenadeThrown
+    GrenadeThrown,
+    // Firing arcs (#929, arcs.md 5.3): ArcReaim (`squad`, `at` = the threat point Qr) once when a halted,
+    // set-up directed team shot at from outside its arc turns to face the shooter by itself, in the drills
+    // step. Output only, never read by the sim.
+    ArcReaim
 };
 
 enum class HitKind : std::uint8_t { Wall = 0, Roof = 1 };
@@ -776,6 +788,26 @@ struct UnitArc {
     Scalar teardownS = 0;    // Team
 };
 
+// Reads for the HUD (arcs.md 9, #929). squadArc: a listed team's arc (centre = the squad's heading, `arcDeg`
+// 360 = no cone). squadSetUp: where a listed team is in its set-up cycle; `endsAt` is the tick packing or
+// set-up ends (0 otherwise). squadLay: a listed mortar squad's laid sector; `relayEndsAt` is the tick its
+// last halt or re-lay finishes (setUpTick + the weapon's setup_s): a tick already past once the tube is
+// ready.
+struct SquadArc {
+    Vec2 centre{};
+    Scalar arcDeg = 0;
+};
+enum class SetUpState : std::uint8_t { None, Moving, Packing, SettingUp, Ready };
+struct SquadSetUp {
+    SetUpState state = SetUpState::None;
+    Tick endsAt = 0;
+};
+struct SquadLay {
+    Vec2 bearing{};
+    Scalar layHalfDeg = 0;
+    Tick relayEndsAt = 0;
+};
+
 class World {
   public:
     // Prefer create() where the config comes from outside the program. A World built here from a config
@@ -926,6 +958,15 @@ class World {
                                                  : std::nullopt;
     }
     UnitArc unitArc(std::uint32_t unitType) const;
+    // Teams and mortars (#929, arcs.md 9): nullopt for a squad that is not listed. squadSetUp()'s state is
+    // None for an unlisted squad. All pure.
+    std::optional<SquadArc> squadArc(std::uint32_t squad) const;
+    SquadSetUp squadSetUp(std::uint32_t squad) const;
+    std::optional<SquadLay> squadLay(std::uint32_t squad) const;
+    // arcs.md 5.1: `to` is inside the arc of a team standing at `from` with squad heading `heading`,
+    // `cosHalf` = TeamArc::cosHalfArc. The edge counts as inside. Pure; the commander (arcs.md 8.2) tests
+    // contacts with it.
+    static bool inArc(Vec2 from, Vec2 to, Vec2 heading, Scalar cosHalf);
     // combat.md 6.6: a clear line from cell a to cell b is blocked now (opacity >= 1 with this tick's smoke)?
     // The simcli fixtures read it (#838). Pure.
     bool sightBlocked(CellXY a, CellXY b) const { return rules_ && sightOpacity(a, b) >= Scalar(1); }
@@ -1218,6 +1259,21 @@ class World {
     bool gunStep(std::uint32_t i, std::uint32_t target);
     void setGuard(std::uint32_t i, Vec2 from, Vec2 to);
     void resetGuard(const Squad& s);
+    // Directed teams (#929, arcs.md 5): the team row of soldier i's squad when i carries one of the team's
+    // directed weapons (nullptr otherwise, and for every soldier without the arcs block); teamOfSquad(): the
+    // row of the squad's unit, whatever each man carries.
+    const TeamArc* directedTeam(std::uint32_t i) const;
+    const TeamArc* teamOfSquad(const Squad& s) const;
+    bool teamSetUp(const Squad& s, const TeamArc& t) const; // 5.2: tick >= setUpTick + round(setup_s x 20)
+    // Every halt that sets setUpTick (5.2): stamps it and, for a listed mortar squad, lays it (6).
+    void markHalt(Squad& s);
+    const MortarArc* mortarOfSquad(const Squad& s) const;
+    void layMortar(Squad& s);
+    void reLayMortar(Squad& s, Vec2 missionPoint);
+    // 5.4: a halted directed team that accepted a moving order waits teardown_s.
+    void startPacking(Squad& s);
+    // 5.3, first in the drills step.
+    void updateReaim();
     void orderFallBack(const Command& cmd);
     // orders.md 6's run point: fallback_m from `centroid`, away from `threat` if given, else from the nearest
     // spotted enemy ground soldier, else away from the heading. Needs combat rules.
@@ -1239,7 +1295,8 @@ class World {
     void updateCombat();
     // `focus` is the shooter's squad's focusSquad (kNoSquad = none): its nearest allowed member wins.
     // `minRangeSq`: a missile's squared arming distance (vehicles.md 10.5 rule 1), 0 for every other weapon.
-    std::uint32_t findTarget(std::uint32_t shooter, Scalar rangeSq, Scalar minRangeSq, std::uint32_t focus);
+    std::uint32_t findTarget(std::uint32_t shooter, Scalar rangeSq, Scalar minRangeSq, std::uint32_t focus,
+                             const TeamArc* arc = nullptr);
     // orders.md 4.1 rule 4: under ReturnFire, T must have shot at the shooter's squad within return_fire_s.
     bool returnFireAllows(const Squad& s, std::uint32_t squadIndex, std::uint32_t target) const;
     void clearDeadFocus();              // tick step 4, after targets (orders.md 4.3)
@@ -2035,6 +2092,11 @@ class World {
     // the arcs block. An id the units table does not have is the validator's error and is ignored here.
     static constexpr std::uint32_t kNoTurret = UINT32_MAX;
     std::vector<std::uint32_t> turretOf_;
+    // arcs.teams rows by unit index (#929): the row's index, kNoTurret for an unlisted unit; the directed
+    // weapons of each row as weapon indexes; arcs.mortars rows by weapon index. Empty without the arcs block.
+    std::vector<std::uint32_t> teamOf_;
+    std::vector<std::vector<std::uint32_t>> teamWeapons_;
+    std::vector<std::uint32_t> mortarOf_;
     std::vector<MissileInFlight> missiles_;
     // Smoke reflexes (#385, vehicles.md 10.6), in the order scheduled; hashed only when not empty.
     std::vector<SmokeReflex> reflexes_;

@@ -362,6 +362,22 @@ World::World(const WorldConfig& config)
             if (const auto u = config.data->unitIndex(rules_->arcs.turrets[k].unit);
                 u && config.data->units[*u].drives() && turretOf_[*u] == kNoTurret)
                 turretOf_[*u] = k;
+        // arcs.md 2.2, 2.3 (#929): teams by unit index with their directed weapons resolved to weapon
+        // indexes, mortars by weapon index. An id the data does not have is the validator's error and is
+        // ignored (the first row for an id wins).
+        teamOf_.assign(config.data->units.size(), kNoTurret);
+        teamWeapons_.assign(rules_->arcs.teams.size(), {});
+        for (std::uint32_t k = 0; k < rules_->arcs.teams.size(); ++k) {
+            const TeamArc& t = rules_->arcs.teams[k];
+            if (const auto u = config.data->unitIndex(t.unit); u && teamOf_[*u] == kNoTurret) teamOf_[*u] = k;
+            for (const std::string& id : t.weapons)
+                if (const auto w = config.data->weaponIndex(id)) teamWeapons_[k].push_back(*w);
+        }
+        mortarOf_.assign(config.data->weapons.size(), kNoTurret);
+        for (std::uint32_t k = 0; k < rules_->arcs.mortars.size(); ++k)
+            if (const auto w = config.data->weaponIndex(rules_->arcs.mortars[k].weapon);
+                w && mortarOf_[*w] == kNoTurret)
+                mortarOf_[*w] = k;
     }
     // transport.md 3 (#400): seats by unit index (an id the units table does not have is the validator's
     // error and is ignored here; the first entry for an id wins).
@@ -943,7 +959,8 @@ void World::stopSquad(std::uint32_t squadIndex) {
         cancelRam(s);
         dropSquadOrder(squadIndex, CommandType::Ram);
     }
-    if (s.moving) s.setUpTick = tick_; // indirect-fire.md 3.2: a real halt (lead ruling #186)
+    if (s.moving) markHalt(s); // indirect-fire.md 3.2: a real halt (lead ruling #186); arcs.md 5.2, 6
+    s.packUntil = 0; // arcs.md 5.4: a Stop (or any halt) during the wait ends it where the squad stands
     s.moving = false;
     s.hasFinalHeading = false; // orders.md 5.1: a halt that is not an arrival drops the final heading
     s.reactUntil = 0;          // drills.md 3: the move is over, so is the reaction
@@ -1012,6 +1029,16 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
     squad.heading = heading; // vehicles.md 10.7: formation slots and vehicle hulls face it from tick 0
     squad.destination = centre;
     squad.setUpTick = tick_; // indirect-fire.md 3.2: spawn counts as a halt
+    // arcs.md 6: a listed mortar squad is laid along its spawn heading (the tube is its leader, who is placed
+    // below; only the bearing matters here).
+    if (def && !def->weapons.empty() && def->weapons.front() < mortarOf_.size() &&
+        mortarOf_[def->weapons.front()] != kNoTurret) {
+        const HeWeaponRule* he = heRule(def->weapons.front());
+        if (he && he->delivery == HeDelivery::Indirect) {
+            squad.hasLay = true;
+            squad.lay = heading;
+        }
+    }
     // combat.md 6.1: smoke from the unit type, its override first, then its class; generic spawns carry none.
     if (def && rules_) {
         const SmokeCarrier carrier = smokeOverride_[unitType]
@@ -1129,15 +1156,28 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
 void World::orderMove(std::uint32_t squadIndex, Vec2 target, Formation formation) {
     Squad& s = squads_[squadIndex];
     s.formation = resolveFormation(formation);
+    // arcs.md 5.4 (#929): a halted directed team packs up before it walks. Not a fall-back or a break's run
+    // (fallingBack is set before this call), not a team already moving (a second order does not restart the
+    // wait), and not one leaving a building or a carrier.
+    const bool packs =
+        !s.moving && !s.broken && !s.fallingBack &&
+        (s.garrisonState == GarrisonState::None || s.garrisonState == GarrisonState::Approaching) &&
+        (s.mountState == MountState::None || s.mountState == MountState::Approaching);
     s.moving = true;
-    s.reactUntil = 0; // drills.md 3: any new order ends a reaction
-    releaseCover(s);  // formations.md 11.5
+    if (packs)
+        startPacking(s);
+    else if (s.fallingBack || s.broken)
+        s.packUntil = 0; // a run (a fall-back, a break) never waits, even if the team was packing up
+    s.reactUntil = 0;    // drills.md 3: any new order ends a reaction
+    releaseCover(s);     // formations.md 11.5
     for (const auto m : s.members)
         facing_[m] = 0; // a move ends a vehicle's Face pivot (orders.md 5)
     assignSlots(s, target);
     if (!paths_) {
         s.destination = target;
-        // Goals and heading are set by updateFormations() later this same tick.
+        // Goals and heading are set by updateFormations() later this same tick (not while packing up: the
+        // men stand where they are, arcs.md 5.4).
+        if (tick_ < s.packUntil) holdGoals(squadIndex);
         return;
     }
     if (s.pathTicket != 0) paths_->cancel(s.pathTicket);
@@ -1786,6 +1826,7 @@ void World::updateFormations() {
         // not clear follows the approach path's breadcrumbs instead (#143 rule a), so a building or wall
         // between him and D cannot hold him outside for ever.
         if (s.garrisonState == GarrisonState::Entering) {
+            if (tick_ < s.packUntil) continue; // arcs.md 5.4: nobody walks until the team has packed up
             const Vec2 d = GameplayGrid::cellCentre(std::uint32_t(s.door.x), std::uint32_t(s.door.y));
             for (const auto m : s.members)
                 if (hp_[m] > 0 && !inside(m)) {
@@ -1798,6 +1839,7 @@ void World::updateFormations() {
         // transport.md 5.2 (#400): a Boarding squad's men outside walk to the ramp R(c) of this tick, with
         // the approach path's breadcrumbs as at a door; nobody of an Aboard squad walks.
         if (s.mountState == MountState::Boarding) {
+            if (tick_ < s.packUntil) continue;
             const Vec2 r = rampPoint(s.mountCarrier);
             for (const auto m : s.members)
                 if (hp_[m] > 0 && !aboard(m)) {
@@ -1819,6 +1861,7 @@ void World::updateFormations() {
             orderMove(si, s.destination, s.formation);
         if (!s.moving || s.leader == kNoSoldier || s.pathTicket != 0) continue; // waiting: hold
         if (tick_ < s.reactUntil) continue; // drills.md 3: on the ground after a contact, no new goals
+        if (tick_ < s.packUntil) continue;  // arcs.md 5.4: packing up, no new goals
         const Vec2 lead = soldierPosition(s.leader);
         // drills.md 4 "the formation step during a bound": phase A, team B gets no new goal (it holds or
         // walks to its cover cells); phase B, only team B gets goals, around where the leader IS (the leader
@@ -1921,7 +1964,7 @@ void World::updateMovement() {
         if (s.pathTicket != 0 || s.pathNext + 1 < s.path.size()) continue;
         // drills.md 3: a squad on the ground holds its dive positions as goals, so every man is "at goal" and
         // the move would end short of its destination. It ends after the pause, as built.
-        if (tick_ < s.reactUntil) continue;
+        if (tick_ < s.reactUntil || tick_ < s.packUntil) continue; // arcs.md 5.4: nor while packing up
         // drills.md 4 "arrival": a move cannot end in the middle of a bound; the bound ends within length_m
         // of the destination, so the last stretch is walked together.
         if (s.boundPhase != 0) continue;
@@ -1958,7 +2001,7 @@ void World::updateMovement() {
                 }
             s.fallingBack = false; // orders.md 6: the run ends on arrival
             halted_[si] = 1;       // formations.md 11.2 rule 1
-            s.setUpTick = tick_;   // indirect-fire.md 3.2
+            markHalt(s);           // indirect-fire.md 3.2; arcs.md 5.2, 6
         }
     }
 }
@@ -2273,9 +2316,12 @@ void World::updateCombat() {
         // falling back (6), or on hold fire, picks no target and drops the one it had; cooldowns still count
         // down. (Rule 1, broken, is below; it has the same effect.)
         const PaceRule* pace = paceRule(s);
+        // arcs.md 5.2 (#929): a directed weapon fires only while its team is halted (at any pace) and set up.
+        const TeamArc* team = directedTeam(i);
+        const bool directedHold = team && (s.moving || !teamSetUp(s, *team));
         // drills.md 4 (#837): a rusher picks no target either (his team is the one on the move).
-        if ((s.moving && pace && !pace->fireOnMove) || (rules_ && s.fireMode == FireMode::HoldFire) ||
-            s.fallingBack || dragging_[i] != kNoSoldier ||
+        if (directedHold || (s.moving && pace && !pace->fireOnMove) ||
+            (rules_ && s.fireMode == FireMode::HoldFire) || s.fallingBack || dragging_[i] != kNoSoldier ||
             soldierRushing(i)) { // drills.md 6: a dragger picks no target
             target_[i] = kNoTarget;
             if (cooldown_[i] > 0) --cooldown_[i];
@@ -2312,14 +2358,20 @@ void World::updateCombat() {
         // focus member is allowed. A missile's target that came inside its arming distance fails too. Any
         // failure: pick again this tick.
         const std::uint32_t focus = rules_ ? s.focusSquad : kNoSquad;
+        // arcs.md 5.1: a directed weapon keeps or picks only a target inside its team's arc (no test for a
+        // 360-degree team or a garrisoned one: a house's arcs come from its windows).
+        const TeamArc* arc =
+            team && team->arcDeg < Scalar(360) && s.garrisonState != GarrisonState::Garrisoned ? team
+                                                                                               : nullptr;
         std::uint32_t t = target_[i];
         if (t != kNoTarget) {
             const Scalar dSq = lengthSq(soldierPosition(t) - soldierPosition(i));
             if (hp_[t] <= 0 || aboard(t) || dSq > rangeSq || dSq < minRangeSq || !canEngage(i, t) ||
-                !returnFireAllows(s, si, t) || (focus != kNoSquad && squadOf_[t] != focus))
+                !returnFireAllows(s, si, t) || (focus != kNoSquad && squadOf_[t] != focus) ||
+                (arc && !inArc(soldierPosition(i), soldierPosition(t), s.heading, arc->cosHalfArc)))
                 t = kNoTarget;
         }
-        if (t == kNoTarget) t = findTarget(i, rangeSq, minRangeSq, focus);
+        if (t == kNoTarget) t = findTarget(i, rangeSq, minRangeSq, focus, arc);
         target_[i] = t;
         // arcs.md 4.1: the gun turns one step toward the target (else its guard) and the weapon fires only on
         // a tick the gun is on that bearing; a gun still swinging keeps its target and its cooldown at 0.
@@ -2643,7 +2695,8 @@ std::uint32_t World::boundLeader(const Squad& s) const {
 bool World::boundThreat(const Squad& s, bool pathFound) const {
     const DrillRules& d = rules_->drills;
     if (!drillEligible(s, pathFound) || s.pace != MovePace::Normal || tick_ < s.reactUntil ||
-        s.lastShotAt == kNeverTick || tick_ - s.lastShotAt > secondsToTicks(d.boundThreatS))
+        tick_ < s.packUntil || s.lastShotAt == kNeverTick ||
+        tick_ - s.lastShotAt > secondsToTicks(d.boundThreatS))
         return false;
     const std::uint32_t lead = boundLeader(s);
     if (lead == kNoSoldier) return false;
@@ -2992,6 +3045,7 @@ void World::updateDrills() {
     const Tick fresh = secondsToTicks(d.reactFreshS);
     const Tick pause = secondsToTicks(d.reactPauseS);
     if (shotAtBy_.size() < squads_.size()) shotAtBy_.resize(squads_.size(), kNoSoldier);
+    updateReaim(); // arcs.md 5.3 (#929): first, before the drills of 3-5
     updateDrags(); // drills.md 6: carry, finish or drop the drags under way, before new ones start
     for (std::uint32_t si = 0; si < squads_.size(); ++si) {
         Squad& s = squads_[si];
@@ -3176,8 +3230,8 @@ void World::fallBack(std::uint32_t si) {
 // LOS); ties go to the lower index. O(soldiers) per call, so a full re-acquire is O(n^2): fine for M1 box
 // battles, replaced by a spatial grid when numbers demand it. LOS is the costly check, so candidates are
 // sorted by distance first and walked only until one is clear.
-std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq, Scalar minRangeSq,
-                                std::uint32_t focus) {
+std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq, Scalar minRangeSq, std::uint32_t focus,
+                                const TeamArc* arc) {
     const auto& units = config_.data->units;
     const Vec2 from = soldierPosition(shooter);
     const PlayerId side = owner_[shooter];
@@ -3189,6 +3243,7 @@ std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq, Scalar mi
         if (unitType_[j] != kNoUnitType && isAir(units[unitType_[j]].unitClass)) continue;
         if (rules_ && !spottedBy(side, j)) continue;
         if (!returnFireAllows(s, si, j)) continue; // orders.md 4.1 rule 4
+        if (arc && !inArc(from, soldierPosition(j), s.heading, arc->cosHalfArc)) continue; // arcs.md 5.1
         const Scalar dSq = lengthSq(soldierPosition(j) - from);
         if (dSq <= rangeSq && dSq >= minRangeSq) candidates_.emplace_back(dSq, j);
     }
@@ -3469,6 +3524,12 @@ std::uint64_t World::stateHash() const {
             h.add(s.rangedCount);
             h.add(s.setUpTick);
             h.add(static_cast<std::uint8_t>(s.missionShell)); // #196
+            if (s.hasLay || teamOfSquad(s)) { // arcs.md 9 (#929): a listed team or mortar squad only
+                h.add(s.packUntil);
+                h.add(static_cast<std::uint8_t>(s.hasLay));
+                h.add(s.lay.x);
+                h.add(s.lay.y);
+            }
         }
         h.add(nextRoundId_);
         h.add(static_cast<std::uint64_t>(rounds_.size()));

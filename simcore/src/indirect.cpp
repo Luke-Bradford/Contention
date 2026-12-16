@@ -133,6 +133,7 @@ void World::orderFireMission(const Command& cmd) {
     if (!(s.hasRanging && lengthSq(s.rangingPoint - p) <= reuse * reuse)) s.rangedCount = 0;
     s.hasRanging = true;
     s.rangingPoint = p;
+    reLayMortar(s, p); // arcs.md 6: a mission outside the laid sector re-lays (set-up restarts)
 }
 
 // Step 5b (3.6): every round due this tick lands, in list (launch) order, then leaves the list.

@@ -7,7 +7,7 @@
 //          [--duel 1] [--drill NAME] [--firefight R,COVER_A,COVER_B [--seeds N]]
 //          [--map-file PATH [--scenario NAME [--advance-to X,Y [--smoke-at TICK]]]]
 //          [--ai P[,P] [--ai-level NAME]] [--passive P] [--village MODE] [--delegate
-//          P:S,S,...:POINT[@TICK]]... [--snapshot-at TICK] [--reversals TICKS] [--breach X,Y]
+//          P:S,S,...:POINT[@TICK]]... [--snapshot-at TICK] [--reversals TICKS] [--breach X,Y] [--arcs 0]
 //
 // --firefight R,COVER_A,COVER_B (with --data; #816, docs/design/combat.md 3.6.5) runs the firefight fixture
 // (runFirefight): adc_rifle_squad against edp_rifle_squad R metres apart (an integer, 1 to 700) on an open
@@ -85,6 +85,8 @@
 // per commander and, with a victory scenario, "ai points": every capture (id:player@tick) and neutralisation
 // (id:-@tick) in order. --passive P (with --scenario) sends SetFireMode HoldFire to all of P's scenario
 // squads on tick 0 (opponent-ai.md T-AI-1, T-AI-2).
+// --arcs 0 (with --data; #929) removes the combat_rules.json `arcs` block, so every unit fires all round at
+// once as before arcs.md (the cover and bounding fixtures of the ctests pin their numbers that way).
 // --village MODE (with --map-file data/maps/greybox_01/map.json, no --scenario; #226, buildings.md tuning
 // ask) garrisons three northern village buildings with player 0 (ADC: a rifle squad in village_house_3, one
 // in village_church, the weapons team in village_workshop; Garrison on tick 1) and attacks them from the
@@ -515,6 +517,8 @@ int main(int argc, char** argv) {
     std::optional<std::uint32_t> passive, village;
     std::vector<std::string> delegateArgs;
     bool demo = false, duel = false, moveStats = false;
+    bool noArcs =
+        false; // --arcs 0 (#929): drop the combat_rules.json `arcs` block (units fire all round at once)
     if (argc % 2 == 0) {
         std::fprintf(stderr, "option %s needs a value\n", argv[argc - 1]);
         return 2;
@@ -558,6 +562,8 @@ int main(int argc, char** argv) {
             village = std::uint32_t(v);
         else if (!std::strcmp(k, "--move-stats"))
             moveStats = v != 0;
+        else if (!std::strcmp(k, "--arcs"))
+            noArcs = v == 0;
         else if (!std::strcmp(k, "--demo"))
             demo = v != 0;
         else if (!std::strcmp(k, "--duel"))
@@ -596,6 +602,9 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "%s\n", e.c_str());
         if (!data.ok()) return 1;
     }
+    // --arcs 0 (#929, arcs.md 2): the run without the arcs block, for fixtures about something else (cover,
+    // bounding) whose numbers were pinned before crew weapons had arcs and set-up.
+    if (noArcs && data.tables.combat) data.tables.combat->arcs = ArcRules{};
     // --drill casualty: every infantry casualty is wounded (drills.md 9), set before the World reads the
     // data.
     if (drillName == "casualty" && data.tables.combat) data.tables.combat->drills.casWoundedShare = Scalar(1);
