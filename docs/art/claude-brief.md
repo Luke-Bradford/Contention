@@ -86,3 +86,30 @@ import sources for the comparison.
    follows the original settings. The Blender lighting differs, especially
    from the low sun. Please return the log, frame times and new captures
    before deciding on the look.
+
+## Intact building comparison after the #933 baseline
+
+The art checkout has [pinned inputs](../../tools/art/court/vale_intact_inputs.json)
+for the two Homes exports and the replacement StreetPass. Keep those
+locations for the first run. Readback of the new western gravel entrance
+at y=501 found 260 panels. The highest corner was 0.107 m above the
+rendered grade. Check the shop approach for daylight under the lip and
+grass coming through the gravel in the live village_40 capture.
+
+After the planned #933 to #935 comparisons, please try the independent
+[weathered exterior set](../../tools/art/court/INTACT.md) in Vale only.
+Use Saved/Court/Organic/Intact in the art checkout. Its intact.json
+has SHA-256
+`8b3dd2f8870d9970f7681c99297d850da73c344f1d4552e7a0ed3b984e6bb634`.
+The [release record](../../tools/art/court/vale_intact_release.json)
+pins every mesh, importer record and texture. All 45 plot variants have
+the fitted silhouettes. They include 21 buildings with gutters, seven
+breaks and five sets of ridge caps. The trims leave with the intact
+mesh on damage. Preserve the current mesh as the fallback. Keep the
+original shared assets on map 01.
+
+Please compare the 40 m facades and 150 m roof colours, check the
+four cottages and nine village barns by ID and post the same five
+Battle poses. Measure the cost of 45 unique LOD0 meshes and their maps
+at 150 m. The set has 1,413,770 source triangles before any runtime
+reduction. The Blender review cannot settle the lighting or frame time.
