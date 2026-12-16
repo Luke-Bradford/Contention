@@ -620,12 +620,14 @@ void World::applyFiltered(const Command& cmd) {
             squads_[cmd.squad].fallingBack = s.broken;
             endMission(squads_[cmd.squad], true); // indirect-fire.md 3.1: the tube moved
             orderMove(cmd.squad, cmd.target, cmd.formation);
-            // arcs.md 4.2: back to hull; a final heading sets G below. This Move is accepted: an unusable
-            // point (apply()) and an immobilised vehicle (above) returned before reaching here, with the
-            // guard untouched.
-            resetGuard(s);
+            // arcs.md 4.2: an accepted Move puts the guard back to hull, and a final heading then sets it to
+            // that. An unusable point (apply()) and an immobilised vehicle (above) returned before reaching
+            // here, guard untouched; a move that orderMove() halted at once (no way: MoveFailed, the squad
+            // left where it stands) leaves it too, like the final heading. A path that fails later, in the
+            // path queue, fails an accepted move: the guard was already reset.
             // orders.md 5.1 (#910): kept only while the move is under way (no path = MoveFailed halted it).
-            if (s.moving)
+            if (s.moving) {
+                resetGuard(s);
                 if (const auto fh = unitHeading(cmd.finalHeading)) {
                     s.hasFinalHeading = true;
                     s.finalHeading = *fh;
@@ -633,6 +635,7 @@ void World::applyFiltered(const Command& cmd) {
                         if (hp_[m] > 0 && isTurret(m))
                             setGuard(m, soldierPosition(m), soldierPosition(m) + *fh);
                 }
+            }
         }
         break;
     case CommandType::Stop:

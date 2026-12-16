@@ -43,18 +43,21 @@ struct WorldTestAccess {
         w.hp_[i] = 0;
         w.leaveSlot(i); // as applyDamage: the dead hold no slot
     }
-    // #928 (arcs.md 13): a listed vehicle's gun yaw, and side `side` spotting soldier `i` for good (the tests
-    // say "spotted"); set between steps, the spotting pass only ever renews it.
+    // #928 (arcs.md 13): a soldier's gun yaw alone.
     static void setGunYaw(World& w, std::uint32_t i, Vec2 yaw) {
         w.gunX_[i] = yaw.x;
         w.gunY_[i] = yaw.y;
     }
+    // #928: a guard bearing alone (mode bearing), for the snapshot refusals.
     static void setGuard(World& w, std::uint32_t i, Vec2 g) {
         w.guardMode_[i] = 1;
         w.guardX_[i] = g.x;
         w.guardY_[i] = g.y;
     }
+    // #928: a soldier's weapon cooldown alone (a test rig starts every gun from rest).
     static void setCooldown(World& w, std::uint32_t i, std::uint32_t ticks) { w.cooldown_[i] = ticks; }
+    // #928: side `side` spots soldier `i` for good (the tests say "spotted"); set between steps, the spotting
+    // pass only ever renews it.
     static void forceSpotted(World& w, PlayerId side, std::uint32_t i) {
         if (w.spottedUntil_.size() <= side) w.spottedUntil_.resize(std::size_t(side) + 1);
         for (auto& row : w.spottedUntil_)

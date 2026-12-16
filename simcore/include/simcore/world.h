@@ -909,6 +909,9 @@ class World {
     bool squadScreenMoves(std::uint32_t s) const { return squads_[s].screenMoves; }
     // Casualties (#839, drills.md 6, 8): a wounded man is dead for every other rule (hp 0, not alive) and
     // lies where he fell, crawls to cover, or is dragged. kNoSoldier = none.
+    bool soldierWounded(std::uint32_t i) const { return wounded_[i] != 0; }
+    std::uint32_t soldierDragging(std::uint32_t i) const { return dragging_[i]; }
+    std::uint32_t soldierDraggedBy(std::uint32_t i) const { return draggedBy_[i]; }
     // Firing arcs (#928, arcs.md 4, 9): a vehicle listed in arcs.turrets has a gun with its own yaw: a world
     // bearing (unit vector) that the hull's turn does not drag, set from the spawn heading and turned toward
     // the target or the guard by the gun step. soldierGunYaw() is nullopt for any other soldier. The guard is
@@ -923,9 +926,6 @@ class World {
                                                  : std::nullopt;
     }
     UnitArc unitArc(std::uint32_t unitType) const;
-    bool soldierWounded(std::uint32_t i) const { return wounded_[i] != 0; }
-    std::uint32_t soldierDragging(std::uint32_t i) const { return dragging_[i]; }
-    std::uint32_t soldierDraggedBy(std::uint32_t i) const { return draggedBy_[i]; }
     // combat.md 6.6: a clear line from cell a to cell b is blocked now (opacity >= 1 with this tick's smoke)?
     // The simcli fixtures read it (#838). Pure.
     bool sightBlocked(CellXY a, CellXY b) const { return rules_ && sightOpacity(a, b) >= Scalar(1); }
