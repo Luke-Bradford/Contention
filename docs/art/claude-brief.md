@@ -113,3 +113,23 @@ four cottages and nine village barns by ID and post the same five
 Battle poses. Measure the cost of 45 unique LOD0 meshes and their maps
 at 150 m. The set has 1,413,770 source triangles before any runtime
 reduction. The Blender review cannot settle the lighting or frame time.
+
+## Mill Lane look study · #916
+
+Keep the #933–935 and #941 paths, hashes and import order. The new
+private `Saved/Court/Organic/MillLane/index.html` is a Blender comparison
+for PO review. See `tools/art/court/MILL.md`. No new import is requested.
+
+If the PO selects any of this treatment, try just the 150 × 150 m patch
+first. Apply the local grade delta once on top of the Vale landform.
+The ditch is shallow presentation detail. There is no new sight blocker
+requested. The dense planting is provisional and needs a check against
+the sim's cover and sight lines. Please flag any misleading screen of
+trees before wider use. Budget the 707 tree and shrub placements and
+dense individual grass blades for real time before considering adoption.
+Reuse the live shop parking and shelter to avoid duplicate geometry.
+
+For judgement please return the original village 40 m and low-sun 150 m
+Battle poses, the frame times at both, and a check of the gravel fan
+from the road. The gable panel has no matching #915 capture. The three
+new renders use different lighting from Battle.

@@ -1,0 +1,77 @@
+"""Check the local review links without distributing any photo or game content."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from mill_review import SHOTS, build, view_data
+
+
+class ReviewTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        base = Path(temp.name)
+        self.folder = base/'MillLane'
+        self.battle = base/'915'
+        self.refs = base/'photo refs'
+        for d in (self.folder, self.battle, self.refs, base/'matched/buildings', base/'buildings-full'):
+            d.mkdir(parents=True)
+        self.credits = []
+        for key, _, shot, photo, _ in SHOTS:
+            file = shot+'.png'
+            (self.folder/file).write_bytes(b'new')
+            if key == 'mill_house':
+                (base/'buildings-full'/file).write_bytes(b'gable')
+            else:
+                (base/'matched/buildings'/file).write_bytes(b'old')
+                (self.battle/file).write_bytes(b'battle')
+            (self.refs/photo).write_bytes(b'ref')
+            self.credits.append(dict(id=photo, author='"><script>bad()</script>', photo=photo,
+                                     license='CC0', license_url='https://example.org/rights',
+                                     source='https://example.org/pic'))
+        self.args = self.folder, self.battle, self.refs
+        self.page = self.folder/'index.html'
+        self.save_credits()
+
+    def save_credits(self):
+        (self.refs/'credits.json').write_text(json.dumps(self.credits), encoding='utf8')
+
+    def test_paired_views(self):
+        data = view_data(*self.args)
+        self.assertIsNone(data['mill_house']['battle'])
+        for key, _, shot, _, _ in SHOTS[:2]:
+            self.assertEqual(data[key]['battle'], (self.battle/(shot+'.png')).as_uri())
+            self.assertIn('photo%20refs', data[key]['photo'])
+        build(*self.args)
+        page = self.page.read_text(encoding='utf8')
+        self.assertIn('&lt;script&gt;', page)
+        self.assertNotIn('<script>bad()', page)
+        self.assertNotIn('MILL_DATA', page)
+
+    def test_incomplete_refresh(self):
+        build(*self.args)
+        previous = self.page.read_bytes()
+        (self.folder/'plots-40.png').write_bytes(b'')
+        with self.assertRaises(FileNotFoundError):
+            build(*self.args)
+        self.assertEqual(self.page.read_bytes(), previous)
+
+    def test_failed_replace_cleans_up(self):
+        build(*self.args)
+        previous = self.page.read_bytes()
+        with patch.object(Path, 'replace', side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                build(*self.args)
+        self.assertEqual(self.page.read_bytes(), previous)
+        self.assertFalse(list(self.folder.glob('.review-*')))
+
+    def test_invalid_credit(self):
+        for field, value in [('source', 'javascript:bad()'), ('photo', '../MillLane/plots-40.png'),
+                             ('author', None), ('license', ' ')]:
+            with self.subTest(field=field), patch.dict(self.credits[0], {field: value}):
+                self.save_credits()
+                with self.assertRaises(ValueError):
+                    build(*self.args)
+                self.assertFalse(self.page.exists())
