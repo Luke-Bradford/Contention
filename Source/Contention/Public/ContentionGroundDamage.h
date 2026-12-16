@@ -74,7 +74,33 @@ ContentionTerrain::FChunk BuildTile(const simcore::GameplayGrid& Grid, const Con
 	const ContentionTerrain::FPaint* Paint, const FOffsets& Field, int32 TileX, int32 TileY, int32 Steps = StepsPerCell);
 
 // The triangles of a coarse chunk (cells [X0, X0 + CellsX) x [Y0, Y0 + CellsY), six indices per cell in row order, as
-// ContentionTerrain::BuildChunks writes them) without the cells that lie in a tile for which IsActive is true.
+// ContentionTerrain::BuildChunks writes them; with Steps > 1 the chunk is subdivided and CellsX, CellsY count quads, Steps per sim cell) without the cells that lie in a tile for which IsActive is true.
 TArray<int32> TrianglesWithHoles(const TArray<int32>& Triangles, int32 X0, int32 Y0, int32 CellsX, int32 CellsY,
-	TFunctionRef<bool(int32, int32)> IsActive);
+	TFunctionRef<bool(int32, int32)> IsActive, int32 Steps = 1);
+// Crater spacing (#904): a shell's blast marks every ground cell in its radius, so one 81 mm round drew a rosette of 4-8
+// craters, one per 2 m cell (r12-r14 barrage). A crater is drawn only where no crater already drawn lies within CraterMergeM;
+// a small crater also yields to a large one, a large one only to a large one. Presentation only: the sim's cells keep
+// their own states. The cost: two shells landing within 6 m of each other show one crater.
+inline constexpr float CraterMergeM = 6.f; // 3 m still left a 2 x 2 group per 81 mm shell (r14)
+
+class FCraterSpacing
+{
+public:
+	// True (and remembered) when a crater of this size is to be drawn at CentreM (metres); false when one already drawn
+	// stands for it.
+	bool Claim(FVector2f CentreM, bool bLarge)
+	{
+		const auto Near = [CentreM](const TArray<FVector2f>& Drawn)
+		{ return Drawn.ContainsByPredicate([CentreM](const FVector2f& D) { return FVector2f::DistSquared(D, CentreM) < CraterMergeM * CraterMergeM; }); };
+		if (Near(DrawnM[1]) || (!bLarge && Near(DrawnM[0])))
+		{
+			return false;
+		}
+		DrawnM[bLarge ? 1 : 0].Add(CentreM);
+		return true;
+	}
+
+private:
+	TArray<FVector2f> DrawnM[2]; // small, large
+};
 } // namespace ContentionGroundDamage

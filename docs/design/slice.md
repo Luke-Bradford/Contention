@@ -1150,7 +1150,8 @@ CI reference run: #328. The tests assert no hash and no winner, so a change to t
 3. **Size: 62 v 58 soldiers (v2: 62 v 63, v1: 62 v 71), four vehicles each**, well under a real company team (research §1), so one player
    can command every squad.
 4. **Unlimited ammunition** in the slice (no logistics truck); ammunition counters come with the campaign (#284).
-5. **Weather and time of day are looks only** in the slice (#331): no rain-cuts-sight rule yet.
+5. **Weather and time of day are looks only** in the slice (#331): no rain-cuts-sight rule yet. Weather as
+   sim state is designed in `weather.md` (#913, built Post-slice); the slice scenario ships without it.
 6. **15–25 minute matches** from 300 tickets and a 30-minute limit, at the short end of the genre.
 7. **Line squads matched, not points (v2, #327):** EDP loses its fifth rifle squad (six line squads a side,
    62 v 63 soldiers, ADC 2,610 v EDP 2,435 points); AI vs AI goes from ADC 32 / EDP 68 to 46 / 54 over 100

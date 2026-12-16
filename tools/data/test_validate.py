@@ -2194,6 +2194,109 @@ def permit_breach_schema(data: Path) -> None:
     spath.write_text(json.dumps(schema), encoding="utf-8")
 
 
+class Arcs(unittest.TestCase):
+    """#927: cross-checks on combat_rules.json `arcs` (arcs.md §2.5), on the repository's own block; one
+    negative test per check; exact error lists."""
+
+    W = "combat_rules.json: arcs"
+
+    def setUp(self):
+        self.doc = json.loads((validate.DATA / "combat_rules.json").read_text(encoding="utf-8"))
+        load_errors: list[str] = []
+        # load_rows, as main() does: units.csv weapons become a list (a raw csv string would let a
+        # substring such as 'gpmg' pass the membership test).
+        self.units = {u["id"]: u for u in validate.load_rows("units.csv", "units.schema.json", load_errors)}
+        self.weapons = {w["id"]: w for w in validate.load_rows("weapons.csv", "weapons.schema.json", load_errors)}
+        self.assertEqual(load_errors, [])
+        self.assertIn("arcs", self.doc, "the repository's arcs block (#931) is the passing fixture")
+        self.arcs = self.doc["arcs"]
+
+    def check(self):
+        return validate.arcs_errors(self.doc, self.units, self.weapons)
+
+    def test_repository_block_is_clean(self):
+        self.assertEqual(self.check(), [])
+
+    def test_absent_block_is_not_checked(self):
+        del self.doc["arcs"]
+        self.assertEqual(self.check(), [])
+
+    def test_turret_key_must_be_a_unit(self):                              # 1
+        self.arcs["turrets"]["adc_hovertank"] = {"traverse_degs": 40}
+        self.assertEqual(self.check(), [f"{self.W}.turrets.adc_hovertank: not a units.csv id"])
+
+    def test_turret_must_be_a_ground_vehicle(self):                        # 1
+        self.arcs["turrets"]["adc_mg_team"] = {"traverse_degs": 40}
+        self.assertEqual(self.check(), [
+            f"{self.W}.turrets.adc_mg_team: has mobility 'foot', not one of ['wheeled', 'tracked']"])
+
+    def test_turret_must_not_be_air(self):                                 # 1: air by mobility and by class
+        self.arcs["turrets"]["adc_uav"] = {"traverse_degs": 40}
+        self.assertEqual(self.check(), [
+            f"{self.W}.turrets.adc_uav: has mobility 'air', not one of ['wheeled', 'tracked']",
+            f"{self.W}.turrets.adc_uav: is class 'drone', an air class"])
+
+    def test_turret_air_class_fails_on_its_own(self):                      # 1: the class test is not
+        self.units["adc_uav"] = {**self.units["adc_uav"], "mobility": "wheeled"}  # shadowed by mobility
+        self.arcs["turrets"]["adc_uav"] = {"traverse_degs": 40}
+        self.assertEqual(self.check(), [f"{self.W}.turrets.adc_uav: is class 'drone', an air class"])
+
+    def test_turret_of_unknown_class_fails(self):                          # 1, stricter reading (as optics)
+        self.units["adc_mbt"] = {**self.units["adc_mbt"], "class": "hovercraft"}
+        self.assertEqual(self.check(), [f"{self.W}.turrets.adc_mbt: class 'hovercraft' is not a unit class"])
+
+    def test_team_key_must_be_a_unit(self):                                # 2
+        self.arcs["teams"]["adc_nobody"] = {"weapons": ["gpmg_762"], "arc_deg": 90, "setup_s": 3,
+                                            "teardown_s": 2}
+        self.assertEqual(self.check(), [f"{self.W}.teams.adc_nobody: not a units.csv id"])
+
+    def test_team_must_be_on_foot(self):                                   # 2
+        self.arcs["teams"]["adc_mbt"] = {"weapons": ["gpmg_762"], "arc_deg": 90, "setup_s": 3, "teardown_s": 2}
+        self.assertEqual(self.check(), [f"{self.W}.teams.adc_mbt: has mobility 'tracked', not 'foot'"])
+
+    def test_team_weapon_must_be_carried(self):                            # 2
+        self.arcs["teams"]["adc_mg_team"]["weapons"] = ["gpmg_762", "atgm_light"]
+        self.assertEqual(self.check(), [
+            f"{self.W}.teams.adc_mg_team.weapons: 'atgm_light' is not one of the unit's weapons ['gpmg_762']"])
+
+    def test_team_weapon_prefix_is_not_a_match(self):                      # 2: list membership, not substring
+        self.arcs["teams"]["adc_mg_team"]["weapons"] = ["gpmg"]
+        self.assertEqual(self.check(), [
+            f"{self.W}.teams.adc_mg_team.weapons: 'gpmg' is not one of the unit's weapons ['gpmg_762']"])
+
+    def test_team_weapon_listed_twice_is_a_schema_error(self):             # 2: "no weapon twice" is the schema's
+        self.arcs["teams"]["adc_mg_team"]["weapons"] = ["gpmg_762", "gpmg_762"]
+        self.assertTrue(validate.schema_errors("combat_rules.json", self.doc, "combat_rules.schema.json"))
+
+    def test_mortar_key_must_be_a_weapon(self):                            # 3
+        self.arcs["mortars"]["mortar_60"] = {"lay_half_deg": 15}
+        self.assertEqual(self.check(), [f"{self.W}.mortars.mortar_60: not a weapons.csv id"])
+
+    def test_mortar_needs_an_he_row(self):                                 # 3: a weapon with no he.weapons row
+        self.arcs["mortars"]["gpmg_762"] = {"lay_half_deg": 15}
+        self.assertEqual(self.check(), [
+            f"{self.W}.mortars.gpmg_762: has no indirect he.weapons row (one with setup_s)"])
+
+    def test_mortar_he_row_must_be_indirect(self):                         # 3: a direct he.weapons row
+        self.arcs["mortars"]["agl_40"] = {"lay_half_deg": 15}
+        self.assertEqual(self.check(), [
+            f"{self.W}.mortars.agl_40: has no indirect he.weapons row (one with setup_s)"])
+
+    def test_main_runs_the_check(self):
+        def edit(data):
+            path = data / "combat_rules.json"
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            doc["arcs"]["turrets"]["adc_mg_team"] = {"traverse_degs": 40}
+            doc["arcs"]["mortars"]["agl_40"] = {"lay_half_deg": 15}
+            path.write_text(json.dumps(doc), encoding="utf-8")
+
+        code, lines = run_main_on_copy(edit)
+        self.assertEqual(code, 1)
+        self.assertEqual(lines[1:], [
+            f"  - {self.W}.turrets.adc_mg_team: has mobility 'foot', not one of ['wheeled', 'tracked']",
+            f"  - {self.W}.mortars.agl_40: has no indirect he.weapons row (one with setup_s)"])
+
+
 class Breach(unittest.TestCase):
     """#446: cross-checks on combat_rules.json `breach` and ai.levels.*.breach_max_m (engineers.md §18), on the
     §2.1-§2.2 values as a fixture until #447 adds them to the repository; one negative test per check; exact

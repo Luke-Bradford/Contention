@@ -302,6 +302,32 @@
     },
     "ai_reface_s": 10
   },
+  "weather": {
+    "doc": "docs/design/weather.md (#913): weather presets a scenario's weather block names. sight_m = the distance at which the weather alone blocks sight (opacity = ray length / sight_m; absent = no limit); smoke_life_mult and dust_life_mult scale life_s and fade_s of smoke and blast-dust clouds made while it holds. Read by the sim from S-WX1 (weather.md 11); inert until then.",
+    "presets": {
+      "clear": {"smoke_life_mult": 1.0, "dust_life_mult": 1.0},
+      "haze": {"sight_m": 2000, "smoke_life_mult": 1.0, "dust_life_mult": 1.0},
+      "mist": {"sight_m": 1000, "smoke_life_mult": 1.25, "dust_life_mult": 1.0},
+      "fog": {"sight_m": 300, "smoke_life_mult": 1.5, "dust_life_mult": 1.0},
+      "dense_fog": {"sight_m": 120, "smoke_life_mult": 1.5, "dust_life_mult": 1.0},
+      "rain": {"sight_m": 2000, "smoke_life_mult": 0.8, "dust_life_mult": 0.5},
+      "heavy_rain": {"sight_m": 600, "smoke_life_mult": 0.6, "dust_life_mult": 0.25}
+    }
+  },
+  "blast_dust": {
+    "doc": "docs/design/weather.md 5 (#913): an indirect HE burst raises a short dust cloud that blocks sight like thin smoke (peak density below smoke's 1); its observer still sees the fall of shot. Direct HE raises none (cosmetic dust only). Read by the sim from S-WX2 (weather.md 11); inert until then.",
+    "density": 0.4,
+    "max_clouds": 48,
+    "no_dust_terrain": ["marsh", "water"],
+    "weapons": {
+      "mortar_81": {"radius_m": 6, "build_s": 1, "life_s": 12, "fade_s": 8},
+      "mortar_120": {"radius_m": 8, "build_s": 1, "life_s": 15, "fade_s": 10},
+      "mortar_120_guided": {"radius_m": 8, "build_s": 1, "life_s": 15, "fade_s": 10},
+      "rocket_122": {"radius_m": 8, "build_s": 1, "life_s": 15, "fade_s": 10},
+      "howitzer_152": {"radius_m": 10, "build_s": 1.5, "life_s": 20, "fade_s": 12},
+      "howitzer_155": {"radius_m": 10, "build_s": 1.5, "life_s": 20, "fade_s": 12}
+    }
+  },
   "destruction": {
     "doc": "Destruction (#610, PO direction 2026-12-10): every weapon against every scenery class. Rules, worked examples and tests: docs/design/destruction.md. Built: props (#612), cells (#613), buildings (#614) and lone trees (#617: the matrix column `tree`, classes.tree; its snapped and felled rows are the trunk, the one row that stops wheels on a passable cell). matrix = points per struck round (direct fire) or per impact (HE); splash_cells = how far round cell(I) an impact also gives half points.",
     "max_points": 10000,
