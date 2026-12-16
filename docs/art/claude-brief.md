@@ -136,7 +136,7 @@ new renders use different lighting from Battle.
 
 ## Terrain follow-up · #916
 
-The current art comparison is `Saved/Court/Organic/MillTerrain/index.html`.
+The terrain comparison is `Saved/Court/Organic/MillTerrain/index.html`.
 The two Battle choices use the private #933 after shots. The main gallery
 in #936 keeps only the three current Vale pictures. See the preceding
 Mill Lane section for the unchanged engine package order.
@@ -156,3 +156,50 @@ If that hides a unit from view, flag the location for a sight-line
 decision before carrying the fold into Battle. No new occlusion rule
 is assumed. The dense offline grass and geometry need a real-time
 budget before adoption.
+
+## Late autumn, visible cover and damage · #916
+
+Open `Saved/Court/Organic/MillAutumn/index.html` and select **Inspect game
+objects** for the intact footprints. The two Battle comparisons now use
+the #934 after captures. This is a private Blender target for one 150 m
+square. Leave the #933–935 inputs and hashes alone.
+
+At 40 m the #934 ruts end at a sharp gravel edge and the pavement stops
+in square steps. Carry the wear across the join, recess kerbs at drives
+and keep the road crown drier than the broken edges. At 150 m the dark
+yard ends read as flat polygons. Use the approach direction and actual
+doors for the wear. Keep the foliage, lighting and ground in one season.
+The Vale dressing calls for late autumn under overcast light. Use bare
+fruit, birch, lime and yard crowns here with occasional ivy or privet in
+the hedge. Keep the dry oak and evergreen exceptions elsewhere. Check
+the silhouette of the hedge, brightness of the churchyard coping, damp
+plinths and downpipe stains beside the credited photos.
+
+Please check these in Battle before carrying the study across.
+
+- Bind shop_car, shop_van, shop_delivery and bus_stop to their map IDs.
+  The stop centres on (521, 508), by the pole. Its sight rule is opaque
+  at ground level. The study uses solid panels. The rear delivery trailer
+  occupies cells (273, 245) and (274, 245). Confirm the garages follow
+  their long footprint axes. Retire details with the owning object when
+  it is crushed or destroyed. Avoid a second static copy on the street.
+- Remove hedge stems, retained leaves and attached dressing by damaged
+  cell. Keep the wall low enough to see over. Show thinning, cleared gaps,
+  broken coping, standing and fallen trees. Hide intact finishes, roof
+  seams, shutters and gutter runs with damaged building sections. Check
+  both a fresh frame and a reloaded damaged battle.
+- For surface checks compare the road, wet verge, track, churchyard wall,
+  cars, shelter and shop. SurfaceAt currently requests building plaster
+  for every shed, including the metal stop. Urban concrete can also be
+  chosen on visible gravel. Please keep damage and sight on the simulation
+  cells and consider a visual material override at the contact point.
+  Verify craters affect the visible road and track surface, water stays
+  clear and overlapping feature damage reveals the right ground state.
+- Small verge plants, signposts, paving, rails and utility lines have no
+  independent gameplay footprint here. If any should obstruct sight,
+  grant cover or take persistent damage, please request a design or sim
+  decision. Avoid presenting them as durable barriers in the meantime.
+
+Please return the same two cameras before and after damage, with frame
+times. The inspector shows the initial grid only. It cannot verify live
+visibility, effects or destruction.

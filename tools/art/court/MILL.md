@@ -5,9 +5,9 @@ photographs. The two village views use the #915 aim points, pitch and
 heights, retained in #933. Lighting, renderer and exposure differ. The extra gable view
 matches the earlier Blender plot study and has no Battle counterpart.
 
-Open the private `Saved/Court/Organic/MillTerrain/index.html` for the current
-terrain comparison. The original `MillLane/index.html` is retained for
-the earlier comparison. Both locations are local to the art machine.
+Open the private `Saved/Court/Organic/MillAutumn/index.html` on the art machine.
+The gallery in #936 lists only the latest complete set. The two earlier
+studies remain available on disk for the comparison slider.
 Choose the earlier Blender study or original Battle shot, then drag the
 divider. The reference photos retain the authors and licence links from
 the private archive. Compare grouping and scale across villages. These
@@ -50,8 +50,7 @@ to the Blender command for 1440 × 810 and 10 samples. The comparison
 requires the earlier frames in `matched/buildings` and `buildings-full`
 under Organic, the two #915 PNGs, and the reference photos and
 `credits.json`. It links to the files on that machine. The separate
-gallery in #936 prefers the complete MillTerrain release. Earlier frames
-are available in the slider. The gallery lists one release at a time.
+gallery in #936 uses the first complete published release in its priority list.
 
 ## Rebuild the terrain pass
 
@@ -86,7 +85,46 @@ over the new trails. Compare the arc into the shop, churchyard grass,
 furrows and wheel marks beside the hedge. At the southern boundary the
 track still transitions to the previous map surface.
 
-## Scope
+## Late autumn and object inspection
+
+Keep the MillTerrain frames. With the same original scene, inputs and
+variables as above, use a fresh output directory. The extra CC0 files
+and licences are listed in `mill_autumn_inputs.json`. The sky is under
+`<scans>/../polyhaven/hdri/overcast_soil_puresky/`.
+
+```powershell
+$out = "$organic/MillAutumn"
+$battle = 'D:/Contention/work/934/after'
+& $blender -b -t 10 --factory-startup "$organic/ValeOrganic.blend" --python-exit-code 1 -P tools/art/court/mill_stage.py -- $out $scans --autumn
+if ($LASTEXITCODE -ne 0) { throw 'Autumn render failed' }
+python tools/art/court/mill_review.py $out $battle $refs --autumn
+if ($LASTEXITCODE -ne 0) { throw 'Autumn review failed' }
+```
+
+The autumn option includes the fine terrain. The mood comes from the Vale
+dressing record. Wetness and light are artistic approximations. The late
+autumn tree library covers only the four species in this patch and its
+margin. Individual mapped trees have bare crowns. Mapped hedges retain
+ivy and privet over woody stems. Lower rails and ground cover are dressing.
+The solid shelter at (521, 508) and the delivery trailer at (548, 491)
+have separate meshes with map IDs. Cars, garages and the coop also keep
+their own identities. Matching them to damage in Battle requires an engine
+binding. The study itself renders only their intact state.
+
+Choose **Inspect game objects**, then click a base or use the list. White
+outlines pick out one 2 m cell. Map features, terrain and trees come from
+the intact survey. The 76 by 76 cells include a metre beyond each edge.
+Coloured outlines project cell corners onto the Blender ground using the
+saved camera matrix for each frame. They can fall behind walls and roofs.
+The review checks the map and frame digests against `camera_grid.json`.
+Keep that file with the private pictures.
+
+Sight and cover use the data tables. Impact labels use the same initial
+prop aliases as ContentionVfx::SurfaceAt. The study cannot predict a shot,
+show active damage, or confirm which effects have been imported. Building
+garrisons, smoke, proximity, elevation and damaged cells need a Battle check.
+
+## Scope of the original study
 
 The scene changes in memory. The ditch and banks taper to zero towards
 the main road. Soil, gravel and moisture follow the wheel paths. Six

@@ -17,6 +17,18 @@ main{margin-top:1.6em;display:grid;grid-template-columns:2fr 1fr;gap:clamp(20px,
 article,aside{min-width:0}
 .legend{margin-bottom:12px;min-height:44px}
 #stack{position:relative}
+#layer{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+#inspect{margin-left:auto}
+#info select{width:100%;margin:.35em 0}
+#info h2{margin:0;font:normal 1.55rem Georgia,serif}
+#info p{margin:.65em 0}
+#key:not([hidden]){display:flex;gap:1em;flex-wrap:wrap;font-size:.9em;margin:.85em 0}
+#key span:before{content:"";display:inline-block;background:var(--ink);width:.8em;height:.8em;margin-right:.35em}
+#key span:last-child:before{border-radius:50%}
+#layer[hidden],#key[hidden]{display:none}
+#object{overflow-wrap:anywhere}
+#stack img{aspect-ratio:16/9}
+button:disabled,select:disabled{opacity:.56;cursor:default}
 img{width:100%;display:block}
 #before{position:absolute;inset:0;clip-path:inset(0 100% 0 0);height:100%}
 #rule{position:absolute;inset:0 auto 0 0;width:2px;background:#f1ce86;box-shadow:0 0 4px #141812}
@@ -29,18 +41,26 @@ footer{margin-top:1.7em;border-top:1px solid #3f4942;padding:16px 0}
 <header><span>Contention · Brodek Vale</span><a href="../../../Art/index.html">Art gallery</a></header>
 <h1>MILL_TITLE</h1>
 <nav aria-label="Camera"></nav>
-<main data-shots="MILL_DATA">
+<main data-shots="MILL_DATA" data-game="GAME_DATA">
 <article>
 <div class="legend"><select aria-label="Earlier image" id="mode">
 <option value="previous">Previous Blender study</option>
 <option value="battle">Unreal · BATTLE_ID capture</option>
-</select><strong>New Blender study</strong></div>
-<div id="stack"><img id="now" alt="New Mill Lane render"><img id="before" alt="Earlier camera view"><span id="rule"></span></div>
+</select><strong>New Blender study</strong><button id="inspect" aria-pressed="false" hidden>Inspect game objects</button></div>
+<div id="stack"><img id="now" alt="New Mill Lane render"><img id="before" alt="Earlier camera view"><span id="rule"></span><canvas id="layer" width="1920" height="1080" aria-label="Mapped footprints. Use the object list for keyboard access." hidden></canvas></div>
+<div id="key" hidden><span style="--ink:#f79d63">Opaque</span><span style="--ink:#efda75">Partial</span><span style="--ink:#8fd6fa">See over</span><span style="--ink:#c3ea9a">Tree cell</span></div>
 <input id="split" type="range" min="0" max="100" value="0" aria-label="Share of earlier view">
 <div class="control"><a id="earlier">Open earlier image</a><a id="full">Open new image</a></div>
 <p id="note"></p>
 </article>
-<aside><div class="legend"><strong id="location"></strong><span>Photograph</span></div>
+<aside><section id="info" hidden>
+<h2>Intact map</h2>
+<p>Pick a 2 m cell on the ground or choose an object and its cell from the lists. Roofs can extend past the outlines.</p>
+<select id="pick" aria-label="Visible game objects and ground"></select>
+<select id="cell" aria-label="Mapped cell coordinates" hidden></select>
+<div id="object" aria-live="polite"></div>
+<p>Ordinary direct fire needs a spotted target and total opacity below 1. Smoke, distance, elevation and damage can change the result. This view shows starting cells only.</p>
+</section><div class="legend"><strong id="location"></strong><span>Photograph</span></div>
 <a id="original"><img id="photo" alt="Photographic reference"></a>
 <p><a id="credit"></a> · <a id="licence"></a></p></aside>
 </main>
@@ -56,6 +76,111 @@ for(const key of keys){
  b.onclick=()=>{location.hash=key}
  document.querySelector('nav').append(b)
  buttons.set(key,b)
+}
+const game=JSON.parse(document.querySelector('main').dataset.game)
+const canvas=$('layer'),ctx=canvas.getContext('2d')
+let inspecting=false, footprints=[]
+const groups=new Map()
+const changes={
+ building:'Building damage and collapse use separate states.',
+ wall:'Wall sections can break.',
+ hedge:'Can thin or open into a gap.',
+ shed:'Can be flattened.',
+ vehicle:'Can be crushed.',
+ pile:'Can scatter.'
+}
+function label(cell){
+ const [,,ground,,id,trees]=cell
+ return id||trees.join(', ')||ground+' ground'
+}
+function showCell(hit){
+ ctx.clearRect(0,0,canvas.width,canvas.height)
+ for(const f of footprints){
+  if(!f.colour)continue
+  ctx.fillStyle=f.colour+'55'
+  ctx.strokeStyle=f.colour
+  ctx.lineWidth=1.5
+  if(f.tree){ctx.fillStyle=f.colour;ctx.fill(f.marker)}
+  else{ctx.fill(f.path);ctx.stroke(f.path)}
+ }
+ const box=$('object')
+ box.replaceChildren()
+ $('cell').hidden=!hit
+ if(!hit)return
+ const [i,j,ground,kind,id,trees]=hit.cell
+ const terrain=game.terrain[ground], feature=game.features[kind]
+ $('pick').value=label(hit.cell)
+ const members=groups.get(label(hit.cell))
+ $('cell').replaceChildren(...members.map(f=>new Option('Cell '+f.cell[0]+', '+f.cell[1],f.index)))
+ $('cell').value=String(hit.index)
+ ctx.lineWidth=4
+ ctx.strokeStyle='white'
+ ctx.stroke(hit.path)
+ const line=(text,tag='p')=>{
+  const el=document.createElement(tag)
+  el.textContent=text
+  box.append(el)
+ }
+ line((id?kind+' · ':'')+ground+' · cell '+i+', '+j,'strong')
+ if(feature){
+  const sight=feature.opacity>=1?'Blocks ground-level sight':feature.opacity>0?'Partly obscures sight':'Allows sight over it'
+  line(sight+' · '+feature.opacity+' opacity per cell · '+(feature.cover==='none'?'no':feature.cover)+' cover.')
+  if(kind==='building')line('The footprint blocks sight through the building. Occupants use separate garrison rules.')
+  else if(feature.opacity)line('The game ignores this low obstruction for sight when either endpoint is upstairs.')
+  if(feature.peek&&feature.opacity)line('Ignored for sight within '+game.peek+' cells of either endpoint.')
+  if(changes[kind])line(changes[kind])
+ }else if(trees.length){
+  line('A standing tree adds no sight block. A felled trunk gives heavy cover and can be cleared.')
+ }else{
+  line('No mapped object. Small decorative details here have no separate sight or damage state.')
+ }
+ line('Ground gives '+(terrain.cover==='none'?'no':terrain.cover)+' cover and '+Math.round(terrain.concealment*100)+'% concealment. '+(terrain.opacity_per_m?terrain.opacity_per_m+' opacity per metre.':'No ground opacity.'))
+ if(!kind&&ground!=='water')line('Crater damage can add cover and slow movement.')
+ line('Impact look · '+game.looks[kind||ground],'strong')
+ if(kind==='shed')line('Sheds currently use the building effect, even for timber or metal panels.')
+}
+function inspect(key){
+ $('layer').hidden=$('info').hidden=$('key').hidden=!inspecting
+ $('rule').hidden=$('split').hidden=$('mode').disabled=inspecting
+ $('inspect').setAttribute('aria-pressed',String(inspecting))
+ $('inspect').textContent=inspecting?'Back to comparison':'Inspect game objects'
+ if(!inspecting)return
+ $('split').value='0'
+ move()
+ $('note').textContent='The colours show sight through intact objects at ground level. Dots mark tree cells. The overlay stops at the survey edge.'
+ groups.clear()
+ footprints=game.views[key].map(([index,...q])=>{
+  const cell=game.cells[index], feature=game.features[cell[3]], tree=cell[5].length
+  const path=new Path2D()
+  for(let n=0;n<8;n+=2)path.lineTo(q[n],q[n+1])
+  path.closePath()
+  const colour=feature?(feature.opacity>=1?'#f79d63':feature.opacity>0?'#efda75':'#8fd6fa'):tree?'#c3ea9a':null
+  const marker=new Path2D()
+  if(tree)marker.arc((q[0]+q[4])/2,(q[1]+q[5])/2,7,0,2*Math.PI)
+  const entry={index,cell,path,colour,marker,tree}
+  const name=label(cell)
+  if(!groups.has(name))groups.set(name,[])
+  groups.get(name).push(entry)
+  return entry
+ })
+ $('pick').replaceChildren(new Option('Select an object or ground',''),...[...groups.keys()].sort().map(name=>new Option(name+' ('+groups.get(name).length+')',name)))
+ showCell(footprints.find(f=>f.cell[4]==='bus_stop')||footprints.find(f=>f.colour))
+}
+$('inspect').hidden=!game.views
+$('inspect').onclick=()=>{inspecting=!inspecting;select()}
+$('pick').onchange=()=>showCell(groups.get($('pick').value)?.[0])
+$('cell').onchange=()=>showCell(footprints.find(f=>f.index===Number($('cell').value)))
+canvas.onclick=event=>{
+ const rect=canvas.getBoundingClientRect()
+ const x=(event.clientX-rect.left)*canvas.width/rect.width
+ const y=(event.clientY-rect.top)*canvas.height/rect.height
+ const hit=footprints.find(f=>ctx.isPointInPath(f.path,x,y))
+ if(hit)showCell(hit)
+ else{
+  showCell()
+  $('pick').value=''
+  $('object').textContent='Outside the surveyed patch.'
+ }
 }
 function move(){
  const n=$('split').value
@@ -79,6 +204,7 @@ function select(){
  $('location').textContent=v.village
  $('note').textContent=v.battle?'Drag right to reveal the earlier view. Choose Unreal for the matching Battle camera.':'The gable is an extra 40 m Blender camera. No matching Battle capture exists.'
  move()
+ inspect(key)
 }
 window.addEventListener('hashchange',select)
 $('mode').onchange=()=>{if($('split').value==='0')$('split').value='50';select()}

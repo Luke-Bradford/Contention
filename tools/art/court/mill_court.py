@@ -57,7 +57,7 @@ def pantiles():
     b.make('West 3 clay courses')
 
 
-def front(h):
+def front(h, autumn=False):
     pantiles()
     rng = Random(775)
     colours = [(.057, .107, .087), (.081, .139, .115), (.15, .112, .076),
@@ -76,7 +76,7 @@ def front(h):
                     b.box(u, 441.864, z+level, .47, .037, .047, 4)
             if z < 13:
                 b.box(x, 441.759, z-.09, 1.31, .32, .242, 2)
-                for _ in range(79):
+                for _ in range(0 if autumn else 79):
                     u = x+rng.uniform(-.61, .61)
                     y = rng.uniform(441.56, 441.91)
                     b.rod((u, y, z-.1), (u+.034, y+.065, z+rng.uniform(.03, .21)),
@@ -93,7 +93,10 @@ def front(h):
         x = 486.2+i*.776
         y = 441.46+rng.uniform(-.032, .032)
         b.box(x, y, elevations(h, x, y)-.033, .755, .92, rng.uniform(.148, .21), 2 if i == 6 else 8)
-    for i in range(6):
-        y = 438.54+i*.448
-        b.box(499.05, y, elevations(h, 499.05, y)-.021, .745, .424, .12, 8)
+    for i in range(8 if autumn else 6):
+        j = i-2 if autumn else i
+        slab_y = 438.54+j*.448
+        slab_x = 499.05+.082*min(j, 0)
+        offset = -.021+.023*min(j, 0)
+        b.box(slab_x, slab_y, elevations(h, slab_x, slab_y)+offset, .745, .424, .12, 8)
     b.make('Street front joinery')
