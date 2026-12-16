@@ -156,6 +156,30 @@ body:has(dialog[open]){overflow:hidden}
  #tools a{font-size:13px;margin-left:auto}
  #change-note{font-size:15px;padding-top:10px}
 }
+#cinema{background:#0e110f;color:var(--text);padding:0 var(--pad) 22px;overflow-y:auto}
+.reel{margin:auto;max-width:min(1540px,calc((100svh - 225px)*16/9));min-width:min(620px,100%)}
+.reel header{height:74px;padding:0;gap:18px}
+#back{color:var(--gold);gap:10px;min-height:44px;font-size:16px}
+#back #returnLabel{font:inherit;color:inherit;width:auto}
+#back:hover{color:#fff}
+.reel header span{color:var(--soft);font-size:14px}
+#sceneButtons{justify-content:flex-start;gap:clamp(15px,3vw,54px);height:53px}
+#sceneButtons button{font-size:16px}
+#movie{display:block;width:100%;aspect-ratio:16/9;background:#050605}
+.reel footer{display:flex;gap:12px;align-items:center;border-top:1px solid var(--line);padding-top:15px}
+.reel footer button{height:40px;border:1px solid #656d63;padding:0 12px;font-size:14px;white-space:nowrap}
+.reel footer [aria-pressed=true]{color:var(--gold);border-color:currentColor}
+#sceneNote{flex:1;margin:0;font-size:16px;line-height:1.45}
+#movieError{color:var(--gold)}
+@media(max-width:760px){
+ #sceneButtons{justify-content:space-between;gap:5px;height:43px}
+ #sceneButtons button{font-size:clamp(12px,3.45vw,15px)}
+ .reel header{display:flex;flex-wrap:wrap;align-content:center;gap:3px;height:87px}
+ .reel header span{display:block;font-size:13px;width:100%}
+ .reel footer{flex-wrap:wrap}
+ #sceneNote{flex-basis:100%;font-size:15px}
+ #movie{width:calc(100% + 2 * var(--pad));margin-inline:calc(-1 * var(--pad))}
+}
 </style>
 </head>
 <body>
@@ -227,6 +251,22 @@ body:has(dialog[open]){overflow:hidden}
  <button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg></button>
  <div class="controls"><strong></strong></div>
 </dialog>
+<dialog id="cinema" aria-label="Effects scenes">
+ <div class="reel">
+  <header>
+   <button id="back" autofocus><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></svg><span id="returnLabel"></span></button>
+   <span>Staged effects · Blender &amp; compositing</span>
+  </header>
+  <video id="movie" controls playsinline muted preload="none" aria-label="Effects scene"></video>
+  <p role="alert" id="movieError" hidden>Could not play this local file. Check the reel or choose another scene.</p>
+  <nav id="sceneButtons" aria-label="Choose a scene"></nav>
+  <footer>
+   <p id="sceneNote" aria-live="polite"></p>
+   <button id="replay">Replay</button>
+   <button id="slow" aria-pressed="false">Half speed</button>
+  </footer>
+ </div>
+</dialog>
 <script>
 'use strict';
 const $=q=>document.querySelector(q);
@@ -240,11 +280,11 @@ window.artNow=({template,data,revision})=>{
  }
  if(template!=='__VERSION__'){fail();return}
  displayed=revision;
- const {items,featured,reviews=[],changes=[]}=data;
+ const {items,featured,reviews=[],changes=[],movies=[]}=data;
  // Effects is a separate collection available from any picture.
  const millRelease=['MillParish','MillAutumn','MillTerrain','MillLane'].find(name=>reviews.includes(name));
- $('#effects').hidden=!reviews.includes('effects');
- $('#kills').hidden=!reviews.includes('kills');
+ $('#effects').hidden=movies.length>0||!reviews.includes('effects');
+ $('#kills').hidden=movies.length>0||!reviews.includes('kills');
  const compare=['MillParish','MillAutumn'].includes(millRelease)?'Compare & inspect':'Compare Mill Lane';
  const byId=new Map(items.map(item=>[item.id,item]));
  const rail=$('.rail'),teams=$('.teams'),hero=$('#hero'),zoom=$('dialog');
@@ -399,6 +439,7 @@ window.artNow=({template,data,revision})=>{
  $('dialog .controls').append(controls[1].cloneNode(true));
  for(const b of $$('[data-step]'))b.onclick=()=>select(index+Number(b.dataset.step));
  document.addEventListener('keydown',e=>{
+  if($('#cinema').open)return;
   if(e.altKey||e.ctrlKey||e.metaKey||e.target.tagName==='SELECT')return;
   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
    e.preventDefault();
@@ -441,6 +482,56 @@ window.artNow=({template,data,revision})=>{
  }else{
   $('#library').hidden=true;
   menu($('#categories'),sections,category);
+ }
+ if(movies.length){
+  const dialog=$('#cinema'),video=$('#movie'),slow=$('#slow'),error=$('#movieError');
+  const entry=document.createElement('button');
+  entry.textContent='Effects';entry.setAttribute('aria-haspopup','dialog');
+  $('#categories').append(entry);
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  let chosen=0;
+  function start(){
+   video.playbackRate=slow.getAttribute('aria-pressed')==='true'?.5:1;
+   video.play().catch(e=>{
+    if(dialog.open&&e.name!=='AbortError'&&e.name!=='NotAllowedError')error.hidden=false;
+   });
+  }
+  function scene(i){
+   chosen=i;
+   const row=movies[i];
+   video.pause();error.hidden=true;
+   $$('#sceneButtons button').forEach((b,n)=>b.setAttribute('aria-pressed',String(n===i)));
+   $('#sceneNote').textContent=row.note;
+   video.setAttribute('aria-label',row.title+' · Staged effects');
+   video.preload='auto';
+   video.src=row.src;
+   video.load();
+   if(!reduced.matches)start();
+  }
+  movies.forEach((row,i)=>{
+   const b=document.createElement('button');
+   b.textContent=row.title;b.onclick=()=>scene(i);
+   $('#sceneButtons').append(b);
+  });
+  video.onerror=()=>{if(dialog.open&&video.hasAttribute('src'))error.hidden=false};
+  $('#replay').onclick=()=>{video.currentTime=0;start()};
+  slow.onclick=()=>{
+   const on=slow.getAttribute('aria-pressed')!=='true';
+   slow.setAttribute('aria-pressed',String(on));video.playbackRate=on?.5:1;
+  };
+  entry.onclick=()=>{
+   stop();
+   $('#returnLabel').textContent='Back to '+(panel.hidden?'gallery':changes[current]?.title||'gallery');
+   dialog.showModal();
+   scene(chosen);
+  };
+  $('#back').onclick=()=>dialog.close();
+  dialog.onclose=()=>{
+   if(dialog.open)return;
+   video.pause();video.removeAttribute('src');video.load();entry.focus({preventScroll:true});
+  };
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)video.pause()});
+  if(location.hash==='#effects')entry.click();
  }
 };
 // A long-lived local tab may outlast a publish. Only reload on a new revision.

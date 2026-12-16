@@ -1,0 +1,66 @@
+{
+  "pickup": {
+    "sha256": "94b4c2dd968f4b88011a824f55be065fc3c9f4212fb0cfc269cfc1ff83f045ab",
+    "bytes": 1755243,
+    "atlases": {
+      "building_smoke": "12fb5226f09adcf465d307ed072677ec65892d658d486f4a2a0e7bdb6c4b8f50",
+      "dust_burst": "0514d04aca1a0f967a306c0e2c32b5cf37f14c63f08635e9cbc293e2e7df08c1",
+      "fire_loop": "e4e343b4398d1ad037df867a6572ea4f1dc0ac1222986151489509cf42e94f2e",
+      "fireball": "11dd69dbe23eac856efe9242994412fa1556e57e390876aa8384895d4d5e76cf",
+      "interior_glow": "9412c7cab28260e552a05bc0ddf640655046665c4104be087aafe3d552d23d1d",
+      "oil_column": "28450f44440554614adba80a081d2c90fa5a3e36c2dbe744bfec1358f585824f",
+      "penetration": "ee7a69abffc4e377f66bf1736e0d546d904a2cef9312667c9af7f65fb0d4731e",
+      "puff_metal": "fad21fa4c6b9a3b952bb4b8ea50947fb7f342865d6f0bff4bfa7211b7552b998",
+      "smoke_heavy": "1d47a2dbdb21ae27cd19bb21b6d077455f084add894b5778466010da309e6e18",
+      "smoke_light": "c3acf95efbb7d29062285fed4482fa07d4e31c720ef9c3a60454eb05a5ef44d6",
+      "smoulder_loop": "8be6e5f4d6a4daaf460b11fa37ece392ef21a336cbd0335bd036288a49b89058"
+    }
+  },
+  "truck": {
+    "sha256": "4be8871cdba2345be674754158084e55e466a5ffb381b8c47bf659a7cd0d46a2",
+    "bytes": 1105010,
+    "atlases": {
+      "building_smoke": "12fb5226f09adcf465d307ed072677ec65892d658d486f4a2a0e7bdb6c4b8f50",
+      "dust_burst": "0514d04aca1a0f967a306c0e2c32b5cf37f14c63f08635e9cbc293e2e7df08c1",
+      "fire_loop": "e4e343b4398d1ad037df867a6572ea4f1dc0ac1222986151489509cf42e94f2e",
+      "fireball": "11dd69dbe23eac856efe9242994412fa1556e57e390876aa8384895d4d5e76cf",
+      "interior_glow": "9412c7cab28260e552a05bc0ddf640655046665c4104be087aafe3d552d23d1d",
+      "oil_column": "28450f44440554614adba80a081d2c90fa5a3e36c2dbe744bfec1358f585824f",
+      "penetration": "ee7a69abffc4e377f66bf1736e0d546d904a2cef9312667c9af7f65fb0d4731e",
+      "puff_metal": "fad21fa4c6b9a3b952bb4b8ea50947fb7f342865d6f0bff4bfa7211b7552b998",
+      "smoke_heavy": "1d47a2dbdb21ae27cd19bb21b6d077455f084add894b5778466010da309e6e18",
+      "smoke_light": "c3acf95efbb7d29062285fed4482fa07d4e31c720ef9c3a60454eb05a5ef44d6",
+      "smoulder_loop": "8be6e5f4d6a4daaf460b11fa37ece392ef21a336cbd0335bd036288a49b89058"
+    }
+  },
+  "armour": {
+    "sha256": "d773c0cb221b8aa22d2ce2a1a1d419978d5993bd43bab32854b255477fad64cb",
+    "bytes": 1316897,
+    "atlases": {
+      "building_smoke": "12fb5226f09adcf465d307ed072677ec65892d658d486f4a2a0e7bdb6c4b8f50",
+      "cookoff_jet": "f7f133d4af5ec440f4d2351f20c5b07d1b3d0afed37c34ed01f9fb229757479a",
+      "dust_burst": "0514d04aca1a0f967a306c0e2c32b5cf37f14c63f08635e9cbc293e2e7df08c1",
+      "fire_loop": "e4e343b4398d1ad037df867a6572ea4f1dc0ac1222986151489509cf42e94f2e",
+      "fireball": "11dd69dbe23eac856efe9242994412fa1556e57e390876aa8384895d4d5e76cf",
+      "interior_glow": "9412c7cab28260e552a05bc0ddf640655046665c4104be087aafe3d552d23d1d",
+      "oil_column": "28450f44440554614adba80a081d2c90fa5a3e36c2dbe744bfec1358f585824f",
+      "penetration": "ee7a69abffc4e377f66bf1736e0d546d904a2cef9312667c9af7f65fb0d4731e",
+      "puff_metal": "fad21fa4c6b9a3b952bb4b8ea50947fb7f342865d6f0bff4bfa7211b7552b998",
+      "smoke_heavy": "1d47a2dbdb21ae27cd19bb21b6d077455f084add894b5778466010da309e6e18",
+      "smoke_light": "c3acf95efbb7d29062285fed4482fa07d4e31c720ef9c3a60454eb05a5ef44d6",
+      "smoulder_loop": "8be6e5f4d6a4daaf460b11fa37ece392ef21a336cbd0335bd036288a49b89058"
+    }
+  },
+  "cottage": {
+    "sha256": "6f2029d27b37652a88bc1c8c84db27d79d5542afbc127d68ee76d301e59b941e",
+    "bytes": 1187183,
+    "atlases": {
+      "building_fire": "8f26d1a08d5ff1bf0dd8ca019a3ecc15563560e7cb276d4b455b10a156123143",
+      "building_smoke": "12fb5226f09adcf465d307ed072677ec65892d658d486f4a2a0e7bdb6c4b8f50",
+      "interior_glow": "9412c7cab28260e552a05bc0ddf640655046665c4104be087aafe3d552d23d1d",
+      "smoke_heavy": "1d47a2dbdb21ae27cd19bb21b6d077455f084add894b5778466010da309e6e18",
+      "smoke_light": "c3acf95efbb7d29062285fed4482fa07d4e31c720ef9c3a60454eb05a5ef44d6",
+      "smoulder_loop": "8be6e5f4d6a4daaf460b11fa37ece392ef21a336cbd0335bd036288a49b89058"
+    }
+  }
+}
