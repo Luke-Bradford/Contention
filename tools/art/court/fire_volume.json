@@ -1,0 +1,49 @@
+{
+  "format": "R8 linear",
+  "axes": [
+    "+X",
+    "+Y",
+    "+Z"
+  ],
+  "frames": 64,
+  "fps": 25.6,
+  "frame_grid": [
+    8,
+    8
+  ],
+  "layers": {
+    "crown": {
+      "file": "crown.png",
+      "sha256": "7d5a23058a46e887e291d1d5e04bb3bdc946358b13b1d4e0e608e699aca42ba8",
+      "shape_xyz": [
+        56,
+        48,
+        64
+      ],
+      "voxel_m": 0.068,
+      "slice_grid": [
+        8,
+        8
+      ],
+      "minimum_base_peak": 117,
+      "seam_vs_median": 0.9671
+    },
+    "skirt": {
+      "file": "skirt.png",
+      "sha256": "55abe494fd26fffcabd035700b667ce3ba45a80dd75832e34393a384602b894f",
+      "shape_xyz": [
+        56,
+        48,
+        40
+      ],
+      "voxel_m": 0.052,
+      "slice_grid": [
+        8,
+        5
+      ],
+      "minimum_base_peak": 154,
+      "seam_vs_median": 0.7987
+    }
+  },
+  "presentation_only": true
+}

@@ -239,9 +239,7 @@ class Apron(Court):
             * 0.78
         )
         if floor:
-            reflected = np.zeros_like(self.xy)
-            for p, tile, size, amount in self.fronts:
-                reflected += self.reflect(p, tile, size, amount)
+            reflected = self.reflection()
             bounce = np.zeros_like(patch)
             bounce[self.surface] = reflected
             soft = 0.48 * bounce + 0.13 * sum(
@@ -268,19 +266,13 @@ class Apron(Court):
             )
             self.rgb[box] += glint[..., None] * [1.64, 0.32, 0.02]
 
-    def draw(self, index, variant):
-        if index not in range(COUNT) or variant not in VARIANTS:
-            raise ValueError("Bad take")
-        wet = variant == "spill"
-        t = index / FPS
-        active, floor, smoke, grey = levels(t, wet)
-        a = index % 64
+    def light_cues(self, t, a, active, floor):
         pulse = self.energy[a]
         floor *= self.energy[(a + 19) % 64] ** 2
         warm = active * 1.12 * pulse**1.68
-        self.rgb = self.cold.copy()
-        self.foot = np.zeros(2)
-        self.rgb[self.area] += self.lit[self.area] * warm
+        return warm, floor
+
+    def ignite(self, t, a, floor):
         self.fronts = []
         if floor:
             for j, (p, size, start) in enumerate(self.points):
@@ -296,6 +288,40 @@ class Apron(Court):
                         min(1.0, intensity * 0.91),
                     )
                 )
+
+    def reflection(self):
+        reflected = np.zeros_like(self.xy)
+        for p, tile, size, amount in self.fronts:
+            reflected += self.reflect(p, tile, size, amount)
+        return reflected
+
+    def crown(self, t, a, active):
+        for j, (p, width) in enumerate(zip(self.sources, [3.92, 1.96], strict=True)):
+            tile = self.fire[(a + j * 32) % 64, :, :: (1 - 2 * j)]
+            self.layer(
+                p - 0.115 * UP,
+                tile,
+                width * (0.53 + 0.47 * active),
+                min(1.0, active * 1.44),
+                turn=self.angle * (0.27 + 0.21 * j),
+            )
+
+    def skirt(self):
+        for p, tile, size, amount in self.fronts:
+            self.layer(p, tile, size, amount, turn=self.angle * 0.58, soft=0.08)
+
+    def draw(self, index, variant):
+        if index not in range(COUNT) or variant not in VARIANTS:
+            raise ValueError("Bad take")
+        wet = variant == "spill"
+        t = index / FPS
+        active, floor, smoke, grey = levels(t, wet)
+        a = index % 64
+        warm, floor = self.light_cues(t, a, active, floor)
+        self.rgb = self.cold.copy()
+        self.foot = np.zeros(2)
+        self.rgb[self.area] += self.lit[self.area] * warm
+        self.ignite(t, a, floor)
         if wet and t >= LEAD:
             self.road_pass(t, warm, floor)
         x, y = WIDTH // 2, HEIGHT // 2
@@ -329,17 +355,7 @@ class Apron(Court):
                 soft=0.23,
             )
         if active:
-            for j, (p, width) in enumerate(
-                zip(self.sources, [3.92, 1.96], strict=True)
-            ):
-                tile = self.fire[(a + j * 32) % 64, :, :: (1 - 2 * j)]
-                self.layer(
-                    p - 0.115 * UP,
-                    tile,
-                    width * (0.53 + 0.47 * active),
-                    min(1.0, active * 1.44),
-                    turn=self.angle * (0.27 + 0.21 * j),
-                )
+            self.crown(t, a, active)
             if self.h == 40:
                 self.embers(t)
         if floor:
@@ -351,8 +367,7 @@ class Apron(Court):
                 turn=self.angle * 0.82,
                 soft=0.14,
             )
-            for p, tile, size, amount in self.fronts:
-                self.layer(p, tile, size, amount, turn=self.angle * 0.58, soft=0.08)
+            self.skirt()
         if wet and self.h == 40:
             self.flecks(t)
         left, right, top, bottom = zip(*self.bounds)
