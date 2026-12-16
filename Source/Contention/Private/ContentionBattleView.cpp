@@ -1481,9 +1481,16 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			{
 				Q = FVector2f(Threat->x, Threat->y);
 			}
-			const FVector2f Loose = ContentionUnitArt::AgainstCoverOffset(S, FVector2f(Cur.x, Cur.y), Q, Solid);
+			bool bAgainstFace = false;
+			const FVector2f Loose = ContentionUnitArt::AgainstCoverOffset(S, FVector2f(Cur.x, Cur.y), Q,
+				[&FeatureAt](int32 X, int32 Y) {
+					const simcore::Feature F = FeatureAt(X, Y);
+					return ContentionUnitArt::IsSolidFeature(F) ? ContentionUnitArt::CoverFaceInsetMetres(F) : -1.f;
+				},
+				ContentionUnitArt::CoverStandOffFor(V.Anim == ESoldierAnim::Count ? ESoldierAnim::Kneel : V.Anim), &bAgainstFace);
 			const FVector2f At = FVector2f(Cur.x, Cur.y) + Loose;
-			if (!Solid(FMath::FloorToInt(At.X / CellM), FMath::FloorToInt(At.Y / CellM)))
+			// Against a face he may stand in the near strip of the solid cell (the wall is drawn on its centre line).
+			if (bAgainstFace || !Solid(FMath::FloorToInt(At.X / CellM), FMath::FloorToInt(At.Y / CellM)))
 			{
 				CoverShiftTarget = Loose;
 			}
@@ -1626,7 +1633,6 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			In.CoverRank = Alive && !V.bInWindow ? Sim->soldierCoverRank(S) : 0;
 			if (In.CoverRank > 0 && SquadIndex < Sim->squads().size())
 			{
-				In.bThreatSeen = Sim->squadCoverThreat(SquadIndex).has_value();
 				const simcore::DataTables* RoleData = Subsystem ? Subsystem->GetData() : nullptr;
 				if (RoleData) // the same table the model choice read at spawn; absent only before a battle is loaded
 				{
