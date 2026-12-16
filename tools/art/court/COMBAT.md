@@ -127,4 +127,7 @@ sidecars. The refresh stages the complete Vehicles directory, then
 renames the previous directory to Vehicles.previous-<id> and puts the
 new one in its place. Run while the importer is idle. If interrupted
 between renames and Vehicles is absent, restore that previous directory.
-Keep the existing vehicles.json and combat.json indices.
+Keep the existing vehicles.json and combat.json indices. A failed rollback
+reports both errors and the recovery path. After a successful import,
+verify the new sidecars and retire redundant backups. Preserve a backup
+until the importer has confirmed the replacement.

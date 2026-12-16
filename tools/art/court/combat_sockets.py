@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 from numbers import Real
+from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -15,21 +16,19 @@ def roof_sites(group, length, lids):
     samples = []
     for v, faces, _ in group:
         a, b, c = v[faces].transpose(1, 0, 2)
-        normal = np.cross(b-a, c-a)
-        # Exclude steep trim, vertical faces and tiny fittings.
-        keep = (np.abs(normal[:, 2]) > .001) & (
-            np.abs(normal[:, 2]) > np.hypot(normal[:, 0], normal[:, 1]))
+        with np.errstate(invalid='ignore', over='ignore'):
+            normal = np.cross(b-a, c-a)
+        # normal.z is the signed XY determinant. Carry the filtered values
+        # with their triangles so no discarded face can reach the division.
+        det = normal[:, 2]
+        keep = np.isfinite(normal).all(axis=1) & (np.abs(det) > .001) & (
+            np.abs(det) > np.hypot(normal[:, 0], normal[:, 1]))
         if keep.any():
-            samples.append(np.stack((a[keep], b[keep], c[keep]), axis=1))
+            samples.append((a[keep], b[keep], c[keep], det[keep]))
     if not samples:
         raise ValueError('No roof geometry')
-    a, b, c = np.concatenate(samples).transpose(1, 0, 2)
+    a, b, c, det = (np.concatenate(column) for column in zip(*samples))
     ab, ac = b-a, c-a
-    det = ab[:, 0]*ac[:, 1]-ab[:, 1]*ac[:, 0]
-
-    # The same determinant as normal.z above, checked at the division site.
-    if not (np.isfinite(det) & (np.abs(det) > .001)).all():
-        raise ValueError('Degenerate roof projection')
 
     def height(x, y):
         dx, dy = x-a[:, 0], y-a[:, 1]
@@ -99,7 +98,6 @@ def publish_sockets(root, records, expected):
         raise ValueError('Expected a complete vehicle refresh')
     backup = root/('Vehicles.previous-'+uuid4().hex)
     with TemporaryDirectory(dir=root, prefix='.sockets-') as temp:
-        from pathlib import Path
         staged = Path(temp)/'Vehicles'
         shutil.copytree(live, staged)
         for path, row in records.items():
@@ -108,7 +106,13 @@ def publish_sockets(root, records, expected):
         live.rename(backup)
         try:
             staged.rename(live)
-        except BaseException:
-            backup.rename(live)
+        except BaseException as publish_error:
+            try:
+                backup.rename(live)
+            except OSError as rollback_error:
+                raise RuntimeError(
+                    f'Vehicle publish failed ({publish_error!r}) and recovery failed '
+                    f'({rollback_error!r}). Restore {backup} to {live}.'
+                ) from rollback_error
             raise
     return backup

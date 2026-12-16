@@ -42,6 +42,39 @@ class VehicleArt(unittest.TestCase):
             self.assertEqual((backup/path.name).read_text(), 'old')
             self.assertEqual(json.loads(path.read_bytes()), records[path])
 
+    def test_ignores_bad_faces_without_losing_valid_roofs(self):
+        v = np.array([[-1., -2., 1.], [1., -2., 2.], [1., 2., 2.], [-1., 2., 1.],
+                      [0., 0., 0.], [.0001, 0., 0.], [0., .0001, 0.], [np.nan, 0., 0.]])
+        good = np.array([[0, 1, 2], [0, 2, 3]])
+        bad = np.array([[4, 5, 6], [0, 0, 0], [0, 7, 2]])
+        baseline = roof_sites([(v, good, None)], 4., [])
+        with np.errstate(all='raise'):
+            mixed = [(v, np.vstack((bad, good[:1])), None), (v, good[1:], None)]
+            self.assertEqual(roof_sites(mixed, 4., []), baseline)
+            with self.assertRaisesRegex(ValueError, 'No roof geometry'):
+                roof_sites([(v, bad, None)], 4., [])
+
+    def test_failed_rollback_reports_both_errors_and_backup(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            live = root/'Vehicles'
+            live.mkdir()
+            path = live/'body.json'
+            path.write_text('old')
+            rename = Path.rename
+
+            def fail_after_backup(src, dst):
+                if src == live:
+                    return rename(src, dst)
+                raise OSError('rollback denied' if src.parent == root else 'publish denied')
+
+            with patch.object(Path, 'rename', fail_after_backup), self.assertRaises(RuntimeError) as cm:
+                publish_sockets(root, {path: {'test': True}}, {'body'})
+            backup, = root.glob('Vehicles.previous-*')
+            for detail in ('publish denied', 'rollback denied', str(backup), str(live)):
+                self.assertIn(detail, str(cm.exception))
+            self.assertEqual((backup/path.name).read_text(), 'old')
+
     def test_playback(self):
         self.assertEqual(CUES['penetration'][0], .15)
         for name in CUES:
