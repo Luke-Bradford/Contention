@@ -478,30 +478,37 @@ FVector2f ContentionUnitArt::AgainstCoverOffset(uint32 SoldierId, FVector2f Pos,
 	const FVector2f Toward = Threat && FVector2f::DistSquared(*Threat, Pos) >= 0.01f ? (*Threat - Pos).GetSafeNormal() : FVector2f(0.f, 1.f);
 	static const int32 Dx[4] = {1, -1, 0, 0};
 	static const int32 Dy[4] = {0, 0, 1, -1};
-	// The solid cell that faces Q most, up to CoverFaceSearchCells away: the sim puts a man in the cell where the cover is
-	// within its reach (formations.md 11.1), not always the one beside the wall, and he was left 2 to 3 m short of it (#1006).
+	// The nearest face among the solid cells that face Q within about 70 degrees, up to CoverFaceSearchCells away (the nearer
+	// one wins whatever its direction; equal distances go to the one facing Q more). The sim stops a man where the cover is
+	// within its reach (formations.md 11.1), not always beside it, and he was left 2 to 3 m short of it (#1006).
 	int32 Best = -1;
-	int32 BestSteps = 0;
-	float BestInset = 0.f;
-	float BestDot = 0.35f; // the solid cell must face Q within about 70 degrees
+	float BestToFace = 0.f;
+	float BestDot = 0.f;
 	for (int32 N = 0; N < 4; ++N)
 	{
 		const float Dot = Toward.X * Dx[N] + Toward.Y * Dy[N];
-		if (Dot <= BestDot)
+		if (Dot <= 0.35f)
 		{
 			continue;
 		}
 		for (int32 K = 1; K <= CoverFaceSearchCells; ++K)
 		{
 			const float Inset = FaceInset(Cx + Dx[N] * K, Cy + Dy[N] * K);
-			if (Inset >= 0.f)
+			if (Inset < 0.f)
+			{
+				continue;
+			}
+			// Distance from him to the near edge of that solid cell, then on to the face of what is drawn in it.
+			const float Edge = Dx[N] != 0 ? (Dx[N] > 0 ? (Cx + K) * Cell - Pos.X : Pos.X - (Cx + 1 - K) * Cell)
+										  : (Dy[N] > 0 ? (Cy + K) * Cell - Pos.Y : Pos.Y - (Cy + 1 - K) * Cell);
+			const float ToFace = Edge + Inset;
+			if (Best < 0 || ToFace < BestToFace - 1e-4f || (ToFace <= BestToFace + 1e-4f && Dot > BestDot))
 			{
 				Best = N;
-				BestSteps = K;
-				BestInset = Inset;
+				BestToFace = ToFace;
 				BestDot = Dot;
-				break;
 			}
+			break;
 		}
 	}
 	if (Best < 0)
@@ -514,12 +521,8 @@ FVector2f ContentionUnitArt::AgainstCoverOffset(uint32 SoldierId, FVector2f Pos,
 	}
 	const FVector2f Face(static_cast<float>(Dx[Best]), static_cast<float>(Dy[Best]));
 	const FVector2f Along(-Face.Y, Face.X);
-	// Distance from him to the near edge of that solid cell, then on to the face of what is drawn in it.
-	const float Edge = Face.X != 0.f ? (Face.X > 0.f ? (Cx + BestSteps) * Cell - Pos.X : Pos.X - (Cx + 1 - BestSteps) * Cell)
-									 : (Face.Y > 0.f ? (Cy + BestSteps) * Cell - Pos.Y : Pos.Y - (Cy + 1 - BestSteps) * Cell);
-	const float ToFace = Edge + BestInset;
 	// Sideways along the face (LooseOffset's own draw), forward until StandOffMetres (and his own depth) from the face.
-	return Along * FVector2f::DotProduct(Loose, Along) + Face * FMath::Max(0.f, ToFace - StandOffMetres - CoverDepthMetres(SoldierId));
+	return Along * FVector2f::DotProduct(Loose, Along) + Face * FMath::Max(0.f, BestToFace - StandOffMetres - CoverDepthMetres(SoldierId));
 }
 
 FVector2f ContentionUnitArt::LooseOffset(uint32 SoldierId, FVector2f Pos, TOptional<FVector2f> Threat)

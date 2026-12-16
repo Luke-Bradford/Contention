@@ -128,7 +128,7 @@ CONTENTION_API FVector2f LooseOffset(uint32 SoldierId, FVector2f Pos, TOptional<
 inline constexpr float LooseSideMetres = 0.7f;
 inline constexpr float LooseBackMetres = 0.3f;
 // Where a halted man behind cover sits inside his cell (#908): LooseOffset's sideways spread, but pulled toward the
-// solid cell (hedge, wall, fence, building) that faces Q most, until his root is StandOffMetres (plus his own
+// nearest solid cell (hedge, wall, fence, building) within about 70 degrees of Q, until his root is StandOffMetres (plus his own
 // CoverDepthMetres) from the FACE of what is drawn there. That cell may be up to CoverFaceSearchCells away: the sim stops a
 // man where the cover is within its reach, not always beside it (#1006). FaceInset gives, per cell, how far inside it the
 // face is from its near edge (CoverFaceInsetMetres), or a negative number when the cell is not solid. With no solid cell

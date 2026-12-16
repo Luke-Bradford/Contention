@@ -611,6 +611,19 @@ bool FContentionUnitArtCoverTest::RunTest(const FString&)
 	TestTrue(TEXT("per-man depth is 0 to 0.4 m"), bDepthRange);
 	TestEqual(TEXT("a wall past the search range: the loose offset"),
 		AgainstCoverOffset(4, InCell, ThreatN, WallRow(4 + CoverFaceSearchCells + 1), CoverStandOffKneelMetres), LooseOffset(4, InCell, ThreatN));
+	// Two faces within 70 degrees of Q: a far wall (row 7, 5.7 m) in the direction that faces Q more, a near one (column 6,
+	// 1.7 m) in the other. The near one wins.
+	{
+		const TOptional<FVector2f> ThreatNne(FVector2f(100.f, 130.f));
+		const auto TwoWalls = [WallInset](int32 X, int32 Y) { return X == 6 || Y == 7 ? WallInset : -1.f; };
+		bool bNear = true;
+		for (uint32 Id = 0; Id < 20; ++Id)
+		{
+			const FVector2f O = AgainstCoverOffset(Id, InCell, ThreatNne, TwoWalls, CoverStandOffKneelMetres);
+			bNear &= FMath::IsNearlyEqual(12.f + WallInset - (InCell + O).X, CoverStandOffKneelMetres + CoverDepthMetres(Id), 1e-3f);
+		}
+		TestTrue(TEXT("two faces toward Q: he stands against the nearer one"), bNear);
+	}
 	bool bFound = false;
 	AgainstCoverOffset(4, InCell, ThreatN, WallRow(6), CoverStandOffKneelMetres, &bFound);
 	TestTrue(TEXT("a wall two cells off: reported as a face found"), bFound);
