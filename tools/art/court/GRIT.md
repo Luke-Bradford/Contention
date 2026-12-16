@@ -85,6 +85,58 @@ above 3 in any 8-bit RGB channel from the underlying frame. Mean delta
 compares the two versions over the union of those pixels before encoding.
 At 125 and 191 their deposits match. Check motion and shading as well.
 
+## Thirty overlapping contacts · projection test only
+
+Trimming invisible edges on the four-band version helps the average.
+It barely affects the busiest frame at 40 m. Ask for continuous GPU
+timing through the thinning plume, even after the fragments have settled.
+
+| Camera | Full mean | Trimmed mean | Area saved over 64 ages | Full peak | Trimmed peak |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 40 m | 11.6993 | 9.5315 | 18.53% | 12.7225 | 11.9896 |
+| 150 m | 1.3316 | 1.0559 | 20.70% | 1.4454 | 1.3497 |
+
+One unit here is the viewport area. These values refer to projected
+horizontal quads clipped to the screen, including overlap. The previous
+table counts screen-aligned CPU work rectangles in the two-hit movie.
+Do not multiply the savings together. Neither test measures frame time.
+
+Use the same two camera matrices over a flat patch at (493, 574, 11.8).
+Start 15 road and 15 verge fields together, alternating in a six-column,
+five-row grid with 6 m spacing along each map axis. The grid is a stress
+fixture independent of the actual surfaces and events at those positions.
+Both cases omit empty bands. The full case uses the entire 16 m square
+for each remaining band. Trimmed draws only a padded rectangle in that
+square. Full coverage first peaks at age 14 and trimmed at 45, about
+1.88 seconds after contact. Very faint late wisps still occupy a large
+area. No occlusion, shading cost, shadows, grains or lights are counted.
+
+[The optional bounds](dust_budget.json) also include the two single hits.
+Use only with the two matching four-band PNG hashes. Concatenate the
+boxes in the stated cue order, then age, then channel. Each of the 512
+boxes packs into four unsigned bytes, 2,048 bytes total before any engine
+alignment. Check the packed SHA-256. Each row holds RGBA boxes in order.
+Use zero for absent bands. Other entries hold min X, min Y, exclusive max
+X and exclusive max Y in 64² texels. Keep the original UVs when trimming.
+
+- Convert each limit to local metres by multiplying by 0.25 and subtracting
+  8. Expand both sides on each axis by 0.5 m for filtering plus the furthest
+  sweep tap. That tap adds 0.75 times the band thickness in metres times
+  the absolute horizontal eye offset on that axis divided by the vertical
+  offset. Use the eye relative to the contact in local axes. Clip the
+  result to the original square.
+- Use these bounds only for the discrete ages and filtering in this
+  experiment. Keep the full square for other filters, lower mips, a
+  different sweep or a camera below the dust. For temporal blending use
+  the union of both ages. The offline test covers only the two fixed
+  cameras with discrete samples and the prescribed footprint.
+- Run `python dust_budget.py Grit` with the private working folder for
+  the full check of all 64 ages, four channels, two original contacts and
+  30 synthetic locations per camera. It checks nonzero swept samples
+  plus the final bilinear footprint within the square and prints the
+  record. To replay the clipped areas from the JSON alone run
+  `python -m unittest discover -s . -p test_dust_budget.py`.
+
 ## Reproduction
 
 Use the art checkout and a separate fresh Grit working folder. Preserve
