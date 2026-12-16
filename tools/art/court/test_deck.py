@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sys
+import subprocess
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
@@ -152,6 +153,24 @@ class Publication(TestCase):
         ]:
             with self.assertRaises(ValueError):
                 review.page(bad)
+
+    def test_failed_reader_explains_cause(self):
+        folder = Path("example")
+        for failure, reason in [
+            (subprocess.TimeoutExpired(["reader"], 30), "timed out"),
+            (subprocess.CalledProcessError(1, ["reader"]), "could not read"),
+            (OSError("missing"), "could not read"),
+        ]:
+            with patch.object(subprocess, "check_output", side_effect=failure) as child:
+                with self.assertRaisesRegex(RuntimeError, reason):
+                    review.check_reader(folder, {})
+                self.assertEqual(child.call_args.kwargs["timeout"], 30)
+        with patch.object(subprocess, "check_output", return_value=b"broken"):
+            with self.assertRaisesRegex(RuntimeError, "Invalid JSON"):
+                review.check_reader(folder, {})
+        with patch.object(sys, "version_info", (3, 11)):
+            with self.assertRaisesRegex(RuntimeError, "Python 3.12"):
+                review.read_media(folder)
 
     def test_refresh_never_changes_release_bytes(self):
         with TemporaryDirectory() as work:

@@ -167,7 +167,9 @@ def gallery(root):
 def read_media(folder):
     # Canonicalise caller aliases at entry. Keep the final review directory
     # and its files direct children for the gallery's no-links policy.
-    if folder.is_symlink() or getattr(folder, "is_junction", lambda: False)():
+    if sys.version_info < (3, 12):
+        raise RuntimeError("Gallery media checks require Python 3.12 or newer")
+    if folder.is_symlink() or folder.is_junction():
         raise ValueError("Linked release")
     if {entry.name for entry in folder.iterdir()} != FILES:
         raise ValueError("Unexpected release contents")
@@ -186,13 +188,31 @@ def check_snapshot(folder, pins):
 
 
 def check_reader(folder, pins):
-    # Reopen the installed directory in a fresh process on every publish.
-    # It uses the caller's account. Also exercise the actual gallery refresh
-    # under its own account before announcing a release.
-    raw = subprocess.check_output(
-        [sys.executable, "-B", str(HERE / "deck_review.py"), "read-media", str(folder)]
-    )
-    if json.loads(raw) != pins:
+    # This checks reopening as the publisher only. The gallery account
+    # needs a separate manual refresh as described in WRECK_FIRE.md.
+    try:
+        raw = subprocess.check_output(
+            [
+                sys.executable,
+                "-B",
+                str(HERE / "deck_review.py"),
+                "read-media",
+                str(folder),
+            ],
+            timeout=30,
+        )
+        refreshed = json.loads(raw)
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(
+            f"Media check timed out after 30 seconds in {folder}"
+        ) from error
+    except (subprocess.CalledProcessError, OSError) as error:
+        raise RuntimeError(f"Fresh process could not read media at {folder}") from error
+    except ValueError as error:
+        raise RuntimeError(
+            f"Invalid JSON from gallery media check for {folder}"
+        ) from error
+    if refreshed != pins:
         raise ValueError("Refresh saw different media")
 
 

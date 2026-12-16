@@ -77,7 +77,7 @@ Never infer an outcome or an obstruction from an art effect.
 
 ## Rebuild and checks
 
-Use Blender 5.3 with OpenVDB, Python with NumPy and Pillow, FFmpeg and
+Use Blender 5.3 with OpenVDB, Python 3.12+ with NumPy and Pillow, FFmpeg and
 ffprobe together. The controls come from `Combat/Followup/Textures` and the
 scorch from `Combat/Kills/Textures` under the private Court folder. Also
 prepare `Organic/ValeOrganic.blend`, `Organic/WreckLOD` (#973) and
@@ -142,7 +142,10 @@ python -B "$code/deck_review.py" verify $root $ff
 The private installer `deck_review.py publish` takes the same root and FFmpeg
 arguments as verify. It requires [deck_review.json](deck_review.json) to
 match. It installs a checked media directory and replaces the private player
-page last. Refresh the #971 gallery with its corresponding pin. With local
+page last. The child reader inherits the publisher's account. It cannot check
+access for another user. As a separate manual step, refresh the #971 gallery
+with its corresponding pin under the account that maintains the gallery.
+Confirm that Latest still opens the wreck comparison. With local
 Playwright and Edge, run `node tools/art/court/check_deck_gallery.cjs` with
 the absolute master index path. The gallery needs one cover before playback.
 No media, caches or external assets enter this source change.
