@@ -1,5 +1,30 @@
 # Art handoff for Brodek Vale
 
+## One live exchange at the junction · #916, 16 Dec
+
+The [junction film and comparison frames](../../tools/art/court/JUNCTION.md)
+are staged direction. Please return a contiguous Vale battle take with event
+times and a separate profile. Keep authoritative outcomes, even when they
+differ from the film. Use the #915 camera bands at 40 and 150 m, focus
+(500, 574.1, 12) m, camera offset heading −0.335 radians in the art scene.
+Match low sun and overcast. Record map, build, seed and fixed simulation ticks.
+
+* First capture with markers and health bars off. Return to the same spot
+  after leaving view. Capture again with markers for legibility. Carry the
+  current damage state across culling and scale changes. Check the same
+  road, cab, armour and house from both heights.
+* Supply the visible event stream with stable receiver IDs, surface, contact,
+  outcome, piece release, ignition, extinguish, ground scar, structural state,
+  presentation times and corresponding sounds. Flag missing fields and
+  occluded cues. Keep hidden units hidden. No simulation input from the
+  film or its timing sheet. Route any missing sight, penetration, spread
+  or movement rule to the simulation lead.
+* Measure quiet, 30 concurrent impacts, five burning wrecks and both under
+  sustained action. Include GPU delta against effects off, p50/p95/p99 frame
+  times, overdraw, missed cues, peak memory, and simulation hashes. Repeat
+  across two villages and a built-up edge once available. Attach hardware,
+  resolution, upscaler and quality settings. No cost inferred from Blender.
+
 ## Burnt wreck performance test for #907 and #916
 
 Please compare the current battle wreck with the full Nanite mesh and the
@@ -61,6 +86,37 @@ and the gameplay grid unchanged.
   settling. Compare the static swap alone with the optional motion texture.
   Leave battle acceptance open for the PO.
 
+## A second hit at the church junction · 16 December 2026 · #916
+
+Please repeat the trial above on the same west_6 instance. The
+[additional room and fire kit](../../tools/art/court/HOUSE_FIRE.md) is
+under Saved/Court/Organic/HouseFire. The first delivery stays in place.
+
+- **Unreal** — Compare the original bay alone, the other corner alone
+  and both orders of damage. Preserve the first opening, fallen pieces,
+  grade and weather. Test roof loss with both bays open, fire behind
+  surviving rafters, a later cold return and the same site after reload.
+  Exclude repeated events and changes leaking to a neighbouring plot.
+  Report which local section, fire state and time fields are available.
+- **Design and sim** — Confirm the authoritative state for ignition,
+  extinguishing, spread, cover, sight and movement. Keep hidden events
+  hidden. None of these decisions follows from the staged sequence.
+- **Capture and audio** — Use the two poses above from one HUD-free replay,
+  including the source and contact sounds. Check whether smoke disappears
+  against dark tile at 150 m and whether flames cross solid walls during
+  an orbit. Repeat under low sun and overcast. Supply the build and seed.
+- **Cost** — Compare the same quiet, active and dense runs with the
+  effect disabled, rectangular sheets and fitted sheets. Also try omitting
+  the animated fragments at 150 m. Report GPU, game and render thread
+  p50/p95/p99, overdraw, memory, dropped events and residual cost after
+  settling. Hold quality, resolution and upscaling fixed.
+- **Surroundings** — The verge and church plots repeat the same mottled
+  colour in both views. Compare [Drslavice](https://www.drslavice.cz/fotogalerie/2021-podzim-v-drslavicich/)
+  and [Slepotice](https://www.frantisekskipala.cz/prodej-domu-se-zahradou-ve-slepoticich-21)
+  for the separate lawns, access tracks, planting and sheds. Please
+  identify which ground and planting masks survive the live import before
+  the next terrain pass. The photographs are for comparison only.
+
 ## Cab breakage test for #916 and #907
 
 Please use the [bodywork handoff](../../tools/art/court/BODYWORK.md) on
@@ -98,6 +154,61 @@ coordinates between versions, including the original height at the focus.
 | Pond, 150 m | 859.5180 | 487.5962 | 150 | -52.7817 | -164 | 50 |
 | Street front, 40 m | 519.3533 | 412.3198 | 51.7967 | -42.1778 | -116 | 50 |
 | Village, 150 m | 406.2903 | 365.5465 | 161.9999 | -52.7817 | -56 | 50 |
+
+## Moving armour at the Vale shop · #916 and #907
+
+Please capture the [armour study](../../tools/art/court/ARMOUR.md) at
+40 m and 150 m in Brodek Vale, HUD off, sound on. Keep the viewpoint
+locked from the first visible flash through the stop and clearing dust.
+Check the contact point, local marks, first missing panel, remaining
+breaks, ground contact sounds and exposed side. Orbit, zoom out and come
+back. Missing panels should stay absent. Debris should stay on the road.
+Check that the airborne material moves independently of the vehicle.
+
+Use the visible simulation events and unit transforms for the live run.
+If contact position, permitted outcome or persistent part state is
+missing, tell the lead which field is needed. Keep marks and loose pieces
+cosmetic. Never infer sight, cover, mobility, destruction or ongoing damage
+from them. A hidden unit must stay hidden in the effects and audio too.
+
+Compare the split kit, the optional one-material distance states and
+the existing presentation on the same warmed replay. Include five
+concurrent events, the separate fire test and the #973 cold wreck
+trial. Check [the two short smoke sheets](../../tools/art/court/armour_sheets.json)
+in the existing lighting path, including crosslight and grazing views.
+Keep the HUD-free recordings separate from the profiling overlay.
+
+For each run please return hardware, resolution, weather, scenario, seed,
+unit counts, repeat count, game thread, render thread and GPU median, p95,
+p99 and worst frame time, peak resident memory, visible sections, overdraw,
+piece counts, voices and dropped cues. The 15 Dec #907 greybox_01
+60 m test recorded p95 of 12.98 ms quiet and 13.52 ms with five fires,
+with a 38.50 ms worst frame during fires. That diagnostic predates this
+kit. Recheck the spikes in Vale under actual combat load.
+
+## Moving truck at the Vale shop · #916 and #907
+
+Please capture the [two reference outcomes](../../tools/art/court/EXCHANGE.md)
+in the same live Vale street view with sound. Use 40 m and 150 m, no HUD.
+Follow a visible source, contact, lost bodywork, movement and aftermath
+without cuts. For the survivor, confirm the remaining door and broken
+window stay with the moving truck while detached parts and the road mark
+stay behind. For a burning wreck, check the glow is inside the opening
+and the plume stays there when the camera moves. Leave and revisit each
+state. Compare the first visible contact and each landing with its sound.
+
+Use only permitted simulation events. The offline timings are a viewing
+reference. If the event stream cannot distinguish the struck surface,
+a damaged survivor, a stop and a burning wreck, please record the missing
+fields for the lead. Do not guess outcomes, change visibility or reveal
+hidden units through effects or sound.
+
+Please return a matched run with the new presentation disabled and enabled
+at the same battle load, including the five-fire test requested for the cab and simultaneous
+moving survivors. Record unit counts, hardware, resolution, game thread,
+render thread and GPU median and p95 frame times, peak memory, translucent
+overdraw, live detached pieces, audio voices and dropped cues. Keep the
+distant silhouettes and outcomes visible when fine debris is culled.
 
 ## #907 vehicle art delivery
 

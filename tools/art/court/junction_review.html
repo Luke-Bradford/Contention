@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101311">
+<title>Junction under fire · Contention</title>
+<style>
+:root{color-scheme:dark;--paper:#f5f4ed;--dim:#b8bdb6;--line:#41483e;--gold:#eabe70;--ink:#101311}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--ink);color:var(--paper);font:16px/1.42 "Segoe UI",sans-serif;margin:0}
+header,main,footer{margin:auto;width:min(1280px,94vw,max(800px,calc((100svh - 228px)*1.7778)))}
+header,footer,.bar,.row,.group{display:flex;align-items:center}
+header,footer,.bar{justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{padding:18px 0;border-bottom:1px solid var(--line);color:var(--dim);font-size:14px}
+header a,footer a{font-weight:600;color:var(--gold);text-underline-offset:4px}
+header a:hover,footer a:hover{color:var(--paper)}
+:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+h1{font:600 clamp(24px,3.15vw,45px)/1.05 "Bahnschrift","Segoe UI",sans-serif;letter-spacing:-.032em;margin:0}
+.bar{padding:17px 0}
+.row{gap:14px;flex-wrap:wrap}
+.group{border:1px solid var(--line)}
+button{font:600 15px/1.2 "Bahnschrift","Segoe UI",sans-serif;color:var(--paper);min-height:40px;padding:0 15px;background:none;border:none;cursor:pointer}
+button:hover{background:#313730}
+button[aria-pressed=true]{color:var(--ink);background:var(--gold)}
+.stage{position:relative;aspect-ratio:16/9;background:#080a08}
+video,img{display:block;width:100%;height:100%;aspect-ratio:16/9;object-fit:contain}
+#problem{color:#f8cb90;background:var(--ink);padding:12px;border:1px solid var(--gold)}
+#hint{font-size:14px;color:var(--dim)}
+summary{cursor:pointer;color:var(--gold);padding:12px 0}
+details{border-top:1px solid var(--line)}
+#beats{display:flex;gap:5px;flex-wrap:wrap}
+#beats button{font-size:14px;border:1px solid var(--line)}
+details p,footer{color:var(--dim);font-size:14px}
+footer{padding:15px 0 25px;border-top:1px solid var(--line)}
+@media(max-width:780px){
+ header{font-size:13px;padding:13px 0}
+ .bar{gap:9px;padding:12px 0}
+ h1{width:100%}
+ .row{width:100%;gap:8px;justify-content:space-between}
+ button{font-size:14px;padding:0 10px;min-height:39px}
+}
+@media(max-width:425px){
+ button{padding:0 8px;font-size:13px}
+ #stills .row{justify-content:start}
+ #times{width:100%}
+ #times button{flex:1}
+ footer{align-items:start;flex-direction:column}
+}
+@media(max-height:510px) and (orientation:landscape){
+ header,.bar{padding:5px 0}
+ h1{width:auto;font-size:21px}
+ .row{width:auto}
+ .stage{margin:auto;width:min(100%,calc((100svh - 88px)*1.7778))}
+}
+</style>
+</head>
+<body>
+<header><a href="index.html">← Art gallery</a><span>Brodek Vale · Blender staging · 16 Dec 2026</span></header>
+<main>
+<div class="bar">
+ <h1>Junction under fire</h1>
+ <div class="row">
+  <div class="group" id="mode" role="group" aria-label="Review">
+   <button data-value="film" aria-pressed="true">Film</button>
+   <button data-value="still" aria-pressed="false">Compare stills</button>
+  </div>
+  <div class="group" id="height" role="group" aria-label="Camera height">
+   <button data-value="40" aria-pressed="true">40 m</button>
+   <button data-value="150" aria-pressed="false">150 m</button>
+  </div>
+ </div>
+</div>
+<div class="stage">
+ <video controls playsinline aria-label="Eleven seconds at the junction, with stereo effects"></video>
+ <img hidden alt="">
+</div>
+<div id="problem" role="alert" hidden></div>
+<div class="bar" id="motion">
+ <div class="row">
+  <div class="group" id="speed" role="group" aria-label="Playback speed">
+   <button data-value="1" aria-pressed="true">1×</button>
+   <button data-value=".5" aria-pressed="false">½×</button>
+   <button data-value=".25" aria-pressed="false">¼×</button>
+  </div>
+  <button id="replay">Replay</button>
+ </div>
+ <span id="hint">Low sun · 11 s · Stereo</span>
+</div>
+<div class="bar" id="stills" hidden>
+ <div class="row">
+  <div class="group" id="times" role="group" aria-label="Moment">
+   <button data-value="before" aria-pressed="true">Before</button>
+   <button data-value="wall" aria-pressed="false">Wall</button>
+   <button data-value="fire" aria-pressed="false">Fire</button>
+   <button data-value="later" aria-pressed="false">After</button>
+  </div>
+  <div class="group" id="sky" role="group" aria-label="Light">
+   <button data-value="sun" aria-pressed="true">Low sun</button>
+   <button data-value="cloud" aria-pressed="false">Overcast</button>
+  </div>
+ </div>
+ <span id="caption" aria-live="polite"></span>
+</div>
+<details>
+ <summary>Inspect the sequence</summary>
+ <div id="beats">
+  <button data-frame="24">01.00 · First flash</button>
+  <button data-frame="44">01.83 · Road</button>
+  <button data-frame="55">02.29 · Panel</button>
+  <button data-frame="72">03.00 · Verge</button>
+  <button data-frame="82">03.42 · Breakaway</button>
+  <button data-frame="104">04.33 · Wall</button>
+  <button data-frame="128">05.33 · Glass</button>
+  <button data-frame="161">06.71 · Door</button>
+  <button data-frame="226">09.42 · Fire</button>
+ </div>
+ <p>Each button pauses the film at the named moment. The after view skips ahead to the cold wreck. The damage and sound are staged. Live outcomes, visibility and performance still need a battle test.</p>
+</details>
+</main>
+<footer><a href="index.html">Back to art gallery</a><span>Scene 01 · 24 fps · No markers</span></footer>
+<script>
+'use strict';
+const junctionMedia=__MEDIA__;
+const path='../Court/Organic/Junction/review/';
+const $=s=>document.querySelector(s);
+const video=$('video'), image=$('img');
+const state={height:'40',mode:'film',times:'before',speed:'1',sky:'sun'};
+const stamps={before:0,wall:112,fire:226,later:264};
+let target=0, resume=false, loaded='', pending=false;
+function choose(group,key){
+ state[group]=key;
+ for(const b of $('#'+group).querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.value===key));
+}
+function url(file){
+ if(!Object.hasOwn(junctionMedia,file))throw Error('Unlisted media');
+ return path+file;
+}
+function fail(){
+ $('#problem').hidden=false;
+ $('#problem').textContent='This local file could not be opened. Return to the art gallery for the other studies.';
+}
+function play(){
+ video.play().catch(error=>{if(error.name!=='AbortError'&&error.name!=='NotAllowedError')fail()});
+}
+function display(){
+ const still=state.mode==='still';
+ video.hidden=$('#motion').hidden=still;
+ image.hidden=$('#stills').hidden=!still;
+ $('#problem').hidden=true;
+ if(still){
+  const frame=stamps[state.times];
+  const text=frame===264?'Later · fire out':(frame/24).toFixed(2)+' s';
+  $('#caption').textContent=text;
+  image.alt=state.height+' m, '+(state.sky==='cloud'?'overcast':'low sun')+', '+text;
+  image.src=url(state.sky+state.height+'-'+state.times+'.webp');
+  return;
+ }
+ if(loaded!==state.height||video.error){
+  loaded=state.height;pending=true;
+  video.src=url(state.height+'.mp4');
+  video.load();
+ }
+ if(video.readyState>=1)restore();
+}
+function restore(){
+ pending=false;
+ video.playbackRate=Number(state.speed);
+ if(Math.abs(video.currentTime-target)>.0005)video.currentTime=target;
+ if(!video.hidden&&resume){resume=false;play()}
+}
+video.onloadedmetadata=restore;
+video.onratechange=()=>{
+ if(pending)return;
+ const active=[...$('#speed').querySelectorAll('button')].find(b=>Number(b.dataset.value)===video.playbackRate);
+ choose('speed',active?.dataset.value??String(video.playbackRate));
+};
+video.onerror=()=>{if(!video.hidden)fail()};
+image.onerror=()=>{if(!image.hidden)fail()};
+function remember(){
+ if(!video.hidden&&!pending){
+  target=video.currentTime;resume=!video.paused;
+ }
+ video.pause();
+}
+for(const group of Object.keys(state)){
+ for(const button of $('#'+group).querySelectorAll('button')){
+  button.onclick=()=>{
+   const key=button.dataset.value;
+   if(group==='speed'){choose(group,key);video.playbackRate=Number(key);return}
+   if(key===state[group])return;
+   remember();
+   if(group==='mode'&&key==='still'){
+    const d=k=>Math.abs(stamps[k]/24-target);
+    choose('times',['before','wall','fire'].sort((a,b)=>d(a)-d(b))[0]);
+    resume=false;
+   }
+   choose(group,key);display();
+  };
+ }
+}
+for(const b of document.querySelectorAll('[data-frame]')){
+ b.onclick=()=>{
+  video.pause();resume=false;
+  target=(Number(b.dataset.frame)+.5)/24;
+  choose('mode','film');display();
+ };
+}
+$('#replay').onclick=()=>{target=0;resume=true;display()};
+function leave(){resume=false;video.pause()}
+window.addEventListener('pagehide',leave);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)leave()});
+display();
+</script>
+</body>
+</html>

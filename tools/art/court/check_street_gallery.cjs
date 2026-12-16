@@ -4,6 +4,79 @@ const {pathToFileURL}=require('node:url')
 const {resolve}=require('node:path')
 const assert=require('node:assert/strict')
 
+async function house(page,home,fit,frame,click){
+ const open=async()=>{
+  await page.getByRole('link',{name:'Street damage',exact:true}).click()
+  await page.waitForURL('**/house-fire.html')
+  await frame(40,0)
+  assert.equal(await page.locator('video').count(),1)
+  assert.equal(await page.locator('[data-take="house"]').getAttribute('aria-pressed'),'true')
+  assert.match(await page.locator('video').getAttribute('src'),/HouseFire\/review\/40\.mp4\?v=/)
+ }
+ const cold=async key=>page.waitForFunction(view=>{
+  const i=document.querySelector('#stage img')
+  return i?.naturalWidth===1280&&i.src.includes('/'+view+'.webp?v=')&&document.querySelector('video').paused
+ },key)
+ await open()
+ await fit()
+ await click('[data-frame="cold"]')
+ await cold(40)
+ await fit()
+ await click('[data-view="150"]')
+ await cold(150)
+ await click('[data-view="close"]')
+ await cold('close')
+ await click('[data-frame="38"]')
+ await frame('close',38)
+ await page.setViewportSize({width:1360,height:900})
+ for(const scene of ['street','house']){
+  await click('[data-take="'+scene+'"]')
+  await frame(40,0)
+  assert.equal(await page.locator('[data-view="close"]').isVisible(),scene==='house')
+  const frames=scene==='house'?[0,24,38,67,158]:[0,30,59,91,105,190]
+  for(const f of frames){
+   await click('[data-frame="'+f+'"]')
+   await frame(40,f)
+   await click('[data-view="150"]')
+   await frame(150,f)
+   assert.ok((await page.locator('video').getAttribute('src')).includes(
+    (scene==='house'?'HouseFire':'StreetDamage')+'/review/150.mp4?v='))
+   await click('[data-view="40"]')
+   await frame(40,f)
+  }
+ }
+ await click('[data-frame="cold"]')
+ await cold(40)
+ await click('#play')
+ await page.waitForFunction(()=>document.querySelector('video').currentTime>.32)
+ await click('#slow')
+ await click('[data-view="150"]')
+ await page.waitForFunction(()=>{
+  const v=document.querySelector('#v150')
+  return v&&!v.paused&&v.playbackRate===.5&&v.currentTime>.3&&v.currentTime<3
+ })
+ await click('#slow')
+ await page.waitForFunction(()=>document.querySelector('video').ended)
+ await click('[data-view="close"]')
+ await frame('close',191)
+ assert.equal(await page.locator('#play').textContent(),'Replay')
+ await click('#play')
+ await page.waitForFunction(()=>!document.querySelector('video').paused)
+ await click('#play')
+ await page.waitForFunction(()=>document.querySelector('video').paused)
+ await page.evaluate(()=>document.querySelector('video').dispatchEvent(new Event('error')))
+ await page.locator('#notice').waitFor({state:'visible'})
+ await click('[data-view="40"]')
+ await page.locator('#notice').waitFor({state:'hidden'})
+ await click('footer a')
+ await page.waitForURL(home)
+ await open()
+ await click('header a')
+ await page.waitForURL(home)
+ await page.getByRole('link',{name:'Street damage',exact:true}).waitFor()
+ console.log('PASS two scenes, all angles, burnt state, seek, replay, speed, recovery, both returns, 320–1360')
+}
+
 async function test(){
  const browser=await chromium.launch({channel:'msedge',headless:true})
  try{
@@ -11,7 +84,7 @@ async function test(){
   page.setDefaultTimeout(15000)
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
-  const home=pathToFileURL(resolve(process.argv[2]||'Saved/Art/index.html')).href
+  const home=pathToFileURL(resolve(process.argv.slice(2).find(a=>!a.startsWith('--'))||'Saved/Art/index.html')).href
   const click=async selector=>page.locator(selector).click()
   const fit=async()=>{
    for(const width of [1360,1024,820,760,490,390,320]){
@@ -32,6 +105,13 @@ async function test(){
   await page.goto(home)
   await page.getByRole('link',{name:'Street damage',exact:true}).waitFor()
   await fit()
+  const href=await page.getByRole('link',{name:'Street damage',exact:true}).getAttribute('href')
+  if(process.argv.includes('--require-fire'))assert.equal(href,'house-fire.html')
+  if(href==='house-fire.html'){
+    await house(page,home,fit,frame,click)
+    assert.deepEqual(errors,[])
+    return
+  }
   await open()
   await fit()
   await page.setViewportSize({width:1360,height:900})
