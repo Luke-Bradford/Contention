@@ -25,12 +25,20 @@ The live review remains open.
 
 | Gallery link | What to watch |
 | --- | --- |
-| Watch road and verge | Pause on **Asphalt** or **Soil**. Switch to **Earlier**. Compare the four-layer **Lighter** pass at 40 m. Check the deposits in **Aftermath**. |
+| The church junction · Watch the exchange | Watch at 150 m before pausing. Switch to 40 m, then compare **Earlier** and **Revised** at the same instant. **Lighting** pairs low sun and overcast. **After fire** is a separate still. |
+| Road and verge | Pause on **Asphalt** or **Soil**. Switch to **Earlier**. Compare the four-layer **Lighter** pass at 40 m. Check the deposits in **Aftermath**. |
 | Watch roof collapse | Follow the chimney and roof into the room, then the corner and window. Compare **Old roof** with **Revised**. **After fire** shows the later cold state. |
 | Watch burnout (#983–#985) | Pause on **Fire**. Compare **Revised** with **Old smoke** for the plume and street shadow. Compare **Old smoke** with **Old fire** for the damaged openings. **Drift** shows smoke after the fire dies. **After** shows the road. |
 | Compare wreck fire (#981) | Compare the smoke and the earlier flame treatment at day and dusk. |
 | After the hit (#980) | Watch once at 150 m. Which vehicle can move? At 40 m, follow the loose parts until they settle. |
-| Junction under fire (#979) | Listen through the full exchange. Check the arrival against the first visible damage, then read the street after the dust clears. |
+| The church junction → Earlier → Original timing notes and stills (#979) | Check each event against the original sequence. |
+
+The church junction now uses one clock for the loose tread, the first
+roof drop, surface dust and the cab fire. Listen for separate landing
+sounds. At 150 m the roof and hot cab stand out. A stopped vehicle
+remains difficult to distinguish from one that cannot move. Check the
+fallen door and both pieces of tread at 40 m. The straight churchyard
+wall, abrupt drive edges and repeated garden patterns remain open.
 
 The ground comparison keeps the 15 December street and house in both
 versions. At 40 m the four-layer plume looks less deep. The peak sum of
@@ -48,7 +56,7 @@ to compare both animated meshes with the single static version after the
 second fall. Keep the near version for inspection.
 
 The burnout study starts with a burning wreck. It cannot show whether
-an impact triggered the right damage. Use **Junction under fire** for
+an impact triggered the right damage. Use **The church junction** for
 the staged contact and sound check. Test the two together in battle.
 
 ## What the existing shots tell us
@@ -243,4 +251,5 @@ legibility. Acceptance requires the live battle and the PO's verdict.
 | Build / run / map / seed | Camera / light | Expected → seen | Timing / cost | Lead / PO verdict | Owner of next fix |
 | --- | --- | --- | --- | --- | --- |
 | 16 Dec · Vale roof study · staged | 40 m and 150 m · daylight | Two openings remain after the fire. The ground pattern and the church wall still stand out. | At 150 m the static version retains 812 of 824 visible debris pixels in the geometry check. Battle cost unmeasured. | Open | Unreal playback, art review |
+| 16 Dec · Vale junction revision · staged | 40 m and 150 m · low sun film and matched stills under both skies | The road, verge, cab and roof keep their changes in the cold stills. The tread and small panels are hard to read at 150 m. | 11 s at 24 fps. Battle cost unmeasured. | Open | Unreal replay and timings, art review |
 | Pending Vale engagement | 40 m and 150 m | Untested | Unmeasured | Open | Unreal capture, art review |
