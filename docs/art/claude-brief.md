@@ -80,6 +80,17 @@ Saved/Court/Combat/Followup. Textures contains the twelve colour
 atlases and two directional pairs. This leaves the #906 package and
 live effects untouched.
 
+## #916 field rows and wood edges
+
+Use Saved/Court/Organic/Copse/copse.json as an optional layer over the
+original #935 planting. Sample the presentation height at each anchor.
+Use matching seasonal variants from the map's asset families, retaining
+the individual surveyed trees and gaps. Do not give decorative trunks
+collision or independent simulation state. Check player readability
+and whether vegetation must follow the existing tree damage system
+before enabling. Please capture the eastern field row at 40 and 150 m
+and the south-east forest boundary at 150 m. See VEGETATION.md.
+
 ## After the first #915 capture
 
 The first run at D:/Contention/work/915/a has 32 named models and
