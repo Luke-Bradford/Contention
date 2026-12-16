@@ -108,34 +108,6 @@ def refresh_review(folder,amend):
     if decode(current.read_bytes(),template)!=json.loads(json.dumps(doc)):raise ValueError("Check publication")
 
 
-def village_order(rows):
-    """Keep the live examples of reused geometry beside the house studies."""
-    names=("Three tractors","Farm tractor","Tractor details","Tractor at height",
-           "Yard trailers","Wheels and cargo","Trailers at height",
-           "Back gardens","Behind the house","Behind the shop","Nine houses","Cottages and houses",
-           "Three barns","Barn roof","Barn timber","Farm wall","Farmyard","Wheel tracks","Spare wheels","Garden sheds","Tool stores")
-    if any(r["name"]=="Nine houses" for r in rows):
-        rows.sort(key=lambda r:names.index(r["name"]) if r["name"] in names else len(names))
-    return rows
-
-
-def check_windows(before,after):
-    """At the locked facade camera the two reveals project into disjoint regions."""
-    import numpy as np
-    delta=np.abs(before.astype(np.int16)-after.astype(np.int16)).max(axis=2)
-    outside=np.ones(delta.shape,dtype=bool)
-    changes=[]
-    for x,y in ((575,635),(1323,357)):
-        outside[y-134:y+134,x-171:x+171]=False
-        region=delta[y-85:y+85,x-79:x+79]
-        changes.append(float((region>25).mean()))
-    # Leave room for frame-to-frame noise, shadows and indirect illumination.
-    spill=float((delta[outside]>25).mean())
-    if min(changes)<.12 or spill>.004:
-        raise ValueError(f"Check window placement or unrelated changes {changes}, {spill=}")
-    return (*changes,spill)
-
-
 if __name__ == "__main__":
     from showcase import rebuild
     rebuild()
