@@ -1,0 +1,44 @@
+{
+  "texture": "road_film.png",
+  "sha256": "4b9b068f8fd3581a6e858618385eb20fe57526102155748992cc15a6d1baea4c",
+  "survey": {
+    "grade.npy": "8ef6eb03072970d4515e959465f9f448744ea6ecc38a36a09978850f7e89e64b",
+    "asphalt.npy": "36db20a06e97a1a44c17fa2d7f606f65fd268cb336e7b2ad5ddb06a271bde1b1"
+  },
+  "size_px": 256,
+  "span_m": 12.0,
+  "corner_xy_m": [
+    496.0,
+    589.0
+  ],
+  "uv_axes": [
+    "+X",
+    "-Y"
+  ],
+  "art_contact_xy_m": [
+    502.24,
+    583.36
+  ],
+  "stage_body_m": [
+    500.32,
+    585.55,
+    11.96
+  ],
+  "colour": "linear",
+  "channels": [
+    "arrival",
+    "residue",
+    "scorch",
+    "coverage"
+  ],
+  "staged_s": 5.0,
+  "touched_m2_at_age_fifths": [
+    0.163,
+    3.663,
+    4.915,
+    5.293,
+    5.443,
+    5.616
+  ],
+  "presentation_only": true
+}

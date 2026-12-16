@@ -121,10 +121,10 @@ def smoke_origin(centre, smoke, new):
     return 0.75 * centre + 0.25 * smoke if new else centre + 0.6 * UP
 
 
-def knots(source, right, t, new):
+def knots(source, right, t, new, end=5.0):
     # Deterministic pre-roll. Old and revised have the same particle count.
     rng = np.random.default_rng(916)
-    for born in np.arange(-11.0, 5.0, 0.4):
+    for born in np.arange(-11.0, end, 0.4):
         jitter = rng.uniform(-0.6, 0.6, 3)
         jitter[2] = 0
         i = rng.integers(4)
@@ -202,9 +202,9 @@ class Court:
             raise ValueError("Framing too tight for the light pass")
         distance = np.hypot(x[None, :], y[:, None]) * metres
         self.lit = delta * np.clip((9 - distance) / 4, 0, 1)[..., None].astype("f")
-        self.depth = pixels("coldDepth", ()) / np.sqrt(
-            1 + (distance / metres / self.focal) ** 2
-        ).astype("f")
+        # The Cycles Z pass from these perspective cameras already stores
+        # forward-axis depth. Do not convert from ray length a second time.
+        self.depth = pixels("coldDepth", ())
         self.base = curve(self.cold * self.exposure)
         self.radius = ceil(9 / metres)
         # Screen tangent of the same world-space flow used to advect the knots.
