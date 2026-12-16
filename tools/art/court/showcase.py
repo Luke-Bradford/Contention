@@ -178,7 +178,7 @@ def write_site(rows,folder,highlights,*,reviews=(),changes=(),movies=()):
 
 def rebuild():
     from vale_changes import comparisons, current_views
-    from scene_review import movies
+    from truck_release import review
     changes = comparisons(COURT)
     rows = current_views(COURT, list(selection()), changes)
     mill={row[1]:row[5].parent.name for row in rows if row[1].startswith('mill_')}
@@ -196,7 +196,7 @@ def rebuild():
     available = {r[1] for r in rows}
     detail_keys = [detail_id(stem) for views in DETAILS.values() for stem, _ in views
                    if detail_id(stem) in available]
-    write_site(rows,SITE,(*detail_keys,*latest,*FEATURED),reviews=reviews,changes=changes,movies=movies(COURT))
+    write_site(rows,SITE,(*detail_keys,*latest,*FEATURED),reviews=reviews,changes=changes,movies=review(COURT))
 
 
 if __name__=='__main__':rebuild()

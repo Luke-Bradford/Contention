@@ -165,7 +165,9 @@ body:has(dialog[open]){overflow:hidden}
 .reel header span{color:var(--soft);font-size:14px}
 #sceneButtons{justify-content:flex-start;gap:clamp(15px,3vw,54px);height:53px}
 #sceneButtons button{font-size:16px}
-#movie{display:block;width:100%;aspect-ratio:16/9;background:#050605}
+.sceneFrame{aspect-ratio:16/9;background:#050605}
+#cinema #still{object-fit:contain;cursor:default;height:auto}
+#cinema #still,#movie{display:block;width:100%;aspect-ratio:16/9;background:#050605}
 .reel footer{display:flex;gap:12px;align-items:center;border-top:1px solid var(--line);padding-top:15px}
 .reel footer button{height:40px;border:1px solid #656d63;padding:0 12px;font-size:14px;white-space:nowrap}
 .reel footer [aria-pressed=true]{color:var(--gold);border-color:currentColor}
@@ -178,7 +180,7 @@ body:has(dialog[open]){overflow:hidden}
  .reel header span{display:block;font-size:13px;width:100%}
  .reel footer{flex-wrap:wrap}
  #sceneNote{flex-basis:100%;font-size:15px}
- #movie{width:calc(100% + 2 * var(--pad));margin-inline:calc(-1 * var(--pad))}
+ .sceneFrame{width:calc(100% + 2 * var(--pad));margin-inline:calc(-1 * var(--pad))}
 }
 </style>
 </head>
@@ -255,10 +257,13 @@ body:has(dialog[open]){overflow:hidden}
  <div class="reel">
   <header>
    <button id="back" autofocus><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></svg><span id="returnLabel"></span></button>
-   <span>Staged effects · Blender &amp; compositing</span>
+   <span id="sceneTitle">Cargo truck · Staged RPG hit · Blender</span>
   </header>
+  <div class="sceneFrame">
   <video id="movie" controls playsinline muted preload="none" aria-label="Effects scene"></video>
-  <p role="alert" id="movieError" hidden>Could not play this local file. Check the reel or choose another scene.</p>
+  <img id="still" alt="" hidden>
+  </div>
+  <p role="alert" id="movieError" hidden>This local file could not be opened. Select another view.</p>
   <nav id="sceneButtons" aria-label="Choose a scene"></nav>
   <footer>
    <p id="sceneNote" aria-live="polite"></p>
@@ -489,28 +494,45 @@ window.artNow=({template,data,revision})=>{
   entry.textContent='Effects';entry.setAttribute('aria-haspopup','dialog');
   $('#categories').append(entry);
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-  let chosen=0;
+  const row=movies[0],still=$('#still'),replay=$('#replay');
+  const modes=[
+   ['Sequence','src','A staged RPG hit tears the cover. The load catches fire and a burning scrap falls to the road.'],
+   ['Intact','intact','Fixed camera before the hit. Switch to Damaged to compare the same truck without flames or smoke.'],
+   ['Damaged','damaged','The cover has burned away, the side rail is bent and the frame has dropped. Fire and smoke are hidden.'],
+   ['Unreal','battle','Current battle capture from the separate vehicle test on map 01. The truck sequence is an art study.']
+  ];
+  let ticket=0;
   function start(){
    video.playbackRate=slow.getAttribute('aria-pressed')==='true'?.5:1;
    video.play().catch(e=>{
-    if(dialog.open&&e.name!=='AbortError'&&e.name!=='NotAllowedError')error.hidden=false;
+    if(dialog.open&&!video.hidden&&e.name!=='AbortError'&&e.name!=='NotAllowedError')error.hidden=false;
    });
   }
   function scene(i){
-   chosen=i;
-   const row=movies[i];
+   const id=++ticket, [title,key,note]=modes[i];
    video.pause();error.hidden=true;
+   video.hidden=i!==0;still.hidden=true;
+   slow.hidden=replay.hidden=i!==0;
+   $('#sceneTitle').textContent=i===3?'Unreal · Vehicle test · Map 01':'Cargo truck · Staged RPG hit · Blender';
    $$('#sceneButtons button').forEach((b,n)=>b.setAttribute('aria-pressed',String(n===i)));
-   $('#sceneNote').textContent=row.note;
+   $('#sceneNote').textContent=note;
+   if(i!==0){
+    video.removeAttribute('src');video.load();
+    still.alt=title+' · '+note;
+    still.src=row[key];
+    still.decode().then(()=>{if(ticket===id)still.hidden=false})
+     .catch(()=>{if(ticket===id)error.hidden=false});
+    return;
+   }
    video.setAttribute('aria-label',row.title+' · Staged effects');
    video.preload='auto';
    video.src=row.src;
    video.load();
    if(!reduced.matches)start();
   }
-  movies.forEach((row,i)=>{
+  modes.forEach(([title],i)=>{
    const b=document.createElement('button');
-   b.textContent=row.title;b.onclick=()=>scene(i);
+   b.textContent=title;b.onclick=()=>scene(i);
    $('#sceneButtons').append(b);
   });
   video.onerror=()=>{if(dialog.open&&video.hasAttribute('src'))error.hidden=false};
@@ -523,11 +545,12 @@ window.artNow=({template,data,revision})=>{
    stop();
    $('#returnLabel').textContent='Back to '+(panel.hidden?'gallery':changes[current]?.title||'gallery');
    dialog.showModal();
-   scene(chosen);
+   scene(0);
   };
   $('#back').onclick=()=>dialog.close();
   dialog.onclose=()=>{
    if(dialog.open)return;
+   ++ticket;still.hidden=true;still.removeAttribute('src');
    video.pause();video.removeAttribute('src');video.load();entry.focus({preventScroll:true});
   };
   document.addEventListener('visibilitychange',()=>{if(document.hidden)video.pause()});
