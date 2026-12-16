@@ -395,6 +395,43 @@ TEST_CASE("arcs: Move with a final heading sets the guard to it; Mount, Dismount
     CHECK_FALSE(r.w.soldierGuard(0));
 }
 
+TEST_CASE("arcs: an accepted Mount or Dismount hands the carrier's gun back to its hull") {
+    // The shipped data: adc_apc is a listed wheeled carrier with 9 seats, adc_rifle_squad a 9-man rider.
+    DataLoadResult data = loadDataDirectory(CONTENTION_DATA_DIR);
+    REQUIRE(data.ok());
+    const std::uint32_t apc = *data.tables.unitIndex("adc_apc");
+    const std::uint32_t squad = *data.tables.unitIndex("adc_rifle_squad");
+    World w({.seed = 1, .data = &data.tables});
+    w.submit(spawn(0, {100, 100}, apc));
+    w.submit(spawn(0, {100, 90}, squad));
+    w.step();
+    const auto face = [&] {
+        w.submit(order(CommandType::Face, 0, w.tick(), {200, 100}));
+        w.step();
+        REQUIRE(w.soldierGuard(0));
+    };
+    face();
+    Command mount = order(CommandType::Mount, 1, w.tick());
+    mount.targetSquad = 0;
+    mount.pace = MovePace::Normal;
+    w.submit(mount);
+    w.step();
+    CHECK_FALSE(w.soldierGuard(0)); // an accepted Mount
+    REQUIRE(w.squads()[1].mountState != MountState::None);
+
+    face();
+    w.submit(order(CommandType::Dismount, 1, w.tick())); // the rider squad is released
+    w.step();
+    CHECK_FALSE(w.soldierGuard(0));
+
+    // A refused order leaves it: a Dismount to a carrier nobody is mounted on is dropped.
+    face();
+    w.submit(order(CommandType::Dismount, 0, w.tick())); // the carrier, no squad mounted on it
+    w.step();
+    CHECK(countOf(w, CombatEventType::OrderDropped, 0) == 1);
+    CHECK(w.soldierGuard(0));
+}
+
 TEST_CASE("arcs: Stop, Engage and SetFireMode leave the guard as it is") {
     Rig r({{{300, 300}, AdcLtv}, {{300, 900}, TargetT}});
     r.w.submit(order(CommandType::Face, 0, r.w.tick(), {400, 300}));
