@@ -713,7 +713,8 @@ struct DrillRules {
 struct TurretArc {
     std::string unit;
     Scalar traverseDegs = 0;
-    Scalar stepRad = 0; // traverse_degs x kRadiansPerDegree x 0.05: radians a tick (arcs.md 4.1 step 2)
+    Scalar stepRad =
+        0; // traverse_degs x kRadiansPerDegree x kTickSeconds (0.05): radians a tick (arcs.md 4.1 step 2)
 };
 struct TeamArc {
     std::string unit;

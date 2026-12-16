@@ -2396,7 +2396,8 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
                     t.unit = id;
                     t.traverseDegs = r.number(row, "traverse_degs", path);
                     inRange(t.traverseDegs, true, 0, 360, path + ".traverse_degs");
-                    t.stepRad = t.traverseDegs * kRadiansPerDegree * Scalar(0.05);
+                    t.stepRad = t.traverseDegs * kRadiansPerDegree *
+                                kTickSeconds; // kTickSeconds = 1 / 20: the 0.05 of arcs.md 4.1
                     a.turrets.push_back(std::move(t));
                 }
             if (const JsonValue* ts = r.object(*av, "teams", p))
