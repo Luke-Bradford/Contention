@@ -1893,7 +1893,8 @@ void World::updateMovement() {
         if (arrived && config_.grid && s.leader != kNoSoldier && !atGoal(s.leader)) arrived = false;
         // orders.md 5.1 (#910): an infantry move with a final heading ends once the formation has swung round
         // to it (updateFormations() turns it at the leader's end of the route; turnToward() lands on it
-        // exactly). A hull pivots after the move ends instead, below.
+        // exactly: vehicle.cpp's turnToward() returns `dir` itself once within one step, so the equality
+        // below is reached, not approached). A hull pivots after the move ends instead, below.
         if (arrived && s.hasFinalHeading && s.leader != kNoSoldier && !chassisFor(s.leader) &&
             s.heading != s.finalHeading)
             arrived = false;

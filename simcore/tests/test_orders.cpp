@@ -1777,3 +1777,29 @@ TEST_CASE("orders: #910 a World that never sets a final heading keeps its hash")
     CHECK(run({0, 0}) == plain.stateHash());
     CHECK(run({1, 0}) != plain.stateHash());
 }
+
+TEST_CASE("orders: #910 a Move that fails to find a path keeps no final heading") {
+    // A closed ring of building cells round (60, 60) cells: the squad outside cannot get in (as pathmove's
+    // "no way in"), so the Move halts with MoveFailed and the heading it carried is gone with the move.
+    auto g = GameplayGrid::create(128, 128);
+    REQUIRE(g);
+    for (std::uint32_t i = 40; i <= 80; ++i)
+        for (const auto [x, y] : {std::pair{i, 40u}, {i, 80u}, {40u, i}, {80u, i}})
+            g->setFeature(x, y, Feature::Building);
+    TerrainRules rules = openRules();
+    rules.featureMultiplier[static_cast<std::size_t>(Feature::Building)].fill(Scalar(0));
+    g->rebuildCosts(rules);
+    World w({.seed = 6, .data = &tables(), .grid = &*g});
+    w.submit(spawn(0, GameplayGrid::cellCentre(100, 60), Squad4T));
+    w.step();
+    w.submit(moveFacing(0, 0, w.tick(), GameplayGrid::cellCentre(60, 60), {1, 0}));
+    bool failed = false;
+    for (int n = 0; n < 40 && !failed; ++n) {
+        w.step();
+        for (const auto& e : w.events())
+            failed |= e.type == CombatEventType::MoveFailed && e.squad == 0;
+    }
+    REQUIRE(failed);
+    CHECK_FALSE(w.squads()[0].moving);
+    CHECK_FALSE(w.squads()[0].hasFinalHeading);
+}
