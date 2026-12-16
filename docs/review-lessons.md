@@ -191,3 +191,37 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 71. Dedupe before any early return that changes state; check a queue's early-out guard before popping (or re-queue); a catch-up read keys on "revision moved / new sim", not on an empty delta list; packed keys bound every field width (#889, #891).
 72. Two PRs that both bump the snapshot version conflict in `snapshot.h`: the one that merges second takes the next number and moves its comment and the `test_vpath.cpp` pin with it (#886).
 73. Lane hygiene: check the `Content` junction (`Test-Path Content\Maps\Battle.umap`) before any editor run; multi-line edits with the Edit tool, not `perl -0pi`; never a bare `cat > file` before a heredoc in a chained command (#840, #889).
+74. A lock folder is removed only by the run that created it: set an ownership flag after your own successful claim.
+    A scripted camera or override ends on any player input; `LexTryParseString` is lenient, so CLI integers are checked
+    digits-only and length-bounded; a caption drawn into video is checked against what fits at its font size (#897).
+75. Before changing a `combat_rules.json` `ai` value, grep `simcore/tests` for it as a literal (`test_commander.cpp`
+    pins designed numbers and raw file text) (#898).
+76. Gate a commit on the command's own exit code, never on a grep of its output (`grep -E 'FAILED|OK'` matches the
+    failure too). In the main checkout, only read (`git show`, `ls-tree`, `fetch`): never checkout, switch or reset there (#903, lead).
+77. A hard-coded table mirroring data (id -> model) has a test comparing it with the data file; a test that skips when
+    `Content/` is absent still asserts the one asset new to the change; a cache keyed by one id keys by the id it
+    actually loads; an editor script run with `-script` has a `__main__` guard (#926). A test that could pass with
+    nothing to check forces a case or asserts the scenario produced one (#932).
+78. JSON numbers: a double from `TryGetNumberField` is checked finite, whole and in range before `static_cast<int32>`;
+    stored into a float, the float is checked with `FMath::IsFinite` (`1e300` becomes inf); a time read from data has
+    an upper cap, so nothing derived from it lasts forever (#945, #958, #956). `IsValid()` on each array element before
+    `->AsNumber()`; a function indexing a cached array by grid size starts with a `Fits(Grid)` check (#945).
+79. `Meshes.Num() > 0` before any modulo by a table size; thinning by a place hash includes a per-record index, so
+    coincident records are decided independently (#958).
+80. A range-for over `cond ? Member : TArray<T>()` copies the member into a temporary; pointers kept from it dangle
+    after the loop. Branch on the condition inside the loop instead (#956, lead self-review).
+81. Python that runs inside Unreal (`asset_import.py`, the `build_*` scripts) is not reached by `unittest`: run the changed
+    path once in the editor (an import or a build) before the PR and quote its log line. Read sockets by name with
+    `find_socket`; a mesh's socket list is protected from Python (#964 broke every record import, fixed in #968).
+82. A preview or query that mirrors a sim rule (leader choice, formation resolution, cover pick) calls the same
+    function as the real path, never a copy of it; test the dead-leader case (#909).
+83. A diff that adds a `std::` call includes its header in that file; if the include is an unchanged line, a comment at
+    the use says so (#909).
+84. A PR that moves a reference hash and leaves `docs/determinism-runs.md` to the lead: the lead updates the table in
+    the same session it merges, or files an issue for it (#898's three moves went unrecorded for two days).
+85. When a preview mirrors an order's validity gate, both call one predicate (an `IsDragOrder` that includes the bounds
+    check), never two copies (#911, PR #1000).
+86. Order-time decisions read the input, not presentation state: a preview that returns early (match over, no sim) must
+    not change what the release sends (#911, PR #1000).
+87. A query that previews a command takes every command field that changes the outcome (a Move's final heading), and
+    reads none of them from the state the command would replace; test it against a real run of that command (#999).

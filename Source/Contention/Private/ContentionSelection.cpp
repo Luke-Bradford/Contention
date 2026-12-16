@@ -93,4 +93,74 @@ TArray<FVector2f> GroupMoveTargets(TConstArrayView<FVector2f> SquadCentres, FVec
 	}
 	return Out;
 }
+
+bool DragIsOrder(FVector2f A, FVector2f B, float MinMetres)
+{
+	return FMath::IsFinite(A.X) && FMath::IsFinite(A.Y) && FMath::IsFinite(B.X) && FMath::IsFinite(B.Y)
+		&& FVector2f::Distance(A, B) >= MinMetres && FVector2f::Distance(A, B) > UE_KINDA_SMALL_NUMBER;
+}
+
+TArray<FVector2f> LineTargets(TConstArrayView<FVector2f> SquadCentres, FVector2f A, FVector2f B)
+{
+	TArray<FVector2f> Out;
+	const int32 N = SquadCentres.Num();
+	if (N == 0)
+	{
+		return Out;
+	}
+	Out.Init(A, N);
+	if (N == 1)
+	{
+		return Out;
+	}
+	const FVector2f Along = B - A;
+	const float LengthSq = Along.SizeSquared();
+	TArray<TPair<float, int32>> Order; // (position along the line, squad)
+	for (int32 I = 0; I < N; ++I)
+	{
+		Order.Add({LengthSq > 0.f ? FVector2f::DotProduct(SquadCentres[I] - A, Along) / LengthSq : 0.f, I});
+	}
+	Order.Sort([](const TPair<float, int32>& L, const TPair<float, int32>& R) {
+		return L.Key != R.Key ? L.Key < R.Key : L.Value < R.Value;
+	});
+	for (int32 K = 0; K < N; ++K)
+	{
+		Out[Order[K].Value] = A + Along * (static_cast<float>(K) / static_cast<float>(N - 1));
+	}
+	return Out;
+}
+
+FVector2f DragFacing(TConstArrayView<FVector2f> SquadCentres, FVector2f A, FVector2f B)
+{
+	FVector2f Along = B - A;
+	if (!Along.Normalize(UE_KINDA_SMALL_NUMBER))
+	{
+		return FVector2f::ZeroVector;
+	}
+	if (SquadCentres.Num() < 2)
+	{
+		return Along;
+	}
+	FVector2f Normal(-Along.Y, Along.X); // the drag's left
+	FVector2f Centre = FVector2f::ZeroVector;
+	for (const FVector2f& C : SquadCentres)
+	{
+		Centre += C;
+	}
+	Centre /= static_cast<float>(SquadCentres.Num());
+	if (FVector2f::DotProduct(Normal, (A + B) * 0.5f - Centre) < 0.f)
+	{
+		Normal = -Normal;
+	}
+	return Normal;
+}
+
+ECoverGhost CoverGhost(uint32 Rank, bool bHidden)
+{
+	if (Rank >= 2)
+	{
+		return bHidden ? ECoverGhost::Hidden : ECoverGhost::Heavy;
+	}
+	return Rank == 1 ? ECoverGhost::Light : ECoverGhost::None;
+}
 } // namespace ContentionSelection

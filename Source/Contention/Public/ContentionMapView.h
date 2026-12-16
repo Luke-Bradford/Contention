@@ -136,6 +136,7 @@ private:
 	void BuildFeatures();
 	void BuildProps(); // map props (#307): dressed meshes, or grey blocks and fence panels
 	void BuildBuildings();
+	void BuildValePlants(); // Brodek Vale only (#935): Codex's supplemental planting as hierarchical instances, cosmetic
 	void BuildValeStreet(); // Brodek Vale only (#915): the one street mesh with its footway, signs and churchyard path
 	void DrawBuilding(int32 Index, int32 State); // (re)draws one building in a damage state
 	// The ruin kit's pieces and decals of a building in its drawn state (#633): false if the kit is not imported

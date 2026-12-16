@@ -12,6 +12,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [string[]]$Extra = @(),
+    [int]$MaxFps = 60,   # 0: uncapped, to measure frame time (#934)
     [string]$Engine = "D:\UE\5.8"
 )
 $ErrorActionPreference = "Stop"
@@ -25,6 +26,6 @@ $schedule = @(
     "78=Contention.LookSun lowsun", "78.3=Contention.CameraLook 510 510 -90", "78.6=Contention.CameraHeight 150", "78.9=Contention.CameraPitch -52", "86=Shot"
 )
 $names = @("village_40", "street_5m", "churchyard_5m", "churchyard_40", "lowsun_150")
-$null = Invoke-ContentionCapture -Out $Out -Name "vale" -Schedule $schedule -ShotNames $names -Seconds 90 `
+$null = Invoke-ContentionCapture -Out $Out -Name "vale" -Schedule $schedule -ShotNames $names -Seconds 90 -MaxFps $MaxFps `
     -GameArgs (@("-ContentionMap=brodek_vale", "-ContentionScenario=valley") + $Extra) `
     -LogPattern "fps|hash|Map view|authored model|LookSun|LogMaterial|Error|Warning: .*model" -Engine $Engine

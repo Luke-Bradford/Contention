@@ -55,13 +55,21 @@ class Damage(unittest.TestCase):
     def test_missing_detached_part_or_anchor_refused(self):
         bounds = [[-1,-1,0],[1,1,1]]
         rows = {str(i):dict(unit=str(i),state='burnt',bounds=bounds,
-                            attach_m=dict(fire=[0,0,.5],smoke=[0,0,1])) for i in range(52)}
+                            attach_m=dict(fire=[0,0,.5],smoke=[0,0,1],
+                                          hatches=[[.4,0,1],[-.3,0,1]])) for i in range(52)}
         index = {k:dict(burnt=k) for k in rows}
         self.assertEqual(roster(rows,index),set(rows))
         index['0']['turret_off']='piece'
         with self.assertRaises(ValueError):
             roster(rows,index)
         del index['0']['turret_off']
+        for sites in ([], [[0,0,1]], [[0,0,1]]*2, [[0,0,1],[2,0,1]],
+                      [[0,0,1],[0,0]], [[0,0,1],[0,0,float('nan')]],
+                      [[i/5,0,1] for i in range(5)]):
+            rows['0']['attach_m']['hatches']=sites
+            with self.assertRaises(ValueError):
+                roster(rows,index)
+        rows['0']['attach_m']['hatches']=[[0,0,1],[.45,0,1]]
         rows['0']['attach_m']['smoke'][2]=2
         with self.assertRaises(ValueError):
             roster(rows,index)
