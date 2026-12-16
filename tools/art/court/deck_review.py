@@ -160,7 +160,7 @@ def page(pins, files=FILES, template="deck_review.html"):
 
 
 def gallery(root, collection="WreckFire"):
-    if collection not in ("WreckFire", "Runoff", "Volume"):
+    if collection not in ("WreckFire", "Runoff", "Volume", "Drift"):
         raise ValueError("Unexpected collection")
     repo = HERE.parents[2]
     saved = (
@@ -280,6 +280,7 @@ def release(
         ("WreckFire", "deck_review", LINK),
         ("Runoff", "runoff_review", "runoff.html"),
         ("Volume", "fire_review", "volume.html"),
+        ("Drift", "smoke_review", "drift.html"),
     }:
         raise ValueError("Unknown player")
     if publish:

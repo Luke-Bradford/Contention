@@ -1,0 +1,71 @@
+{
+  "texture": "drift_near.png",
+  "sha256": "97b728760a592342b754dc08defbad54b13fae1fffe34b8231bd55164a9c53b9",
+  "source_sha256": "17e1cf03336d40c1ad8db212a94ff884cc95d0e2de462597cad5f6017c104d9b",
+  "triangles": [
+    [
+      0,
+      1,
+      2
+    ],
+    [
+      0,
+      2,
+      3
+    ],
+    [
+      0,
+      3,
+      4
+    ],
+    [
+      0,
+      4,
+      5
+    ],
+    [
+      0,
+      5,
+      6
+    ],
+    [
+      0,
+      6,
+      7
+    ],
+    [
+      0,
+      7,
+      8
+    ],
+    [
+      0,
+      8,
+      9
+    ],
+    [
+      0,
+      9,
+      10
+    ],
+    [
+      0,
+      10,
+      11
+    ]
+  ],
+  "rows": 64,
+  "columns": 6,
+  "channels": [
+    "even_u",
+    "even_v",
+    "odd_u",
+    "odd_v"
+  ],
+  "filter": "point",
+  "box_steps": [
+    1
+  ],
+  "linear": true,
+  "presentation_only": true
+}

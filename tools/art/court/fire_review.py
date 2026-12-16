@@ -25,6 +25,16 @@ def previous():
 
 def player(pins, files=FILES, template="fire_review.html"):
     html = review.page(pins, files, template)
+    for slot, name in (
+        (b"__STYLE__", "burnout.css"),
+        (b"__CONTROLS__", "burnout_controls.js"),
+        (b"__BIND__", "burnout_bind.js"),
+    ):
+        if html.count(slot) != 1:
+            raise ValueError("Missing player part")
+        html = html.replace(
+            slot, (HERE / name).read_text(encoding="utf8").rstrip("\n").encode()
+        )
     if html.count(b"__PREVIOUS__") != 1:
         raise ValueError("Missing comparison")
     return html.replace(
