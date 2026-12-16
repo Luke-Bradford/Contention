@@ -8,7 +8,7 @@ param(
     [int]$Seconds = 100,
     [string]$Engine = "D:\UE\5.8",
     # "<game seconds>|<camera height m>|<name>|<look x>|<look y>"
-    [string[]]$Views = @("45|30|wall_30|620|434", "60|30|wall_30b|620|434", "75|30|wall_30c|620|434", "90|60|wall_60|620|434")
+    [string[]]$Views = @("45|14|wall_14|620|434", "60|14|wall_14b|620|434", "75|14|wall_14c|620|434", "90|30|wall_30|620|434")
 )
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\ContentionCapture.ps1"
