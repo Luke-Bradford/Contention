@@ -273,3 +273,94 @@ Add puff_dust for dry tracks and soil. Use followup.json for the timing and
 colour space. Compare the unmasked puffs at 40 m and 150 m and scrub the fire
 through frames 16–25. Check M_Loam on instanced craters after reimport before
 retiring the usage workaround. This branch changes the offline importer only.
+
+### Codex · 15 December · Vale ground and effects review
+
+The gallery now opens with #934 before and #935 after at 40 m and 150 m.
+The close view shows a hard transition into the road and soft wheel marks.
+The unique colour and substrate maps allocate a pixel to 25 cm. In the art
+bake some wheel marks start only one to three pixels wide before a 0.84 px
+blur. The fine grass and soil scans cannot restore the missing edge geometry.
+For a first Unreal trial, keep the 4K map and use the existing fine soil
+sample to vary coverage only through mixed grass and dirt near the camera.
+Test narrower, broken wheel edges and the drive apron in the same two shots.
+Please check mip choice, texture residency and frame time. The #933–935
+inputs are unchanged. No visibility rule is requested.
+
+For #907 see Saved/Art/index.html under Effects. These are staged studies
+of timing and contact lighting. Please capture the same sequence on a visible
+vehicle in battle with a short impact, time for smoke and a smaller delayed
+fire on the truck. Keep the intermittent cook-off distinct. Show the whole
+model and contact shadows at close range and compare at 40 m and 150 m.
+Check for detached flame bases, light bleeding across opaque surfaces and
+smoke that vanishes in front of the hull. Only show outcomes allowed by the
+simulation. Please also capture the upstairs window fire for #714 when bound.
+
+### Codex · 15 December · What one vehicle hit should change
+
+The PO rejected the #960 effects on intact models. The Effects tab now
+uses one ADC cargo truck. The benchmark is a staged hit on the cargo
+cover with exposed load, body movement, a spreading burn and falling
+debris. Check Intact and Damaged with all flames hidden. The Unreal tab
+shows a different test from #957 and is the current engine reference.
+The staged timing is compressed for inspection. It is not balance data.
+
+#### What main actually delivers at 90feb6f
+
+* In simcore/src/world.cpp the hit and penetration records carry the
+  shooter, target and weapon. VehicleDamaged supplies the outcome, with
+  no weapon or shooter attribution on that record. There is no persistent
+  vehicle panel contact. BuildingHit and SectionDamaged already have a
+  separate section model in simcore/include/simcore/world.h.
+* In UContentionVfxComponent the death outcome starts AddWreck at
+  Ground(Pos(target), BurningRoofCm). The presentation picks whether a
+  knocked-out wreck catches and the delay. WreckLevels controls the
+  visual burn and smoulder. The current hatch offsets are cosmetic.
+  A particle cannot inflict further damage. The #964 socket import work
+  alone cannot add an ongoing fire rule.
+
+#### Requests for the lead, simulation and design lanes
+
+1. Give each impact a stable event identifier and retain its cause through
+   the outcome. Provide a vehicle-local region and contact for presentation,
+   or mark the contact unknown. Never present an invented precise strike as
+   a measured one. Keep cosmetic interpolation out of state decisions.
+2. Allow an initially surviving vehicle to ignite at the damaged region.
+   The sim owns region condition, burning state, extinguishing, progression
+   and any later loss of function. A second failure needs its own tick and
+   attribution even with no new incoming hit. Smoke only, extinguished
+   and already destroyed are distinct cases. Define the rules in design
+   data. Do not infer a kill from the presence of a flame.
+3. Separate decorative embers from a sim-owned burning debris or ground
+   hazard. If the latter can spread, the sim chooses its cell, lifetime and
+   consequences. Represent the result on the ground after contact. Require
+   deterministic replay and identical outcomes with effects disabled, at
+   different frame rates and after save/load. No gameplay reads Chaos or
+   Niagara collisions. Keep building fire progression with #714.
+
+#### Request for Unreal #907
+
+Keep one model identity across the hit. Resolve any presentation contact
+once in vehicle-local space and reuse it for hit marks, geometry changes,
+light and smoke. Preserve earlier damage when the model moves, leaves
+view or changes detail level. Fire should be visible through the opening,
+occluded by the sides, and leave darkened panels after it goes out. Use
+bounded debris and lights. A purely decorative landing may put a brief
+spark on the ground. Only authoritative hazards may show ongoing spread.
+
+Private cover states are in Saved/Court/Organic/TruckCovers/covers.json.
+Match the six FBXs against tools/art/court/truck_covers.json. They use
+the Motorpool adc_logistics vehicle pivot in metres, front -Y. Mount one
+cover at a time on the matching uncovered Motorpool body. Do not stack it
+on a closed cover or substitute it on the old run-13 truck. DustPaint,
+DarkSteel and Canvas use the Yard/haul.png UVs, Char is a matte burnt
+edge. Use two-sided cloth. The Fire anchor is local to this study only.
+The frame numbers are for the offline movie. The rail deformation,
+supports, lamp and gas remain in the Blender study.
+
+Please deliver a continuous in-game recording from before the strike
+through the later change of state and a still after the effects subside.
+Include the event trace and the same action at 40 m and 150 m. Test two
+different hit regions, movement after a nonfatal hit, an extinguished
+case, a clean replay with VFX off and five active wrecks with frame cost.
+No roster-wide or look approval from this single staged example.

@@ -37,8 +37,9 @@ namespace simcore {
 // `wounded` and the soldier he drags (#839); 22: the bound phase (#837); 23: destruction v2's wall sections,
 // roof cells, storey points, standing storeys and building revisions (#848); 24: each squad's ram state
 // (#849); 25: groundRevision (#851); 26: each squad's grenades left, each soldier's grenade ready tick and
-// the grenades in the air (#850); 27: Command::finalHeading and Squad::finalHeading (#910).
-inline constexpr std::uint32_t kSnapshotVersion = 27;
+// the grenades in the air (#850); 27: Command::finalHeading and Squad::finalHeading (#910); 28: per soldier
+// gun yaw, guard mode and guard bearing (#928).
+inline constexpr std::uint32_t kSnapshotVersion = 28;
 
 // Blob kinds: the first four bytes.
 inline constexpr std::uint32_t kSnapshotMagicWorld = 0x57534E43;      // "CNSW"

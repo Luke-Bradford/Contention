@@ -123,8 +123,12 @@ void World::orderMount(const Command& cmd) {
     if (s.mountCarrier == c && (s.mountState == MountState::Approaching ||
                                 s.mountState == MountState::Boarding || s.mountState == MountState::Aboard))
         return dropOrder(cmd); // 5
-    endMission(s, true);       // indirect-fire.md 3.1: the tube moves
-    if (hasInside(s)) {        // buildings.md 10: out of the building first; the approach starts once out
+    // arcs.md 4.2: an accepted Mount hands the carrier's gun back to its hull. Every refusal (1-5 above) has
+    // returned by here; what follows (exit first, dismount first, the approach) only starts an accepted
+    // Mount.
+    resetGuard(squads_[c]);
+    endMission(s, true); // indirect-fire.md 3.1: the tube moves
+    if (hasInside(s)) {  // buildings.md 10: out of the building first; the approach starts once out
         s.exitCarrier = c;
         return startExit(cmd.squad, ExitOrder::Mount, soldierPosition(squads_[c].members[0]), cmd.pace,
                          Formation::Auto);
@@ -149,6 +153,14 @@ void World::beginMount(std::uint32_t si, std::uint32_t c, MovePace pace) {
 // 4.2, after the ownership check.
 void World::orderDismount(const Command& cmd) {
     const auto act = [&](std::uint32_t t) {
+        // arcs.md 4.2: an accepted Dismount hands the carrier's gun back to its hull (a mount that was still
+        // approaching included; the carrier is the one the passengers are mounting). The switch below has no
+        // refusal: Approaching cancels the mount, Boarding, Aboard and Dismounting start a dismount, and
+        // None, the one case that does nothing, is left out of this condition. The refusals (no squad mounted
+        // on the carrier, a rider with state None) are the `dropOrder` calls outside this lambda, and never
+        // reach it.
+        if (squads_[t].mountState != MountState::None && squads_[t].mountCarrier < squads_.size())
+            resetGuard(squads_[squads_[t].mountCarrier]);
         switch (squads_[t].mountState) {
         case MountState::Approaching: // mount cancelled; it halts (take cover) as a Stop
             cancelMount(squads_[t]);

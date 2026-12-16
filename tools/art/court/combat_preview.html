@@ -12,8 +12,9 @@ header{border-bottom:1px solid #71786a;margin-bottom:20px}
 small,span{color:#c4bfad;font-variant-numeric:tabular-nums}
 main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(288px,100%),1fr));gap:20px}
 figure{margin:0}
-canvas{display:block;width:100%;background:linear-gradient(#939a9c 0%,#b5b6ac 61%,#74735d 62%,#58533a);margin-bottom:9px}
-body.dark canvas{background:#262924}
+canvas{display:block;width:100%;margin-bottom:9px}
+main{background:linear-gradient(#849192,#5a5947)}
+body.dark main{background:#262924}
 button{border:1px solid #838475;background:transparent;font:inherit;color:inherit;padding:7px 14px;cursor:pointer}
 footer{margin:22px 0 12px}
 input{flex:1;accent-color:#dfae69}
@@ -21,64 +22,97 @@ nav{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:baseline;border-top:1p
 nav[hidden]{display:none}
 a{color:#eadab8;text-underline-offset:.23em}
 </style>
-<header><h1>Effects review</h1><small>Blender CPU volumes · 64 frames each</small>
+<div style="display:flex;gap:2em"><a id="home">← Back to gallery</a><a id="reel">Watch staged scenes</a></div>
+<header><h1>Sheet inspector</h1><small>64 frames · No scene lighting</small>
 <button onclick="document.body.classList.toggle('dark')">Switch background</button></header>
-<main></main>
-<footer><button id="toggle">Pause</button><input aria-label="Compare at the same frame" type="range" min="0" max="63" value="0"><output>Live</output></footer>
+<select aria-label="Effect" style="padding:9px;font:inherit;margin-bottom:16px"></select>
+<main style="max-width:360px;margin:auto"></main>
+<svg width="0" height="0" aria-hidden="true"><defs><filter id="displayRGB" color-interpolation-filters="sRGB"><feComponentTransfer>
+<feFuncR type="gamma" amplitude="1" exponent=".4545" offset="0"/>
+<feFuncG type="gamma" amplitude="1" exponent=".4545" offset="0"/>
+<feFuncB type="gamma" amplitude="1" exponent=".4545" offset="0"/>
+</feComponentTransfer></filter></defs></svg>
+<footer><button id="toggle">Play</button><button id="slower" aria-pressed="false">1×</button><input aria-label="Frame" type="range" min="0" max="63" value="0"><output>Live</output></footer>
 <nav hidden aria-label="Blender studies"></nav>
 <script>
 const shots = [
   ['fireball','Fireball',.5],['dirt_column','Dirt column',1.5],['dust_burst','Dust burst',2],
   ['smoke_heavy','Heavy smoke',8],['smoke_light','Light smoke',6],['fire_loop','Fire loop',2]
 ]
-let running=true, prev=performance.now()
+let running=false, prev=performance.now()
+const gallery=location.pathname.includes('/Combat/Followup/')||location.pathname.includes('/Combat/Kills/')?'../../../Art/index.html':'../../Art/index.html'
+document.getElementById('home').href=gallery
+document.getElementById('reel').href=gallery+'#effects'
 const bar=document.querySelector('input'), button=document.getElementById('toggle')
 const readout=document.querySelector('output')
 const nav=document.querySelector('nav')
 
 for(const [key,label] of [['low_sun_150m','Craters at 150 m'],['low_sun_18m','Craters at 18 m'],
                           ['sections','Building damage'],['hulks','Wrecks']]){
-  const link=document.createElement('a'), test=new Image()
+  const link=document.createElement('a')
   link.href='Review/'+key+'.png'
   link.textContent=label
-  link.hidden=true
   nav.append(link)
-  test.onload=()=>{link.hidden=false;nav.hidden=false}
-  test.src=link.href
+  nav.hidden=false
 }
-const views=shots.map(([key,title,duration])=>{
-  const fig=document.createElement('figure')
-  fig.innerHTML='<canvas width="256" height="256"></canvas><figcaption>'+title+'<span>'+duration+' s</span></figcaption>'
-  document.querySelector('main').append(fig)
-  const img=new Image()
-  img.src='Import/Textures/'+key+'.png'
-  return {img,duration,frame:0,ctx:fig.querySelector('canvas').getContext('2d')}
-})
-function play(on){
-  running=on
-  button.textContent=on?'Pause':'Play'
-  readout.textContent=on?'Live':'Paused'
+const views=document.querySelector('select')
+const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d')
+const slower=document.getElementById('slower')
+canvas.width=canvas.height=256
+document.querySelector('main').append(canvas)
+for(const [key,title,duration] of shots)views.add(new Option(title+' · '+duration+' s',key))
+let image,frame=0,duration,raf,loop=false,restart=true,speed=1
+function draw(){
+  if(!image.complete||!image.naturalWidth)return
+  const i=Math.floor(frame)
+  ctx.clearRect(0,0,256,256)
+  ctx.drawImage(image,i%8*256,Math.floor(i/8)*256,256,256,0,0,256,256)
+  bar.value=i
+  readout.textContent=(i+1)+' / 64'
 }
-button.onclick=()=>play(!running)
-bar.oninput=()=>{
-  play(false)
-  for(const v of views)v.frame=+bar.value
-  readout.textContent=(+bar.value+1)+' / 64'
+function pause(){
+  running=false
+  cancelAnimationFrame(raf)
+  button.textContent='Play'
 }
-function update(now){
-  const elapsed=Math.max(0,now-prev)*.001
+function tick(now){
+  frame+=Math.max(0,now-prev)*.001*speed*64/duration
   prev=now
-  for(const v of views){
-    const {img,duration,ctx}=v
-    if(running)v.frame=(v.frame+elapsed*64/duration)%64
-    const index=Math.floor(v.frame)
-    if(img.complete && img.naturalWidth){
-      ctx.clearRect(0,0,256,256)
-      ctx.drawImage(img,index%8*256,Math.floor(index/8)*256,256,256,0,0,256,256)
-    }
+  if(frame>=64&&!loop){
+    pause();frame=63;draw();restart=true;button.textContent='Replay'
+    return
   }
-  requestAnimationFrame(update)
+  frame%=64;draw()
+  raf=requestAnimationFrame(tick)
 }
-requestAnimationFrame(update)
+function choose(){
+  pause()
+  const [key,,seconds]=shots[views.selectedIndex]
+  duration=seconds
+  loop=['fire_loop','oil_column','building_fire','building_smoke','smoulder_loop','interior_glow'].includes(key)
+  canvas.style.filter=/^(flash_|fireball|fire_loop|cookoff_jet|building_fire|penetration|interior_glow)/.test(key)?'url(#displayRGB)':''
+  frame=duration<.4?9:25;restart=true
+  ctx.clearRect(0,0,256,256)
+  readout.textContent='Loading…'
+  button.disabled=bar.disabled=true
+  const img=image=new Image()
+  img.onload=()=>{if(img===image){button.disabled=bar.disabled=false;draw()}}
+  img.onerror=()=>{if(img===image)readout.textContent='Missing sheet'}
+  img.src='Import/Textures/'+key+'.png'
+}
+button.onclick=()=>{
+  if(running){pause();return}
+  if(restart||frame>=63)frame=0
+  restart=false;running=true;button.textContent='Pause'
+  prev=performance.now();draw();raf=requestAnimationFrame(tick)
+}
+slower.onclick=()=>{
+  speed=speed===1?.25:1;slower.textContent=speed+'×'
+  slower.setAttribute('aria-pressed',String(speed!==1))
+}
+bar.oninput=()=>{pause();frame=+bar.value;restart=false;draw()}
+views.onchange=choose
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()})
+choose()
 </script>
 </html>
