@@ -832,4 +832,76 @@ bool FContentionVfxBlastWeightTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxTrailTest, "Contention.Vfx.Trail",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionVfxTrailTest::RunTest(const FString&)
+{
+	// #1062: the spacing and puff count over a flight (std::numeric_limits: <limits> is included at the top of this file).
+	TestEqual(TEXT("a short trail: the minimum spacing"), TrailSpacingCm(1000.f), TrailSpacingMinCm);
+	TestEqual(TEXT("zero length: the minimum"), TrailSpacingCm(0.f), TrailSpacingMinCm);
+	TestEqual(TEXT("NaN: the minimum"), TrailSpacingCm(std::numeric_limits<float>::quiet_NaN()), TrailSpacingMinCm);
+	TestEqual(TEXT("a 2 km flight: spaced to lay the cap"), TrailSpacingCm(200000.f), 200000.f / TrailMaxPuffs);
+	for (const float Along : {0.f, 1.f, 250.f, 251.f, 1000.f, 24999.f, 25000.f, 25001.f, 60000.f, 400000.f, 4000000.f})
+	{
+		const int32 Unguided = TrailPuffCount(Along);
+		TestTrue(FString::Printf(TEXT("unguided %.0f cm: %d puffs within 1..%d"), Along, Unguided, TrailMaxPuffs),
+			Unguided >= 1 && Unguided <= TrailMaxPuffs);
+		// Every stretch covered: the puffs' spacing over the path is never above the trail's spacing.
+		TestTrue(FString::Printf(TEXT("unguided %.0f cm: no gap"), Along), Along <= 0.f || Along / Unguided <= TrailSpacingCm(Along) + 1e-2f);
+		const int32 Guided = FMath::FloorToInt(Along / TrailSpacingCm(Along) + 1e-3f);
+		TestTrue(FString::Printf(TEXT("guided %.0f cm: %d puffs, at most %d"), Along, Guided, TrailMaxPuffs), Guided <= TrailMaxPuffs);
+	}
+	TestEqual(TEXT("NaN: one puff"), TrailPuffCount(std::numeric_limits<float>::quiet_NaN()), 1);
+	TestEqual(TEXT("a 4 km flight lays exactly the cap"), TrailPuffCount(400000.f), TrailMaxPuffs);
+
+	// The puffs: in the shipped 3 m/s breeze toward +Y, a 100 m flight's spacing (the minimum).
+	const FVector Wind(0.f, 300.f, 0.f);
+	const float Spacing = TrailSpacingCm(10000.f);
+	float MinW = TNumericLimits<float>::Max(), MaxW = 0.f, MinDrift = TNumericLimits<float>::Max(), MaxDrift = 0.f;
+	float MinAlpha = 1.f, MaxAlpha = 0.f;
+	bool bOverlap = true, bGrows = true, bThin = true, bDownwind = true, bRanges = true;
+	const int32 N = 300;
+	for (int32 Seed = 0; Seed < N; ++Seed)
+	{
+		FRandomStream R = CosmeticStream(static_cast<uint32>(Seed), 5);
+		const FTrailPuff P = TrailPuff(R, Spacing, Wind);
+		MinW = FMath::Min(MinW, P.Width0Cm);
+		MaxW = FMath::Max(MaxW, P.Width0Cm);
+		MinDrift = FMath::Min(MinDrift, static_cast<float>(P.Drift.Y));
+		MaxDrift = FMath::Max(MaxDrift, static_cast<float>(P.Drift.Y));
+		MinAlpha = FMath::Min(MinAlpha, P.Alpha);
+		MaxAlpha = FMath::Max(MaxAlpha, P.Alpha);
+		// Laid, each puff reaches past both neighbours' centres' midpoints with room: one unbroken line, not dots.
+		bOverlap &= P.Width0Cm + P.ExtraCm >= Spacing * TrailOverlapX - 1e-3f;
+		bGrows &= P.Width1Cm >= P.Width0Cm * TrailGrowX * 0.75f - 1e-3f && P.Width1Cm <= P.Width0Cm * TrailGrowX * 1.3f + 1e-3f;
+		bThin &= P.Width0Cm <= TrailWidthCm * 1.25f + 1e-3f; // laid thin: under a metre, where the #819 streak laid 1.5 m
+		bDownwind &= P.Drift.Y > 0.f && P.Drift.Z > 0.f;
+		bRanges &= P.LifeS >= TrailLingerS * 0.8f - 1e-3f && P.LifeS <= TrailLingerS * 1.2f + 1e-3f && FMath::Abs(P.YawDeg) <= 6.f
+			&& P.Shade >= 0.85f && P.Shade <= 1.1f && P.ExtraCm >= 0.f;
+	}
+	TestTrue(TEXT("neighbours overlap when laid"), bOverlap);
+	TestTrue(TEXT("widens 5 x (0.75-1.3)"), bGrows);
+	TestTrue(TEXT("laid thin"), bThin);
+	TestTrue(TEXT("carried downwind, rising"), bDownwind);
+	TestTrue(TEXT("life, yaw, shade in range"), bRanges);
+	TestTrue(TEXT("widths vary"), MaxW / MinW > 1.3f);
+	TestTrue(TEXT("the wind shears it: drift speeds differ by over a fifth of the wind"), MaxDrift - MinDrift > 60.f);
+	TestTrue(TEXT("but no puff is left behind: each takes at least 0.7 of the wind, less its wander"), MinDrift >= 0.7f * 300.f - 10.f - 1e-3f);
+	TestTrue(TEXT("density varies"), MaxAlpha - MinAlpha > 0.1f);
+	FRandomStream Calm = CosmeticStream(11, 5);
+	const FTrailPuff Still = TrailPuff(Calm, Spacing, FVector::ZeroVector);
+	TestTrue(TEXT("no wind: only a small wander"), FMath::Abs(Still.Drift.X) <= 10.f && FMath::Abs(Still.Drift.Y) <= 10.f);
+	FRandomStream A = CosmeticStream(4210, 6);
+	FRandomStream B = CosmeticStream(4210, 6);
+	const FTrailPuff PA = TrailPuff(A, Spacing, Wind);
+	const FTrailPuff PB = TrailPuff(B, Spacing, Wind);
+	TestTrue(TEXT("same flight, same puff"), PA.Width0Cm == PB.Width0Cm && PA.ExtraCm == PB.ExtraCm && PA.Drift == PB.Drift);
+	FRandomStream Long = CosmeticStream(3, 5);
+	const FTrailPuff Far = TrailPuff(Long, TrailSpacingCm(200000.f), Wind);
+	TestTrue(TEXT("a long flight: fewer, longer puffs, still thin"), Far.Width0Cm + Far.ExtraCm >= TrailSpacingCm(200000.f) * TrailOverlapX - 1e-3f
+		&& Far.Width0Cm <= TrailWidthCm * 1.25f + 1e-3f);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

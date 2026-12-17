@@ -30,11 +30,17 @@
 #   hides every scorch at once; the fight is not touched). Views:
 #     brew_40_on, brew_40_off     BrewAt + 15 s, the brewed-up tank from 40 m (with #907's staging an EDP tank died 2 m from it)
 #     both_150_on, both_150_off   after both, both lines from 150 m
+# -Set trail (#1062, the battle map as -Set battle, same staging; pass -Tanks 4 -EnemyY 90): the missile streak. In that
+#   staging an ATGM (soldier 41) is launched at 50.57 s and strikes the EDP tank at (378, 90) at 52.07 s ("Missile launched"
+#   and "Missile ends" log lines); its smoke trail hangs over the field after. Views, game camera, on (378, 90):
+#     trail_150_laid   52.5 s  from 150 m, the trail just laid       trail_40_laid   54.1 s  from 40 m (#1046's throw_up frame)
+#     trail_150_aged   55.8 s  from 150 m, the trail 5 s on          trail_40_aged   57.5 s  from 40 m, 7 s on
+#   Before shots: -Exec "Contention.FxTrail 0" (the #819 streak of round puffs).
 # -Set frametime (look-dev level, uncapped): the lineup with the older wrecks, then with the kit, then the kit with five fires
 #   (Contention.FrameWindow 10 s each; the means and p95s are printed), -Repeats runs.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
-    [ValidateSet("lineup", "battle", "scorch", "frametime")][string]$Set = "lineup",
+    [ValidateSet("lineup", "battle", "scorch", "trail", "frametime")][string]$Set = "lineup",
     [ValidateRange(1, 10)][int]$Repeats = 3,
     [ValidateRange(1, 8)][int]$Tanks = 6,
     [ValidateRange(0, 1000)][int]$EnemyY = 190,   # battle: the EDP line's y (ADC is at 140; a spawned hull faces north)
@@ -67,7 +73,7 @@ if ($Set -eq "lineup") {
         -LogPattern "Battle view|FxWreck|LogMaterial|Error:" -Engine $Engine
     Write-Output "stills: $($run.Stills.Count) ($($views -join ', '))"
 }
-elseif ($Set -eq "battle" -or $Set -eq "scorch") {
+elseif ($Set -eq "battle" -or $Set -eq "scorch" -or $Set -eq "trail") {
     $spacing = 28; $west = 378; $ownY = 140; $enemyY = $EnemyY
     $at = @($Exec | ForEach-Object { "1=$_" })
     for ($i = 0; $i -lt $Tanks; $i++) {
@@ -81,6 +87,20 @@ elseif ($Set -eq "battle" -or $Set -eq "scorch") {
     # The brew-up's views, then the knock-out's 15 s after it, then the wide view: each step a second after the last at least.
     $koShot = [math]::Max($KoAt + 15, $BrewAt + 17)
     $wide = $koShot + 2
+    if ($Set -eq "trail") {
+        $at += @(
+            "46=showhud",
+            "51=Contention.CameraLook 378 90 -90", "51.3=Contention.CameraGame 150", "52.5=Shot",
+            "52.6=Contention.CameraLook 378 90 -90", "52.9=Contention.CameraGame 40", "54.1=Shot",
+            "54.3=Contention.CameraLook 378 90 -90", "54.6=Contention.CameraGame 150", "55.8=Shot",
+            "56=Contention.CameraLook 378 90 -90", "56.3=Contention.CameraGame 40", "57.5=Shot")
+        $views = @("trail_150_laid", "trail_40_laid", "trail_150_aged", "trail_40_aged")
+        $run = Invoke-ContentionCapture -Out $Out -Name "wkt" -Schedule $at -ShotNames $views -Seconds 59 `
+            -GameArgs @("-UseFixedTimeStep", "-FPS=60") `
+            -LogPattern "Battle view done|Vehicle damage|Missile|Combat effects|LogMaterial|Error:" -Engine $Engine
+        Write-Output "stills: $($run.Stills.Count) ($($views -join ', '))"
+        return
+    }
     if ($Set -eq "scorch") {
         # Each pair: scorch shown, then hidden half a second later (the next frame drawn without it), then shown again.
         $b = $BrewAt + 15; $w = [math]::Max($KoAt + 15, $b + 3)
