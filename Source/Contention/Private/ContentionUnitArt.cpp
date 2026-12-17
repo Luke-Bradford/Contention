@@ -1,4 +1,5 @@
 #include "ContentionUnitArt.h"
+#include "simcore/data.h"
 
 #include "ContentionCoords.h"
 
@@ -125,17 +126,24 @@ float ContentionUnitArt::GunPitch(float Current, TOptional<float> Target, float 
 	return Current + FMath::Clamp(Want - Current, -Step, Step);
 }
 
+namespace
+{
+// A small integer hash of a seed and a salt to 0..1 (not FRandomStream: presentation should not share any random sequence).
+// Each cosmetic pick of a wreck uses its own salts, so its pose, throw and scorch do not move together.
+float SeedUnit(uint32 Seed, uint32 Salt)
+{
+	uint32 H = Seed * 0x9E3779B1u + Salt * 0x85EBCA77u;
+	H ^= H >> 15;
+	H *= 0x2C1B3C6Du;
+	H ^= H >> 12;
+	return static_cast<float>(H & 0xFFFF) / 65535.f;
+}
+} // namespace
+
 ContentionUnitArt::FWreckPose ContentionUnitArt::WreckPose(uint32 Seed)
 {
-	// A small integer hash (not FRandomStream: presentation should not share any random sequence) to four 0..1 values.
-	auto Unit = [Seed](uint32 Salt)
-	{
-		uint32 H = Seed * 0x9E3779B1u + Salt * 0x85EBCA77u;
-		H ^= H >> 15;
-		H *= 0x2C1B3C6Du;
-		H ^= H >> 12;
-		return static_cast<float>(H & 0xFFFF) / 65535.f;
-	};
+	// Four 0..1 values from the seed (SeedUnit).
+	auto Unit = [Seed](uint32 Salt) { return SeedUnit(Seed, Salt); };
 	FWreckPose P;
 	P.Pitch = FMath::Lerp(-4.f, 7.f, Unit(1));
 	P.Roll = FMath::Lerp(-9.f, 9.f, Unit(2));
@@ -189,15 +197,8 @@ TOptional<ContentionUnitArt::EWreckPiece> ContentionUnitArt::WreckBody(bool bBre
 
 ContentionUnitArt::FTurretThrow ContentionUnitArt::TurretThrow(uint32 Seed)
 {
-	// The same kind of small hash as WreckPose (other salts, so a wreck's pose and its throw do not move together).
-	auto Unit = [Seed](uint32 Salt)
-	{
-		uint32 H = Seed * 0x9E3779B1u + Salt * 0x85EBCA77u;
-		H ^= H >> 15;
-		H *= 0x2C1B3C6Du;
-		H ^= H >> 12;
-		return static_cast<float>(H & 0xFFFF) / 65535.f;
-	};
+	// SeedUnit, with other salts than WreckPose.
+	auto Unit = [Seed](uint32 Salt) { return SeedUnit(Seed, Salt); };
 	FTurretThrow T;
 	// Up 9-15 m/s (a 4-11 m high arc), out 1.5-5.5 m/s any way: it lands 4-17 m off, 2-3 s later.
 	const float Heading = FMath::DegreesToRadians(360.f * Unit(11));
@@ -234,6 +235,33 @@ ContentionUnitArt::FThrownPose ContentionUnitArt::ThrownTurretPose(const FTurret
 	const float F = Flight > 0.f ? T / Flight : 1.f;
 	P.Rotation = FRotator(Throw.Rest.Pitch * F, (Throw.Rest.Yaw + 360.f * Throw.Turns) * F, Throw.Rest.Roll * F);
 	return P;
+}
+
+ContentionUnitArt::FWreckScorch ContentionUnitArt::WreckScorch(const FVector& BodyOriginKitCm, const FVector& BodyExtentKitCm, uint32 Seed)
+{
+	auto Unit = [Seed](uint32 Salt) { return SeedUnit(Seed, Salt); };
+	auto Half = [](double Cm) { return FMath::IsFinite(Cm) && Cm > 0.0 ? static_cast<float>(Cm) : 0.f; };
+	// The kit faces +Y: its Y extent is the body's half length on the hull, its X extent the half width (KitToHull).
+	const FVector Centre = KitToHull(BodyOriginKitCm);
+	FWreckScorch S;
+	S.CentreCm = FMath::IsFinite(Centre.X) && FMath::IsFinite(Centre.Y) ? FVector2D(Centre.X, Centre.Y) : FVector2D::ZeroVector;
+	// The burn reaches the margin past the body, a little more or less each time; the decal is larger than the burn by the
+	// texture's clear border.
+	const float Scale = FMath::Lerp(0.9f, 1.15f, Unit(21));
+	S.HalfLongCm = (Half(BodyExtentKitCm.Y) + WreckScorchMarginCm) * Scale / WreckScorchCoverLong;
+	S.HalfWideCm = (Half(BodyExtentKitCm.X) + WreckScorchMarginCm) * Scale / WreckScorchCoverWide;
+	// Along the hull, give or take 12 degrees, the texture's head at the nose or the tail.
+	S.YawDeg = FMath::Lerp(-12.f, 12.f, Unit(22)) + (Unit(23) < 0.5f ? 0.f : 180.f);
+	return S;
+}
+
+ContentionUnitArt::FWreckScorchDecal ContentionUnitArt::WreckScorchDecal(const FWreckScorch& Scorch)
+{
+	FWreckScorchDecal D;
+	D.Size = FVector((WreckScorchDepthBelowCm + WreckScorchDepthAboveCm) * 0.5f, Scorch.HalfLongCm, Scorch.HalfWideCm);
+	D.Rotation = FRotator(-90.f, Scorch.YawDeg + 90.f, 0.f);
+	D.Location = FVector(Scorch.CentreCm.X, Scorch.CentreCm.Y, (WreckScorchDepthAboveCm - WreckScorchDepthBelowCm) * 0.5f);
+	return D;
 }
 
 namespace
@@ -282,6 +310,7 @@ const TCHAR* ContentionUnitArt::SoldierAnimName(ESoldierAnim Anim)
 	case ESoldierAnim::ProneFire: return TEXT("ProneFire");
 	case ESoldierAnim::ProneHit: return TEXT("ProneHit");
 	case ESoldierAnim::Crawl: return TEXT("Crawl");
+	case ESoldierAnim::PushThrough: return TEXT("PushThrough");
 	case ESoldierAnim::CrouchWalk: return TEXT("CrouchWalk");
 	case ESoldierAnim::Dive: return TEXT("Dive");
 	case ESoldierAnim::TurnLeft: return TEXT("TurnLeft");
@@ -294,6 +323,7 @@ ESoldierAnim ContentionUnitArt::SoldierAnimFallback(ESoldierAnim Anim)
 {
 	switch (Anim)
 	{
+	case ESoldierAnim::PushThrough: return ESoldierAnim::CrouchWalk;
 	case ESoldierAnim::Run:
 	case ESoldierAnim::CrouchWalk: return ESoldierAnim::Walk;
 	case ESoldierAnim::Dive: return ESoldierAnim::Prone; // no drop: the long blend down, as before #818
@@ -324,9 +354,9 @@ ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
 		}
 		return In.SpeedMps > WoundedMovingMps && !In.bHauled ? ESoldierAnim::Crawl : ESoldierAnim::Prone;
 	}
-	if (bMoving && In.bCrossing && !In.bPinned)
+	if (bMoving && In.bPushThrough && !In.bPinned && !In.bHauling && !In.bReacting)
 	{
-		return ESoldierAnim::CrouchWalk; // through a hedge or over a wall (#908): bent low. TODO(#908): ESoldierAnim::Vault / PushThrough slots when the Epic Game Animation Sample clips are imported (a PO step: Fab into Perforce)
+		return ESoldierAnim::PushThrough;
 	}
 	if (In.bHauling && bMoving)
 	{
@@ -465,10 +495,115 @@ float ContentionUnitArt::SoldierTurnDegPerSec(float YawBefore, float YawNow, flo
 	return Turned / DeltaSeconds;
 }
 
+ContentionUnitArt::FCrossing ContentionUnitArt::CrossingAt(const simcore::GameplayGrid& Grid,
+	const FVector2f& Point, const FVector2f& Step, const simcore::DataTables* Data)
+{
+	constexpr float Size = simcore::kCellSizeM;
+	const int32 X = FMath::FloorToInt(Point.X / Size);
+	const int32 Y = FMath::FloorToInt(Point.Y / Size);
+	// A damaged feature has a data-assigned slot. Only line rows qualify. A burnt
+	// vehicle, for example, must never trigger the vault just because it has a height.
+	const auto At = [&Grid, Data](int32 I, int32 J, float* Height = nullptr) {
+		using namespace simcore;
+		const Feature Value = Grid.inBounds(I, J) ? Grid.featureAt(I, J) : Feature::None;
+		if (static_cast<size_t>(Value) < kFeatureCount || !Data || !Data->combat) return Value;
+		for (const auto Class : {DestructionClass::Hedge, DestructionClass::Wall, DestructionClass::Fence})
+		{
+			for (const DestructionState& State : Data->combat->destruction.cls(Class).states)
+			{
+				if (State.slot < 0 || destructionFeature(State.slot) != Value || !State.row || State.gone) continue;
+				if (Height) *Height = State.row->heightM;
+				if (Class == DestructionClass::Hedge) return Feature::Hedge;
+				return Class == DestructionClass::Wall ? Feature::Wall : Feature::Fence;
+			}
+		}
+		return Feature::None;
+	};
+	float Height = -1.f;
+	const simcore::Feature F = At(X, Y, &Height);
+	if ((F != simcore::Feature::Hedge && F != simcore::Feature::Wall && F != simcore::Feature::Fence)
+		|| Step.IsNearlyZero())
+	{
+		return {};
+	}
+	// A run along X is crossed along Y. At a pier or isolated panel the step selects the axis.
+	const bool bRow = At(X - 1, Y) == F || At(X + 1, Y) == F;
+	const bool bColumn = At(X, Y - 1) == F || At(X, Y + 1) == F;
+	const bool bAcrossY = bRow == bColumn ? FMath::Abs(Step.Y) >= FMath::Abs(Step.X) : bRow;
+	const float Across = bAcrossY ? Step.Y : Step.X;
+	if (FMath::Abs(Across) < 0.35f * Step.Size())
+	{
+		return {};
+	}
+	const float Full = Data ? Data->featureHeightM[static_cast<size_t>(simcore::Feature::Wall)] : 0.f;
+	if (F == simcore::Feature::Hedge && (Height < 0.f || Height > Full))
+	{
+		return {true, -1.f};
+	}
+	// The phase follows distance normal to the obstacle. A diagonal step close to the end of
+	// a wall therefore reaches the same apex as a perpendicular step through its centre.
+	const float Fraction = bAcrossY ? Point.Y / Size - Y : Point.X / Size - X;
+	const float Scale = Height >= 0.f && Full > 0.f ? FMath::Clamp(Height / Full, 0.f, 1.f) : 1.f;
+	return {false, Across > 0.f ? Fraction : 1.f - Fraction, Scale};
+}
+
+ContentionUnitArt::FWallPose ContentionUnitArt::WallPose(float Phase, float OffsetCm, float HeightCm, uint32 Soldier)
+{
+	if (Phase < 0.f || Phase > 1.f || HeightCm <= 0.f) return {};
+	const auto Ease = [Phase](float A, float B) { return FMath::SmoothStep(A, B, Phase); };
+	// The clock, bearing and landing belong to the sim. Vary how early a man
+	// hooks his leg and how far he turns his load, without changing those.
+	const float Bias = static_cast<float>((Soldier * 2654435761u) >> 24) / 255.f - 0.5f;
+	const float Plant = Ease(0.f, 0.14f);
+	const float Up = Ease(0.18f, 0.42f);
+	const float Drop = Ease(0.61f, 0.86f);
+	const float Recover = Ease(0.86f, 1.f);
+	FWallPose Out{Phase, OffsetCm, HeightCm};
+	// Receive the load on the palm before the push. Settle one hip on
+	// the cap as the leading leg goes down the far side.
+	Out.LiftCm = -11.f * (Plant - Up) + 0.43f * HeightCm * (Up - Drop)
+		- 6.f * (Ease(0.42f, 0.54f) - Ease(0.61f, 0.72f)) - 30.f * (Drop - Recover);
+	Out.Support = Ease(0.f, 0.16f) - Ease(0.55f, 0.77f);
+	Out.Turn = (1.14f + 0.38f * Bias) * (Ease(0.13f, 0.46f) - Ease(0.57f, 0.84f));
+	// Offsets in cm from the wall centre, heights from the ground. Keep
+	// the push foot down as the other knee rises. Only one boot passes
+	// over the centre at a time. The front foot reaches down first.
+	const float Early = Bias * 0.055f;
+	const float High = HeightCm + 18.f;
+	Out.Lead = FVector2f(-82.f + 72.f * Ease(0.28f, 0.42f) + 94.f * Ease(0.42f + Early, 0.64f),
+		10.f + (High - 10.f) * (Ease(0.14f, 0.334f) - Ease(0.56f + Early, 0.82f)));
+	Out.Rear = FVector2f(-83.f + 32.f * Ease(0.32f, 0.48f) + 145.f * Ease(0.51f, 0.715f),
+		10.f + (High - 10.f) * (Ease(0.24f, 0.48f) - Ease(0.69f, 0.885f)));
+	return Out;
+}
+
+float ContentionUnitArt::VaultWeight(float Phase)
+{
+	return FMath::SmoothStep(0.f, 0.46f, Phase) * FMath::SmoothStep(0.f, 0.46f, 1.f - Phase);
+}
+
+float ContentionUnitArt::GaitStart(ESoldierAnim From, ESoldierAnim To, uint32 Soldier, float PreviousFraction)
+{
+	// The Vale loops carry two walking strides or three running strides. The amount
+	// already travelled within a stride survives a change of pace or shoulder push.
+	const auto Cycles = [](ESoldierAnim A) {
+		if (A == ESoldierAnim::Run) return 3;
+		if (A == ESoldierAnim::Walk || A == ESoldierAnim::PushThrough || A == ESoldierAnim::CrouchWalk) return 2;
+		return 0;
+	};
+	const int32 Next = Cycles(To);
+	if (!Next) return 0.f;
+	const int32 Last = Cycles(From);
+	const float Phase = Last ? FMath::Frac(PreviousFraction * Last)
+		: static_cast<float>((Soldier * 0x9e3779b9u) >> 8) / 16777216.f;
+	return Phase / Next;
+}
+
 float ContentionUnitArt::SoldierAnimRate(ESoldierAnim Anim, float SpeedMps)
 {
 	switch (Anim)
 	{
+	case ESoldierAnim::PushThrough: return FMath::Clamp(SpeedMps / WalkClipMps, 0.25f, 1.5f);
 	case ESoldierAnim::Walk: return FMath::Clamp(SpeedMps / WalkClipMps, 0.6f, 1.2f);
 	case ESoldierAnim::Run: return FMath::Clamp(SpeedMps / RunClipMps, 0.55f, 1.2f);
 	case ESoldierAnim::Crawl: return FMath::Clamp(SpeedMps / CrawlClipMps, 0.6f, 1.5f);

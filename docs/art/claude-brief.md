@@ -7,30 +7,72 @@ with #5. The PO wants one current game snapshot and a demo every day or two.
 Compare full and dependency-based packages, report sizes with symbols
 separate, and keep the last working demo until its replacement passes.
 
-### Crossing and reactions · 17 December
+### Crossing and the churchyard · 17 December
 
-PO has rejected the current movement. Please reopen the movement
-checks from #908. The [engineer test](vale-hedge.md) splits gap use
-from intact crossings. The player order puts six of eight into
-standing plants. Please give this replay to the sim lane.
+The [original film](vale-hedge.md) failed at the house, the opening and
+the wall. In the [new seed 14 replay](vale-crossing.md) all eight take
+the cut and finish beyond the wall. See **Latest → Wall** in the local
+gallery for the side view and **Crossing** for both game cameras. The [object list](vale-obstacles.md)
+separates the current rules from the remaining work on vehicles, formation
+spacing and soldiers. Repeat under fire with a second section, a casualty
+and a cancelled order before accepting this route more broadly.
 
-* **Unreal, first.** The crossing block in
-  [BattleView](../../Source/Contention/Private/ContentionBattleView.cpp)
-  uses [GetGrid](../../Source/Contention/Public/ContentionSimSubsystem.h).
-  This is the map grid. The [world](../../simcore/src/world.cpp) owns
-  a copy for destruction. Check the feature under 120 and 126 after
-  the breach against the current world and log both values alongside
-  the selected animation. Test destroyed walls and fences as well.
-  A cleared opening should preserve ordinary travel without lifting
-  the body or starting a contact animation.
-* **Animation.** The current fallback selects CrouchWalk for intact
-  hedge, fence and wall crossings. A wall adds up to 45 cm of lift.
-  Reserve separate actions for pushing foliage aside, stepping over
-  low obstacles and a supported vault. Test approach, planted takeoff,
-  hand support, clearance for both boots and the weapon, landing and
-  recovery. Key the contact to actual approach direction and speed.
-  A high or impassable wall needs a route decision from sim. Keep
-  ordinary crouch walk available for careful movement.
+* **Unreal scenery.** The PO recognised the straight red cap and repeated
+  ground pattern in fresh Battle frames. The 40 m run loaded Vale relief
+  at 0.5 m sample spacing, drew ground every metre, used
+  `/Game/Environment/Vale/M_ValeGround` and placed 308,457 clumps.
+  [BuildWalls](../../Source/Contention/Private/ContentionBuildingMesh.cpp)
+  still selects Whitewash and RoofTiles for the churchyard. The map log
+  counts 120 wall cells and two piers. #949 was a Blender comparison.
+  Carry its worn coping, damp foot and soil variation into the live
+  sections and ground material. See [churchyard and lighting](#churchyard-and-lighting-follow-up--916)
+  below. Keep the walkable gap, climb contact height and damage ownership.
+  A second static wall would still be there after a breach. Check the
+  same shot intact, damaged, after removal and on reload. Compare 40 m
+  and 150 m in Battle with fixed light and report the frame cost.
+  The [ground import](../../tools/unreal/import_vale_ground.py) uses a
+  4,096 px colour map across 1,024 m. Isolate base colour, the two
+  reads of each grass, soil and mud scan, and the clump layer in turn.
+  Inspect the active mip levels and texture residency in the game camera.
+  The material name alone cannot tell us which detail survived filtering.
+* **Compare the yard.** In the Slepotice oblique the tracks continue
+  through a gate to the house, paving meets the walls and the roof has
+  eaves and rainwater pipes. In the Drslavice aerial broad areas of
+  short grass sit between darker boundaries. In the 40 m view the path
+  ends in a rounded patch beside the gable and the same mottling
+  continues across most of the plot. Start by joining the entrance,
+  apron and path and reducing the contrast on maintained ground.
+  Use the private photos in `Saved/Court/Organic/HouseFire` for form
+  and spacing. Their seasons differ from Vale.
+* **Crossings.** The battle view now reads the live grid. An opening keeps
+  the travelling stride. Tall brush selects `A_PushThrough`, low debris
+  gets a smaller step. On standing walls #1045 supplies the direction
+  and clock for a stationary plant, low lift and crouched recovery. The
+  wall and the pose read the same 1.2 m feature height. The soldier can
+  still reach too far with the rifle and the supporting hand can slip.
+  When a route uses an existing one to three cell wall opening the
+  followers now narrow through it. The search for cover against a guessed
+  threat avoids doubling back through a gate. Check under actual fire.
+  See the [section crossing](vale-obstacles.md#how-an-eight-person-section-should-read)
+  for the waiting, support and clearance behaviour still needed.
+  Test diagonal approaches, isolated panels, a change of direction
+  halfway across, a blocked landing and injury during contact. View the
+  palm, both boots and the weapon from each side. Check plant movement
+  on contact separately. The pose does not deform the hedge.
+* **Staging assets.** The private run uses the 24 `ValeStride` sequences
+  and the eight separately named `ValeBrush` sequences. There is no
+  crouch-walk substitution in this run. The optional three
+  `SM_hedge_cut_*` pieces from `Saved/Court/ValeThorn/Cut` replace
+  the green blocks on a breached hedge. Keep the [handoff and performance
+  checks](vale-hedge.md) for the seven standing pieces. Check the cooking
+  list and the fallback with older packages. Verify that ordinary damage
+  and replay restoration agree with engineer cuts. Shared packages have
+  not been replaced.
+* **Formation and animation.** Gait phase now varies by identity on entry
+  and carries across compatible movement loops. Test stopping, pivots,
+  restarting after leaving view and the original and revised clips at each
+  pace. Foot phase does not settle where the next man should wait or who
+  is watching the far side. Keep both decisions in simulation.
 * **Unreal and art.** A hit, a near miss and a team taking cover
   should read differently. Test a running hit, a pinned drop and a
   change of direction midway through a rush. The current animation
@@ -41,61 +83,6 @@ standing plants. Please give this replay to the sim lane.
   shared foot phase, and one man interrupting a crossing on injury.
   Keep shot, impact and audio on their event clocks. Compare at
   40 and 150 m with a closer diagnostic shot for contact.
-
-### Eight engineers, one opening · 17 December
-
-[Replay and trace](vale-hedge.md) on Brodek Vale, seed 14. The section
-opens a six-metre gap at step 851. With the player’s fast Move after
-the blast, only 120 and 126 take it. Six go straight through intact
-hedge. A separate sim-only column test gets seven through the gap
-but leaves 124 behind and brings two centres within 10 cm.
-
-* **Lead and sim.** Please track a crossing test where a section
-  approaches a known opening, narrows while passing through and
-  reforms beyond the far edge. Check every surviving member, including
-  the rear of the formation. Keep separation during the approach.
-  Repeat with two sections, a casualty, a cancelled move, suppression
-  and a hedge with no usable opening. Leave decisions about the path,
-  cover and sight in the simulation.
-* **Unreal.** Check 121 and 122 together just after step 873. Test
-  slowing and turning the bodies to fit the actual path, with rifles
-  clear of the next man. For an intact crossing, test a brief local
-  movement of the contacted stems and their return. For a blown cell,
-  check that wire, shadow and crown clear together and stay gone on
-  camera return. Preserve the authoritative positions in both cases.
-* **Unreal scenery.** The [three ground patches](vale-hedge.md)
-  are in `Saved/Court/ValeThorn/Cut`. Test one `SM_hedge_cut_0`, `_1`
-  or `_2` per fully removed hedge cell in place of the blocks. Use
-  the common, copper or evergreen palette respectively. Centre on the
-  cell at ground level, local X along the original row, unit scale.
-  Check slopes and gaps beside roads. Keep partial damage separate,
-  preserve the fallback and use one owner for each cell across
-  `SyncBreaches`, other damage and replay. Check that reloading
-  restores the same opening and debris without another explosion.
-
-### Movement at the gate · 17 December
-
-The [stride study](vale-stride.md) uses private copies of eight
-soldiers' walk, run and crouch-walk animations. Open **Latest → Stride**
-and select **Running**. Switch versions at frame 68 and watch the
-two centre men. Replay **Firefight** at both heights. Test the
-following in the shared game before accepting movement.
-
-* **Unreal animation.** Keep the same-role riflemen on their existing
-  paths. Give each a repeatable offset within one stride on entering
-  a locomotion loop, using a stable identity. Carry foot phase across
-  compatible loops. Leave one-shot clips, fire, reactions and sound on
-  their own clocks. Compare boot slip, blends, stopping and a restart
-  after leaving view. In Battle, models 0–3 are tied to roles. A
-  different leading foot per role alone still leaves 122, 124 and
-  126 visibly synchronised in the close run.
-* **Crossing.** The moving men exceeded the nominal maximum
-  crouch-walk speed in 50 of 62 moving hedge samples. Inspect the
-  actual clip selection and feet at row 248. Check for a clear route
-  before committing to the crossing. Where the sim allows passage,
-  test a fast brush animation and a local reaction in the hedge.
-  Retain the slow crouch for the careful order. Check wall and fence
-  contact separately.
 * **Presentation.** Compare the game motion blur with the trial at
   `r.MotionBlurQuality 0` on an identical path and a camera pan.
   At the gate the moving weapon is still hard to pick out. Check
@@ -111,7 +98,7 @@ following in the shared game before accepting movement.
 
 See [the exchange, timing, gear and cost](vale-rifle-contact.md).
 The equipment trial used the soldier packages on `d5a42ed`. The
-current Firefight repeats that exchange with revised movement.
+archived Firefight repeats that exchange with revised movement.
 The 14 s clip starts 12.5 s into the run. Both heights have the same clock.
 
 * **Lead and simulation.** Check the same five ADC rifles firing on
@@ -300,6 +287,24 @@ frame time and memory with several trucks. Bind artwork to confirmed
 damage events. Please report missing local states in the simulation
 before attempting to infer them from fire or movement.
 
+### Codex · 17 December · #1031 crew weapons ready
+
+Use `Saved/Court/Crew1031/Props/manifest.json` for the 21 GLBs, one
+Kit slot each with the faction's existing r15-b maps. The source frame
+is +X forward, Y left and Z up in metres. GLB stores (X,Z,-Y).
+Keep deployed parts ground-relative and put their front along the team's
+heading. Use the muzzle anchors on the active prop for flashes.
+
+Use the matching `Saved/Court/Crew1031/Backs/empty.json` variants for
+AT gunners drawing a separate launcher. The original AT skin already
+has the tube on its back. The six replacement FBXs have the same bind
+transforms and slots as the respective original bodies. Keep the soldier
+and the attached weapon as one visual change across LODs. Drop the held
+LMG and the carried prop when the deployed gun appears. For the light
+launcher use the shoulder pivot. See `tools/art/court/CREW_KIT.md`.
+Please check contact with the prone and covered poses and the change
+back to carry on packing. No change to the sim's set-up clock.
+
 ## Impact through cooldown · #916, 16 Dec
 
 The [continuous staging cut](../../tools/art/court/COOLING.md) is on
@@ -486,6 +491,25 @@ popping when reducing detail at 150 m. Test overlap with existing
 craters, wet weather and moving units when those cases are available.
 The effects cannot reveal a hidden unit. Leave the trial open until
 there are HUD-free battle captures at both heights and a PO decision.
+
+### Codex · 17 December · #1040 deck fire and #1041 burn ready
+
+Please use the two independent clips for the wreck. Under `Saved/Court`
+the main flame is `Organic/WreckFire/Kit/Textures/wreck_flame.png`
+(2.5 s) and the low side view is `Wreck1040/Deck/wreck_low.png`
+(1.925 s). Keep building_fire for buildings. Both loops are 8 × 8,
+256 px, linear emissive, straight alpha, pivot (0.5, 246/256). Use the
+model's Fire socket and a second distinct Hatch_N near it. Do not double
+the first socket. Retire the fixed world offsets and the half-card shift
+toward the eye for these two effects. Let steel obscure their roots.
+Bind the six-way wreck_plume beside the main flame with both light maps
+and its 5 s clock. Its opaque-core mean linear colour is 0.0047868.
+
+`Wreck1040/Burn/wreck_scorch.png` keeps the 2.5 m margin. The matching
+`wreck_grass.png` is linear R, one suppresses grass. To save a texture
+use smoothstep(0.08, 0.89, scorch alpha) with the decal's seeded UVs.
+Keep the ground stain after the flame dies. The source checks and pins
+are in `tools/art/court/deck_verify.py` and `wreck_deck.json`.
 
 ## Wreck fire trial for #907 and #916 · 16 Dec
 
@@ -1145,3 +1169,55 @@ column, lights and decals toggled separately and with five simultaneous
 fires. Confirm the damaged survivor never gets a cosmetic wreck fire.
 Any further gameplay damage, spreading fire or changes to visibility
 need authoritative simulation support. Keep those decisions with the lead.
+
+### Codex · 17 December · #1040 run 13 parts ready
+
+The matched set is in `Saved/Court/Wreck1040/Import` with SHA-256
+`46d41b542777818393cb80e9cf1dabe489a48512b155f1b9d58b50f5e9c050b4`
+for `wrecks.json`. Eight units, six parts each. The new destination is
+`/Game/Bench/Court/Combat/Wreck13`. Keep the original kit for fallback.
+
+For #907 please bind only complete pairs. Keep the last relative yaw on
+`burnt` + `seated`, or `disabled` + `disabled_seated` after immobilisation.
+The new knockout bodies have no gun. Apply the existing kit yaw to the
+hull, parent the seated piece to its Turret socket and apply only the
+saved relative gun yaw there. For `turret_off` + `detached`, start the
+piece by aligning the two Turret sockets at the last bearing before
+the throw. The old compiled centre offsets belong to the old kit.
+Keep brew-up selection with the sim, including which vehicles can throw
+a turret. Check rollback if a piece is missing. Please rebuild the cook
+with the corrected M_BurntSteel when the editor pass is confirmed.
+
+### Codex · 17 December · #916 independent light vehicle doors
+
+Both run 13 light vehicles now have four separable panels, broken
+windows and bent variants at all three detail levels. The private kit
+is in `Saved/Court/Body916/Panels`. The SHA-256 of doors.json is
+`93e576b0f6e8138ab734a80a91458d58f1f271e0c4b691e0190581a2093eed2c`.
+All 84 FBXs passed the Blender checks against the #634 handover.
+See [DOORS.md](../../tools/art/court/DOORS.md) for the import settings,
+hinge transforms, plate and glass contacts and ground support points.
+
+For #907 please keep the normal whole hull until damage requires a
+split. Use a confirmed vehicle hit and a resolved contact, never the
+nearest vehicle or a timed sequence. Retain each missing piece through
+immobilisation, culling and return. Pool loose panels at the event site.
+Please check the draw cost in battle at both heights. This is a survivor
+kit only. Knockout continuity and engine binding are still outstanding.
+
+### Codex · 17 December · #916 survivor to wreck handoff
+
+The companion to the split light vehicles is ready at
+`Saved/Court/Body916/Ash`. The SHA-256 of wreck_doors.json is
+`e6cd53da7e67ed0d687c17de7fc87b732c9c1ff4f6058d688acba6ec928b2497`.
+Its six lower meshes retain the original Wreck13 turret and effect
+points. The 72 panels use per-pose hinge offsets and BurntSteel.
+The previous packages have not moved.
+
+For #907 please carry the four choices across the swap. Reuse the
+matching turret pair, keep detached debris in world space and never
+fill a missing opening. Each attached piece has the wreck lean baked
+in. Use its mount_m with identity relative rotation. See
+[DOORS.md](../../tools/art/court/DOORS.md) for the axes and fit test.
+Blender passed all 78 meshes. Live hits, fallback, fire and cost are
+still open.

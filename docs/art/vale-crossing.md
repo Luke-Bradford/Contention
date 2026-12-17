@@ -75,9 +75,14 @@ As with earlier version changes, the loader rejects version 29 snapshots.
 For the seed 14 orders above, run `hedge_trace --vale-gap`. The leader
 occupies wall row 254 on steps 1077–1119. Check the stationary positions
 on either side of y = 509. The rear man leaves that row on step 1203.
-All eight reach the far side by the halt. The tick 1200 and 1800 hashes
-are `11d32904f8592254` and `b6c37617c986c173`. This is a single route
-with no opposing orders.
+All eight reach the far side by the halt. This is a single route with
+no opposing orders. Building fire (#1048) changed the hash after filming.
+The soldier positions in the two traces agree to four decimal places.
+
+| Simulation | Tick 1200 | Tick 1800 |
+| --- | --- | --- |
+| `441351b` in the films | `11d32904f8592254` | `b6c37617c986c173` |
+| `65fe546` with fire | `4522b08bf80150ef` | `177e8fda3cddaa1c` |
 
 ## Follow a gate the leader uses
 

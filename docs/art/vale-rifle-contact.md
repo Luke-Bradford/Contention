@@ -1,10 +1,9 @@
 # Rifle fire by the church road · #916
 
 **17 December 2026 · private Unreal Battle on `d5a42ed`.** The original
-Rush films are archived under `Saved/Court/PackTest`. The gallery now
-shows the [movement retake](vale-stride.md) on the same clock. Open
-`Saved/Art/index.html` and select **Latest → Firefight**. Pause at
-**Return fire** and change from 40 to 150 m. The three flashes by the
+Rush films are archived under `Saved/Court/PackTest`. The [movement retake](vale-stride.md) is archived in
+`Saved/Court/GaitTest` under Pace40 and Pace150. Pause at frame 119
+and change from 40 to 150 m. The three flashes by the
 parked cars are visible at both heights. At 150 m look near the bottom
 of the road. The men are hard to track. **Snapshot → Compare packs**
 shows the same two kneeling soldiers at close range before and after

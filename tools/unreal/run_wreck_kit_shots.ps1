@@ -1,6 +1,6 @@
 # Codex's wreck kit in the game (#907 step 2): the burnt models, the brew-up's thrown turret, and the fires on each model's
 # own Fire / Smoke / Hatch sockets. Through the #461 launcher (off screen, low priority). Usage (PowerShell tool, repo root):
-#   & tools/unreal/run_wreck_kit_shots.ps1 -Out D:\Contention\work\907\step2 -Set lineup|battle|frametime
+#   & tools/unreal/run_wreck_kit_shots.ps1 -Out D:\Contention\work\907\step2 -Set lineup|battle|scorch|frametime
 #
 # -Set lineup (look-dev level): Contention.LookDev 0 0 stands every model vehicle in rows and, behind them, every one again as
 #   a wreck: by the lineup's order the odd ones brewed up (turret_off body, the thrown turret lying where it landed), the
@@ -24,11 +24,16 @@
 #     brew_40     BrewAt + 15 s   the same, turret on the ground, fire on the turret ring and the oil column
 #     ko_40       KoAt + 15 s     the knocked-out tank from 40 m (grey smoke from its engine deck, or alight if it caught)
 #     both_150    after both      both lines from 150 m
+# -Set scorch (#1041, the battle map as -Set battle, same staging and cameras; pass the #907 step 2 staging above, the defaults
+#   roll no brew-up): the ground scorch under each kit wreck, before and after on one frame state (Contention.WreckScorch 0
+#   hides every scorch at once; the fight is not touched). Views:
+#     brew_40_on, brew_40_off     BrewAt + 15 s, the brewed-up tank from 40 m (with #907's staging an EDP tank died 2 m from it)
+#     both_150_on, both_150_off   after both, both lines from 150 m
 # -Set frametime (look-dev level, uncapped): the lineup with the older wrecks, then with the kit, then the kit with five fires
 #   (Contention.FrameWindow 10 s each; the means and p95s are printed), -Repeats runs.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
-    [ValidateSet("lineup", "battle", "frametime")][string]$Set = "lineup",
+    [ValidateSet("lineup", "battle", "scorch", "frametime")][string]$Set = "lineup",
     [ValidateRange(1, 10)][int]$Repeats = 3,
     [ValidateRange(1, 8)][int]$Tanks = 6,
     [ValidateRange(0, 1000)][int]$EnemyY = 190,   # battle: the EDP line's y (ADC is at 140; a spawned hull faces north)
@@ -58,7 +63,7 @@ if ($Set -eq "lineup") {
         -LogPattern "Battle view|FxWreck|LogMaterial|Error:" -Engine $Engine
     Write-Output "stills: $($run.Stills.Count) ($($views -join ', '))"
 }
-elseif ($Set -eq "battle") {
+elseif ($Set -eq "battle" -or $Set -eq "scorch") {
     $spacing = 28; $west = 378; $ownY = 140; $enemyY = $EnemyY
     $at = @()
     for ($i = 0; $i -lt $Tanks; $i++) {
@@ -72,6 +77,23 @@ elseif ($Set -eq "battle") {
     # The brew-up's views, then the knock-out's 15 s after it, then the wide view: each step a second after the last at least.
     $koShot = [math]::Max($KoAt + 15, $BrewAt + 17)
     $wide = $koShot + 2
+    if ($Set -eq "scorch") {
+        # Each pair: scorch shown, then hidden half a second later (the next frame drawn without it), then shown again.
+        $b = $BrewAt + 15; $w = [math]::Max($KoAt + 15, $b + 3)
+        $at += @(
+            "46=showhud",
+            "$(& $f ($b - 1.5))=Contention.CameraLook $BrewX $BrewY -90", "$(& $f ($b - 1.2))=Contention.CameraGame 40",
+            "$(& $f $b)=Shot", "$(& $f ($b + 0.2))=Contention.WreckScorch 0", "$(& $f ($b + 0.7))=Shot",
+            "$(& $f ($b + 0.9))=Contention.WreckScorch 1",
+            "$(& $f ($w - 1.5))=Contention.CameraLook $centre $mid -90", "$(& $f ($w - 1.2))=Contention.CameraGame 150",
+            "$(& $f $w)=Shot", "$(& $f ($w + 0.2))=Contention.WreckScorch 0", "$(& $f ($w + 0.7))=Shot")
+        $views = @("brew_40_on", "brew_40_off", "both_150_on", "both_150_off")
+        $run = Invoke-ContentionCapture -Out $Out -Name "wks" -Schedule $at -ShotNames $views -Seconds ([int]$w + 3) `
+            -GameArgs @("-UseFixedTimeStep", "-FPS=60") `
+            -LogPattern "Battle view done|Vehicle damage|wreck kit|wreck scorch|M_FxWreckScorch|LogMaterial|Error:" -Engine $Engine
+        Write-Output "stills: $($run.Stills.Count) ($($views -join ', '))"
+        return
+    }
     $at += @(
         "46=showhud",
         "$(& $f ($BrewAt - 1.5))=Contention.CameraLook $BrewX $BrewY -90", "$(& $f ($BrewAt - 1.2))=Contention.CameraGame 40",

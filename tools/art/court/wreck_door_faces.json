@@ -1,0 +1,4 @@
+{
+  "adc_ltv_knocked_out_lod0": {"sha256": "6f0ae55d4082a6ef3c8e839a28a692ecd91884c2b5af6e3ece678ef12116ee1f", "doors": {"neg_front": [[1816, 1936], [2208, 2286]], "neg_rear": [[1756, 1816], [1996, 2208]], "pos_front": [[3952, 4072], [4344, 4568]], "pos_rear": [[3892, 3952], [4132, 4344]]}, "glazing": {}},
+  "edp_ltv_knocked_out_lod0": {"sha256": "ba831bcee315c86eeb6f4686e4cba7cd21be6cebc44f283cafb7cb3620fecd3d", "doors": {"neg_front": [[1816, 1936], [2208, 2286]], "neg_rear": [[1756, 1816], [1996, 2208], [9717, 10135]], "pos_front": [[3952, 4072], [4344, 4568]], "pos_rear": [[3892, 3952], [4132, 4344], [10135, 10553]]}, "glazing": {}}
+}

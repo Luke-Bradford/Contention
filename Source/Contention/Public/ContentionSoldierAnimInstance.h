@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "ContentionUnitArt.h"
 
 #include "ContentionSoldierAnimInstance.generated.h"
 
@@ -28,6 +29,9 @@ struct CONTENTION_API FContentionSoldierAnimProxy : public FAnimInstanceProxy
 
 	FContentionSoldierClip Current;
 	FContentionSoldierClip Previous;
+	ContentionUnitArt::FWallPose Wall;
+	float VaultPhase = -1.f;
+	float VaultScale = 1.f;
 	float CurrentWeight = 1.f; // 1: only Current
 	TArray<FTransform> Pose;   // set: drawn instead of the clips (local transform per mesh bone)
 	uint32 PoseVersion = 0;
@@ -44,7 +48,13 @@ class CONTENTION_API UContentionSoldierAnimInstance : public UAnimInstance
 public:
 	// Switch to Sequence, blending from what plays now over BlendSeconds (0: cut). Playing the clip already playing only
 	// updates the rate. Non-looping clips hold their last frame.
-	void Play(const UAnimSequence* Sequence, bool bLoop, float BlendSeconds, float Rate = 1.f);
+	void Play(const UAnimSequence* Sequence, bool bLoop, float BlendSeconds, float Rate = 1.f, float StartFraction = 0.f);
+	void SetCrossing(float Phase, float Scale, const ContentionUnitArt::FWallPose& Climb)
+	{
+		VaultPhase = Phase;
+		VaultScale = Scale;
+		Wall = Climb;
+	}
 	void SetRate(float Rate) { Current.Rate = Rate; }
 	// Start the current clip over, blending from where it was over BlendSeconds (a second hit mid-flinch); mid-blend it
 	// only starts over and the running blend carries on.
@@ -73,6 +83,9 @@ private:
 	void AdvanceClips(float DeltaSeconds);
 	FContentionSoldierClip Current;
 	FContentionSoldierClip Previous;
+	ContentionUnitArt::FWallPose Wall;
+	float VaultPhase = -1.f;
+	float VaultScale = 1.f;
 	float BlendSeconds = 0.f;
 	float CurrentWeight = 1.f;
 	TArray<FTransform> Pose;
