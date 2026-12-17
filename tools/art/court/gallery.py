@@ -49,13 +49,13 @@ def check_viewer(page):
 
 
 # Keep the dated diagnostic discoverable on every build of this collection.
-# 16 Dec, 18:42 and 18:43 UTC. #1007 Hold Wall shots 03 and 04, original 1920 x 1080 PNG.
-SNAPSHOT = 'battle-b00b2099aa2d8ca0.png'
-SNAPSHOT_SHA256 = 'b00b2099aa2d8ca02cc982edb85d09a914690f97bdafdfaaa100f0d7118ba8c2'
-WIDE_SHOT = ('battle-74ae15f58bd66d2f.png', '74ae15f58bd66d2f078c83ee2ddd97ed45c2674cd4b1af41898f58f560d918e5')
+# 17 Dec 03:40 UTC, #930 Hold Wall run f, arcs_cover_04_hedge_fan_40.png.
+SNAPSHOT = 'battle-f6922c33d7ef0a41.png'
+SNAPSHOT_SHA256 = 'f6922c33d7ef0a4149b261108d9a31f9a784212b3686f0a480be31a20145a36a'
+RETIRED = {'battle-b00b2099aa2d8ca0.png', 'battle-74ae15f58bd66d2f.png', 'playback/04_bounding.mp4'}
 PLAYBACK = (
+    ('playback/04_hedge.mp4', '37ffb59689f25a00f30c8885e7ca7fc02fa9a63513f0c9d6e4cc26d1c6afcaa5'),
     ('playback/03_contact.mp4', 'ed7031534752832c42ba618e9d63f74e562ffb80e8702c8e6ee99d8e95c983dd'),
-    ('playback/04_bounding.mp4', '2087cede19e1eebdd1c1379ed62553cb421d1e53ca8ad0ef99c957c88eaa9403'),
     ('playback/06_casualty.mp4', '814a90ed6b2b2262a1170e9d1aa85a503bd9cbc776b3a61166b8797e322d11b2'),
     ('playback/09_armour.mp4', '5a5df46e89029a35cdb5ffbd790c6751624bce3c70bb8da8c0e2dcf4554fecf0'),
     ('playback/12_destruction.mp4', 'ba72a73485cbcf025b55999550db6642f0afe5785013672f6345b3297cd59fa3'),
@@ -255,7 +255,7 @@ def mobility_ready(raw, folder):
 
 def with_battle_review(doc, folder):
     # Test the paired release before considering the standalone cold study.
-    order = (*PLAYBACK, WIDE_SHOT, (SNAPSHOT, SNAPSHOT_SHA256), (BATTLE, BATTLE_SHA256), (CAB, CAB_SHA256), (BODYWORK, BODYWORK_SHA256),
+    order = (*PLAYBACK, (SNAPSHOT, SNAPSHOT_SHA256), (BATTLE, BATTLE_SHA256), (CAB, CAB_SHA256), (BODYWORK, BODYWORK_SHA256),
              (HOUSE, HOUSE_SHA256), (STREET, STREET_SHA256), (SLATE, SLATE_SHA256), (GRIT, GRIT_SHA256),
              (EXCHANGE, EXCHANGE_SHA256), (VEHICLES, VEHICLES_SHA256), (JUNCTION, JUNCTION_SHA256),
              (TAKE, TAKE_SHA256), (AFTER, AFTER_SHA256), (SHEAR, SHEAR_SHA256),
@@ -267,7 +267,7 @@ def with_battle_review(doc, folder):
               TAKE: take_ready, AFTER: after_ready, SHEAR: shear_ready, COOLING: cooling_ready, VOLLEY: volley_ready,
               CINDERS: cinders_ready, MOBILITY: mobility_ready, WRECK: wreck_ready, DRIFT: drift_ready,
               VOLUME: volume_ready, RUNOFF: runoff_ready, SLATE: slate_ready, GRIT: grit_ready}
-    names = {name for name, _ in order}
+    names = RETIRED | {name for name, _ in order}
     reviews = [key for key in doc.get('reviews', []) if key not in names]
     for name, expected in order:
         if (name == BODYWORK and CAB in reviews) or (name == STREET and HOUSE in reviews):

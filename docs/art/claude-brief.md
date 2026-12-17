@@ -7,6 +7,13 @@ with #5. The PO wants one current game snapshot and a demo every day or two.
 Compare full and dependency-based packages, report sizes with symbols
 separate, and keep the last working demo until its replacement passes.
 
+The [Crossroads review](combat-roadmap.md#infantry-and-hud-review) has two
+reproducible cases. In #930 run f at 20 s, check why the panel shows
+three in cover while two look exposed. In the earlier #899 crossing,
+keep both teams in frame through the switches at ticks 291 and 353.
+Compare each soldier's rush or hold state to their feet, weapon and
+posture. Repeat with markers off and the same commands on current code.
+
 The PO flagged men passing through apparently solid vegetation and
 a squad that looks uncoordinated. Please replay the #932 crossings with
 path, feature cells and rendered hedge extent together. Identify real gaps,

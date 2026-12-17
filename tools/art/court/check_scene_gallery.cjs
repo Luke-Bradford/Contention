@@ -68,7 +68,12 @@ function readRelease(){
   const recent=page.getByRole('link',{name:'Compare wreck fire',exact:true})
   if(process.argv.includes('--require-wreck'))assert.ok(wreck,'missing Vale wreck release')
   if(process.argv.includes('--require-junction'))assert.ok(junction,'missing Vale junction release')
-  const hasSnapshot=reviews.includes('battle-b00b2099aa2d8ca0.png')
+  const still='battle-f6922c33d7ef0a41.png'
+  const hasSnapshot=reviews.includes(still)
+  if(process.argv.includes('--require-infantry')){
+   assert.ok(hasSnapshot,'missing hedge capture')
+   assert.ok(reviews.includes('playback/04_hedge.mp4'),'missing squad crossing')
+  }
   async function studies(){
    if(hasSnapshot&&await page.locator('#battleFrame').isVisible())
     await page.getByRole('button',{name:'Studies',exact:true}).click()
@@ -93,7 +98,7 @@ function readRelease(){
   if(hasSnapshot){
    await page.waitForFunction(()=>document.querySelector('#battleFrame img').naturalWidth===1920)
    assert.equal(images.length,1)
-   assert.ok(images[0].endsWith('/battle-b00b2099aa2d8ca0.png'))
+   assert.ok(images[0].endsWith('/'+still))
    assert.deepEqual(media,[])
    images.length=0
    await studies()
@@ -323,23 +328,16 @@ function readRelease(){
    await snapshot.goto(url)
    if(hasSnapshot){
     await snapshot.waitForFunction(()=>document.querySelector('#battleFrame img').naturalWidth===1920)
-    assert.match(await snapshot.locator('#battleFrame').textContent(),/16 Dec 2026.*Unreal.*14 m/)
+    assert.match(await snapshot.locator('#shotDate').innerText(),/17 Dec 2026.*03:40.*Unreal test.*40 m/)
     assert.equal(await snapshot.locator('#changes').isVisible(),false)
     assert.equal(await snapshot.locator('#categories a:visible').count(),0)
-    assert.ok(fetched[0].endsWith('/battle-b00b2099aa2d8ca0.png'))
+    assert.ok(fetched[0].endsWith('/'+still))
     assert.ok(await snapshot.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     assert.equal(fetched.length,1)
     const choices=snapshot.getByRole('combobox',{name:'Game footage'})
-    const wide='battle-74ae15f58bd66d2f.png'
-    if(reviews.includes(wide)){
-     await choices.selectOption(wide)
-     await snapshot.waitForFunction(f=>document.querySelector('#gamePhoto img').currentSrc.endsWith(f),wide)
-     assert.match(await snapshot.locator('#shotDate').innerText(),/18:43.*30 m/)
-     assert.equal(await snapshot.locator('#gamePhoto').getAttribute('href'),wide)
-     await choices.selectOption('')
-     assert.match(await snapshot.locator('#shotDate').innerText(),/18:42.*14 m/)
-    }
-    for(const [file,duration] of [['03_contact',6],['04_bounding',8],['06_casualty',11],['09_armour',10],['12_destruction',9]]){
+    const switches=snapshot.locator('#switches')
+    assert.equal(await switches.isVisible(),false)
+    for(const [file,duration] of [['04_hedge',286/30],['03_contact',6],['06_casualty',11],['09_armour',10],['12_destruction',9]]){
      const path='playback/'+file+'.mp4'
      if(!reviews.includes(path))continue
      await choices.selectOption(path)
@@ -348,6 +346,22 @@ function readRelease(){
       return v.readyState>=2&&v.currentSrc.endsWith(path)&&Math.abs(v.duration-seconds)<.1
      },[path,duration])
      assert.match(await snapshot.locator('#shotDate').innerText(),/14 Dec 2026/)
+     assert.equal(await switches.isVisible(),file==='04_hedge')
+     if(file==='04_hedge'){
+      for(const time of [3.1,6.2]){
+       await switches.getByRole('button',{name:time+' s'}).click()
+       await snapshot.waitForFunction(t=>{
+        const v=document.querySelector('#gamePlayback')
+        return v.paused&&!v.seeking&&Math.abs(v.currentTime-t)<.01
+       },time)
+      }
+      assert.ok(await snapshot.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      await choices.selectOption('')
+      assert.equal(await switches.isVisible(),false)
+      assert.equal(await snapshot.locator('#gamePlayback').getAttribute('src'),null)
+      assert.equal(await snapshot.locator('#gamePhoto').getAttribute('href'),still)
+      assert.match(await snapshot.locator('#shotCaption').innerText(),/three in cover/)
+     }
     }
     if(take)assert.equal(await snapshot.locator('#stagedExchange').getAttribute('href'),'vale.html')
     const last=fetched.length

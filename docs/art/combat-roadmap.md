@@ -1,6 +1,6 @@
 # What survives the fight at Brodek Vale
 
-**Review plan for #916 · updated 16 December 2026 · proposed order for the lead.**
+**Review plan for #916 · updated 17 December 2026 · proposed order for the lead.**
 First prove one engagement on the lane beside the churchyard. Hold the camera
 after the firing stops. Can a player tell which vehicle can still move, which
 wall gave way and where the ground was torn up with the HUD off?
@@ -17,13 +17,12 @@ unchanged.
 | 3 · Street | Surface damage, debris and broken cover | Return to the same corner and still read the fight. |
 | Every pass · Scale | Frame cost and a stress run | Protect the tactical camera under load. Record untested larger cases. |
 
-## Where to look · 16 December
+## Where to look · 17 December
 
-Open the private `Saved/Art/index.html` for one dated game frame. The
-16 December **Latest** view shows the #1007 Hold Wall test on Brodek
-Crossroads at 14 m. Select the 30 m view from the same run or open
-the image for the original capture. Only the regular gameplay poses
-from that run are shown. The earlier 14 December clips predate this fix.
+Open the private `Saved/Art/index.html`. **Latest** shows the 40 m
+Crossroads hedge in the 17 December #930 firing arc test. Choose
+**Squad crossing** in the same view for the earlier moving squad.
+The two captures have different units and orders.
 **Changes** holds the 15 December #935 Vale village and valley views
 at 40 m and 150 m. **Studies** holds the separate staging films.
 Keep one verified snapshot. Replace its image, digest and caption together
@@ -31,6 +30,29 @@ after checking the map and camera in the game log.
 The live combat review remains open.
 
 ### Infantry and HUD review
+
+**17 December, Crossroads.** The #930 Hold Wall test (run f, seed 1,
+AI off, 20 s) shows a blue arc above a three-person weapons team.
+The panel reports all three in cover. One figure almost disappears into
+the hedge shadow. The other two look exposed on the grass. Check each
+position against the threat direction and the cover calculation before
+deciding whether the display or the rule is at fault.
+
+**14 December, Crossroads.** The #899 squad crossing predates the
+16 December cover changes. The camera tracks squad 28. At
+3.1 s the tree hides the front of the group while the rear team is
+near the bottom of the frame. At 6.2 s several figures have emerged
+left of the trunk. The hedge gives little indication of a passage.
+The squad changes roles twice in the log. The film makes it hard to
+tell who is covering. Repeat with a fixed oblique camera wide enough
+for both teams. Keep the original follow camera as a second check.
+
+The private clip uses all 286 frames of #899 `04_bounding` at 30 fps,
+starting at frame zero without a fade, added title or sound. The two
+pause buttons use the first frames logged for squad 28 at the changes
+of phase. Tick 291 shares render frame 437 with capture 93. Tick 353
+shares render frame 530 with capture 186. These mark simulation events.
+Check separately when the figures actually change pose.
 
 **PO finding, 16 December.** The Crossroads hedge looks continuous while
 men pass through it. Their starts, stops and spacing make them look like
