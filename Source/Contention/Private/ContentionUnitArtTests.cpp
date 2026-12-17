@@ -575,7 +575,7 @@ bool FContentionUnitArtCoverTest::RunTest(const FString&)
 	const auto WallRow = [WallInset](int32 Row) {
 		return [WallInset, Row](int32, int32 Y) { return Y == Row ? WallInset : -1.f; };
 	};
-	for (const int32 Row : {5, 6, 7}) // the wall beside him, one cell off, two cells off
+	for (const int32 Row : {5, 6, 7, 8, 9}) // the wall beside him, then one to four cells off (a hidden man, #1020: four cells)
 	{
 		const float Face = Row * 2.f + WallInset;
 		bool bAgainst = true;
