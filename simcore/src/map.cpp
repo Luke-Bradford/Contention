@@ -874,6 +874,98 @@ void parseVictory(Reader& r, const JsonValue& v, LoadedScenario& s) {
     s.victory = std::move(cfg);
 }
 
+// The `weather` block (weather.md 2.3, #938): exactly start and the optional changes (at most 16), each
+// change exactly at_s, to and over_s; start and every to are combat_rules.json weather.presets keys; at_s,
+// over_s >= 0 and at_s[i] + over_s[i] <= at_s[i+1] (in seconds, as the validator words it). The file is
+// untrusted: seconds are also capped at kMaxWeatherSeconds (not in the schema) so the ticks fit.
+constexpr double kMaxWeatherSeconds = 10'000'000; // 2 x 10^8 ticks: T + D fits a Tick
+void parseWeather(Reader& r, const JsonValue& v, const DataTables& data, LoadedScenario& s) {
+    const std::string path = "weather";
+    if (v.kind != JsonValue::Kind::Object) {
+        r.fail(path, "must be an object");
+        return;
+    }
+    for (const auto& member : v.members)
+        if (member.first != "start" && member.first != "changes")
+            r.fail(path, "unknown key '" + member.first + "'");
+    const WeatherRules* rules = data.combat ? &data.combat->weather : nullptr;
+    WeatherConfig cfg; // kept only when the whole file loads (parseScenarioJson drops it on any error)
+    // A preset key: its numbers, or an error.
+    const auto preset = [&](const JsonValue& obj, std::string_view key,
+                            const std::string& at) -> std::optional<std::pair<std::string, WeatherValues>> {
+        const auto name = r.string(obj, key, at);
+        if (!name) return std::nullopt;
+        const WeatherPreset* p = rules ? rules->preset(*name) : nullptr;
+        if (!p) {
+            r.fail(Reader::join(at, key), "'" + *name + "' is not a combat_rules.json weather.presets key");
+            return std::nullopt;
+        }
+        return std::pair{*name, weatherPresetValues(*p)};
+    };
+    // Seconds >= 0 (fractions allowed) -> round(s x 20) ticks; the seconds are kept for the order rule.
+    const auto seconds = [&](const JsonValue& obj, std::string_view key,
+                             const std::string& at) -> std::optional<double> {
+        const JsonValue* n = r.member(obj, key, at);
+        if (!n) return std::nullopt;
+        double out = 0;
+        bool parsed = false;
+        if (n->kind == JsonValue::Kind::Number) {
+            const auto& t = n->text;
+            const auto [p, ec] = std::from_chars(t.data(), t.data() + t.size(), out);
+            parsed = ec == std::errc{} && p == t.data() + t.size() && std::isfinite(out);
+        }
+        if (!parsed || out < 0 || out > kMaxWeatherSeconds) {
+            r.fail(Reader::join(at, key),
+                   "must be a number from 0 to " + std::to_string(std::int64_t(kMaxWeatherSeconds)));
+            return std::nullopt;
+        }
+        return out;
+    };
+    const auto toTicks = [](double sec) { return static_cast<Tick>(std::llround(sec * kTicksPerSecond)); };
+    if (auto st = preset(v, "start", path)) {
+        cfg.start = st->first;
+        cfg.startValues = st->second;
+    }
+    if (const JsonValue* arr = v.find("changes")) {
+        const std::string here = Reader::join(path, "changes");
+        if (arr->kind != JsonValue::Kind::Array) {
+            r.fail(here, "must be an array");
+            return;
+        }
+        if (arr->items.size() > kMaxWeatherChanges) {
+            r.fail(here, "has more than " + std::to_string(kMaxWeatherChanges) + " changes");
+            return;
+        }
+        // at_s + over_s of the change just before; none when its times did not parse (the order rule then
+        // cannot be judged for this change, and is not reported against an older one).
+        std::optional<double> prevEnd;
+        for (std::size_t i = 0; i < arr->items.size(); ++i) {
+            const JsonValue& e = arr->items[i];
+            const std::string at = Reader::index(here, i);
+            if (e.kind != JsonValue::Kind::Object) {
+                r.fail(at, "must be an object");
+                prevEnd.reset();
+                continue;
+            }
+            for (const auto& member : e.members)
+                if (member.first != "at_s" && member.first != "to" && member.first != "over_s")
+                    r.fail(at, "unknown key '" + member.first + "'");
+            const auto atS = seconds(e, "at_s", at);
+            const auto overS = seconds(e, "over_s", at);
+            const auto to = preset(e, "to", at);
+            if (atS && prevEnd && *prevEnd > *atS)
+                r.fail(Reader::join(at, "at_s"),
+                       "starts before the change before it has finished (at_s[i-1] + "
+                       "over_s[i-1] must be at most at_s[i])");
+            prevEnd = atS && overS ? std::optional<double>(*atS + *overS) : std::nullopt;
+            if (!atS || !overS || !to) continue;
+            cfg.changes.push_back(
+                {.at = toTicks(*atS), .over = toTicks(*overS), .to = to->first, .values = to->second});
+        }
+    }
+    s.weather = std::move(cfg);
+}
+
 } // namespace
 
 ScenarioLoadResult parseScenarioJson(std::string_view text, std::string_view file, const DataTables& data) {
@@ -937,6 +1029,7 @@ ScenarioLoadResult parseScenarioJson(std::string_view text, std::string_view fil
         }
     }
     if (const JsonValue* v = doc->find("victory")) parseVictory(r, *v, s);
+    if (const JsonValue* v = doc->find("weather")) parseWeather(r, *v, data, s); // #938
     if (out.errors.empty()) out.scenario = std::move(s);
     return out;
 }

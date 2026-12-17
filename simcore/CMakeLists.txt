@@ -40,6 +40,7 @@ add_library(simcore
     src/transport.cpp
     src/vehicle.cpp
     src/victory.cpp
+    src/weather.cpp
     src/world.cpp
 )
 target_include_directories(simcore PUBLIC include)
@@ -123,6 +124,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_vpath.cpp
         tests/test_slice.cpp
         tests/test_victory.cpp
+        tests/test_weather.cpp
         tests/test_determinism.cpp
     )
     target_link_libraries(simcore_tests PRIVATE simcore doctest::doctest)
@@ -237,6 +239,16 @@ if(SIMCORE_BUILD_TESTS)
                 "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--advance-to|${bad}" -DEXPECT_EXIT=2
                 "-DEXPECT=--advance-to [^\n]*: need X,Y" -P ${SIMCLI_CHECK})
         endforeach()
+        # #938 (weather.md 12 T-WX-6): an unknown preset exits 2; a known one prints the schedule and runs.
+        add_test(NAME simcli_weather_rejects_unknown COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--weather|fogg" -DEXPECT_EXIT=2
+            "-DEXPECT=--weather fogg: need --data and a combat_rules.json weather.presets key" -P ${SIMCLI_CHECK})
+        add_test(NAME simcli_weather_needs_data COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=--seed|1|--ticks|1|--weather|fog|--formations|${CMAKE_CURRENT_SOURCE_DIR}/../data/formations.csv"
+            -DEXPECT_EXIT=2 "-DEXPECT=--weather fog: need --data" -P ${SIMCLI_CHECK})
+        add_test(NAME simcli_weather_fog COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|20|--weather|fog" -DEXPECT_EXIT=0
+            "-DEXPECT=weather start fog changes 0" -P ${SIMCLI_CHECK})
         # A trailing option without its value is an error, not silently dropped.
         add_test(NAME simcli_option_needs_value COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_MAP_ARGS}|--advance-to" -DEXPECT_EXIT=2

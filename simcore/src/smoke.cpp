@@ -1,7 +1,8 @@
 // Smoke (#195, docs/design/combat.md 6.1-6.4, 6.6-6.7): clouds, the per-cell smoke layer the line of sight
 // reads, the Smoke order (hand grenades and vehicle dischargers) and the read API. World members; the tick
-// order and the hooks into spawning, LOS and the state hash are in world.cpp. Mortar smoke (#196, 6.5) lands
-// in indirect.cpp and makes its cloud here.
+// order and the hooks into spawning and the state hash are in world.cpp; World::sightOpacity, which adds the
+// layer (and the weather, #938) to the line of sight, is in weather.cpp. Mortar smoke (#196, 6.5) lands in
+// indirect.cpp and makes its cloud here.
 
 #include <algorithm>
 #include <cmath>
@@ -40,35 +41,36 @@ Scalar densityAt(const SmokeCloud& c, Tick age) {
 
 } // namespace
 
-Scalar World::sightOpacity(CellXY a, CellXY b, bool elevated) const {
-    return losOpacity(config_.grid, *rules_, a, b, smokeLayer_, elevated);
-}
-
 const SmokeShellRule* World::smokeShellRule(std::uint32_t weapon) const {
     if (weapon >= smokeShellOf_.size() || smokeShellOf_[weapon] == kNoWeapon) return nullptr;
     return &rules_->smoke.shells[smokeShellOf_[weapon]];
 }
 
+// weather.md 4.3 (#938): life_s and fade_s (not build_s) are multiplied by ms(t) of the tick the cloud is
+// made; the cloud keeps its ticks after the weather changes. With ms = 1 (no weather) life_s x 1 is exact, so
+// the ticks are the built ones.
 void World::addCloud(SmokeSource source, CellXY centre, Tick startTick) {
     const SmokeSourceRule& r = rules_->smoke.source(source);
+    const Scalar ms = weatherSmokeMult();
     pushCloud({.source = source,
                .centre = centre,
                .startTick = startTick,
                .rc = static_cast<std::uint32_t>(r.radiusM) / 2, // radius_m is a whole, even number
                .buildTicks = atLeastOneTick(r.buildS),
-               .lifeTicks = atLeastOneTick(r.lifeS),
-               .fadeTicks = atLeastOneTick(r.fadeS)});
+               .lifeTicks = atLeastOneTick(r.lifeS * ms),
+               .fadeTicks = atLeastOneTick(r.fadeS * ms)});
 }
 
 void World::addShellCloud(std::uint32_t weapon, const SmokeShellRule& r, CellXY centre, Tick startTick) {
+    const Scalar ms = weatherSmokeMult(); // weather.md 4.3, as addCloud
     pushCloud({.source = SmokeSource::Shell,
                .weapon = weapon,
                .centre = centre,
                .startTick = startTick,
                .rc = static_cast<std::uint32_t>(r.radiusM) / 2,
                .buildTicks = atLeastOneTick(r.buildS),
-               .lifeTicks = atLeastOneTick(r.lifeS),
-               .fadeTicks = atLeastOneTick(r.fadeS)});
+               .lifeTicks = atLeastOneTick(r.lifeS * ms),
+               .fadeTicks = atLeastOneTick(r.fadeS * ms)});
 }
 
 // building-fire.md 9 (#1036): a fire cloud of building b, centre and rc derived at load, active from

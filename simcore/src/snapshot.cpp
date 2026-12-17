@@ -280,6 +280,9 @@ std::uint64_t configFingerprint(const WorldConfig& c) {
     h.add(c.pathExpansionsPerTick);
     h.add(c.pathMaxExpansions);
     h.add(c.goalSnapCells);
+    // #938: the weather schedule, only when there is one (a snapshot of a world without weather keeps its
+    // fingerprint).
+    if (c.weather) h.add(c.weather->contentHash());
     return h.value();
 }
 

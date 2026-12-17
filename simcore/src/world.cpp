@@ -225,6 +225,20 @@ std::string worldConfigError(const WorldConfig& c) {
         return "WorldConfig::standingSpeed must be finite and not negative";
     if (!c.formations && !(c.data && c.data->formations))
         return "WorldConfig has no formation table: set WorldConfig::formations or load formations.csv";
+    // #938 (weather.md 2.1, 2.3): the loaders keep these in range; a config built in code is checked here.
+    if (c.weather) {
+        const auto good = [](const WeatherValues& v) {
+            return std::isfinite(v.k) && v.k >= 0 && std::isfinite(v.ms) && v.ms > 0 && std::isfinite(v.md) &&
+                   v.md > 0;
+        };
+        if (c.weather->changes.size() > kMaxWeatherChanges)
+            return "WorldConfig::weather has more than " + std::to_string(kMaxWeatherChanges) + " changes";
+        if (!good(c.weather->startValues) ||
+            !std::all_of(c.weather->changes.begin(), c.weather->changes.end(),
+                         [&](const WeatherChange& ch) { return good(ch.values); }))
+            return "WorldConfig::weather: every k must be finite and not negative, every multiplier finite "
+                   "and greater than 0";
+    }
     // #712 (construction.md 5.5): with constructions.json every map building must resolve (the map loader
     // checks this too, when it is given the table; a World built from a map loaded without it is checked
     // here).
@@ -467,6 +481,7 @@ World::World(const WorldConfig& config)
     initConstructions();  // #712 (construction.md 5.1), after the table
     initBuildingDamage(); // #295 (buildings.md 19.3, 19.10), after the table
     initFire();           // #1036 (building-fire.md 4, 9, 10), after the constructions and damage
+    if (config.weather) weatherHash_ = config.weather->contentHash(); // #938
     if (config.victory) {
         // scenarios.md 2: the starting owner sets the meter to +C (A), -C (B) or 0 (none).
         const VictoryConfig& v = *config.victory;
@@ -4096,6 +4111,9 @@ std::uint64_t World::stateHash() const {
     // Start zones (#233) are fixed input that changes taking cover: hashed only when present, so worlds
     // without a scenario keep their hashes.
     if (hasZones_) h.add(zonesHash_);
+    // Weather (#938, weather.md 8.2) is fixed input; its values are derived from it and the tick. Hashed only
+    // with a schedule, so worlds without one keep their hashes.
+    if (config_.weather) h.add(weatherHash_);
     if (config_.victory) {
         // Victory (#128) exists only with a victory config, so worlds without one keep their hashes.
         h.add(victoryHash_);
