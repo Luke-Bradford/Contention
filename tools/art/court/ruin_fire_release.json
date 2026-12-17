@@ -1,4 +1,25 @@
 {
   "path": "Saved/Court/Fire1035",
-  "index_sha256": "10986c43b030b16b67e794b4896fcd1a46fabb2f7105182528284e5070fb7944"
+  "index_sha256": "10986c43b030b16b67e794b4896fcd1a46fabb2f7105182528284e5070fb7944",
+  "install_sha256": {
+    "Install/Content/Bench/Court/RuinFire/T_AshGrain.uasset": "4c21324ad9c07c567f49806f87924284f128ae57a090676fb844646615ee3f70",
+    "Install/Content/Bench/Court/RuinFire/T_Lintel.uasset": "0757af765edfe0fc4f5bbd9fe737a8d21e38a42ba2e838a7e44bd24c41116183",
+    "Install/Content/Bench/Court/RuinFire/M_BurntRuin_brick.uasset": "79716e2ed84b33da8df36751c6108de7ea416ca19207cebb0c5ac3ce9c93f320",
+    "Install/Content/Bench/Court/RuinFire/M_BurntRuin_brick_Dust.uasset": "7028f25383d09a3930b088ca3b25f82938e5481f93cec0cbeb8a66e169cda31d",
+    "Install/Content/Bench/Court/RuinFire/M_BurntRuin_render.uasset": "7e0ad5636ac3c49459fc0f200c7a09f9cf5eb3d0dba40f2cf41b17119f4eab18",
+    "Install/Content/Bench/Court/RuinFire/M_BurntRuin_render_Dust.uasset": "ffbbf77e547a0e90f173fcc2c8d21c2379031721fb2ee84d659d067773ac67c6",
+    "Install/Content/Bench/Court/RuinFire/M_BurntRuin_stone.uasset": "8efc905ff9b4a665756d4f9dba3f522142b9a8038787559a2485c05aef054249",
+    "Install/Content/Bench/Court/RuinFire/M_BurntRuin_stone_Dust.uasset": "6ac4286e1e632bd58cfcaf1d916842a61d80ec96fd8cdfd32d837889757fba3d"
+  },
+  "dependency_sha256": {
+    "Content/Environment/Ruins/Textures/T_Ruin_brick_basecolor.uasset": "b737fd58fcd9feab827484a147c8e80faa155069e1d23392b4723591b5efa093",
+    "Content/Environment/Ruins/Textures/T_Ruin_brick_normal.uasset": "d3f2ae4c96cc5d20d134ed700011fedbb16f965561c2217cfd1b08fb49c8100c",
+    "Content/Environment/Ruins/Textures/T_Ruin_brick_orm.uasset": "a5354bea1f7bc399c14ab594158015d47d87ab87f82e3536e924961083c11b5d",
+    "Content/Environment/Ruins/Textures/T_Ruin_render_basecolor.uasset": "090ec94ada54b6d122b5ff6314a080b4bce6e11057d437937985d7d3704eff13",
+    "Content/Environment/Ruins/Textures/T_Ruin_render_normal.uasset": "9846c3fd3e6cb80f220446dc264eb26b2c0015bbff727eb8638878a37d7a2ffe",
+    "Content/Environment/Ruins/Textures/T_Ruin_render_orm.uasset": "11404f78acd2ba5457b02f9c881b47b8b0d6b8b7bdb07b1093d48ddf84fe16ff",
+    "Content/Environment/Ruins/Textures/T_Ruin_stone_basecolor.uasset": "7fd4f83f0428e4e1329963d91b0225869e7b32aaca8af37a66d452c2984efb3b",
+    "Content/Environment/Ruins/Textures/T_Ruin_stone_normal.uasset": "e43194bfbedcc91cdf07476475347ef2e2a52a96b0fe89df566ff36f25998793",
+    "Content/Environment/Ruins/Textures/T_Ruin_stone_orm.uasset": "3a0090e62a57d6245c808b4e6c15ce9497e605737dc312a370b0f08bcb2d7edb"
+  }
 }
