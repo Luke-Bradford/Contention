@@ -21,6 +21,7 @@ class WreckKit(unittest.TestCase):
         b = dict(state='turret_off', turret_ring_m=[0, -.35, 1.87], separation_m=[.1, -2.35, 2.25])
         t = dict(turret_ring_m=[-.1, 2, -.38], mount_m=b['separation_m'])
         pair(b, t)
+        pair(dict(b, separation_m=[.10001, -2.35, 2.25]), t)
         for change in [dict(state='burnt'), dict(separation_m=[0, 0, 0]),
                        dict(turret_ring_m=[0, -.35, 1.86]), dict(turret_ring_m=[False, 0, 0]),
                        dict(turret_ring_m=[0, 0, float('nan')])]:
@@ -70,9 +71,17 @@ class WreckKit(unittest.TestCase):
             def load(path):
                 return json.loads(Path(path).read_bytes())
             self.assertEqual(len(records(root, load)), 48)
-            for path in (d/f'{name}.fbx', d/f'{name}.json'):
-                before = path.read_bytes()
-                path.write_bytes(before+b' ')
-                with self.assertRaises(ValueError):
+            for part in index:
+                for path in (d/f'{part}.fbx', d/f'{part}.json'):
+                    with self.subTest(file=path.name):
+                        before = path.read_bytes()
+                        path.write_bytes(before+b' ')
+                        with self.assertRaises(ValueError):
+                            records(root, load)
+                        path.write_bytes(before)
+            missing = index.copy()
+            missing.pop('SM_adc_ifv_seated')
+            for bad in (missing, dict(index, extra={}), []):
+                (root/'wrecks.json').write_bytes(json.dumps(bad).encode())
+                with self.assertRaisesRegex(ValueError, 'Missing or unexpected'):
                     records(root, load)
-                path.write_bytes(before)

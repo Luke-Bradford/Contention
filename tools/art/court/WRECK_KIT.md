@@ -52,6 +52,8 @@ python -B -m unittest discover -s tools/art/court -p test_wreck_kit.py
 
 The fit check reopens the FBXs, checks paint range, and compares knockout
 bounds against the matching source assembly before and after immobilisation.
+For the stripped pair the FBX check only tests paint range. Their torn
+plates, thrown tracks and missing rubber change the silhouette by design.
 The six bearings are 0, 29, 90, 135, 180 and 271 degrees. The reference
 comparison excludes the source's debris and ground quad. On the first
 export the worst ring or extent error was below 0.001 mm. This checks

@@ -24,7 +24,7 @@ def pair(body, turret):
     a, b = point(body['turret_ring_m']), point(turret['turret_ring_m'])
     origin = point(turret['mount_m'])
     if body['state'] == 'turret_off':
-        if point(body['separation_m']) != origin:
+        if math.dist(point(body['separation_m']), origin) > .0001:
             raise ValueError('Throw origin differs between pieces')
     elif any(b):
         raise ValueError('Seated turret origin off ring')
@@ -34,6 +34,9 @@ def pair(body, turret):
 
 def records(root, read_record):
     manifest = json.loads((root/'wrecks.json').read_bytes())
+    expected = {f'SM_{unit}_{part}' for unit in UNITS for parts in PAIRS.values() for part in parts}
+    if not isinstance(manifest, dict) or set(manifest) != expected:
+        raise ValueError('Missing or unexpected vehicle entries')
     result = {}
     for unit in UNITS:
         for state, parts in PAIRS.items():
@@ -53,6 +56,4 @@ def records(root, read_record):
                 result[name] = row
                 rows.append(row)
             pair(*rows)
-    if set(manifest) != set(result):
-        raise ValueError('Unexpected vehicle entries')
     return result
