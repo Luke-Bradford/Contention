@@ -68,6 +68,7 @@ using ContentionCoords::CmPerMetre;
 constexpr float TurnDegPerSec = 360.f;
 // How fast a halted man steps out of a hedge or wall cell to the side of it (#908), sim metres per second.
 constexpr float CoverStepMps = 2.f;
+constexpr double FullRateClimbDistanceCm = 8500.;
 // The speed look-dev poses play their clips at: ContentionUnitArt::RunMps before #824 raised it to 3.0, kept so the look-dev
 // crowd and pose shots play as before.
 constexpr float LookDevSpeedMps = 1.9f;
@@ -632,6 +633,7 @@ void AContentionBattleView::MakeSoldier(FSoldierView& V, int32 Index, int32 Side
 	const FSoldierArt& Art = Arts[Pick];
 	V.Art = &Art;
 	V.Body = NewObject<USkeletalMeshComponent>(this);
+	V.bRestoreClimbRate = false; // The override belongs to one body.
 	V.Body->SetSkeletalMesh(Art.Mesh);
 	// Our own anim instance (no Blueprint): one clip at a time, cross-faded on change (#378).
 	V.Body->SetAnimationMode(EAnimationMode::AnimationBlueprint);
@@ -1687,7 +1689,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		{
 			const APlayerController* Player = GetWorld()->GetFirstPlayerController();
 			bNearClimb = Player && Player->PlayerCameraManager &&
-				FVector::DistSquared(Location, Player->PlayerCameraManager->GetCameraLocation()) < FMath::Square(8500.);
+				FVector::DistSquared(Location, Player->PlayerCameraManager->GetCameraLocation()) < FMath::Square(FullRateClimbDistanceCm);
 		}
 		// Only restore throttling if this climb disabled it. Off-screen meshes still skip poses.
 		if (bNearClimb && V.Body->bEnableUpdateRateOptimizations)
