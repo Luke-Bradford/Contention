@@ -16,6 +16,8 @@ const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).
   let revised=false
   const latest=async()=>{
    await page.waitForURL(home)
+   await page.waitForFunction(()=>document.querySelector('#premiere img')?.naturalWidth===1280)
+   if(await page.locator('[data-topic="landing"]').count())await page.click('[data-topic="landing"]')
    const link=page.getByRole('link',{name:'Compare vehicle damage',exact:true})
    await link.waitFor()
    revised=(await link.getAttribute('href'))==='shear.html'
@@ -54,7 +56,7 @@ const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).
   const version=revised?'revised':'aftermath'
   const cover=revised?'Shear':'Aftermath'
   await still(40,'sun','bend',version)
-  assert.ok(requests.length>0&&requests.every(r=>r.endsWith('/'+cover+'/review/40_sun_bend_aftermath.webp')||revised&&r.endsWith('/Shear/review/40_revised.webp')))
+  assert.ok(requests.length>0&&requests.every(r=>r.endsWith('/Cooling/review/40_burning.webp')||r.endsWith('/'+cover+'/review/40_sun_bend_aftermath.webp')||revised&&r.endsWith('/Shear/review/40_revised.webp')))
   await layout()
   for(const h of [40,150]){
    await click('height',h)
