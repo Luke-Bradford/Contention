@@ -130,13 +130,14 @@ inline constexpr float LooseBackMetres = 0.3f;
 // Where a halted man behind cover sits inside his cell (#908): LooseOffset's sideways spread, but pulled toward the
 // nearest solid cell (hedge, wall, fence, building) within about 70 degrees of Q, until his root is StandOffMetres (plus his own
 // CoverDepthMetres) from the FACE of what is drawn there. That cell may be up to CoverFaceSearchCells away: the sim stops a
-// man where the cover is within its reach, not always beside it (#1006). FaceInset gives, per cell, how far inside it the
+// man where the cover is within its reach, or hidden behind it at any distance (formations.md 11.1 rank 2: Q cannot see the
+// cell), not always beside it (#1006, #1020: a weapons team's men stood 6 to 7 m back, four cells). FaceInset gives, per cell, how far inside it the
 // face is from its near edge (CoverFaceInsetMetres), or a negative number when the cell is not solid. With no solid cell
 // toward Q it is LooseOffset. *bOutAgainstFace (when given) says whether a face was found: then he may stand in the near strip
 // of the solid cell, clear of the face by construction. Presentation only.
 CONTENTION_API FVector2f AgainstCoverOffset(uint32 SoldierId, FVector2f Pos, TOptional<FVector2f> Threat,
 	TFunctionRef<float(int32, int32)> FaceInset, float StandOffMetres, bool* bOutAgainstFace = nullptr);
-inline constexpr int32 CoverFaceSearchCells = 3;
+inline constexpr int32 CoverFaceSearchCells = 5;
 // How thick the map view draws each line feature (BuildWalls' FWallStyle::ThickM; the dressing's hedge footprint; the grey fence).
 inline constexpr float WallThicknessM = 0.6f;
 inline constexpr float HedgeThicknessM = 1.2f;
