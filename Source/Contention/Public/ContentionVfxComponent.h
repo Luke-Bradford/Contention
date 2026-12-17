@@ -110,6 +110,10 @@ private:
 		EBook Book = EBook::PuffDirt; // EKind::Flip: which flipbook
 		FVector Axis = FVector::UpVector; // EKind::Flip: the world direction the clip grows along (its tile's up), from its foot at Pos
 		float FlipX = 1.f; // EKind::Flip: the quad's width over its height; negative mirrors the clip left to right (#1046)
+		// EKind::Puff stretched along a line (#1062: a rocket's or missile's trail): this much longer than wide along Along
+		// (world, unit) as seen side on, foreshortened as the line turns toward the eye, and not lifted off its point.
+		float ExtraCm = 0.f;
+		FVector Along = FVector::ZeroVector;
 	};
 
 	struct FTracer
@@ -223,6 +227,9 @@ private:
 	// #819: smoke left hanging at At from Time, drifting with the cosmetic breeze; false once LingerCap puffs are live.
 	bool Linger(const FVector& At, float Time, float LifeS, float Size0, float Size1, const FLinearColor& Colour, float Alpha,
 		float RiseCmps, float Read, FRandomStream& R);
+	// #1062: one puff of a rocket's or missile's trail at At, laid at Time along the flight line Dir (unit), SpacingCm from its
+	// neighbours; counted with the lingering puffs (false once LingerCap are live).
+	bool LayTrail(const FVector& At, const FVector& Dir, float Time, float SpacingCm, FRandomStream& R);
 	void SmokeRound(const FString& WeaponId, const FVector& At, float Time, uint32 Seed);
 	// Guided missiles (#388). The Shot is the launch (PresentStep makes the flying missile, timed by the sim's own impact
 	// tick); the sim's Hit, CoverHit or MissileLost on that tick ends it (EndMissile, from PresentStep), and one that
