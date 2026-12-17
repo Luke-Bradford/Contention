@@ -125,17 +125,24 @@ float ContentionUnitArt::GunPitch(float Current, TOptional<float> Target, float 
 	return Current + FMath::Clamp(Want - Current, -Step, Step);
 }
 
+namespace
+{
+// A small integer hash of a seed and a salt to 0..1 (not FRandomStream: presentation should not share any random sequence).
+// Each cosmetic pick of a wreck uses its own salts, so its pose, throw and scorch do not move together.
+float SeedUnit(uint32 Seed, uint32 Salt)
+{
+	uint32 H = Seed * 0x9E3779B1u + Salt * 0x85EBCA77u;
+	H ^= H >> 15;
+	H *= 0x2C1B3C6Du;
+	H ^= H >> 12;
+	return static_cast<float>(H & 0xFFFF) / 65535.f;
+}
+} // namespace
+
 ContentionUnitArt::FWreckPose ContentionUnitArt::WreckPose(uint32 Seed)
 {
-	// A small integer hash (not FRandomStream: presentation should not share any random sequence) to four 0..1 values.
-	auto Unit = [Seed](uint32 Salt)
-	{
-		uint32 H = Seed * 0x9E3779B1u + Salt * 0x85EBCA77u;
-		H ^= H >> 15;
-		H *= 0x2C1B3C6Du;
-		H ^= H >> 12;
-		return static_cast<float>(H & 0xFFFF) / 65535.f;
-	};
+	// Four 0..1 values from the seed (SeedUnit).
+	auto Unit = [Seed](uint32 Salt) { return SeedUnit(Seed, Salt); };
 	FWreckPose P;
 	P.Pitch = FMath::Lerp(-4.f, 7.f, Unit(1));
 	P.Roll = FMath::Lerp(-9.f, 9.f, Unit(2));
@@ -189,15 +196,8 @@ TOptional<ContentionUnitArt::EWreckPiece> ContentionUnitArt::WreckBody(bool bBre
 
 ContentionUnitArt::FTurretThrow ContentionUnitArt::TurretThrow(uint32 Seed)
 {
-	// The same kind of small hash as WreckPose (other salts, so a wreck's pose and its throw do not move together).
-	auto Unit = [Seed](uint32 Salt)
-	{
-		uint32 H = Seed * 0x9E3779B1u + Salt * 0x85EBCA77u;
-		H ^= H >> 15;
-		H *= 0x2C1B3C6Du;
-		H ^= H >> 12;
-		return static_cast<float>(H & 0xFFFF) / 65535.f;
-	};
+	// SeedUnit, with other salts than WreckPose.
+	auto Unit = [Seed](uint32 Salt) { return SeedUnit(Seed, Salt); };
 	FTurretThrow T;
 	// Up 9-15 m/s (a 4-11 m high arc), out 1.5-5.5 m/s any way: it lands 4-17 m off, 2-3 s later.
 	const float Heading = FMath::DegreesToRadians(360.f * Unit(11));
@@ -234,6 +234,33 @@ ContentionUnitArt::FThrownPose ContentionUnitArt::ThrownTurretPose(const FTurret
 	const float F = Flight > 0.f ? T / Flight : 1.f;
 	P.Rotation = FRotator(Throw.Rest.Pitch * F, (Throw.Rest.Yaw + 360.f * Throw.Turns) * F, Throw.Rest.Roll * F);
 	return P;
+}
+
+ContentionUnitArt::FWreckScorch ContentionUnitArt::WreckScorch(const FVector& BodyOriginKitCm, const FVector& BodyExtentKitCm, uint32 Seed)
+{
+	auto Unit = [Seed](uint32 Salt) { return SeedUnit(Seed, Salt); };
+	auto Half = [](double Cm) { return FMath::IsFinite(Cm) && Cm > 0.0 ? static_cast<float>(Cm) : 0.f; };
+	// The kit faces +Y: its Y extent is the body's half length on the hull, its X extent the half width (KitToHull).
+	const FVector Centre = KitToHull(BodyOriginKitCm);
+	FWreckScorch S;
+	S.CentreCm = FMath::IsFinite(Centre.X) && FMath::IsFinite(Centre.Y) ? FVector2D(Centre.X, Centre.Y) : FVector2D::ZeroVector;
+	// The burn reaches the margin past the body, a little more or less each time; the decal is larger than the burn by the
+	// texture's clear border.
+	const float Scale = FMath::Lerp(0.9f, 1.15f, Unit(21));
+	S.HalfLongCm = (Half(BodyExtentKitCm.Y) + WreckScorchMarginCm) * Scale / WreckScorchCoverLong;
+	S.HalfWideCm = (Half(BodyExtentKitCm.X) + WreckScorchMarginCm) * Scale / WreckScorchCoverWide;
+	// Along the hull, give or take 12 degrees, the texture's head at the nose or the tail.
+	S.YawDeg = FMath::Lerp(-12.f, 12.f, Unit(22)) + (Unit(23) < 0.5f ? 0.f : 180.f);
+	return S;
+}
+
+ContentionUnitArt::FWreckScorchDecal ContentionUnitArt::WreckScorchDecal(const FWreckScorch& Scorch)
+{
+	FWreckScorchDecal D;
+	D.Size = FVector((WreckScorchDepthBelowCm + WreckScorchDepthAboveCm) * 0.5f, Scorch.HalfLongCm, Scorch.HalfWideCm);
+	D.Rotation = FRotator(-90.f, Scorch.YawDeg + 90.f, 0.f);
+	D.Location = FVector(Scorch.CentreCm.X, Scorch.CentreCm.Y, (WreckScorchDepthAboveCm - WreckScorchDepthBelowCm) * 0.5f);
+	return D;
 }
 
 namespace
