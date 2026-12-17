@@ -71,11 +71,35 @@ void World::addShellCloud(std::uint32_t weapon, const SmokeShellRule& r, CellXY 
                .fadeTicks = atLeastOneTick(r.fadeS)});
 }
 
+// building-fire.md 9 (#1036): a fire cloud of building b, centre and rc derived at load, active from
+// t_i + 1 (fire clouds are made on t_i, in the fire step), growing over smoke.build_s, living the class's
+// burn_s and fading over its last smoke.fade_s.
+void World::addFireCloud(std::uint32_t b) {
+    const BuildingFireRules& f = rules_->buildingFire;
+    pushCloud({.source = SmokeSource::Fire,
+               .centre = fireCentre_[b],
+               .startTick = tick_ + 1,
+               .rc = fireRc_[b],
+               .buildTicks = atLeastOneTick(Scalar(f.smokeBuildS)),
+               .lifeTicks = atLeastOneTick(Scalar(f.cls(fireClass_[b]).burnS)),
+               .fadeTicks = atLeastOneTick(Scalar(f.smokeFadeS))});
+}
+
 // 6.2: a new cloud that would make the list longer than max_clouds first removes the lowest id. The list is
 // in id order (ids only grow), so that is the front. The cloud gets the next id.
+// building-fire.md 9 (#1036): the cap counts and removes only Grenade, Discharger and Shell clouds; a Fire
+// cloud neither counts nor is ever removed, and a new one skips the cap. Without fire clouds this is the
+// rule above exactly.
 void World::pushCloud(SmokeCloud c) {
-    while (!clouds_.empty() && clouds_.size() >= static_cast<std::size_t>(rules_->smoke.maxClouds))
-        clouds_.erase(clouds_.begin());
+    // Every source but Fire: Grenade, Discharger and Shell are the only others a cloud is made with.
+    const auto capped = [](const SmokeCloud& k) { return k.source != SmokeSource::Fire; };
+    if (capped(c))
+        for (;;) {
+            const auto count =
+                static_cast<std::size_t>(std::count_if(clouds_.begin(), clouds_.end(), capped));
+            if (count == 0 || count < static_cast<std::size_t>(rules_->smoke.maxClouds)) break;
+            clouds_.erase(std::find_if(clouds_.begin(), clouds_.end(), capped));
+        }
     c.id = nextCloudId_++;
     clouds_.push_back(c);
 }
