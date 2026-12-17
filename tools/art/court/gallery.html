@@ -276,6 +276,11 @@ body:has(#battleFrame:not([hidden])) #categories a{display:none}
 #battleFrame .notes{gap:0 18px;font-size:14px}
 #gameClips{height:42px;gap:clamp(12px,2.5vw,36px)}
 #matchView{padding:7px 14px;font:600 14px "Segoe UI",sans-serif;color:var(--gold);border:1px solid var(--gold)}
+#packPair{display:grid;grid-template-columns:repeat(2,minmax(0,360px));justify-content:center;gap:clamp(6px,2vw,24px);padding:12px 0}
+#packPair figure{margin:0}
+#packPair figcaption{margin:0 0 8px;font-size:14px;color:var(--soft)}
+#packPair .detail{position:relative;overflow:hidden;aspect-ratio:1}
+#packPair .detail img{position:absolute;max-height:none;width:533.333%;left:-427.778%;top:-183.333%}
 #matchView:hover{background:var(--gold);color:var(--ink)}
 #switches button{font:inherit;color:var(--gold);padding:8px;text-decoration:underline;text-underline-offset:4px}
 @media(max-width:560px){
@@ -300,17 +305,21 @@ body:has(#battleFrame:not([hidden])) #categories a{display:none}
 <p id="message" role="status">Loading the local collection…</p>
 <section id="battleFrame" aria-label="Battle snapshot" hidden>
  <div>
-  <h1>Brodek Crossroads</h1>
-  <span id="shotDate">17 Dec 2026 · 06:09 UTC · Unreal staging · 40 m</span>
+  <h1>Brodek Vale</h1>
+  <span id="shotDate">17 Dec 2026 · 08:34 UTC · Unreal staging · 40 m</span>
  </div>
  <div class="choices">
   <nav id="gameClips" aria-label="Game footage"></nav>
   <button type="button" id="matchView" hidden></button>
  </div>
- <a id="gamePhoto" href="battle-fadc3db72f7fa1eb.png"><img width="1920" height="1080" alt="A rifle squad at the winter hedge in Brodek Crossroads. Open the original 1920 × 1080 capture."></a>
+ <a id="gamePhoto" href="battle-5fa6bb71db624e38.png"><img width="1920" height="1080" alt="A rifle squad exchanges fire by the parked cars in Brodek Vale. Open the original 1920 × 1080 capture."></a>
+ <section id="packPair" aria-label="Pack comparison" hidden>
+  <figure><figcaption>Standard equipment</figcaption><div class="detail"><img data-still="playback/PackBase.webp" alt="Two kneeling soldiers with the same pack"></div></figure>
+  <figure><figcaption>Extra equipment</figcaption><div class="detail"><img data-still="playback/PackFitted.webp" alt="The same pair with a dark dry bag above and a rolled blanket below"></div></figure>
+ </section>
  <video id="gamePlayback" aria-label="Unreal battle test" tabindex="0" controls playsinline preload="none" hidden></video>
  <div class="notes">
-  <p id="shotCaption" aria-live="polite">Five soldiers run left while four hold at the hedge. Play Teams to see them swap. The winter hedge is new. The soldiers still move in step.</p>
+  <p id="shotCaption" aria-live="polite">Play Firefight to follow the team by the parked cars. Watch the other team cross the hedge as the first one fires.</p>
   <a id="stagedExchange" href="vale.html" hidden>Blender study</a>
  </div>
  <p id="switches" hidden>Pause at <span></span> <button type="button" id="resumeSquad" hidden>Resume</button></p>
@@ -819,14 +828,15 @@ window.artNow=({template,data,revision})=>{
   const switches=$('#switches'), resume=$('#resumeSquad'), match=$('#matchView');
   const stamp=date.textContent, description=caption.textContent;
   const breakup='Breakup';
-  const hedge='Hedge crossing', drill='Teams', truck='Truck hit';
+  const hedge='Hedge', drill='Firefight', truck='Truck hit';
   const shots={
+   [drill]:[
+    ['Rush40','08:33',40,'View at 150 m','Two rifle squads · The parked cars are on the right. Watch the soldiers on the left pass through the hedge without disturbing it.'],
+    ['Rush150','08:38',150,'View at 40 m','Same 14 seconds · Look for the flashes near the parked cars at the bottom of the road. Individual soldiers are hard to see.']
+   ],
    [hedge]:[
     ['Brush40','06:03',40,'Original hedge','New hedge · Four of the nine paths cross the wire beside the field. The branches stay still.'],
     ['Cross40','05:56',40,'New hedge','Original hedge · Same squad, orders and camera. The solid foliage hides the crossing.']
-   ],
-   [drill]:[
-    ['Teams40','06:09',40,'','Under fire · Five soldiers move first. Four follow when the first team stops. This run uses a different seed.']
    ],
    [truck]:[
     ['Contact40','06:12',40,'View at 150 m','Autocannon hit · The wreck exposes bent supports in one swap. The muzzle flash is misplaced.'],
@@ -839,7 +849,7 @@ window.artNow=({template,data,revision})=>{
   };
   const cues={
    [hedge]:[['At the wire',23],['Rear pair',145]],
-   [drill]:[['First team',137],['Second team',273]],
+   [drill]:[['Return fire',119],['Casualty',297],['Hedge',340],['Next team',378]],
    [truck]:[['First flash',68],['Hit',74],['Wreck',120]],
    [breakup]:[['Glass',31],['Door',46],['Fire',146],['Cold wreck',155]]
   };
@@ -847,6 +857,23 @@ window.artNow=({template,data,revision})=>{
   for(const key of Object.keys(shots))shots[key]=shots[key].filter(row=>reviews.includes(fileFor(row)));
   // Keep the staged comparison together. Its two angles share one clock.
   if(shots[breakup].length!==2)shots[breakup]=[];
+  if(shots[drill].length!==2)shots[drill]=[];
+  const pair=$('#packPair'), details=Array.from(pair.querySelectorAll('img'));
+  const hasPacks=details.every(img=>reviews.includes(img.dataset.still));
+  function showPacks(open){
+   pair.hidden=!open;photo.hidden=open;
+   match.hidden=!hasPacks;match.disabled=false;
+   match.textContent=open?'Back to snapshot':'Compare packs';
+   match.onclick=()=>showPacks(!open);
+   if(open){
+    // A 360 px square at (1540, 660) in both full-resolution 7.3 s shots.
+    for(const img of details)if(!img.hasAttribute('src'))img.src=img.dataset.still;
+    date.textContent='17 Dec 2026 · 08:23 / 08:28 UTC · Unreal staging · 12 m';
+    caption.textContent='Same two soldiers, same instant. The top soldier carries a dark dry bag and the lower one a bedroll. Both still kneel in the same pose.';
+   }else{
+    date.textContent=stamp;caption.textContent=description;
+   }
+  }
   clips.classList.toggle('withStudy',shots[breakup].length===2);
   $('#stagedExchange').hidden=!take||shots[breakup].length>0;
   function restoreControls(){
@@ -870,16 +897,15 @@ window.artNow=({template,data,revision})=>{
    if(playback.hasAttribute('src')){
     playback.pause();playback.removeAttribute('src');playback.preload='none';playback.load();
    }
-   playback.hidden=true;photo.hidden=false;
-   heading.textContent='Brodek Crossroads';
-   date.textContent=stamp;caption.textContent=description;
+   playback.hidden=true;showPacks(false);
+   heading.textContent='Brodek Vale';
    for(const b of clips.children)b.setAttribute('aria-pressed',String(b===clips.firstChild));
   }
   function showClip(name,index=0,position=0,paused=false){
    if(name==='Snapshot'){stopClip();return}
    const rows=shots[name],row=rows[index],file=fileFor(row);
-   photo.hidden=true;playback.hidden=false;switches.hidden=true;
-   heading.textContent=name===truck||name===breakup?'Brodek Vale':'Brodek Crossroads';
+   pair.hidden=true;photo.hidden=true;playback.hidden=false;switches.hidden=true;
+   heading.textContent=name===hedge?'Brodek Crossroads':'Brodek Vale';
    const medium=name===breakup?'Blender study':'Unreal staging';
    const sound=name===breakup?'Staged sound':'Silent';
    date.textContent='17 Dec 2026 · '+row[1]+' UTC · '+medium+' · '+row[2]+' m · '+sound;
@@ -949,10 +975,11 @@ window.artNow=({template,data,revision})=>{
     stop();request++;panel.hidden=true;$('main').hidden=false;
    }
   },initial);
-  if(!shot.hidden&&location.search==='?breakup'&&shots[breakup].length){
+  const direct=location.search==='?firefight'?drill:location.search==='?breakup'?breakup:null;
+  if(!shot.hidden&&direct&&shots[direct].length){
    // A direct review link opens a paused frame and never starts sound.
-   for(const button of clips.children)button.setAttribute('aria-pressed',String(button.textContent===breakup));
-   showClip(breakup,0,1/30,true);
+   for(const button of clips.children)button.setAttribute('aria-pressed',String(button.textContent===direct));
+   showClip(direct,0,1/30,true);
   }
  }else{
   $('#library').hidden=true;

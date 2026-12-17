@@ -68,11 +68,12 @@ function readRelease(){
   const recent=page.getByRole('link',{name:'Compare wreck fire',exact:true})
   if(process.argv.includes('--require-wreck'))assert.ok(wreck,'missing Vale wreck release')
   if(process.argv.includes('--require-junction'))assert.ok(junction,'missing Vale junction release')
-  const still='battle-fadc3db72f7fa1eb.png'
+  const still='battle-5fa6bb71db624e38.png'
   const hasSnapshot=reviews.includes(still)
   if(process.argv.includes('--require-infantry')){
-   assert.ok(hasSnapshot,'missing hedge capture')
-   for(const name of ['Brush40','Cross40','Teams40'])
+   assert.ok(hasSnapshot,'missing Vale capture')
+   for(const name of ['Base','Fitted'])assert.ok(reviews.includes('playback/Pack'+name+'.webp'),'missing pack view')
+   for(const name of ['Brush40','Cross40','Rush40','Rush150'])
     assert.ok(reviews.includes('playback/'+name+'.mp4'),'missing '+name)
   }
   if(process.argv.includes('--require-contact')){
@@ -335,7 +336,7 @@ function readRelease(){
    await snapshot.goto(url)
    if(hasSnapshot){
     await snapshot.waitForFunction(()=>document.querySelector('#battleFrame img').naturalWidth===1920)
-    assert.match(await snapshot.locator('#shotDate').innerText(),/17 Dec 2026.*06:09.*Unreal staging.*40 m/)
+    assert.match(await snapshot.locator('#shotDate').innerText(),/17 Dec 2026.*08:34.*Unreal staging.*40 m/)
     assert.equal(await snapshot.locator('#changes').isVisible(),false)
     assert.equal(await snapshot.locator('#categories a:visible').count(),0)
     assert.ok(fetched[0].endsWith('/'+still))
@@ -369,8 +370,30 @@ function readRelease(){
     assert.equal(await switches.isVisible(),false)
     const match=snapshot.locator('#matchView')
     const available=file=>reviews.includes('playback/'+file+'.mp4')
+    const packs=['Base','Fitted'].every(name=>reviews.includes('playback/Pack'+name+'.webp'))
+    if(packs){
+     assert.equal(await match.innerText(),'Compare packs')
+     await match.click()
+     await snapshot.waitForFunction(()=>Array.from(document.querySelectorAll('#packPair img')).every(x=>x.naturalWidth===1920))
+     assert.equal(await snapshot.locator('#packPair').isVisible(),true)
+     assert.equal(await snapshot.locator('#gamePhoto').isVisible(),false)
+     assert.match(await snapshot.locator('#shotDate').innerText(),/12 m/)
+     for(const width of [320,390,1440]){
+      await snapshot.setViewportSize({width,height:844})
+      assert.ok(await snapshot.evaluate(()=>{
+       const boxes=Array.from(document.querySelectorAll('#packPair .detail'),el=>el.getBoundingClientRect())
+       return document.documentElement.scrollWidth<=innerWidth&&boxes.length===2&&
+        boxes[0].width>=120&&boxes[0].right<=boxes[1].left&&boxes[1].right<=innerWidth
+      }))
+     }
+     await snapshot.setViewportSize({width:390,height:844})
+     await match.click()
+     assert.equal(await snapshot.locator('#gamePhoto').isVisible(),true)
+     await match.click()
+    }
     if(available('Brush40')&&available('Cross40')){
-     await choose('Hedge crossing')
+     await choose('Hedge')
+     assert.equal(await snapshot.locator('#packPair').isVisible(),false)
      await loaded('Brush40')
      await cue('At the wire',23)
      await match.click()
@@ -383,15 +406,22 @@ function readRelease(){
      await loaded('Brush40')
      await resumed(145/30)
     }
-    if(available('Teams40')){
-     await choose('Teams')
-     await loaded('Teams40',12)
-     assert.equal(await match.isVisible(),false)
-     await cue('First team',137)
-     await cue('Second team',273)
+    if(available('Rush40')&&available('Rush150')){
+     await choose('Firefight')
+     await loaded('Rush40',14)
+     await cue('Return fire',119)
+     await cue('Hedge',340)
+     await cue('Casualty',297)
+     await match.click()
+     await loaded('Rush150',14)
+     await paused(297/30)
+     await cue('Next team',378)
+     await match.click()
+     await loaded('Rush40',14)
+     await paused(378/30)
      await switches.getByRole('button',{name:'Resume'}).click()
-     await resumed(273/30)
-     await cue('First team',137)
+     await resumed(378/30)
+     await cue('Hedge',340)
      await player.evaluate(v=>{v.preload='metadata';v.load()})
      await snapshot.waitForFunction(()=>{
       const v=document.querySelector('#gamePlayback')
@@ -429,10 +459,10 @@ function readRelease(){
      assert.match(await snapshot.locator('#shotDate').innerText(),/150 m/)
      await choose('Snapshot')
      assert.equal(await switches.isVisible(),false)
-     assert.equal(await match.isVisible(),false)
+     assert.equal(await match.isVisible(),packs)
      assert.equal(await player.getAttribute('src'),null)
      assert.equal(await snapshot.locator('#gamePhoto').getAttribute('href'),still)
-     assert.equal(await snapshot.locator('#battleFrame h1').innerText(),'Brodek Crossroads')
+     assert.equal(await snapshot.locator('#battleFrame h1').innerText(),'Brodek Vale')
      await choose('Truck hit')
      await loaded('Contact40')
     }
@@ -464,6 +494,17 @@ function readRelease(){
     await snapshot.waitForFunction(()=>!document.querySelector('#gamePlayback').paused)
     await snapshot.getByRole('button',{name:'Snapshot',exact:true}).click()
     assert.equal(await snapshot.locator('#gamePlayback').getAttribute('src'),null)
+   }
+   if(hasSnapshot&&['Rush40','Rush150'].every(name=>reviews.includes('playback/'+name+'.mp4'))){
+    await snapshot.goto(home+'?firefight')
+    await snapshot.waitForFunction(()=>{
+     const v=document.querySelector('#gamePlayback')
+     return v.readyState>=2&&v.currentSrc.endsWith('/Rush40.mp4')&&v.paused&&!v.seeking&&!v.controls
+    })
+    assert.equal(await snapshot.locator('#gameClips [aria-pressed=true]').innerText(),'Firefight')
+    await snapshot.getByRole('button',{name:'Snapshot',exact:true}).click()
+    assert.equal(await snapshot.locator('#gamePlayback').getAttribute('src'),null)
+    assert.equal(await snapshot.locator('#gamePhoto').isVisible(),true)
    }
   }finally{await snapshot.close()}
   console.log('Initial picture requests',images)
