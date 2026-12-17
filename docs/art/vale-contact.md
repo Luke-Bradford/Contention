@@ -1,6 +1,9 @@
 # Battle contact tests, 17 December · #916
 
-Open **Latest** in the private `Saved/Art/index.html`. All films are
+Open **Latest → Hedge** or **Truck hit** in the private
+`Saved/Art/index.html`. The earlier Teams film is now archived in
+`Saved/Court/Contact916/Teams40`. [The newer Vale exchange](vale-rifle-contact.md)
+occupies its place. All films in the following test are
 1920 × 1080 at 30 fps with icons and sound off. Each starts at frame
 zero of an uninterrupted Unreal Battle capture. This is a private art
 stage on `3158b9b`. No shared packages changed. Neither this work nor
@@ -8,7 +11,7 @@ the earlier footage has PO acceptance.
 
 ## Crossroads · where the squad goes
 
-* **Hedge crossing**, 40 m. Switch between new and original at the
+* **Hedge**, 40 m. Switch between new and original at the
   wire, then at the rear pair. Both films start at 8.5 s in the game.
   The new version retains the map's straight line. It replaces solid
   lumps with stems, sprays of retained leaves and straw. The shadow

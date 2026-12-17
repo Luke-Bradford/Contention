@@ -7,6 +7,39 @@ with #5. The PO wants one current game snapshot and a demo every day or two.
 Compare full and dependency-based packages, report sizes with symbols
 separate, and keep the last working demo until its replacement passes.
 
+### Rifle teams on Vale · 17 December
+
+See [the exchange, timing, gear and cost](vale-rifle-contact.md).
+The private Battle test uses the current soldier packages on
+`d5a42ed`. Use **Latest → Firefight**. The 14 s clip starts 12.5 s
+into the run. Both heights have the same clock.
+
+* **Lead and simulation.** Check the same five ADC rifles firing on
+  both steps 267 and 287 and the four firing together at 440, 460,
+  480 and 500. Is this the intended cadence? Keep displayed shots
+  and sound on the authoritative events. Automatic formation still
+  [resolves to a wedge](../../simcore/src/world.cpp) (#75). Test
+  spacing and choice of approach when leaving the field for the road.
+* **Unreal.** The kit source is recovered. `Saved/Court/ValePacks`
+  holds the four optional packs and their material. Keep current
+  skeletal meshes, animations and weapon bindings. Test a short
+  draw distance and recheck cost. Check for clipping on both
+  factions, the synchronised gait, feet on the slope (#865) and
+  whether the soldiers look towards their actual targets. Inspect
+  120, 122, 124, 126 and 128 on hedge row 248. Use the gate or a
+  visible brush reaction appropriate to the simulation. Check 121
+  at the hit on step 434 and the defenders crowded by the building.
+* **Audio and effects.** In the close capture 88 sound requests were
+  dropped full. Check this with the real game mix and voice limits.
+  Follow step 327 from the barrels at the parked cars to the targets.
+  The simultaneous flashes and isolated round brown puffs are still
+  conspicuous. Check the material and location on both sides of
+  the road and the lack of persistent marks. Film at least one
+  magazine cycle with actual aim, recoil and reload timing.
+* **Review.** Repeat in the shared game with fog of war, the
+  command HUD and multiple villages in view. The staged shots
+  have no sound or HUD. Keep #916 open.
+
 ### EDP truck breakup · #907 and #916 · 17 December
 
 Open **Latest → Breakup** for the [staged sequence and export](vale-breakup.md).

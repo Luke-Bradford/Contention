@@ -19,15 +19,18 @@ unchanged.
 
 ## Where to look · 17 December
 
-Open the private `Saved/Art/index.html`. **Latest** opens on five men
-running left with four holding by a hedge. **Hedge crossing** switches
-between the original and revised foliage on the same frame. **Teams**
-follows the role change. **Truck hit** switches between the two game
-heights. All three are silent, HUD-off Battle tests on a private copy
-of `3158b9b`, before #1022 and #1018. The shared game still needs the
-assets. **Changes** keeps the 15 December #935 Vale landscape pairs.
-**Studies** holds the Blender films. The PO has rejected the earlier
-footage. The new work is open for review.
+Open the private `Saved/Art/index.html`. **Latest** shows the team
+firing beside the parked cars in Vale. **Firefight** changes height
+on the same frame. **Compare packs** on the snapshot opens the
+equipment comparison. See [the matched shots, actual changes of
+role and remaining faults](vale-rifle-contact.md). The two rifle
+squads replace the earlier Crossroads Teams film in the player.
+
+**Hedge** keeps the Crossroads crossing for the same-frame foliage
+comparison. **Truck hit** keeps the Vale vehicle control. Both are
+from the private `3158b9b` stage. **Changes** keeps the 15 December
+#935 Vale landscape pairs. The Unreal tests are silent and HUD-off.
+The shared game and PO review are still pending.
 
 **Latest → Breakup** adds the [EDP truck study](vale-breakup.md)
 at 40 and 150 m. Pause at the door and change height, then compare
