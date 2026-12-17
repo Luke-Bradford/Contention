@@ -1,0 +1,112 @@
+# Codex's wreck kit in the game (#907 step 2): the burnt models, the brew-up's thrown turret, and the fires on each model's
+# own Fire / Smoke / Hatch sockets. Through the #461 launcher (off screen, low priority). Usage (PowerShell tool, repo root):
+#   & tools/unreal/run_wreck_kit_shots.ps1 -Out D:\Contention\work\907\step2 -Set lineup|battle|frametime
+#
+# -Set lineup (look-dev level): Contention.LookDev 0 0 stands every model vehicle in rows and, behind them, every one again as
+#   a wreck: by the lineup's order the odd ones brewed up (turret_off body, the thrown turret lying where it landed), the
+#   even ones knocked out (the burnt exterior, turret on). With the eight slice vehicles that row is at y 38, x 0..84:
+#   adc ltv, apc, ifv, mbt, then the same for edp. Contention.FxWreck on four of them starts their fire and smoke at the
+#   model's sockets (brew-ups on the MBTs, knocked out and catching on the IFVs). Views, game camera (Contention.CameraGame):
+#     kit_150   the whole wreck row from 150 m, 25 s into the fires
+#     kit_40a   ADC's four from 40 m          kit_40e   EDP's four from 40 m
+#     old_40a   ADC's four again from 40 m with Contention.WreckKit 0 (the lineup rebuilt): the older wreck hull, for comparison
+# -Set battle (the battle map, fixed 1/60 s step): run_vehicle_damage_shots.ps1's act one, -Tanks ADC MBTs against as many
+#   EDP MBTs south of the hedge (ADC at y 140, EDP at -EnemyY, default 190; 28 m apart from x 378). Which tank brews up or is knocked out is
+#   the sim's roll: the log's "Vehicle damage: soldier N (player P) at (x, y) <fate> (tick T)" lines (T / 20 is the game
+#   second). Nothing here picks a fate: read a run's log, then pass the brewed-up and a knocked-out tank's place and time
+#   (-BrewX -BrewY -BrewAt, -KoX -KoY -KoAt) and run again; the fight plays the same way. On main at c99a010 the default
+#   staging (-Tanks 4 -EnemyY 190) rolled 4 knocked out and no brew-up, and -Tanks 6 one knocked out; with the EDP line south
+#   of ADC (-Tanks 4 -EnemyY 90: the spawned hulls face north, so ADC shows them its rear) it rolled 3 brewed up and 3
+#   knocked out, the first an EDP tank at (378, 90), tick 1069. The #907 step 2 shots used
+#   -Tanks 4 -EnemyY 90 -BrewX 378 -BrewY 90 -BrewAt 53.45 -KoX 423 -KoY 91 -KoAt 61.95. Views (game camera):
+#     throw_up    BrewAt + 0.6 s  the brewed-up tank from 40 m, the cook-off throwing its turret
+#     throw_down  BrewAt + 1.6 s  the same, the turret coming down
+#     brew_40     BrewAt + 15 s   the same, turret on the ground, fire on the turret ring and the oil column
+#     ko_40       KoAt + 15 s     the knocked-out tank from 40 m (grey smoke from its engine deck, or alight if it caught)
+#     both_150    after both      both lines from 150 m
+# -Set frametime (look-dev level, uncapped): the lineup with the older wrecks, then with the kit, then the kit with five fires
+#   (Contention.FrameWindow 10 s each; the means and p95s are printed), -Repeats runs.
+param(
+    [Parameter(Mandatory = $true)][string]$Out,
+    [ValidateSet("lineup", "battle", "frametime")][string]$Set = "lineup",
+    [ValidateRange(1, 10)][int]$Repeats = 3,
+    [ValidateRange(1, 8)][int]$Tanks = 6,
+    [ValidateRange(0, 1000)][int]$EnemyY = 190,   # battle: the EDP line's y (ADC is at 140; a spawned hull faces north)
+    [ValidateRange(0, 1000)][double]$BrewX = 378, [ValidateRange(0, 1000)][double]$BrewY = 140, [ValidateRange(51, 200)][double]$BrewAt = 60,
+    [ValidateRange(0, 1000)][double]$KoX = 378, [ValidateRange(0, 1000)][double]$KoY = 190, [ValidateRange(51, 200)][double]$KoAt = 51,
+    [string]$Engine = "D:\UE\5.8"
+)
+$ErrorActionPreference = "Stop"
+. "$PSScriptRoot\ContentionCapture.ps1"
+
+$row = 38   # the lineup's wreck row (sim y): Contention.LookDev 0 0 with two factions' vehicle rows in front of it
+$fires = @("Contention.FxWreck brew 36 $row", "Contention.FxWreck brew 84 $row", "Contention.FxWreck ko 24 $row 8",
+    "Contention.FxWreck ko 72 $row 14")
+
+if ($Set -eq "lineup") {
+    $at = @("9=showhud", "10=Contention.LookDev 0 0")
+    $t = 12.0
+    foreach ($f in $fires) { $at += "$t=$f"; $t += 0.1 }
+    $at += @(
+        "14=Contention.CameraLook 42 $row -90", "14.5=Contention.CameraGame 150", "38=Shot",
+        "39=Contention.CameraLook 18 $row -90", "39.5=Contention.CameraGame 40", "42=Shot",
+        "43=Contention.CameraLook 66 $row -90", "43.5=Contention.CameraGame 40", "46=Shot",
+        "47=Contention.WreckKit 0", "47.5=Contention.LookDev 0 0",
+        "48=Contention.CameraLook 18 $row -90", "48.5=Contention.CameraGame 40", "52=Shot", "52.5=Contention.WreckKit 1")
+    $views = @("kit_150", "kit_40a", "kit_40e", "old_40a")
+    $run = Invoke-ContentionCapture -Out $Out -Name "wk" -Schedule $at -ShotNames $views -Seconds 54 -LookDev `
+        -LogPattern "Battle view|FxWreck|LogMaterial|Error:" -Engine $Engine
+    Write-Output "stills: $($run.Stills.Count) ($($views -join ', '))"
+}
+elseif ($Set -eq "battle") {
+    $spacing = 28; $west = 378; $ownY = 140; $enemyY = $EnemyY
+    $at = @()
+    for ($i = 0; $i -lt $Tanks; $i++) {
+        $x = $west + $i * $spacing
+        $at += "$(50 + $i * 0.1)=Contention.Order spawn adc_mbt 0 $x $ownY"
+        $at += "$(50.5 + $i * 0.1)=Contention.Order spawn edp_mbt 1 $x $enemyY"
+    }
+    $mid = ($ownY + $enemyY) / 2
+    $centre = $west + ($Tanks - 1) * $spacing / 2
+    $f = { param($t) $t.ToString("0.0#", [cultureinfo]::InvariantCulture) }
+    # The brew-up's views, then the knock-out's 15 s after it, then the wide view: each step a second after the last at least.
+    $koShot = [math]::Max($KoAt + 15, $BrewAt + 17)
+    $wide = $koShot + 2
+    $at += @(
+        "46=showhud",
+        "$(& $f ($BrewAt - 1.5))=Contention.CameraLook $BrewX $BrewY -90", "$(& $f ($BrewAt - 1.2))=Contention.CameraGame 40",
+        "$(& $f ($BrewAt + 0.6))=Shot", "$(& $f ($BrewAt + 1.6))=Shot", "$(& $f ($BrewAt + 15))=Shot",
+        "$(& $f ($koShot - 1.5))=Contention.CameraLook $KoX $KoY -90", "$(& $f ($koShot - 1.2))=Contention.CameraGame 40",
+        "$(& $f $koShot)=Shot",
+        "$(& $f ($wide - 1.5))=Contention.CameraLook $centre $mid -90", "$(& $f ($wide - 1.2))=Contention.CameraGame 150",
+        "$(& $f $wide)=Shot")
+    $views = @("throw_up", "throw_down", "brew_40", "ko_40", "both_150")
+    $run = Invoke-ContentionCapture -Out $Out -Name "wkb" -Schedule $at -ShotNames $views -Seconds ([int]$wide + 2) `
+        -GameArgs @("-UseFixedTimeStep", "-FPS=60") `
+        -LogPattern "Battle view done|Vehicle damage|wreck kit|LogMaterial|Error:" -Engine $Engine
+    Write-Output "stills: $($run.Stills.Count) ($($views -join ', '))"
+}
+else {
+    $results = @{}
+    foreach ($i in 1..$Repeats) {
+        $at = @("9=showhud", "10=Contention.WreckKit 0", "10.2=Contention.LookDev 0 0", "11=Contention.CameraLook 42 $row -90",
+            "11.5=Contention.CameraGame 60", "16=Contention.FrameWindow 10 old", "28=Contention.WreckKit 1",
+            "28.2=Contention.LookDev 0 0", "34=Contention.FrameWindow 10 kit")
+        $t = 46.0
+        foreach ($f in $fires + @("Contention.FxWreck brew 60 $row")) { $at += "$t=$f"; $t += 0.1 }
+        $at += "52=Contention.FrameWindow 10 kit_5fires"
+        $run = Invoke-ContentionCapture -Out (Join-Path $Out "run$i") -Name "wkf" -Schedule $at -Seconds 64 -LookDev -MaxFps 0 `
+            -LogPattern "Frame window|FxWreck|Error:" -Engine $Engine
+        foreach ($line in (Get-Content $run.Log | Select-String "Frame window (\S+): .* mean ([0-9.]+) ms .* p95 ([0-9.]+) ms")) {
+            $m = $line.Matches[0]
+            $results[$m.Groups[1].Value] += @([pscustomobject]@{ Mean = [double]$m.Groups[2].Value; P95 = [double]$m.Groups[3].Value })
+        }
+    }
+    foreach ($k in @("old", "kit", "kit_5fires")) {
+        $means = @($results[$k] | ForEach-Object { $_.Mean } | Sort-Object)
+        $p95s = @($results[$k] | ForEach-Object { $_.P95 } | Sort-Object)
+        if ($means.Count -eq 0) { throw "no frame window '$k' in the logs" }
+        Write-Output ("{0}: median mean {1:N2} ms, median p95 {2:N2} ms over {3} runs" -f $k, $means[[int]($means.Count / 2)],
+            $p95s[[int]($p95s.Count / 2)], $means.Count)
+    }
+}

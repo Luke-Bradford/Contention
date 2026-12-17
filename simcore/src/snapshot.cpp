@@ -527,6 +527,13 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
     for (const auto* v : {&gunX_, &gunY_, &guardX_, &guardY_}) // #928 (version 28)
         out.array(*v);
     out.array(guardMode_);
+    for (const auto& climb : climbs_) {
+        out.u8(climb.direction);
+        if (!climb.active()) continue;
+        out.u32(climb.elapsed);
+        out.u32(climb.duration);
+        out.f32(climb.start);
+    }
 
     out.count(squads_.size());
     for (const Squad& s : squads_) {
@@ -884,6 +891,18 @@ bool World::readSnapshot(SnapshotReader& in) {
     for (auto* v : {&gunX_, &gunY_, &guardX_, &guardY_}) // #928 (version 28)
         in.arrayOf(*v, n);
     in.arrayOf(guardMode_, n);
+    if (!in.ok()) return false;
+    climbs_.assign(n, WallClimb{});
+    for (auto& climb : climbs_) {
+        climb.direction = in.u8();
+        if (!climb.active()) continue;
+        climb.elapsed = in.u32();
+        climb.duration = in.u32();
+        climb.start = in.f32();
+        if (!in.require(climb.direction <= 4 && climb.elapsed > 0 && climb.elapsed <= climb.duration &&
+                        climb.duration <= 65535 && climb.start >= -kCellSizeM / 2 && climb.start < 0))
+            return false;
+    }
     if (!in.ok()) return false;
 
     const std::size_t nSquads = in.count(64);

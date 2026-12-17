@@ -246,3 +246,9 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 97. Wrap added prose to the file's line width before the first push (#1010, PR #1018).
 98. A balance run on a data copy checks its seed-1 hash against the roster it means to test, so a half-edited
     worktree cannot silently stand in (#1010, PR #1018).
+99. When one place records a state that another place acts on (a brew-up fate and the wreck it draws), show the
+    record always comes first: grep the writers of the flag against the callers of the action (#907, PR #1043).
+100. Every `NewObject<UStaticMeshComponent>` added to a view has a named place where it is destroyed when the view
+     is rebuilt (#907, PR #1043).
+101. A doc-only PR skips the bot review, so before its first push an independent reader checks the spec against
+     the code it describes; on #714 that read found five blocking errors (#714, PR #1038).

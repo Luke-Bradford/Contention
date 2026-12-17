@@ -746,6 +746,9 @@ struct WorldConfig {
 // 1, 2, ... in member order; Line and Wedge alternate right, left, further right, ...
 // `row` is the formation's own row (FormationTable::row(formation)).
 Vec2 formationOffset(Formation formation, std::uint32_t slot, const FormationRow& row);
+// Final placement of a trailing wedge slot beside an intact wall, shared by the move and preview.
+Vec2 wallRank(const GameplayGrid& grid, Vec2 slot, Vec2 dest, Formation formation, const FormationRow& form,
+              std::uint32_t index);
 
 // formations.md 13.2 (#821): soldier `soldier` (World index)'s fixed slot offset in the formation frame, each
 // axis within +/- row.jitterM, from a hash of the index alone (no RNG, no state). Followers only: the leader
@@ -808,6 +811,30 @@ struct SquadLay {
     Tick relayEndsAt = 0;
 };
 
+// Crossing a standing wall (#916). The game clock owns the plant and recovery,
+// including the ticks where the centre is stationary. Positive normal points out.
+struct WallClimb {
+    std::uint8_t direction = 0; // idle, east, west, north, south
+    std::uint32_t elapsed = 0, duration = 0;
+    Scalar start = 0;
+    bool active() const { return direction != 0; }
+    Scalar phase() const { return duration ? Scalar(elapsed) / Scalar(duration) : 0; }
+    Vec2 normal() const {
+        switch (direction) {
+        case 1:
+            return {1, 0};
+        case 2:
+            return {-1, 0};
+        case 3:
+            return {0, 1};
+        case 4:
+            return {0, -1};
+        default:
+            return {};
+        }
+    }
+};
+
 class World {
   public:
     // Prefer create() where the config comes from outside the program. A World built here from a config
@@ -835,6 +862,7 @@ class World {
 
     // Read-only views for the presentation layer and tests.
     std::size_t soldierCount() const { return posX_.size(); }
+    const WallClimb& soldierClimb(std::uint32_t i) const { return climbs_[i]; }
     Vec2 soldierPosition(std::uint32_t i) const { return {posX_[i], posY_[i]}; }
     // Where soldier i is heading this tick (#111, formation-slot overlay): a moving leader's current
     // waypoint or destination; a follower's formation slot around where the leader will be, or the path
@@ -1287,6 +1315,7 @@ class World {
     std::uint32_t nearestSpottedEnemy(PlayerId side, Vec2 from) const;
     void updateFormations();
     void updateMovement();
+    bool wallStep(std::uint32_t i, Vec2& to, Scalar baseStep);
     void moveOne(std::uint32_t soldier, Scalar baseStep, Scalar arriveSq);
     // Chassis for a driving unit (maxSpeed filled from its data row), or nullopt on foot or in the air.
     std::optional<ChassisParams> chassisFor(std::uint32_t soldier) const;
@@ -1434,7 +1463,7 @@ class World {
     // 11.3 rule 3: Q toward the nearest enemy start-zone cell, or nullopt when the rule gives nothing.
     std::optional<Vec2> zoneThreat(PlayerId owner, Vec2 centroid) const;
     // 11.4 step 3: the straight walk from `at` to `c` is clear on foot and visits no feature cell.
-    bool coverWalkClear(CellXY at, CellXY c) const;
+    bool coverWalkClear(CellXY at, CellXY c, bool holdSide = false) const;
     void releaseCover(const Squad& s); // 11.5: a move order gives cover up
     // 11.3 rules 1-2 (the most suppressed member's lastThreat; the nearest spotted enemy), or nullopt.
     std::optional<Vec2> seenThreat(const Squad& s, Vec2 centroid) const;
@@ -1873,6 +1902,8 @@ class World {
     // Soldiers that fired this tick, ascending. Their lastShotTick_ / lastShotSquad_ are written after every
     // target is picked (orders.md 4.1: return fire reads them as of the start of the tick).
     std::vector<std::uint32_t> shooters_;
+    // Persistent per-soldier movement state. Saved, hashed when active, kept through a stationary plant.
+    std::vector<WallClimb> climbs_;
     // Movement scratch: rebuilt at the start of every movement update, so not part of the state hash.
     std::vector<Scalar> speedFactor_;
     // 1 if blockedStep() kept the soldier where it was this tick although it wanted to move (#143).

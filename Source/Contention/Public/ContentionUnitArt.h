@@ -305,4 +305,67 @@ struct FWreckPose
 	float GunPitch = 0.f; // degrees, the gun drooped (negative)
 };
 CONTENTION_API FWreckPose WreckPose(uint32 Seed);
+
+// Codex's wreck kit (#907 step 2, tools/art/court/COMBAT.md): per vehicle a burnt exterior with its turret on, and for the
+// vehicles with a separate turret the burnt body without it plus the turret on its own. Imported by Codex's
+// combat_import.py into /Game/Bench/Court/Combat/Vehicles as SM_<unit>_burnt, _turret_off and _detached; referenced here,
+// never edited.
+enum class EWreckPiece : uint8
+{
+	Burnt,     // the burnt exterior, turret on
+	TurretOff, // the burnt body with the turret gone (a brew-up threw it)
+	Detached,  // the turret on its own, centred in its own bounds
+};
+// The object path of a kit piece; empty if the id has nothing usable in it.
+CONTENTION_API FString WreckKitPath(const FString& UnitId, EWreckPiece Piece);
+// The kit faces Blender's -Y, which the import turns into UE +Y; a battle hull faces +X. The kit body is turned this much
+// (yaw, degrees) on the hull's frame.
+inline constexpr float WreckKitYawDeg = -90.f;
+// A point in a kit mesh's own frame (cm) in the battle hull's frame (X forward).
+inline FVector KitToHull(const FVector& KitCm) { return FRotator(0.f, WreckKitYawDeg, 0.f).RotateVector(KitCm); }
+// The sockets Codex's importer puts on a kit body from its attach_m (tools/unreal/asset_import.py): where a wreck's fire
+// burns, where its engine deck smokes, and its hatches (Hatch_0..), the cook-off jets' mouths.
+inline const FName WreckFireSocket(TEXT("Fire"));
+inline const FName WreckSmokeSocket(TEXT("Smoke"));
+inline constexpr int32 MaxWreckHatches = 8;
+CONTENTION_API FName WreckHatchSocket(int32 Index);
+// Those points on a wreck in the world (cm), for the effects.
+struct FWreckAnchors
+{
+	FVector Fire = FVector::ZeroVector;
+	FVector Smoke = FVector::ZeroVector;
+	TArray<FVector, TInlineAllocator<MaxWreckHatches>> Hatches;
+};
+// The detached turret's centre on the kit's turret_off body (cm, kit frame), from the committed table
+// ContentionWreckMounts.inl (tools/unreal/wreck_mounts.py); unset for a unit without one.
+CONTENTION_API TOptional<FVector> WreckTurretMount(const FString& UnitId);
+// The body a wreck draws, given which kit pieces exist: a brew-up throws its turret (turret_off, with the detached turret
+// flying) when the kit has both pieces, else it and a knocked-out vehicle are the burnt exterior. Unset: no kit body (the
+// older Hull_Wreck stays).
+CONTENTION_API TOptional<EWreckPiece> WreckBody(bool bBrewedUp, bool bHasBurnt, bool bHasTurretOff, bool bHasDetached);
+
+// A brewed-up vehicle's turret thrown by the cook-off (#907 step 2): cosmetic and seeded, so a replay on the same build
+// throws it the same way (its heading goes through FMath::Sin/Cos, which may differ in the last bits between platforms;
+// nothing in the sim reads it, rule 3). A ballistic arc (no physics engine: nothing depends on collision, and the landing
+// spot is known at launch), spinning from the mount's rotation to a resting one it reaches exactly as it lands.
+struct FTurretThrow
+{
+	FVector VelocityCmps = FVector::ZeroVector; // at launch, in the hull's frame (X forward, Z up)
+	FRotator Rest = FRotator::ZeroRotator;      // its rotation (in the hull's frame) once it lies on the ground
+	int32 Turns = 0;                            // whole turns of yaw it spins through on the way
+};
+inline constexpr float GravityCmps2 = 981.f;
+CONTENTION_API FTurretThrow TurretThrow(uint32 Seed);
+// The seconds from launch until a turret thrown with this upward speed falls DropCm below where it started (DropCm >= 0;
+// a negative drop counts as 0).
+CONTENTION_API float TurretFlightS(float UpCmps, float DropCm);
+// Where the thrown turret is AgeS after launch: its offset from the mount (cm, hull frame) and rotation (hull frame), DropCm
+// being how far below the mount it comes to rest. Before launch (AgeS <= 0) it sits on the mount; after landing it lies still.
+struct FThrownPose
+{
+	FVector OffsetCm = FVector::ZeroVector;
+	FRotator Rotation = FRotator::ZeroRotator;
+	bool bLanded = false;
+};
+CONTENTION_API FThrownPose ThrownTurretPose(const FTurretThrow& Throw, float AgeS, float DropCm);
 } // namespace ContentionUnitArt
