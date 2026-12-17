@@ -534,19 +534,19 @@ ContentionUnitArt::FWallPose ContentionUnitArt::WallPose(float Phase, float Offs
 	FWallPose Out{Phase, OffsetCm, HeightCm};
 	// Receive the load on the palm before the push. Settle one hip on
 	// the cap as the leading leg goes down the far side.
-	Out.LiftCm = -20.f * (Plant - Up) + 0.43f * HeightCm * (Up - Drop)
+	Out.LiftCm = -11.f * (Plant - Up) + 0.43f * HeightCm * (Up - Drop)
 		- 6.f * (Ease(0.42f, 0.54f) - Ease(0.61f, 0.72f)) - 30.f * (Drop - Recover);
-	Out.Support = Ease(0.f, 0.16f) - Ease(0.61f, 0.80f);
+	Out.Support = Ease(0.f, 0.16f) - Ease(0.55f, 0.77f);
 	Out.Turn = (1.14f + 0.38f * Bias) * (Ease(0.13f, 0.46f) - Ease(0.57f, 0.84f));
 	// Offsets in cm from the wall centre, heights from the ground. Keep
 	// the push foot down as the other knee rises. Only one boot passes
 	// over the centre at a time. The front foot reaches down first.
 	const float Early = Bias * 0.055f;
 	const float High = HeightCm + 18.f;
-	Out.Lead = FVector2f(-63.f + 53.f * Ease(0.255f, 0.405f) + 98.f * Ease(0.42f + Early, 0.64f),
-		10.f + (High - 10.f) * (Ease(0.13f, 0.32f) - Ease(0.56f + Early, 0.82f)));
-	Out.Rear = FVector2f(-83.f + 32.f * Ease(0.30f, 0.48f) + 121.f * Ease(0.52f, 0.75f),
-		10.f + (High - 10.f) * (Ease(0.30f, 0.47f) - Ease(0.72f, 0.93f)));
+	Out.Lead = FVector2f(-82.f + 72.f * Ease(0.28f, 0.42f) + 94.f * Ease(0.42f + Early, 0.64f),
+		10.f + (High - 10.f) * (Ease(0.14f, 0.334f) - Ease(0.56f + Early, 0.82f)));
+	Out.Rear = FVector2f(-83.f + 32.f * Ease(0.32f, 0.48f) + 145.f * Ease(0.51f, 0.715f),
+		10.f + (High - 10.f) * (Ease(0.24f, 0.48f) - Ease(0.69f, 0.885f)));
 	return Out;
 }
 

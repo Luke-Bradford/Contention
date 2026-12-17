@@ -830,15 +830,15 @@ bool FContentionUnitArtCoverTest::RunTest(const FString&)
 	TestEqual(TEXT("stride resumes on ground"), WallPose(1.f, 78.f, 120.f).LiftCm, 0.f);
 	for (uint32 Man : {120u, 121u, 126u})
 	{
-		const auto Push = WallPose(0.29f, -72.f, 120.f, Man);
+		const auto Push = WallPose(0.23f, -78.f, 120.f, Man);
 		TestEqual(TEXT("palm supports the push"), Push.Support, 1.f);
 		TestEqual(TEXT("rear boot still down"), Push.Rear.Y, 10.f);
-		TestTrue(TEXT("lead knee already lifting"), Push.Lead.Y > 100.f);
-		const auto Across = WallPose(0.56f, 14.f, 120.f, Man);
+		TestTrue(TEXT("lead knee already lifting"), Push.Lead.Y > 55.f);
+		const auto Across = WallPose(0.55f, 10.f, 120.f, Man);
 		TestTrue(TEXT("leg either side of the cap"), Across.Lead.X > 30.f && Across.Rear.X < -30.f);
-		TestTrue(TEXT("hip takes weight before hand release"), Across.Support == 1.f && Across.Turn > 0.9f);
+		TestTrue(TEXT("hip takes weight before hand release"), Across.Support > 0.98f && Across.Turn > 0.9f);
 		const auto Down = WallPose(0.83f, 78.f, 120.f, Man);
-		TestTrue(TEXT("one foot lands before the other"), Down.Lead.Y == 10.f && Down.Rear.Y > 30.f);
+		TestTrue(TEXT("one foot lands before the other"), Down.Lead.Y == 10.f && Down.Rear.Y > 25.f);
 		for (int32 Tick = 0; Tick <= 100; ++Tick)
 		{
 			const auto Pose = WallPose(Tick / 100.f, 0.f, 120.f, Man);

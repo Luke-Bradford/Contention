@@ -1618,6 +1618,16 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	V.CrossLiftCm = Wall.LiftCm + Crossing.Scale * ContentionUnitArt::VaultLiftCm * ContentionUnitArt::VaultWeight(Crossing.VaultPhase);
 	if (V.Body)
 	{
+		// At game zoom a skipped pose can move a knee through the coping.
+		// Only nearby climbers need a fresh pose on each rendered frame.
+		bool bNearClimb = false;
+		if (Wall.Phase >= 0.f)
+		{
+			const APlayerController* Player = GetWorld()->GetFirstPlayerController();
+			bNearClimb = Player && Player->PlayerCameraManager &&
+				FVector::DistSquared(V.Location, Player->PlayerCameraManager->GetCameraLocation()) < FMath::Square(8500.);
+		}
+		V.Body->bEnableUpdateRateOptimizations = !bNearClimb;
 		if (UContentionSoldierAnimInstance* Instance = Cast<UContentionSoldierAnimInstance>(V.Body->GetAnimInstance()))
 		{
 			Instance->SetCrossing(Crossing.VaultPhase, Crossing.Scale, Wall);

@@ -165,7 +165,8 @@ void RotateBone(FCompactPose& Pose, FCompactPoseBoneIndex Index, const FQuat& Ro
 	Pose[Index].SetRotation((Parent.Inverse() * Rotation * Parent * Pose[Index].GetRotation()).GetNormalized());
 }
 
-void PlaceLimb(FCompactPose& Pose, FCompactPoseBoneIndex End, FVector Aim, FVector BendAxis, float Contact)
+void PlaceLimb(FCompactPose& Pose, FCompactPoseBoneIndex End, FVector Aim, FVector BendAxis, float Contact,
+	double MinZ = -UE_BIG_NUMBER, double MaxY = UE_BIG_NUMBER)
 {
 	if (End.GetInt() == INDEX_NONE) return;
 	const auto Joint = Pose.GetParentBoneIndex(End);
@@ -178,7 +179,10 @@ void PlaceLimb(FCompactPose& Pose, FCompactPoseBoneIndex End, FVector Aim, FVect
 	const double Upper = (B - A).Size(), Lower = (C - B).Size();
 	if (FMath::Min(Upper, Lower) < 1.) return;
 
-	const FVector Reach = FMath::Lerp(C, Aim, static_cast<double>(Contact)) - A;
+	FVector Target = FMath::Lerp(C, Aim, static_cast<double>(Contact));
+	Target.Z = FMath::Max(Target.Z, MinZ);
+	Target.Y = FMath::Min(Target.Y, MaxY);
+	const FVector Reach = Target - A;
 	const FVector Direction = Reach.GetSafeNormal();
 	if (Direction.IsNearlyZero()) return;
 	const double D = FMath::Clamp(Reach.Size(), FMath::Abs(Upper - Lower) + 0.1, Upper + Lower - 0.1);
@@ -225,7 +229,7 @@ void ClimbWall(FCompactPose& Pose, const ContentionUnitArt::FWallPose& Wall)
 	if (Pelvis.GetInt() != INDEX_NONE && Spine.GetInt() != INDEX_NONE)
 	{
 		RotateBone(Pose, Pelvis, FQuat(FVector::UpVector, -Wall.Turn));
-		const float Lean = 0.83f * Load + 0.61f * Over + 0.55f * (Ease(0.66f, 0.85f) - Ease(0.85f, 1.f));
+		const float Lean = 0.61f * Load + 0.83f * Over + 0.55f * (Ease(0.66f, 0.85f) - Ease(0.85f, 1.f));
 		RotateBone(Pose, Spine, FQuat(FVector::UpVector, -0.90 * Wall.Turn) *
 			FQuat(FVector::RightVector, 0.15 * Over) * FQuat(FVector::ForwardVector, -Lean) *
 			FQuat(FVector::UpVector, Wall.Turn));
@@ -235,12 +239,25 @@ void ClimbWall(FCompactPose& Pose, const ContentionUnitArt::FWallPose& Wall)
 	const float Contact = Ease(0.f, 0.12f) - Ease(0.92f, 1.f);
 	const float Lift = Wall.LiftCm;
 	const float D = Wall.OffsetCm;
+	// The last runner's stride can extend a toe beyond the near face
+	// during the blend to idle. Stop the ankle short of the cap.
+	const double Face = T < 0.12f ? -55. - D : UE_BIG_NUMBER;
 	const auto Lead = Bone(Pose, TEXT("foot_r"));
 	const auto Rear = Bone(Pose, TEXT("foot_l"));
-	PlaceLimb(Pose, Lead, FVector(-17. - 57. * Sweep, Wall.Lead.X - D, Wall.Lead.Y - Lift),
-		FVector(-0.55, 1., 0.75 * Over), Contact);
-	PlaceLimb(Pose, Rear, FVector(17. - 69. * Sweep, Wall.Rear.X - D, Wall.Rear.Y - Lift),
-		FVector(0.5 - 1.4 * Over, 1. - 1.7 * Sweep, 0.95 * Over), Contact);
+	// Bring the knee out before driving the boot forward. Passing the ankle
+	// directly beneath the hip folded the knee back on itself at takeoff.
+	const float LeadOut = Ease(0.12f, 0.33f) - Ease(0.57f, 0.81f);
+	const float RearOut = Ease(0.235f, 0.5f) - Ease(0.61f, 0.87f);
+	PlaceLimb(Pose, Lead, FVector(-17. - 57. * LeadOut, Wall.Lead.X - D, Wall.Lead.Y - Lift),
+		FVector(-0.8, 1., 0.55 * Ease(0.24f, 0.34f)), Contact, -UE_BIG_NUMBER, Face);
+	PlaceLimb(Pose, Rear, FVector(17. - 69. * RearOut, Wall.Rear.X - D, Wall.Rear.Y - Lift),
+		FVector(0.5 - 1.55 * Over, 1. - 0.85 * Over + 0.65 * Sweep, 0.32 * Over), Contact, -UE_BIG_NUMBER, Face);
+	// Let the toes follow the bent knees. With the pelvis turned, leaving
+	// the idle boot rotation in place twists the ankle against the shin.
+	if (Lead.GetInt() != INDEX_NONE)
+		RotateBone(Pose, Lead, FQuat(FVector::UpVector, 0.85 * Wall.Turn) * FQuat(FVector::ForwardVector, -0.32 * Sweep));
+	if (Rear.GetInt() != INDEX_NONE)
+		RotateBone(Pose, Rear, FQuat(FVector::UpVector, 1.18 * Wall.Turn) * FQuat(FVector::ForwardVector, -0.40 * Sweep));
 	// The grip comes back against the ribs. Cant the barrel down beside
 	// the wall while the support hand is away from the fore-end.
 	const auto Grip = Bone(Pose, TEXT("hand_r"));
@@ -250,8 +267,12 @@ void ClimbWall(FCompactPose& Pose, const ContentionUnitArt::FWallPose& Wall)
 		PlaceLimb(Pose, Grip, FVector(-26. + 33. * Over, 12. + 26. * Over, 115. + 4. * Over), FVector(-1., -0.45, 0.), Fold);
 		RotateBone(Pose, Grip, FQuat(FVector::UpVector, 0.90 * Fold) * FQuat(FVector::ForwardVector, -0.42 * Fold + 0.36 * Over));
 	}
-	PlaceLimb(Pose, Bone(Pose, TEXT("hand_l")), FVector(48., -10.f - D, Wall.HeightCm + 5.f - Lift),
-		FVector(1., -0.5, 0.35), Wall.Support);
+	// Set the palm on the near half within reach of the shortest rig.
+	// Keep it above the masonry until the wrist clears the far edge.
+	const float WristZ = Wall.HeightCm + 6.f - Lift;
+	const float Release = WristZ - 150.f * Ease(0.68f, 0.85f);
+	PlaceLimb(Pose, Bone(Pose, TEXT("hand_l")), FVector(38., -16.f - D, WristZ),
+		FVector(0.6, -0.52, 1.), Wall.Support, Release);
 }
 
 void Vault(FCompactPose& Pose, float Phase, float Scale)
