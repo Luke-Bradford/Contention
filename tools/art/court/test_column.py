@@ -1,13 +1,52 @@
 """Tests for the column's frame addressing, flow and self-shadow."""
+import json
+from pathlib import Path
 import unittest
 
 import numpy as np
 
 import column_bake as plume
 import column_check as check
+from vale_farmsteads import MAP, survey
+from vale_intact import centroid
+import vale_plan
 
 
 class RoofSmoke(unittest.TestCase):
+    def test_roots_land_inside_all_standing_vale_models(self):
+        roots = json.loads(Path(__file__).with_name('column_roots.json').read_bytes())
+        layout = vale_plan.build()[-1]['models']
+        world = json.loads(MAP.read_bytes())
+        plots = {p['id']: p for p in world['features'] if p['type'] == 'building'}
+        self.assertEqual(set(plots), set(layout))
+        variants = survey()
+        used = set()
+        shifted = []
+        for key, plot in plots.items():
+            family = 'church' if key == 'church' else layout[key]['source']
+            models = {family: 'Homes' if key in variants else 'UE'}
+            if key in variants:
+                models[family+'_'+key] = 'Farmsteads'
+            p = np.asarray(plot['polygon'])
+            cloud = (p.min(0)+p.max(0))//4*2+1
+            for model, source in models.items():
+                hit = roots[model]
+                used.add(model)
+                self.assertEqual(hit['source'], source)
+                inset = 3.2 if model == 'church' else 2.1
+                self.assertAlmostEqual(hit['roof_m']-hit['root_m'], inset)
+                self.assertGreater(hit['root_m'], 0.)
+                point = cloud+[hit['east_m'], 0]
+                np.testing.assert_allclose(point-centroid(p), hit['local_en_m'], atol=.00055)
+                self.assertTrue(vale_plan.checks.inside(tuple(point), plot['polygon']), key)
+                self.assertEqual(vale_plan.checks.inside(tuple(cloud), plot['polygon']),
+                                 not hit['east_m'], key)
+                if hit['east_m']:
+                    self.assertEqual(hit['east_m'], 2)
+                    shifted.append(key)
+        self.assertEqual(used, set(roots))
+        self.assertEqual(sorted(shifted), ['west_3', 'west_7'])
+
     def test_crossfade_joins_consecutive_frames(self):
         first, = plume.frames(0, 184)
         last, = plume.frames(63, 184)

@@ -48,15 +48,32 @@ age of the existing fire on reload. When it stops, let the last smoke
 rise away by advancing StartM. Respect visibility and reset the batch
 on map changes. Do not double up the current column and this one.
 
-Keep the sim fire cell's XY. Put the root just **inside** the drawn
-roof. The existing column's extra metre of lift and random puff offsets
-would leave it floating. For the standing `village_house_1` test the
-root is 6 m above the base at map (489,467). The run-20 ridge is 9 m.
-The surface at this cell is 8.11 m after the 10 cm model sink across
-all three source LODs. This example uses that house's own map 01
-polygon. Resolve the actual model and height for each plot. On a roof
-fall follow the remaining storeys, then the rubble. Keep the world
-state entirely in the sim.
+Use the [Vale roof measurements](column_roots.json) only while the
+listed model is drawn intact on Brodek Vale. Keys are the actual mesh
+names without SM_. Eleven installed models cover 32 plots. The two
+Homes models and 13 individual Farmsteads alternatives use Blender FBX
+measurements for the remaining four cottages and nine barns. Confirm
+those after import. Use the entry matching the drawn model.
+
+* Keep CloudCell, visibility, density and the ground disc unchanged.
+  For the **visible column only**, start at the centre of that cell,
+  add east_m in world X, and set Z to BaseM + root_m. Convert metres
+  to cm once. Skip GroundLiftCm and the extra metre and jitter used
+  for the old cards. The 10 cm model sink is already included.
+* Only west_3 and west_7 shift 2 m east. The bounding box centre cell
+  falls outside those L-shaped houses. One adjacent cell places the
+  plume over the taller wing. The other 43 plots stay centred.
+* local_en_m is a cross-check from the polygon area centroid, east
+  and north in metres. Never add it again. In mesh coordinates the
+  corresponding point is (east, -north). At that point roof_m is the
+  height of the highest triangle over the building base. For the UE
+  meshes, check every source LOD and use the lowest result between
+  LODs. The 2.1 m inset lets the roof hide the developing plume.
+  The church's steep ridge needs 3.2 m.
+* Stop applying the entry on a model change. Follow the surviving
+  storeys and then rubble. On shells, unknown models or changed
+  footprints, fall back to the current path. Do not move the sim
+  fire or use these values for sight or cover.
 
 ## What moves
 
@@ -86,7 +103,7 @@ Measure close views into smoke, long wind trails, overlapping columns,
 translucent ordering and the three-fire, five-wreck case with the
 Unreal lane. No live frame time or approval yet.
 
-In a blank project the GPU checker reads a 240 × 135 linear target
+In a blank SM5 project the GPU checker reads a 240 × 135 linear target
 at the two game heights and a 50° horizontal field of view. The table
 uses summed red signal after subtracting the same scene with the volume
 off, relative to a clear view. The first two columns use a wall. The
@@ -131,3 +148,23 @@ with `-AllowCommandletRendering`. Reopen with `CONTENTION_COLUMN_VERIFY=1`
 and run it again. Run [column_gpu.py](column_gpu.py) on a blank untitled
 level in that project. Check the log for material compilation errors
 and the final `COLUMN1035 checked camera response` line.
+
+For the full Vale pass include a copy of Environment/Buildings in the
+private project. Use the game's D3D12 SM6 target with static lighting
+disabled. In the small default SM5 project M_BuildingL exceeded the
+sampler limit when loading the other houses. In the commandlet, with
+the court tools folder on sys.path, call `column_gpu.run(vale=True)`.
+This exercises each installed model at both heights from four sides.
+The probe compares the first 3.5 m of growth and the full column with
+the same view with the building hidden. It reads the relative red
+signal, so a tower between the camera and the plume can lower both.
+Look for the final camera response line and any compile failures.
+
+In the SM6 pass on 17 December the 88 views passed. Median relative
+signals at 40 m were 51.8% for early growth and 96.2% for a full plume.
+At 150 m they were 52.9% and 98.3%. Placing this same volume at the
+old column point left 99.6–100% of early smoke visible. That comparison
+uses the fixed origin without the old random offsets. It measures
+contact in an isolated scene, with no claim about the old flipbook
+appearance. The tower hides nearly all early smoke from the west at
+40 m. Check it against the surrounding village in battle.

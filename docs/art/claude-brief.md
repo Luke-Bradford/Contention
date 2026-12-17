@@ -1271,9 +1271,11 @@ material, volume and editor source. Keep the #1068 burnt surfaces.
 
 Please substitute one pooled cube for PartColumn in the near fire path.
 Keep the sim's cloud centre and ground smoke, existing stage timing,
-windows, smoulder and fallback. Start the volume inside the roof and
-follow the moving roof height. The private village_house_1 check used
-6 m above the base for the root. Keep wind and projection in sync.
+windows, smoulder and fallback. For standing Vale models use the
+[roof heights](../../tools/art/court/column_roots.json) from the drawn
+mesh. Only the visible column on west_3 and west_7 shifts 2 m east
+to clear the open corner. Keep the sim cell. Drop the model offset
+on a swap and follow the remaining storeys. Keep wind in sync.
 
 Prepare the instanced component before the first view. A late-created
 component was blank in a single-frame editor test. Check this in game

@@ -1,4 +1,6 @@
 """UE 5.8 D3D12, blank private level. Read linear pixels in memory, no capture files."""
+import json
+from pathlib import Path
 from math import cos, isfinite, radians, sin
 
 import unreal as ue
@@ -8,7 +10,7 @@ RENDER = ue.RenderingLibrary
 WIDTH, HEIGHT = 240, 135
 
 
-def run():
+def run(vale=False):
     world = ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world()
     if not world.get_path_name().startswith('/Temp/Untitled'):
         raise ValueError('Use an empty temporary stage')
@@ -17,6 +19,19 @@ def run():
     cube = LIB.load_asset('/Engine/BasicShapes/Cube')
     mat = LIB.load_asset('/Game/Bench/Court/RoofSmoke/M_RoofSmoke')
     roof_mesh = LIB.load_asset('/Game/Environment/Buildings/Meshes/SM_village_house_1')
+    # The small verification project only needs one house. The full survey needs
+    # every installed Vale mesh and the game's SM6 shader target.
+    models = {}
+    if vale:
+        roots = json.loads(Path(__file__).with_name('column_roots.json').read_bytes())
+        for name, row in roots.items():
+            if row['source'] == 'UE':
+                mesh = LIB.load_asset('/Game/Environment/Buildings/Meshes/SM_'+name)
+                if not mesh:
+                    raise ValueError('Missing Vale model '+name)
+                models[name] = mesh, row
+        if not models:
+            raise ValueError('No Vale models')
     target = RENDER.create_render_target2d(world, WIDTH, HEIGHT)
 
     def spawn(kind, loc):
@@ -178,6 +193,28 @@ def run():
             ue.log(f'COLUMN1035 house h={h} first3.5m={foot:.4f} whole={body:.4f}')
             if not 0. < foot < .95 or not foot < body < 1.01:
                 raise ValueError('Unexpected roof contact')
+        for name, (mesh, row) in models.items():
+            x, y = row['local_en_m']
+            z = row['root_m']
+            house = box((-100*x, 100*y, -100*z-10))
+            if not house.static_mesh_component.set_static_mesh(mesh):
+                raise ValueError('Could not set '+name)
+            for h, angle in ((40, 42.17779), (150, 52.78174)):
+                pitch = radians(angle)
+                d = 100*(h-z)*cos(pitch)/sin(pitch)
+                for yaw in range(0, 360, 90):
+                    view = ue.Vector(-d*cos(radians(yaw)), -d*sin(radians(yaw)), 100*(h-z))
+                    cam.set_actor_location_and_rotation(view, ue.Rotator(pitch=-angle, yaw=yaw), False, True)
+                    house.set_actor_hidden_in_game(True)
+                    clear_foot, clear_full = sum(frame(end=3.5)), sum(frame())
+                    house.set_actor_hidden_in_game(False)
+                    base = frame(density=0.)
+                    foot = sum(abs(r-b) for r, b in zip(frame(end=3.5), base))/clear_foot
+                    body = sum(abs(r-b) for r, b in zip(frame(), base))/clear_full
+                    ue.log(f'COLUMN1035 Vale {name} h={h} yaw={yaw} foot={foot:.4f} body={body:.4f}')
+                    if not 0. <= foot < .95 or not max(.5, foot) < body < 1.01:
+                        raise ValueError(f'Check the roof on {name} h={h} yaw={yaw}')
+            retire(house)
         eye = ue.Vector(0, 0, 1250)
         cam.set_actor_location_and_rotation(eye, ue.Rotator(pitch=-10.), False, True)
         if sum(frame()) < 1.:
@@ -188,8 +225,17 @@ def run():
         ue.log('COLUMN1035 checked camera response')
     finally:
         try:
+            # These actors are transient. Never repeat a failed destroy. Report
+            # each failure and still attempt all other actors before releasing the target.
+            failures = []
             for a in reversed(created):
-                actors.destroy_actor(a)
+                try:
+                    if not actors.destroy_actor(a):
+                        failures.append('destroy_actor returned false')
+                except Exception as exc:
+                    failures.append(str(exc))
+            if failures:
+                raise RuntimeError(f'Actor cleanup failed: {failures}')
         finally:
             RENDER.release_render_target2d(target)
 
