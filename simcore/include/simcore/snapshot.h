@@ -39,8 +39,8 @@ namespace simcore {
 // (#849); 25: groundRevision (#851); 26: each squad's grenades left, each soldier's grenade ready tick and
 // the grenades in the air (#850); 27: Command::finalHeading and Squad::finalHeading (#910); 28: per soldier
 // gun yaw, guard mode and guard bearing (#928); 29: Squad::packUntil, lay and hasLay, the commander's last
-// re-face tick per squad (#929).
-inline constexpr std::uint32_t kSnapshotVersion = 29;
+// re-face tick per squad (#929); 30: wall climb direction, timing and takeoff point (#916).
+inline constexpr std::uint32_t kSnapshotVersion = 30;
 
 // Blob kinds: the first four bytes.
 inline constexpr std::uint32_t kSnapshotMagicWorld = 0x57534E43;      // "CNSW"

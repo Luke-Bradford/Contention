@@ -1105,6 +1105,7 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         lastShotTick_.push_back(kNeverTick);
         lastShotSquad_.push_back(kNoSquad);
         grenadeReady_.push_back(0); // #850: hashed and saved only with the destruction_v2 sections
+        climbs_.emplace_back();
         moved_.push_back(0);
         blocked_.push_back(0);
         supp_.push_back(0);
@@ -1290,6 +1291,42 @@ Vec2 throughCut(const GameplayGrid& grid, std::span<const RouteCut> cuts, Vec2 f
         nearest = distance;
     }
     return result;
+}
+
+// A deep wedge can straddle a wall even after the leader is well past it.
+// Fold the trailing files into a rear rank on the landing side, half a file
+// in from each flank. Use only clear frontage on the same straight wall.
+Vec2 wallRank(const GameplayGrid& grid, Vec2 slot, Vec2 dest, Formation formation, const FormationRow& form,
+              std::uint32_t index) {
+    if (formation != Formation::Wedge) return slot;
+    const auto rank = (index + 1) / 2;
+    if (rank <= form.wideRanks || rank - form.wideRanks > form.wideRanks) return slot;
+    const auto cell = cellOf(slot);
+    if (!grid.inBounds(cell.x, cell.y)) return slot;
+    for (const CellXY d : {CellXY{0, 1}, CellXY{0, -1}, CellXY{1, 0}, CellXY{-1, 0}}) {
+        const Vec2 normal{Scalar(d.x), Scalar(d.y)};
+        if (dot(dest - slot, normal) < 2 * kCellSizeM) continue;
+        const auto wall = [&](CellXY c) { return featureOfCell(&grid, c) == Feature::Wall; };
+        CellXY panel = cell;
+        if (!wall(panel)) panel = {cell.x + d.x, cell.y + d.y};
+        if (!wall(panel)) continue;
+        if (!wall({panel.x + d.y, panel.y + d.x}) && !wall({panel.x - d.y, panel.y - d.x})) continue;
+        const Scalar side = ((rank - form.wideRanks) - Scalar(0.5)) * form.sideSpacingM;
+        const Vec2 edge = GameplayGrid::cellCentre(panel.x, panel.y) + normal * kCellSizeM;
+        Vec2 fit = slot;
+        if (d.y) {
+            fit.y = edge.y;
+            fit.x += slot.x < dest.x ? side : -side;
+        } else {
+            fit.x = edge.x;
+            fit.y += slot.y < dest.y ? side : -side;
+        }
+        const auto c = cellOf(fit);
+        if (grid.inBounds(c.x, c.y) && grid.passable(c.x, c.y, Mobility::Foot) &&
+            featureOfCell(&grid, c) == Feature::None && wall({c.x - d.x, c.y - d.y}))
+            return fit;
+    }
+    return slot;
 }
 
 // A settled follower slot on a line feature belongs beside it, preferably on the leader's
@@ -1966,7 +2003,10 @@ std::vector<HaltPlan> World::planHalts(std::span<const HaltPlanRequest> requests
             if (config_.grid) { // followerGoal(): a slot on a cell he cannot enter moves to the nearest that
                                 // he can
                 const Mobility mobility = mobilityOf(m);
-                if (mobility == Mobility::Foot) goal = besideLine(*config_.grid, goal, dest);
+                if (mobility == Mobility::Foot) {
+                    goal = wallRank(*config_.grid, goal, dest, formation, form, next - (oneFile ? 1 : 2));
+                    goal = besideLine(*config_.grid, goal, dest);
+                }
                 if (const CellXY cell = cellOf(goal); !enterable(cell, mobility))
                     if (const auto snapped = snapGoal(cell, mobility, cellOf(soldierPosition(m))))
                         goal = GameplayGrid::cellCentre(std::uint32_t(snapped->x), std::uint32_t(snapped->y));
@@ -2152,6 +2192,12 @@ void World::updateFormations() {
             if (s.boundPhase != 0 && boundTeam(s.leader, m) == (phaseB ? 0 : 1)) continue;
             Vec2 slot = predicted + offset;
             if (!s.path.empty() && mobilityOf(m) == Mobility::Foot) {
+                if (finalRank) {
+                    const auto nominal = s.destination + offset;
+                    const auto fit = wallRank(*config_.grid, nominal, s.destination, s.formation, form,
+                                              next - (oneFile ? 1 : 2));
+                    if (fit != nominal) slot = fit;
+                }
                 if (remaining <= config_.arriveRadius) slot = besideLine(*config_.grid, slot, s.destination);
                 if (!cuts.empty())
                     slot = throughCut(*config_.grid, cuts, soldierPosition(m), slot, offset, finalRank);
@@ -2178,7 +2224,10 @@ void World::updateMovement() {
     for (std::uint32_t i = 0; i < n; ++i) {
         // The dead stay where they fell; buildings.md 6.1; vehicles.md 8.5: an immobilised vehicle never
         // moves or turns again.
-        if (hp_[i] <= 0 || inside(i) || aboard(i) || immobilised_[i]) continue; // transport.md 6: rides
+        if (hp_[i] <= 0 || inside(i) || aboard(i) || immobilised_[i]) {
+            climbs_[i] = {};
+            continue;
+        }
         const Scalar wasX = posX_[i], wasY = posY_[i];
         const bool carrying = dragging_[i] != kNoSoldier && dragCarrying(i); // before he moves
         moveOne(i, baseStep, arriveSq);
@@ -2241,6 +2290,86 @@ void World::updateMovement() {
 }
 
 // One living soldier's movement for this tick: the vehicle mover, or a walk towards its goal.
+// A wall is a line through the middle of its cell. Stop short of the face,
+// plant, transfer weight across the cap, land and recover before stepping off.
+// Hold the point along the wall while climbing, even if the slot moves sideways.
+bool World::wallStep(std::uint32_t i, Vec2& to, Scalar baseStep) {
+    WallClimb& climb = climbs_[i];
+    const auto& squad = squads_[squadOf_[i]];
+    auto cancel = [&]() {
+        climb = {};
+        return false;
+    };
+    if (!config_.data || !config_.grid || !squad.moving || squad.path.empty() ||
+        mobilityOf(i) != Mobility::Foot || squadReacting(squadOf_[i]) ||
+        soldierSuppressionState(i) == SuppressionState::Pinned || dragging_[i] != kNoSoldier ||
+        squad.breachPlacer == i || !(baseStep > 0))
+        return cancel();
+    const auto& grid = *config_.grid;
+    const Vec2 p = soldierPosition(i);
+    const auto cell = cellOf(p);
+    if (featureOfCell(&grid, cell) != Feature::Wall) return cancel();
+    const auto centre = GameplayGrid::cellCentre(cell.x, cell.y);
+    const auto height = config_.data->featureHeightM[static_cast<std::size_t>(Feature::Wall)];
+    if (!(height > 0)) return cancel();
+
+    constexpr Scalar plant = kCellSizeM / 2 - Scalar(0.22);
+    if (!climb.active()) {
+        const auto wall = [&](int x, int y) { return featureOfCell(&grid, {x, y}) == Feature::Wall; };
+        const bool row = wall(cell.x - 1, cell.y) || wall(cell.x + 1, cell.y);
+        const bool col = wall(cell.x, cell.y - 1) || wall(cell.x, cell.y + 1);
+        const Vec2 delta = to - p;
+        const bool acrossY = row == col ? std::abs(delta.y) >= std::abs(delta.x) : row;
+        const Scalar advance = acrossY ? delta.y : delta.x;
+        if (advance == 0) return false;
+        const Vec2 n = acrossY ? Vec2{0, advance > 0 ? Scalar(1) : Scalar(-1)}
+                               : Vec2{advance > 0 ? Scalar(1) : Scalar(-1), 0};
+        const Scalar side = dot(p - centre, n);
+        if (side >= 0) return false;
+        const Scalar beyond = dot(soldierGoal(i) - centre, n);
+        // An explicit stop on the line is cover. A waypoint on the centreline
+        // counts only when the next leg continues across it. Never oscillate
+        // over a final target at exactly the middle of a wall.
+        if (beyond < 0 || (beyond == 0 && (i != squad.leader || squad.pathNext + 1 >= squad.path.size() ||
+                                           dot(squad.path[squad.pathNext + 1] - centre, n) <= 0)))
+            return false;
+        // Brake before contact. End the last approach step exactly at the plant.
+        if (side < -plant - Scalar(0.001)) {
+            const Scalar step = std::min(length(delta), baseStep);
+            const Scalar fraction = std::min(step / length(delta), (-plant - side) / std::abs(advance));
+            to = p + delta * fraction;
+            return false;
+        }
+        // A diagonal arrival can enter through a panel end. Never snap it back
+        // to the usual plant, or move the centre through a blocked landing.
+        const Vec2 land = p + n * (plant - side);
+        if (blockedStep(i, p, land) != land) {
+            to = p;
+            return false;
+        }
+        climb.direction = acrossY ? (advance > 0 ? 3 : 4) : (advance > 0 ? 1 : 2);
+        climb.start = side;
+        // Horizontal traverse plus the ascent and descent at the loaded walking pace.
+        climb.duration = static_cast<std::uint32_t>(
+            std::clamp(std::ceil((kCellSizeM + 2 * height) / baseStep), Scalar(1), Scalar(65535)));
+        climb.elapsed = 0;
+    }
+    const Vec2 n = climb.normal();
+    const Scalar side = dot(p - centre, n);
+    if (climb.elapsed == climb.duration) return cancel();
+    ++climb.elapsed;
+    const Scalar t = std::clamp((climb.phase() - Scalar(0.22)) / Scalar(0.60), Scalar(0), Scalar(1));
+    const Scalar eased = t * t * (3 - 2 * t);
+    const Scalar offset = climb.start + (plant - climb.start) * eased;
+    const Vec2 next = t == 0 || (t == 1 && side >= plant - Scalar(0.0001)) ? p : p + n * (offset - side);
+    to = blockedStep(i, p, next);
+    if (to != next) {
+        to = p;
+        return cancel();
+    }
+    return true;
+}
+
 void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
     // Vehicles ignore speedFactor_: it only paces formation followers, and a vehicle squad has a single
     // member, its leader.
@@ -2403,7 +2532,7 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
     const Scalar dx = goalX_[i] - posX_[i];
     const Scalar dy = goalY_[i] - posY_[i];
     const Scalar distSq = dx * dx + dy * dy;
-    if (distSq <= arriveSq) return;
+    if (distSq <= arriveSq && !climbs_[i].active()) return;
     const Scalar dist = std::sqrt(distSq);
     Vec2 to{goalX_[i], goalY_[i]};
     if (dist > step) {
@@ -2412,6 +2541,12 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
     }
     if (config_.grid) {
         const Vec2 from = soldierPosition(i);
+        if (wallStep(i, to, baseStep)) {
+            posX_[i] = to.x;
+            posY_[i] = to.y;
+            return;
+        }
+        if (distSq <= arriveSq) return;
         to = blockedStep(i, from, to);
         // Wanted to move (we are past the arriveRadius early return above) but could not. Vehicles never
         // set it: a vehicle squad is one vehicle, its leader, and the arrival rule reads it for followers.
@@ -2431,6 +2566,7 @@ std::optional<ChassisParams> World::chassisFor(std::uint32_t i) const {
 
 // Infantry are there within arriveRadius; a vehicle must also have stopped, within vehicleArriveRadius.
 bool World::atGoal(std::uint32_t i) const {
+    if (climbs_[i].active()) return false;
     const Scalar distSq = lengthSq(Vec2{goalX_[i], goalY_[i]} - soldierPosition(i));
     if (drives_[i]) {
         if (immobilised_[i]) return true; // vehicles.md 8.5: it never moves again, so it is where it stays
@@ -2554,7 +2690,8 @@ void World::updateCombat() {
         const TeamArc* team = directedTeam(i);
         const bool directedHold = team && (s.moving || !teamSetUp(s, *team));
         // drills.md 4 (#837): a rusher picks no target either (his team is the one on the move).
-        if (directedHold || (s.moving && pace && !pace->fireOnMove) ||
+        // Hands on a wall cannot aim or fire until the man has landed.
+        if (climbs_[i].active() || directedHold || (s.moving && pace && !pace->fireOnMove) ||
             (rules_ && s.fireMode == FireMode::HoldFire) || s.fallingBack || dragging_[i] != kNoSoldier ||
             soldierRushing(i)) { // drills.md 6: a dragger picks no target
             target_[i] = kNoTarget;
@@ -3682,6 +3819,12 @@ std::uint64_t World::stateHash() const {
         h.add(posY_[i]);
         h.add(goalX_[i]);
         h.add(goalY_[i]);
+        if (const auto& climb = climbs_[i]; climb.active()) {
+            h.add(climb.direction);
+            h.add(climb.elapsed);
+            h.add(climb.duration);
+            h.add(climb.start);
+        }
         // Only vehicles ever change heading and speed (whether a soldier is one is fixed by its unit type,
         // hashed below), so infantry leave them out and the movement-only reference hash is unchanged.
         if (drives_[i]) {

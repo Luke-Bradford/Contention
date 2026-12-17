@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <optional>
 #include <vector>
 
 #include "simcore/building.h"
@@ -819,7 +820,9 @@ TEST_CASE("pathmove: the Vale breach squad clears the house, takes the cut and r
     CHECK_FALSE(w.squads()[squad].moving);
     for (auto m : members) {
         const auto c = cellOf(w.soldierPosition(m));
-        CHECK(c.y > 248);
+        CHECK(c.y > 254);
+        for (const auto other : members)
+            if (other < m) CHECK(lengthSq(w.soldierPosition(other) - w.soldierPosition(m)) > 1);
         CHECK(w.grid()->featureAt(c.x, c.y) != Feature::Wall);
     }
 }
@@ -893,4 +896,109 @@ TEST_CASE("pathmove: a passable cell with an odd-metre facade has a safe destina
         CHECK(table.nearFacade({14, 12}));
         CHECK_FALSE(table.nearFacade({19, 12}));
     }
+}
+
+TEST_CASE("pathmove: wall climb plants, lifts straight across and lands on both axes") {
+    for (bool vertical : {false, true}) {
+        for (int sign : {-1, 1}) {
+            CAPTURE(vertical);
+            CAPTURE(sign);
+            auto grid = GameplayGrid::create(64, 64);
+            REQUIRE(grid);
+            for (unsigned k = 0; k < 64; ++k)
+                grid->setFeature(vertical ? 20 : k, vertical ? k : 20, Feature::Wall);
+            grid->rebuildCosts(realData().terrain);
+            const auto point = [&](Scalar along, Scalar dist) {
+                return vertical ? Vec2{41 + dist * sign, along} : Vec2{along, 41 + dist * sign};
+            };
+            const WorldConfig config{.data = &realData(), .grid = &*grid};
+            World w(config);
+            w.submit(spawnGeneric(point(25, -7), 1));
+            auto order = move(0, point(29, 7));
+            order.pace = MovePace::Fast;
+            w.submit(order);
+            unsigned plants = 0, lands = 0, crossings = 0;
+            Vec2 entry{};
+            std::optional<World> loaded;
+            for (unsigned tick = 0; tick < 420; ++tick) {
+                w.step();
+                if (loaded) {
+                    loaded->step();
+                    CHECK(loaded->stateHash() == w.stateHash());
+                }
+                const auto& c = w.soldierClimb(0);
+                if (!c.active()) continue;
+                const auto p = w.soldierPosition(0);
+                if (c.elapsed == 1) {
+                    ++crossings;
+                    entry = p;
+                }
+                REQUIRE(c.normal() == point(0, 1) - point(0, 0));
+                CHECK((vertical ? p.y : p.x) == (vertical ? entry.y : entry.x));
+                const auto dist = ((vertical ? p.x : p.y) - 41) * sign;
+                if (c.phase() < Scalar(0.2)) {
+                    CHECK(p == entry);
+                    CHECK(dist < Scalar(-0.6));
+                    ++plants;
+                }
+                if (c.phase() > Scalar(0.9)) {
+                    CHECK(dist > Scalar(0.6));
+                    ++lands;
+                }
+                if (c.elapsed == c.duration / 2) {
+                    const auto save = w.saveSnapshot();
+                    loaded = World::loadSnapshot(save, config);
+                    REQUIRE(loaded);
+                    CHECK(loaded->stateHash() == w.stateHash());
+                    CHECK(loaded->soldierClimb(0).elapsed == c.elapsed);
+                }
+            }
+            CHECK(loaded.has_value());
+            CHECK(crossings == 1);
+            CHECK(plants >= 3);
+            CHECK(lands >= 2);
+            CHECK_FALSE(w.squads()[0].moving);
+            const auto last = w.soldierPosition(0);
+            CHECK(((vertical ? last.x : last.y) - 41) * sign > 6);
+        }
+    }
+}
+
+TEST_CASE("pathmove: no wall climb at a clear cut, beside the line or after a stop") {
+    auto grid = GameplayGrid::create(64, 64);
+    REQUIRE(grid);
+    for (unsigned x = 0; x < 64; ++x)
+        grid->setFeature(x, 20, Feature::Wall);
+    Vec2 from{25, 31}, to{25, 51};
+    bool stop = false;
+    SUBCASE("gap") {
+        grid->setFeature(12, 20, Feature::None);
+    }
+    SUBCASE("beside") {
+        from = {25, 39};
+        to = {49, 39};
+    }
+    SUBCASE("stop on the wall centre") {
+        to = {25, 41};
+    }
+    SUBCASE("cancel at the plant") {
+        stop = true;
+    }
+    grid->rebuildCosts(realData().terrain);
+    World w(WorldConfig{.data = &realData(), .grid = &*grid});
+    w.submit(spawnGeneric(from, 1));
+    w.submit(move(0, to));
+    for (unsigned k = 0; k < 400; ++k) {
+        w.step();
+        if (!w.soldierClimb(0).active()) continue;
+        REQUIRE(stop);
+        const auto p = w.soldierPosition(0);
+        w.submit(Command{.type = CommandType::Stop, .squad = 0});
+        w.step();
+        CHECK_FALSE(w.soldierClimb(0).active());
+        CHECK(w.soldierPosition(0) == p);
+        return;
+    }
+    CHECK_FALSE(stop);
+    CHECK(lengthSq(w.soldierPosition(0) - to) < 1);
 }
