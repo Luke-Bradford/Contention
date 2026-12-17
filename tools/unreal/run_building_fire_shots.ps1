@@ -10,20 +10,24 @@
 # Everything drawn comes from the sim: the stages, the cloud, the roof contract, the badge, the countdown and the toasts. Fog off,
 # off screen, below normal priority (ContentionCapture.ps1, #461).
 #
-# Two passes with the same sim commands (the sim is deterministic: the same ticks repeat run to run; camera, selection, cursor,
+# Three passes with the same sim commands (the sim is deterministic: the same ticks repeat run to run; camera, selection, cursor,
 # shots, FxWreck and the BuildingFireFx switch are presentation only):
 #   -Calibrate      logs "Fire: building N stage S (tick T)" to 380 s: read the stage 1 ticks of buildings 3 and 12
-#   (default)       the shot list, timed from -HouseFireS and -BarnFireS (game seconds of those stage 1 ticks: tick / 20)
-# The shot list: village_house_1 and village_barn close (45 m) at each stage, the stage 3 fall as it happens, house 1's countdown,
-# toasts and the Garrison cursor over it, and the budget: 5 burning wrecks (Contention.FxWreck) beside the three burning
-# buildings at the slice camera (150 m), frame windows with the building fire drawn and hidden (Contention.BuildingFireFx 1 / 0,
-# the same moment, in session), and the 150 m view with the buildings overlay (F / ignite_points and the stage).
+#   (default)       the shot list, timed from -HouseFireS and -BarnFireS (game seconds of those stage 1 ticks: tick / 20):
+#                   village_house_1 and village_barn close (45 m) at each stage, the stage 3 fall as it happens, house 1's
+#                   countdown, toasts and the Garrison cursor over it
+#   -Budget         the same times; once all three burn: 5 burning wrecks (Contention.FxWreck) beside them in the slice camera's
+#                   view (150 m), frame windows with the building fire drawn, hidden and drawn again (Contention.BuildingFireFx
+#                   1 / 0, the same moment, in session), and the 150 m view with and without the buildings overlay
+#                   (F / ignite_points and the stage)
 # Usage (PowerShell tool, from the repo root):
 #   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1035\cal -Calibrate
 #   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1035\fire -HouseFireS 137.8 -BarnFireS 318.3
+#   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1035\budget -HouseFireS 137.8 -BarnFireS 318.3 -Budget
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [switch]$Calibrate,
+    [switch]$Budget,
     [double]$HouseFireS = 0,
     [double]$BarnFireS = 0,
     [string]$Name = "fire",
@@ -66,6 +70,27 @@ if ($Calibrate) {
 if ($HouseFireS -le 0 -or $BarnFireS -le $HouseFireS) {
     throw "give -HouseFireS and -BarnFireS from a -Calibrate run's 'Fire: building 3 / 12 stage 1 (tick T)' lines (T / 20)"
 }
+if ($Budget) {
+    # 20 s after the barn caught, while all three burn (house 5 goes out 480 s after it caught, i.e. BarnFireS + 240): 5 burning
+    # wrecks in the slice camera's view, frame windows with the building fire drawn, hidden, drawn again, then the 150 m view and
+    # the same with the buildings overlay.
+    $at = [math]::Round($BarnFireS + 20, 1)
+    if ($at + 37 -ge [math]::Min($HouseFireS + 480, $BarnFireS + 240)) {
+        throw "the budget needs 37 s while house 1 and house 5 still burn: check the fire times"
+    }
+    $schedule += @("$(F ($at - 3))=Contention.FxWreck brew 470 500", "$(F ($at - 2.9))=Contention.FxWreck brew 505 515",
+        "$(F ($at - 2.8))=Contention.FxWreck brew 515 485", "$(F ($at - 2.7))=Contention.FxWreck brew 585 505",
+        "$(F ($at - 2.6))=Contention.FxWreck brew 590 470",
+        "$(F ($at - 2))=Contention.CameraGame 150", "$(F ($at - 1.8))=Contention.CameraLook 525 500 -90",
+        "$(F ($at + 2))=Contention.FrameWindow 8 fire_on",
+        "$(F ($at + 11))=Contention.BuildingFireFx 0", "$(F ($at + 13))=Contention.FrameWindow 8 fire_off",
+        "$(F ($at + 22))=Contention.BuildingFireFx 1", "$(F ($at + 24))=Contention.FrameWindow 8 fire_on_again",
+        "$(F ($at + 33))=Shot", "$(F ($at + 34))=Contention.Overlay +buildings", "$(F ($at + 35))=Shot showui",
+        "$(F ($at + 36))=Contention.Overlay -buildings")
+    $null = Invoke-ContentionCapture -Out $Out -Name "$($Name)_budget" -Schedule $schedule -ShotNames @("budget_150m", "overlay_150m") `
+        -Seconds ([math]::Ceiling($at + 39)) -MaxFps 0 -GameArgs $gameArgs -LogPattern $logPattern -Engine $Engine
+    return
+}
 # Ages of the shots after each building's stage 1 (building_fire: shell 30 / 240 / 480 s, upper 10 / 120 / 600 s). House 1's
 # garrison leaves at stage 2 (30 s): the countdown before, the toasts just after. Cursor: the idle squad selected and the pointer on
 # house 1 (the Garrison cursor reads ON FIRE).
@@ -101,31 +126,9 @@ foreach ($s in $timed) {
     }
     $schedule += "$(F $s.T)=Shot$(if ($s.Ui) { ' showui' })"
 }
-# The budget while all three burn (house 5 goes out 480 s after it caught, i.e. BarnFireS + 240), in the first gap of the close
-# shots: 5 burning wrecks out of the close views' frames, frame windows with the building fire drawn, hidden, drawn again, then the
-# 150 m view and the same with the buildings overlay.
-$block = 37   # seconds the budget holds the camera
-$budget = [math]::Round($BarnFireS + 20, 1)
-while (@($timed | Where-Object { $_.T -ge $budget - 4 -and $_.T -le $budget + $block + 2 }).Count -gt 0) { $budget += 1 }
-if ($budget + $block -ge [math]::Min($HouseFireS + 480, $BarnFireS + 240)) {
-    throw "no $($block + 6) s gap for the budget while house 1 and house 5 still burn: check the fire times"
-}
-$schedule += @("$(F ($budget - 3))=Contention.FxWreck brew 450 435", "$(F ($budget - 2.9))=Contention.FxWreck brew 525 440",
-    "$(F ($budget - 2.8))=Contention.FxWreck brew 560 445", "$(F ($budget - 2.7))=Contention.FxWreck brew 595 465",
-    "$(F ($budget - 2.6))=Contention.FxWreck brew 600 445",
-    "$(F ($budget - 2))=Contention.CameraGame 150", "$(F ($budget - 1.8))=Contention.CameraLook 525 500 -90",
-    "$(F ($budget + 2))=Contention.FrameWindow 8 fire_on",
-    "$(F ($budget + 11))=Contention.BuildingFireFx 0", "$(F ($budget + 13))=Contention.FrameWindow 8 fire_off",
-    "$(F ($budget + 22))=Contention.BuildingFireFx 1", "$(F ($budget + 24))=Contention.FrameWindow 8 fire_on_again",
-    "$(F ($budget + 33))=Shot", "$(F ($budget + 34))=Contention.Overlay +buildings", "$(F ($budget + 35))=Shot showui",
-    "$(F ($budget + 36))=Contention.Overlay -buildings")
 # The schedule in time order, and the shot names in the same order as its Shot entries.
 $all = @($schedule | Sort-Object { [double](($_ -split '=', 2)[0]) })
-$byTime = @()
-foreach ($s in $timed) { $byTime += [pscustomobject]@{ T = $s.T; N = $s.Tag } }
-$byTime += [pscustomobject]@{ T = $budget + 33; N = "budget_150m" }
-$byTime += [pscustomobject]@{ T = $budget + 35; N = "overlay_150m" }
-$shotNames = @($byTime | Sort-Object T | ForEach-Object { $_.N })
-$end = [math]::Ceiling([math]::Max($BarnFireS + 612, [math]::Max($HouseFireS + 492, $budget + $block + 2)))
+$shotNames = @($timed | ForEach-Object { $_.Tag })
+$end = [math]::Ceiling([math]::Max($BarnFireS + 612, $HouseFireS + 492))
 $null = Invoke-ContentionCapture -Out $Out -Name $Name -Schedule $all -ShotNames $shotNames -Seconds $end -MaxFps 0 `
     -GameArgs $gameArgs -LogPattern $logPattern -Engine $Engine
