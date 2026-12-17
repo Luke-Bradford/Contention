@@ -1254,8 +1254,8 @@ void wallGates(const GameplayGrid& grid, const Squad& squad, Vec2 predicted, std
             const Vec2 across{forward.y, -forward.x};
             const Scalar origin = dot(a, forward);
             const Scalar reach = dot(predicted, forward);
-            const Scalar end = std::min({dot(b, forward), reach + kCutApproach,
-                                         dot(squad.destination, forward) - kCutLip});
+            const Scalar end =
+                std::min({dot(b, forward), reach + kCutApproach, dot(squad.destination, forward) - kCutLip});
             const Scalar start = std::max(origin, reach - kCutApproach);
             if (start > end) continue;
             const Scalar half = kCellSizeM / 2;
@@ -1266,7 +1266,8 @@ void wallGates(const GameplayGrid& grid, const Squad& squad, Vec2 predicted, std
                 if (!grid.inBounds(c.x, c.y) || grid.featureAt(c.x, c.y) != Feature::None) continue;
                 const auto centre = GameplayGrid::cellCentre(c.x, c.y);
                 if (std::abs(dot(centre - predicted, across)) > kCutApproach ||
-                    !grid.passable(c.x, c.y, Mobility::Foot)) continue;
+                    !grid.passable(c.x, c.y, Mobility::Foot))
+                    continue;
                 const auto gate = wallGateAt(grid, c, forward);
                 if (gate && std::none_of(cuts.begin(), cuts.end(), [&](const RouteCut& cut) {
                         return cut.forward == forward && cut.centre == gate->centre;
