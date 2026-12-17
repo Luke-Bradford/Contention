@@ -29,6 +29,13 @@ assets. **Changes** keeps the 15 December #935 Vale landscape pairs.
 **Studies** holds the Blender films. The PO has rejected the earlier
 footage. The new work is open for review.
 
+**Latest → Breakup** adds the [EDP truck study](vale-breakup.md)
+at 40 and 150 m. Pause at the door and change height, then compare
+the fire with the cold wreck. This is a separate Blender sequence
+with a sound guide. The staged hits and the earlier silent Battle
+run have different weapons, placements and timings. Part binding,
+the source of the hit, ignition and audio still need a live replay.
+
 ### Infantry and HUD review
 
 **17 December, Crossroads.** In the #930 Hold Wall shot, two members

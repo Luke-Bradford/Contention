@@ -15,6 +15,10 @@ FPS = 30
 LAST = 150
 # Staging only. These zero-based film cues are not a game damage rule.
 CUE = dict(glass=23, mirror=28, door=35, split=94, spent=141, burnt=117)
+# First frame within 15 mm of the test plane. Recheck from the FBXs for a new bake.
+LAND = dict(mirror=55, door=58)
+LAND.update({f'chip{i}': frame for i, frame in enumerate(
+    (53, 51, 51, 55, 51, 46, 49, 50, 50, 59, 53, 49, 55, 51))})
 PANE = (22733, 22745)
 # Connected components on the *baked* delivery. Identify by minimum vertex, not screen side.
 DOOR = (14697, 14878, 9647, 9638, 15034, 15009)

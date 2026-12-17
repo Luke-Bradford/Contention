@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bodywork_bake import rigid
 from combat_export import array_mesh
 from court_fbx import save_json, write_fbx
-from vale_break import CUE, FPS, LAST, MOVING, UNIT, assemble, checked, sites, source
+from vale_break import CUE, FPS, LAND, LAST, MOVING, UNIT, assemble, checked, sites, source
 from wreck_lod import arrays, load
 from wreck_shape import cluster
 
@@ -182,14 +182,17 @@ def verify(folder):
         if name in motion['glass']:
             points[name] = motion['glass'][name]['points_m']
         minimum, end = 100., 100.
+        first = None
         verts = [Vector(p) for p in points[name]]
-        for row in samples:
+        for i, row in enumerate(samples):
             matrix = Matrix.Translation(row[:3]) @ Quaternion(row[3:]).to_matrix().to_4x4()
             end = min((matrix @ p).z for p in verts)
             minimum = min(minimum, end)
-        if minimum < -.0001 or end > .04:
+            if first is None and end <= .015:
+                first = i
+        if first != LAND[name] or minimum < -.0001 or end > .04:
             raise ValueError((name, minimum, end))
-        print('GROUND', name, minimum, end, flush=True)
+        print('GROUND', name, first, minimum, end, flush=True)
 
 
 if __name__ == '__main__':

@@ -7,6 +7,7 @@ import unittest
 import numpy as np
 
 import vale_break as kit
+from vale_break_film import BEDS, COUNT, CUTS, RATE, events, mix
 
 
 class Breakup(unittest.TestCase):
@@ -112,3 +113,23 @@ class Breakup(unittest.TestCase):
         del samples['chip0']
         with self.assertRaisesRegex(ValueError, 'tracks'):
             kit.check_motion(run, self.parts)
+
+    def test_sound_timing(self):
+        hits = list(events())
+        self.assertEqual([row[2] for row in hits if row[0] == 'reports'], [20, 25, 32])
+        self.assertEqual([row[2] for row in hits if row[0] == 'breaks'], [23, 28, 35])
+        self.assertEqual([row[2] for row in hits if row[0] in ('mirror', 'door')], [55, 58])
+        self.assertEqual(set(kit.LAND), set(kit.MOVING))
+        self.assertEqual((min(kit.LAND.values()), max(kit.LAND.values())), (46, 59))
+        self.assertEqual((COUNT, RATE), (180, 48000))
+        bank = {BEDS['air']: np.zeros(6*RATE)}
+        for name, index, *_ in hits:
+            bank['802/wav/'+CUTS[name][index]] = np.array([.5])
+        near, far = (mix(bank, h) for h in (40, 150))
+        self.assertEqual(near.shape, (288000, 2))
+        self.assertEqual(near.dtype, np.dtype('<i2'))
+        self.assertEqual(near.shape, far.shape)
+        self.assertFalse(np.any(near[:32000]))
+        self.assertGreater(near[32000, 1], near[32000, 0])
+        self.assertGreater(np.abs(near).max(), np.abs(far).max())
+        self.assertFalse(np.any(near[-RATE//2:]))
