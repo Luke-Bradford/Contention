@@ -278,7 +278,7 @@
                  "drag_reach_m": 25.0, "drag_radius_cells": 8, "drag_mps": 1.0, "min_fighters": 2}
   },
   "arcs": {
-    "doc": "docs/design/arcs.md (#912): vehicle gun traverse, crew-weapon arcs, set-up and packing up, mortar lay. Read by the sim from #928 (S-ARC-1); inert until then. Units not listed behave as before (all round, no set-up).",
+    "doc": "docs/design/arcs.md (#912): vehicle gun traverse, crew-weapon arcs, set-up and packing up, mortar lay. Live: turrets since #928, teams, mortars and the AI rules since #929; balance after the build in arcs.md 9.1 (#1010). Units not listed behave as before (all round, no set-up).",
     "turrets": {
       "adc_ltv": {"traverse_degs": 60},
       "edp_ltv": {"traverse_degs": 60},

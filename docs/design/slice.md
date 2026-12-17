@@ -1,4 +1,4 @@
-# The M5 vertical-slice battle (v1: #322 designed; v2: #327 balance pass; re-measured #336, §9.6; vehicle start boxes off the road #492, §9.7; EDP's fourth rifle squad becomes a third MG team #506, §9.8; mortars against tanks #530, §9.9; the +flank farm plan and the Bulwark at the road gap #539, §9.10; 50.5 % after #560 and the flank-draw rule measured, §9.10; re-tuned after the M5 combat batch, `stage_m` 150, #873, §9.11)
+# The M5 vertical-slice battle (v1: #322 designed; v2: #327 balance pass; re-measured #336, §9.6; vehicle start boxes off the road #492, §9.7; EDP's fourth rifle squad becomes a third MG team #506, §9.8; mortars against tanks #530, §9.9; the +flank farm plan and the Bulwark at the road gap #539, §9.10; 50.5 % after #560 and the flank-draw rule measured, §9.10; re-tuned after the M5 combat batch, `stage_m` 150, #873, §9.11; after crew-weapon arcs EDP's middle MG team becomes a rifle squad again, #1010, §9.12)
 
 *The one battle every lane builds toward for the M5 go/no-go playtest (`docs/00-master-plan.md` §8: "2
 factions × ~10 units, played on one map against the AI"). Data: `data/maps/greybox_01/scenario_slice.json`.
@@ -64,7 +64,7 @@ The slice is playable today with every type on the map; these make each type do 
 | vehicles on paths (gateways, K-turns) | #161, #162 | sim | yes: wheeled vehicles get stuck at the farm gate |
 | mortar smoke; AI smoke and mortars | #196, #208 | sim | no (HE works) |
 | slice tests and reference run | #329 (sim), #328 (CI) | sim, lead | no |
-| slice balance pass | #327 (done: line-squad parity, §4, §9); re-measured after the gaps above, #336 (done: no change, §9.6); ADC at 36.6 % with the boxes off the road (§9.7, §9.8): #506 **done** (§9.8: EDP's fourth rifle squad becomes a third MG team, ADC 48.1 % on 1,800 seeds); after the M5 combat batch ADC 44.9 %: #873 **done** (§9.11: `ai.stage_m` 200 → 150, ADC 51.5 % on 1,800 seeds) | design | was: yes |
+| slice balance pass | #327 (done: line-squad parity, §4, §9); re-measured after the gaps above, #336 (done: no change, §9.6); ADC at 36.6 % with the boxes off the road (§9.7, §9.8): #506 **done** (§9.8: EDP's fourth rifle squad becomes a third MG team, ADC 48.1 % on 1,800 seeds); after the M5 combat batch ADC 44.9 %: #873 **done** (§9.11: `ai.stage_m` 200 → 150, ADC 51.5 % on 1,800 seeds); after crew-weapon arcs (#928, #929) ADC 62.2 %: #1010 **done** (§9.12: force 19 back to a rifle squad, ADC RP on 1,800 seeds) | design | was: yes |
 | the AI counter-attacks when behind on tickets | #337 | design → sim | no (a human player attacks), but the AI opponent should |
 | T-AI-12 on 40 seeds | #338 | sim | no |
 | scenario sides into Unreal; AI in Unreal | #234, #209 | unreal | yes: the AI opponent must run in the game |
@@ -85,7 +85,7 @@ Forces in file order (squad index = position):
 | 3 | rifle squad | (820, 60) | | 16 | rifle squad | (640, 964) |
 | 4 | combat engineers | (300, 90) | | 17 | sappers | (740, 930) |
 | 5 | recon team | (720, 90) | | 18 | scout team | (220, 930) |
-| 6 | MG team | (440, 30) | | 19 | MG team | (380, 990) |
+| 6 | MG team | (440, 30) | | 19 | rifle squad (an MG team from #506 to #1010) | (380, 990) |
 | 7 | AT team | (580, 30) | | 20 | MG team | (760, 990) |
 | 8 | guided mortar | (300, 20) | | 21 | AT team | (440, 1000) |
 | 9 | Vigil (LTV) | (264, 100) | | 22 | AT team | (600, 1000) |
@@ -98,11 +98,13 @@ Forces in file order (squad index = position):
 | | ADC | EDP |
 | --- | --- | --- |
 | squads | 13 | 15 |
-| line squads (`opponent-ai.md` §1: rifle, engineers, recon) | 4 + 1 + 1 = **6** | 3 + 1 + 1 = **5** |
-| men on foot | 4×9 + 8 + 4 + 3 + 3 + 4 = **58** | 3×8 + 7 + 4 + 3×3 + 2×3 + 4 = **54** |
+| line squads (`opponent-ai.md` §1: rifle, engineers, recon) | 4 + 1 + 1 = **6** | 4 + 1 + 1 = **6** |
+| men on foot | 4×9 + 8 + 4 + 3 + 3 + 4 = **58** | 4×8 + 7 + 4 + 2×3 + 2×3 + 4 = **59** |
 | vehicles | 4 | 4 |
-| soldiers (sim) | **62** | **58** |
-| cost | 4×105 + 140 + 120 + 90 + 140 + 190 + 90 + 220 + 440 + 760 = **2,610** | 3×90 + 115 + 110 + 3×80 + 2×125 + 160 + 80 + 200 + 380 + 620 = **2,425** |
+| soldiers (sim) | **62** | **63** |
+| cost | 4×105 + 140 + 120 + 90 + 140 + 190 + 90 + 220 + 440 + 760 = **2,610** | 4×90 + 115 + 110 + 2×80 + 2×125 + 160 + 80 + 200 + 380 + 620 = **2,435** |
+
+**Rules for the list (v4, #1010):** as v3 below, except that EDP's middle MG team, force 19 at (380, 990), is a rifle squad again, so the line squads are **six a side** and EDP's support weapons are **two MG teams and two AT teams** against ADC's one of each. **Why:** crew-weapon arcs (`arcs.md` §5, #929) stop a directed weapon firing while its squad moves, and the AI walks its teams for most of the match; EDP, with three MG teams, lost the most (ADC 62.2 %). A rifle squad's PKM is not directed, so the swap gives that fire back: ADC RP on 1,800 seeds (§9.12, `arcs.md` §9.1). v3 follows.
 
 **Rules for the list (v3, #506):** at least one of each of the ten types a side. **ADC has six line squads**
 (four rifle squads, the engineers, the recon team) **and EDP five** (three rifle squads, the sappers, the
@@ -1136,8 +1138,34 @@ ruled set-up (it passes on this branch: ADC 20 / EDP 18 / 2); balance is judged 
 the stock `simcli` prints only the outcome line; the scratch `VSTAT=1` build was not ported to this main. The
 Unreal automation tests are run under the engine test gate in the PR, not here.
 
+### 9.12 After crew-weapon arcs: EDP's middle MG team becomes a rifle squad again (#1010), main `4ac8f75`
+Vehicle gun traverse (#928) and the crew-weapon rules (#929: arcs, set-up, packing up, re-aim, mortar lay, the AI's
+re-face) took the slice from 49.5 % to **62.2 %** on seeds 1–600 (the cause, the attribution table and the per-team
+time budget are in `arcs.md` §9.1; nothing else moved it since #898). The rule that costs EDP is "a directed weapon
+does not fire while its squad moves" (`arcs.md` §5.2): the AI walks its MG and AT teams for 55–63 % of their lives,
+and EDP has three MG teams to ADC's one (their kills a match 4.34 → 0.81 against ADC's 1.47 → 0.50). Arc width,
+set-up time and EDP's turret traverse, the levers `arcs.md` §9 named, are worth a point or nothing.
+
+**Decision: force 19, EDP's MG team at (380, 990), becomes an `edp_rifle_squad` in place** (data only, index
+stable; §4 v4). Stock `simcli` of main `4ac8f75` (`--scenario slice --ai 0,1 --ticks 36000`), ADC share of decided
+matches:
+
+| Data | Seeds 1–600 | 601–1,200 | 1,201–1,800 | 1–1,800 | Median end tick (1–1,800) |
+| --- | --- | --- | --- | --- | --- |
+| main | 373 / 227 / 0, 62.2 % | SHIP2 | SHIP3 | SHIPP | SHIPEND |
+| **force 19 a rifle squad** | **300 / 299 / 1, 50.1 %** | R2 | R3 | **RP** | REND |
+
+Also measured on seeds 1–600: force 13 (the far-west team #506 made) a rifle squad instead, 53.5 %; lever 1 of
+`arcs.md` §9 (EDP traverse to ADC's), 61.2 %. **Realism vs fun:** the force is the v2 count of line squads (six a
+side) with EDP still the side of support weapons (two MG and two AT teams to one each); the better fix is the AI
+moving its support teams careful so they halt and shoot on contact (`arcs.md` §8 rule 5, S-ARC-3 #1015), filed as a sim
+follow-up; with both, ADC falls to 43.0 % (seeds 1–600), so its PR undoes this swap and re-measures.
+
+Reference runs that load this scenario move: slice `c7e782f265089755` → `c3f6eaedecc5f367`, breach `69c1384553e6c2f5` →
+`534fa5297942a3a6`; the other eleven `simcli` runs hold, and pathbench reads no data (`docs/determinism-runs.md`).
+
 ## 10. Tests
-Sim (#329): **T-SLICE-1** (load: 28 forces, 13 + 15, 62 + 58 soldiers, force 13 an `edp_mg_team`, three neutral points; before #506 62 + 63 and a rifle squad; v1 was 29,
+Sim (#329): **T-SLICE-1** (load: 28 forces, 13 + 15, soldiers per side derived from the file since #519: 62 + 63 since #1010, 62 + 58 from #506, force 13 an `edp_mg_team`, three neutral points; before #506 62 + 63 and a rifle squad; v1 was 29,
 13 + 16, 62 + 71), **T-SLICE-2**
 (AI vs AI seed 1 reaches an outcome before 36,000 ticks and captures the village), **T-SLICE-3** (same hash twice).
 CI reference run: #328. The tests assert no hash and no winner, so a change to the scenario's spawn points (#492) needs no test change (a change to the force list does: T-SLICE-1's literals, #506; #519 derives them from the file); it moves the two reference hashes that load this file (`slice` and `breach` in `docs/determinism-runs.md`).
