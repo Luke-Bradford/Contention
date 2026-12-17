@@ -334,10 +334,10 @@ private:
 
 	UMaterialInstanceDynamic* SideTints[2] = {};
 	bool bSideTintTried = false;
+	bool bSideTintOn = true; // Contention.SoldierTint
 	UMaterialInterface* WreckScorchMaterial = nullptr; // #1041, build_vfx.py; kept alive by Loaded
 	bool bWreckScorchTried = false;
 	int32 WreckScorchesLaid = 0; // the next scorch's place in the sort order
-	bool bSideTintOn = true; // Contention.SoldierTint
 
 	UPROPERTY() TObjectPtr<UContentionSimSubsystem> Subsystem;
 	UPROPERTY() TObjectPtr<UContentionVfxComponent> Vfx;
