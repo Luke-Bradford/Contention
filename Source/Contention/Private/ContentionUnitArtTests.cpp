@@ -2,6 +2,7 @@
 #include "Animation/AnimSequence.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
+#include "Materials/Material.h"
 #include "ContentionHudSettings.h"
 #include "ContentionSoldierAnimInstance.h"
 #include "ContentionSimSubsystem.h"
@@ -636,6 +637,77 @@ bool FContentionUnitArtWreckKitTest::RunTest(const FString&)
 	// The light trucks have a burnt body only: no mount, so no throw.
 	TestNotNull(TEXT("ltv burnt"), LoadObject<UStaticMesh>(nullptr, *WreckKitPath(TEXT("adc_ltv"), EWreckPiece::Burnt), nullptr, LOAD_NoWarn));
 	TestFalse(TEXT("ltv has no mount"), WreckTurretMount(TEXT("adc_ltv")).IsSet());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtWreckScorchTest, "Contention.Units.WreckScorch",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #1041: the ground scorch under a kit wreck covers the body's footprint, centred on it, along the hull, the same every run.
+bool FContentionUnitArtWreckScorchTest::RunTest(const FString&)
+{
+	// An MBT-sized body in the kit's frame (+Y forward): 9 m long, 3.6 m wide, its middle 30 cm ahead of the origin.
+	const FVector Origin(0.0, 30.0, 110.0);
+	const FVector Extent(180.0, 450.0, 120.0);
+	bool bNose = false, bTail = false, bSizes = false;
+	for (uint32 Seed = 0; Seed < 64; ++Seed)
+	{
+		const FWreckScorch S = WreckScorch(Origin, Extent, Seed);
+		const FWreckScorch Again = WreckScorch(Origin, Extent, Seed);
+		TestTrue(TEXT("same seed, same scorch"), S.HalfLongCm == Again.HalfLongCm && S.HalfWideCm == Again.HalfWideCm && S.YawDeg == Again.YawDeg);
+		TestTrue(TEXT("centred on the body (kit +Y is hull +X)"), S.CentreCm.Equals(FVector2D(30.0, 0.0), 0.01));
+		// The burn (the texture's alpha share of the decal) reaches past the body on every side, by at most twice the margin.
+		const float BurnLong = S.HalfLongCm * WreckScorchCoverLong, BurnWide = S.HalfWideCm * WreckScorchCoverWide;
+		TestTrue(TEXT("burn longer than the body"), BurnLong > 450.f + 50.f && BurnLong < 450.f + 2.f * WreckScorchMarginCm + 100.f);
+		TestTrue(TEXT("burn wider than the body"), BurnWide > 180.f + 50.f && BurnWide < 180.f + 2.f * WreckScorchMarginCm + 50.f);
+		TestTrue(TEXT("long along the hull"), S.HalfLongCm > S.HalfWideCm);
+		// Along the hull within 12 degrees, the texture's head at the nose or the tail.
+		const float OffNose = FMath::Abs(FRotator::NormalizeAxis(S.YawDeg));
+		const float OffTail = FMath::Abs(FRotator::NormalizeAxis(S.YawDeg - 180.f));
+		TestTrue(TEXT("along the hull"), FMath::Min(OffNose, OffTail) <= 12.001f);
+		bNose |= OffNose <= 12.001f;
+		bTail |= OffTail <= 12.001f;
+		bSizes |= S.HalfLongCm != WreckScorch(Origin, Extent, 0).HalfLongCm;
+
+		// The decal: projects straight down; its Y (texture V, the burn's length) along the scorch's yaw on the hull, its Z
+		// (texture U) across; the box from below the ground to above it, centred on the body.
+		const FWreckScorchDecal Box = WreckScorchDecal(S);
+		const FVector Along(FMath::Cos(FMath::DegreesToRadians(S.YawDeg)), FMath::Sin(FMath::DegreesToRadians(S.YawDeg)), 0.0);
+		TestTrue(TEXT("decal projects down"), Box.Rotation.RotateVector(FVector::XAxisVector).Equals(-FVector::ZAxisVector, 1e-4));
+		TestTrue(TEXT("texture V (decal Y) along the burn"), FMath::Abs(Box.Rotation.RotateVector(FVector::YAxisVector) | Along) > 0.9999);
+		TestTrue(TEXT("texture U (decal Z) across it"), FMath::Abs(Box.Rotation.RotateVector(FVector::ZAxisVector) | Along) < 1e-4);
+		TestTrue(TEXT("decal Y is the long half"), Box.Size.Y == S.HalfLongCm && Box.Size.Z == S.HalfWideCm);
+		TestTrue(TEXT("box reaches below and above the ground"), Box.Location.Z - Box.Size.X == -WreckScorchDepthBelowCm
+			&& Box.Location.Z + Box.Size.X == WreckScorchDepthAboveCm);
+		TestTrue(TEXT("box on the body's centre"), FVector2D(Box.Location.X, Box.Location.Y).Equals(S.CentreCm, 1e-3));
+	}
+	TestTrue(TEXT("some head at the nose, some at the tail"), bNose && bTail);
+	TestTrue(TEXT("sizes vary"), bSizes);
+	// Bounds that are not a size count as none: the burn is the margin alone, centred on the origin.
+	const FWreckScorch Bad = WreckScorch(FVector(NAN, 0.0, 0.0), FVector(-5.0, NAN, 0.0), 3);
+	TestTrue(TEXT("bad bounds: finite and centred"), FMath::IsFinite(Bad.HalfLongCm) && FMath::IsFinite(Bad.HalfWideCm) && Bad.CentreCm.IsZero());
+	TestTrue(TEXT("bad bounds: the margin alone"), Bad.HalfLongCm * WreckScorchCoverLong <= WreckScorchMarginCm * 1.151f
+		&& Bad.HalfWideCm * WreckScorchCoverWide >= WreckScorchMarginCm * 0.899f);
+
+	// Against the imported assets: with Content/ linked (the kit is there), the decal material must be too (build_vfx.py
+	// --scorch-only), and the MBT's footprint gives a scorch of a sensible size.
+	const UStaticMesh* Body = LoadObject<UStaticMesh>(nullptr, *WreckKitPath(TEXT("adc_mbt"), EWreckPiece::TurretOff), nullptr, LOAD_NoWarn);
+	if (!Body)
+	{
+		AddWarning(TEXT("wreck kit missing (Content/ not linked): the scorch material and footprint not checked"));
+		return true;
+	}
+	const UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, WreckScorchMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!TestNotNull(TEXT("scorch material imported (tools/unreal/build_vfx.py --scorch-only)"), Mat))
+	{
+		return true;
+	}
+	TestEqual(TEXT("scorch material is a decal"), static_cast<int32>(Mat->GetMaterial()->MaterialDomain), static_cast<int32>(MD_DeferredDecal));
+	const FBoxSphereBounds B = Body->GetBounds();
+	const FWreckScorch Mbt = WreckScorch(B.Origin, B.BoxExtent, 0);
+	AddInfo(FString::Printf(TEXT("adc_mbt footprint %.1f x %.1f m, scorch decal %.1f x %.1f m"), B.BoxExtent.Y / 50.0, B.BoxExtent.X / 50.0,
+		Mbt.HalfLongCm / 50.f, Mbt.HalfWideCm / 50.f));
+	TestTrue(TEXT("mbt scorch decal 10-20 m long"), Mbt.HalfLongCm > 500.f && Mbt.HalfLongCm < 1000.f);
 	return true;
 }
 

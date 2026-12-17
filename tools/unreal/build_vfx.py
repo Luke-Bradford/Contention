@@ -24,6 +24,11 @@ Assets (Content/ is Perforce, never git), all under /Game/Fx:
                             Codex's follow-up flipbooks (--flip-dir): muzzle flashes (rifle, MG, big gun; unlit) and impact puffs
                             (dirt, brick, wood, metal; lit, round-masked). Never streamed. Instanced quads, not Niagara: per-instance
                             custom data R, G, B, alpha, age 0-1 picks the frame. `--flip-only` rebuilds just these (editor running).
+  Textures/T_FxWreckScorch, M_FxWreckScorch
+                            the ground scorch under a kit wreck (#1041): Codex's wreck_scorch.png (--kills-dir, Saved/Court/Combat/
+                            Kills, 1024 px, sRGB, straight alpha, centred). A deferred decal: base colour = the texture, opacity =
+                            its alpha. AContentionBattleView lays one per wreck drawn with a kit body. `--scorch-only` rebuilds
+                            just this (editor running).
 The effects are cosmetic and play from the sim's events (ContentionVfxComponent::Blast, Muzzle, ImpactPuff); nothing here feeds a rule.
 fx_interim_textures.py made the placeholder atlas used before #906; kept for tests without the art checkout.
 """
@@ -341,6 +346,34 @@ def build_flipbooks(flip_dir):
         print(f"flipbook {key}: built")
 
 
+WRECK_SCORCH = "M_FxWreckScorch"   # the C++ contract: ContentionUnitArt::WreckScorchMaterialPath
+
+
+def build_wreck_scorch(kills_dir):
+    """The ground scorch under a kit wreck (#1041): a translucent deferred decal, base colour = Codex's texture, opacity = its
+    straight alpha, rough as dry soot. Never faded by the decal's lifetime: a wreck stays."""
+    delete_if_exists(f"{ROOT}/{WRECK_SCORCH}")   # users first, as in main
+    name = "T_FxWreckScorch"
+    delete_if_exists(f"{ROOT}/Textures/{name}")
+    src = os.path.abspath(os.path.join(kills_dir, "wreck_scorch.png"))
+    if not os.path.isfile(src):
+        raise SystemExit(f"{src} missing: Codex's kill package (Saved/Court/Combat/Kills) is not in this checkout")
+    call(f"{TEX_TS}.import_file", folder_path=f"{ROOT}/Textures", asset_name=name, source_file=src.replace("\\", "/"))
+    # Never streamed: the scorch appears with the death, under the camera; a streamed first frame draws a low mip (setup_vfx.py
+    # saw a blast scorch as a grey square). Clamped: the burn fades out inside the texture, its edges are clear.
+    set_props(obj(f"{ROOT}/Textures/{name}"), SRGB=True, NeverStream=True, LODGroup="TEXTUREGROUP_Effects",
+              AddressX="TA_Clamp", AddressY="TA_Clamp")
+    call(f"{ASSET_TS}.save_assets", asset_paths=[f"{ROOT}/Textures/{name}"])
+    m = Mat(WRECK_SCORCH, MaterialDomain="MD_DeferredDecal", BlendMode="BLEND_Translucent")
+    tex = m.node("TextureSampleParameter2D", ParameterName="Scorch", Texture=obj(f"{ROOT}/Textures/{name}"))
+    m.out(tex, "RGB", "MP_BaseColor")
+    m.out(tex, "A", "MP_Opacity")
+    m.out(m.node("Constant", R=0.95), "", "MP_Roughness")
+    path = m.finish()
+    print(f"wreck scorch: built {path}")
+    return path
+
+
 def build_materials(tex):
     mats = {
         "dirt": lit_flipbook(MATERIALS["dirt"], tex["T_FxDirtColumn"]),
@@ -613,10 +646,15 @@ def main():
     ap.add_argument("--skip-materials", action="store_true")
     ap.add_argument("--flip-dir", default="Saved/Court/Combat/Followup/Textures")  # Codex's follow-up pack
     ap.add_argument("--flip-only", action="store_true", help="build only the instanced flipbook materials (muzzle flashes, puffs)")
+    ap.add_argument("--kills-dir", default="Saved/Court/Combat/Kills/Textures")  # Codex's vehicle kill pack (#907, #1041)
+    ap.add_argument("--scorch-only", action="store_true", help="build only the wreck scorch decal (#1041)")
     args = ap.parse_args()
     ue_mcp.connect()
     if args.flip_only:
         build_flipbooks(args.flip_dir)
+        return
+    if args.scorch_only:
+        build_wreck_scorch(args.kills_dir)
         return
     # Codex's crater material (#906 staging, combat_import.py) lacks the instanced-mesh usage flag; the map view draws craters as
     # instances, so without it the game falls back to the default material (grey craters, r12 barrage). Set it here until the
@@ -646,6 +684,7 @@ def main():
         mats = build_materials(textures)
     if not args.skip_materials:
         build_flipbooks(args.flip_dir)
+        build_wreck_scorch(args.kills_dir)
     state, issues = build_system(mats)
     print(f"compile: {state.get('aggregateStatus')}, errors {state.get('bHasErrors')}, warnings {state.get('bHasWarnings')}")
     errors = 0
