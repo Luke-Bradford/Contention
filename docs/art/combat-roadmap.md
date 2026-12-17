@@ -21,14 +21,13 @@ unchanged.
 
 Open the private `Saved/Art/index.html`. **Latest** shows the team
 firing beside the parked cars in Vale. **Firefight** changes height
-on the same frame. **Compare packs** on the snapshot opens the
-equipment comparison. See [the matched shots, actual changes of
-role and remaining faults](vale-rifle-contact.md). The two rifle
-squads replace the earlier Crossroads Teams film in the player.
+on the same frame. **Stride** compares [movement at the gate](vale-stride.md).
+Both use the private `144da88` stage with motion blur off. **Compare packs**
+on the snapshot opens the earlier [equipment comparison](vale-rifle-contact.md).
 
-**Hedge** keeps the Crossroads crossing for the same-frame foliage
-comparison. **Truck hit** keeps the Vale vehicle control. Both are
-from the private `3158b9b` stage. **Changes** keeps the 15 December
+**Truck hit** keeps the Vale vehicle control on the private `3158b9b`
+stage. The [Crossroads comparison](vale-contact.md) is archived.
+**Changes** keeps the 15 December
 #935 Vale landscape pairs. The Unreal tests are silent and HUD-off.
 The shared game and PO review are still pending.
 

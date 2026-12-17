@@ -68,12 +68,12 @@ function readRelease(){
   const recent=page.getByRole('link',{name:'Compare wreck fire',exact:true})
   if(process.argv.includes('--require-wreck'))assert.ok(wreck,'missing Vale wreck release')
   if(process.argv.includes('--require-junction'))assert.ok(junction,'missing Vale junction release')
-  const still='battle-5fa6bb71db624e38.png'
+  const still='battle-01fcbb27ebfe42e0.png'
   const hasSnapshot=reviews.includes(still)
   if(process.argv.includes('--require-infantry')){
    assert.ok(hasSnapshot,'missing Vale capture')
    for(const name of ['Base','Fitted'])assert.ok(reviews.includes('playback/Pack'+name+'.webp'),'missing pack view')
-   for(const name of ['Brush40','Cross40','Rush40','Rush150'])
+   for(const name of ['After','Clear','Pace40','Pace150'])
     assert.ok(reviews.includes('playback/'+name+'.mp4'),'missing '+name)
   }
   if(process.argv.includes('--require-contact')){
@@ -336,7 +336,7 @@ function readRelease(){
    await snapshot.goto(url)
    if(hasSnapshot){
     await snapshot.waitForFunction(()=>document.querySelector('#battleFrame img').naturalWidth===1920)
-    assert.match(await snapshot.locator('#shotDate').innerText(),/17 Dec 2026.*08:34.*Unreal staging.*40 m/)
+    assert.match(await snapshot.locator('#shotDate').innerText(),/17 Dec 2026.*09:50.*Unreal staging.*40 m/)
     assert.equal(await snapshot.locator('#changes').isVisible(),false)
     assert.equal(await snapshot.locator('#categories a:visible').count(),0)
     assert.ok(fetched[0].endsWith('/'+still))
@@ -391,33 +391,34 @@ function readRelease(){
      assert.equal(await snapshot.locator('#gamePhoto').isVisible(),true)
      await match.click()
     }
-    if(available('Brush40')&&available('Cross40')){
-     await choose('Hedge')
+    if(available('After')&&available('Clear')){
+     await choose('Stride')
      assert.equal(await snapshot.locator('#packPair').isVisible(),false)
-     await loaded('Brush40')
-     await cue('At the wire',23)
+     await loaded('After',6)
+     await cue('Set off',37)
+     await cue('Running',68)
      await match.click()
-     await loaded('Cross40')
-     await paused(23/30)
-     await cue('Rear pair',145)
+     await loaded('Clear',6)
+     await paused(68/30)
+     await cue('Halt',145)
      await player.press('Space')
      await resumed(145/30)
      await match.click()
-     await loaded('Brush40')
+     await loaded('After',6)
      await resumed(145/30)
     }
-    if(available('Rush40')&&available('Rush150')){
+    if(available('Pace40')&&available('Pace150')){
      await choose('Firefight')
-     await loaded('Rush40',14)
+     await loaded('Pace40',14)
      await cue('Return fire',119)
      await cue('Hedge',340)
      await cue('Casualty',297)
      await match.click()
-     await loaded('Rush150',14)
+     await loaded('Pace150',14)
      await paused(297/30)
      await cue('Next team',378)
      await match.click()
-     await loaded('Rush40',14)
+     await loaded('Pace40',14)
      await paused(378/30)
      await switches.getByRole('button',{name:'Resume'}).click()
      await resumed(378/30)
@@ -495,11 +496,20 @@ function readRelease(){
     await snapshot.getByRole('button',{name:'Snapshot',exact:true}).click()
     assert.equal(await snapshot.locator('#gamePlayback').getAttribute('src'),null)
    }
-   if(hasSnapshot&&['Rush40','Rush150'].every(name=>reviews.includes('playback/'+name+'.mp4'))){
+   if(hasSnapshot&&['After','Clear'].every(name=>reviews.includes('playback/'+name+'.mp4'))){
+    await snapshot.goto(home+'?stride')
+    await snapshot.waitForFunction(()=>{
+     const v=document.querySelector('#gamePlayback')
+     return v.readyState>=2&&v.currentSrc.endsWith('/After.mp4')&&v.paused&&!v.seeking&&Math.abs(v.currentTime-68/30)<.015
+    })
+    assert.equal(await snapshot.locator('#gameClips [aria-pressed=true]').innerText(),'Stride')
+    assert.equal(await snapshot.locator('#matchView').innerText(),'Original')
+   }
+   if(hasSnapshot&&['Pace40','Pace150'].every(name=>reviews.includes('playback/'+name+'.mp4'))){
     await snapshot.goto(home+'?firefight')
     await snapshot.waitForFunction(()=>{
      const v=document.querySelector('#gamePlayback')
-     return v.readyState>=2&&v.currentSrc.endsWith('/Rush40.mp4')&&v.paused&&!v.seeking&&!v.controls
+     return v.readyState>=2&&v.currentSrc.endsWith('/Pace40.mp4')&&v.paused&&!v.seeking&&!v.controls
     })
     assert.equal(await snapshot.locator('#gameClips [aria-pressed=true]').innerText(),'Firefight')
     await snapshot.getByRole('button',{name:'Snapshot',exact:true}).click()

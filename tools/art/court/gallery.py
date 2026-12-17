@@ -49,18 +49,20 @@ def check_viewer(page):
 
 
 # Keep the dated diagnostic discoverable on every build of this collection.
-# 17 Dec 08:34 UTC, Rush40 frame 119, private Unreal Battle stage.
-SNAPSHOT = 'battle-5fa6bb71db624e38.png'
-SNAPSHOT_SHA256 = '5fa6bb71db624e38bb9198822a00ba4512fdd4a9fde9989d327699a1af9d28bc'
-RETIRED = {'battle-fadc3db72f7fa1eb.png', 'playback/Teams40.mp4',
+# 17 Dec 09:50 UTC, Pace40 frame 119, private Unreal Battle stage.
+SNAPSHOT = 'battle-01fcbb27ebfe42e0.png'
+SNAPSHOT_SHA256 = '01fcbb27ebfe42e093c3b8cbc8b097f4655ea63a2d01d97cdac1d1671610e51c'
+RETIRED = {'battle-5fa6bb71db624e38.png', 'playback/Brush40.mp4', 'playback/Cross40.mp4',
+           'playback/Rush40.mp4', 'playback/Rush150.mp4',
+           'battle-fadc3db72f7fa1eb.png', 'playback/Teams40.mp4',
            'battle-b00b2099aa2d8ca0.png', 'battle-74ae15f58bd66d2f.png', 'battle-f6922c33d7ef0a41.png',
            'playback/04_bounding.mp4', 'playback/04_hedge.mp4', 'playback/03_contact.mp4',
            'playback/06_casualty.mp4', 'playback/09_armour.mp4', 'playback/12_destruction.mp4'}
 PLAYBACK = (
-    ('playback/Brush40.mp4', 'd4e3bf91d8062fc8df3333ef4e7d53494dffc53413097f00c31fd0dd01280dfc'),
-    ('playback/Cross40.mp4', 'bd86a475d9c0af80c1fd19c69531a9ef43c5fcb6d83073571248870e26be9961'),
-    ('playback/Rush40.mp4', '2886183d560412267470962a61671d4191521c05197ffe0fb7d5fb15fcd59078'),
-    ('playback/Rush150.mp4', '56f47ca003b43958ecf3533e9be8c1e95675ed537d9db8b54385ff0dbaa81b16'),
+    ('playback/After.mp4', '0234dec400a8979ff916d494c161d7d1bd93249061ca3831ff802aa3e27f50ca'),
+    ('playback/Clear.mp4', 'd6fe420a86230d4e47fc74f7957b8822d86ef870e843e5ffbf1b3d1c8e0e7ec6'),
+    ('playback/Pace40.mp4', '9bf09ba8dd3a8ea3e988632e495ee8c6005dcc7c6b51b6b88d24976261bbbc0a'),
+    ('playback/Pace150.mp4', '55d86770113a9b18fb5765142234d81a477db417b8aba039e89cb355e5e4f366'),
     ('playback/PackBase.webp', 'e4994e65ac12f2e5d41ddb7f171aca8b0bad7dcccc9ac8e008207462a387fe79'),
     ('playback/PackFitted.webp', 'f91ba977d7de19d80606d8f52b125f9ee8bd6093cef67fc37853d339198c8d0e'),
     ('playback/Contact40.mp4', '458606ef6b1c9ff8d2269e3a80db4e7458b2ed81526a1269f7768b774673abe5'),

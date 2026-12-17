@@ -7,12 +7,46 @@ with #5. The PO wants one current game snapshot and a demo every day or two.
 Compare full and dependency-based packages, report sizes with symbols
 separate, and keep the last working demo until its replacement passes.
 
+### Movement at the gate · 17 December
+
+The [stride study](vale-stride.md) uses private copies of eight
+soldiers' walk, run and crouch-walk animations. Open **Latest → Stride**
+and select **Running**. Switch versions at frame 68 and watch the
+two centre men. Replay **Firefight** at both heights. Test the
+following in the shared game before accepting movement.
+
+* **Unreal animation.** Keep the same-role riflemen on their existing
+  paths. Give each a repeatable offset within one stride on entering
+  a locomotion loop, using a stable identity. Carry foot phase across
+  compatible loops. Leave one-shot clips, fire, reactions and sound on
+  their own clocks. Compare boot slip, blends, stopping and a restart
+  after leaving view. In Battle, models 0–3 are tied to roles. A
+  different leading foot per role alone still leaves 122, 124 and
+  126 visibly synchronised in the close run.
+* **Crossing.** The moving men exceeded the nominal maximum
+  crouch-walk speed in 50 of 62 moving hedge samples. Inspect the
+  actual clip selection and feet at row 248. Check for a clear route
+  before committing to the crossing. Where the sim allows passage,
+  test a fast brush animation and a local reaction in the hedge.
+  Retain the slow crouch for the careful order. Check wall and fence
+  contact separately.
+* **Presentation.** Compare the game motion blur with the trial at
+  `r.MotionBlurQuality 0` on an identical path and a camera pan.
+  At the gate the moving weapon is still hard to pick out. Check
+  the support hand, grip and muzzle through the run-to-fire blend.
+* **Asset boundary.** `Saved/Court/ValeStride` is an isolated pose
+  comparison only. Do not overwrite the shared packages. Its
+  `cues.json` holds the original and study hashes plus marker and
+  event timings for both clocks. Retain the source clips and rebind
+  the appropriate events before production. The films use no audio.
+  Real footsteps and gunfire in the game mix remain unverified.
+
 ### Rifle teams on Vale · 17 December
 
 See [the exchange, timing, gear and cost](vale-rifle-contact.md).
-The private Battle test uses the current soldier packages on
-`d5a42ed`. Use **Latest → Firefight**. The 14 s clip starts 12.5 s
-into the run. Both heights have the same clock.
+The equipment trial used the soldier packages on `d5a42ed`. The
+current Firefight repeats that exchange with revised movement.
+The 14 s clip starts 12.5 s into the run. Both heights have the same clock.
 
 * **Lead and simulation.** Check the same five ADC rifles firing on
   both steps 267 and 287 and the four firing together at 440, 460,
