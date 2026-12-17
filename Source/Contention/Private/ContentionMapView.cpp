@@ -988,7 +988,9 @@ int32 AContentionMapView::CharBuilding(int32 Index)
 			}
 		}
 	}
-	const FLinearColor Char = ContentionBuildingFire::FLook().CharTint;
+	const ContentionBuildingFire::FLook Look;
+	const FLinearColor Char = Look.CharTint;
+	UMaterialInterface* Flat = nullptr; // one flat char material for every untinted slot of this building, made when first needed
 	int32 Charred = 0;
 	for (UMeshComponent* Mesh : Parts)
 	{
@@ -1000,6 +1002,7 @@ int32 AContentionMapView::CharBuilding(int32 Index)
 				continue;
 			}
 			// M_Surface's and the models' "Tint", the grey box's "Color" (BasicShapeMaterial): the first the material has.
+			bool bTinted = false;
 			for (const TCHAR* Name : {TEXT("Tint"), TEXT("Color")})
 			{
 				FLinearColor Base;
@@ -1008,10 +1011,21 @@ int32 AContentionMapView::CharBuilding(int32 Index)
 					UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Material, this);
 					Mid->SetVectorParameterValue(Name, FLinearColor(Base.R * Char.R, Base.G * Char.G, Base.B * Char.B, Base.A));
 					Mesh->SetMaterial(Slot, Mid);
-					++Charred;
+					bTinted = true;
 					break;
 				}
 			}
+			// The ruin kit's M_Ruin_* wire their textures straight in (no tint to scale): flat char until the burnt kit exists.
+			if (!bTinted && ShapeMaterial)
+			{
+				if (!Flat)
+				{
+					Flat = Tinted(Look.CharColour);
+				}
+				Mesh->SetMaterial(Slot, Flat);
+				bTinted = true;
+			}
+			Charred += bTinted ? 1 : 0;
 		}
 	}
 	return Charred;

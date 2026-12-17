@@ -59,8 +59,10 @@ struct FLook
 	FLinearColor SmokeColour = FLinearColor(0.08f, 0.075f, 0.07f);
 	FLinearColor SmoulderColour = FLinearColor(0.3f, 0.29f, 0.27f);
 	FLinearColor FlameColour = FLinearColor(1.f, 0.45f, 0.12f);
-	// The grey-box burnt look (8, until Codex's burnt kit): every material slot's tint is multiplied by this from stage 3.
+	// The grey-box burnt look (8, until Codex's burnt kit): every material slot's tint is multiplied by this from stage 3; a slot
+	// whose material has no tint (the ruin kit's textured M_Ruin_*) is drawn flat in CharColour instead.
 	FLinearColor CharTint = FLinearColor(0.28f, 0.26f, 0.25f);
+	FLinearColor CharColour = FLinearColor(0.05f, 0.045f, 0.04f);
 };
 
 // How much of each part of a building's fire shows, 0..1 each (12: "per stage").

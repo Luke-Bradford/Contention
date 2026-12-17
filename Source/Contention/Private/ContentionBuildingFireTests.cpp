@@ -116,6 +116,13 @@ bool FContentionBuildingFireRoofTest::RunTest(const FString&)
 	TestTrue(TEXT("an intact cell of a fallen fire is open"), DrawnRoof(ERoofState::Intact, StageFallen) == ERoofState::Open);
 	TestTrue(TEXT("a holed one too (a later hit does not close it)"), DrawnRoof(ERoofState::Holed, StageOut) == ERoofState::Open);
 	TestTrue(TEXT("before the fall the sim's state"), DrawnRoof(ERoofState::Holed, StageUntenable) == ERoofState::Holed);
+	// The grey box marks a hole in a standing roof; a roof gone whole gets no marker (no dark lid over the fire).
+	FRoofDraw Cell;
+	Cell.State = ERoofState::Holed;
+	TestEqual(TEXT("a holed cell of a standing roof: a 1 m marker"), RoofMarkerM(Cell), 1.f);
+	Cell.State = DrawnRoof(ERoofState::Holed, StageFallen);
+	Cell.bRoofGone = RoofGone(StageFallen);
+	TestEqual(TEXT("the same cell once the fire has fallen: none"), RoofMarkerM(Cell), 0.f);
 	// The fall reaches the view as a whole read: a BuildingFire at stage 3 rebuilds the building (once), stages 1 and 2 do not.
 	FLedger Ledger;
 	simcore::CombatEvent Fire;

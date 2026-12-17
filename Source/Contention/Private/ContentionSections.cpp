@@ -299,6 +299,11 @@ float RoofOpeningM(ERoofState State)
 	return State == ERoofState::Open ? 2.f : (State == ERoofState::Holed ? 1.f : 0.f);
 }
 
+float RoofMarkerM(const FRoofDraw& Draw)
+{
+	return Draw.bRoofGone ? 0.f : RoofOpeningM(Draw.State);
+}
+
 uint32 CosmeticSeed(const FString& MapId, const FString& BuildingId, const FString& PieceId)
 {
 	return FCrc::StrCrc32(*FString::Printf(TEXT("%s|%s|%s"), *MapId, *BuildingId, *PieceId));

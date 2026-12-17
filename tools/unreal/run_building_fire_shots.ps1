@@ -2,11 +2,13 @@
 # the slice map (greybox_01, scenario slice, AI off) player 0 gets two guided 120 mm mortar sections (adc_guided_mortar: four
 # rounds, 24 fire points a hit) that fire missions at village_house_1 (building 3, class shell: catches at 60) and village_house_5
 # (building 9, shell). A guided round lands within 4 m only when its aim point is observed at launch (else 60 m: indirect-fire.md
-# 3.3), so a rifle squad garrisons each target first and watches it from inside; at stage 2 the fire drives it out (the countdown,
-# the "on fire" and "driven out by fire" toasts are the sim's own). When house 5's roof falls (240 s after it caught) the fire
-# spreads to village_barn (building 12, upper, 11.4 m away: building-fire.md 13 example 5). Everything drawn comes from the sim:
-# the stages, the cloud, the roof contract, the badge, the countdown and the toasts. Fog off, off screen, below normal priority
-# (ContentionCapture.ps1, #461).
+# 3.3), so a rifle squad garrisons house 1 and watches it from inside, and another watches house 5 from 40 m east (the barn
+# refuses a garrison: the sim drops the order). At stage 2 house 1's fire drives its garrison out: the countdown, the "on fire"
+# and "driven out by fire" toasts are the sim's own. When house 5's roof falls (240 s after it caught) the fire spreads to
+# village_barn (building 12, upper, 11.4 m away: building-fire.md 13 example 5). Nobody stands in the village point (512, 520,
+# 30 m: house 5 is inside it), so no side holds more points and no tickets bleed: the match runs past the last stage.
+# Everything drawn comes from the sim: the stages, the cloud, the roof contract, the badge, the countdown and the toasts. Fog off,
+# off screen, below normal priority (ContentionCapture.ps1, #461).
 #
 # Two passes with the same sim commands (the sim is deterministic: the same ticks repeat run to run; camera, selection, cursor,
 # shots, FxWreck and the BuildingFireFx switch are presentation only):
@@ -18,7 +20,7 @@
 # the same moment, in session), and the 150 m view with the buildings overlay (F / ignite_points and the stage).
 # Usage (PowerShell tool, from the repo root):
 #   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1035\cal -Calibrate
-#   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1035\fire -HouseFireS 152.8 -BarnFireS 318.3
+#   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1035\fire -HouseFireS 137.8 -BarnFireS 318.3
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [switch]$Calibrate,
@@ -35,18 +37,18 @@ function F([double]$v) { $v.ToString("0.0#", $inv) }
 $scenario = Get-Content (Join-Path $PSScriptRoot "..\..\data\maps\greybox_01\scenario_slice.json") -Raw | ConvertFrom-Json
 $cursorSquad = @($scenario.forces).Count   # the first spawned squad: after the scenario's own
 $watchHouse = $cursorSquad + 1; $watchHouse5 = $cursorSquad + 2; $mortarHouse = $cursorSquad + 3; $mortarHouse5 = $cursorSquad + 4
-# Building centres (sim metres, map.json polygons); the mortars 270-330 m south (over min_range_m 200).
-$house = @(488, 466); $barn = @(562, 540); $house5 = @(538, 530)
+# Building centres (sim metres, map.json polygons), and house 5's aim on its east side, toward its watcher; the mortars 270-330 m
+# south (over min_range_m 200).
+$house = @(488, 466); $barn = @(562, 540); $house5 = @(540, 530)
 # The sim commands: the same in both passes, so the fires catch on the same ticks. The first squad stands idle 58 m east of the
-# barn, away from the fire: it is the selection for the Garrison cursor shot.
+# barn, away from the fire: it is the selection for the Garrison cursor shot. The third is house 5's watcher.
 $schedule = @(
     "5=Contention.Order spawn adc_rifle_squad 0 620 540",
     "5.3=Contention.Order spawn adc_rifle_squad 0 488 452",
-    "5.6=Contention.Order spawn adc_rifle_squad 0 545 512",
+    "5.6=Contention.Order spawn adc_rifle_squad 0 580 525",
     "5.9=Contention.Order spawn adc_guided_mortar 0 500 200",
     "6.2=Contention.Order spawn adc_guided_mortar 0 540 200",
     "15=Contention.Order garrison $watchHouse $($house[0]) $($house[1])",
-    "15.3=Contention.Order garrison $watchHouse5 $($house5[0]) $($house5[1])",
     "40=Contention.Order mission $mortarHouse $($house[0]) $($house[1])",
     "40.3=Contention.Order mission $mortarHouse5 $($house5[0]) $($house5[1])",
     "100=Contention.Order mission $mortarHouse $($house[0]) $($house[1])",
