@@ -1,0 +1,73 @@
+{
+  "material": "6669415bc50ab144d821c876a24642b4d42af587830863c03f54ec2da07515e1",
+  "kits": {
+    "SM_adc_bedroll": {
+      "asset": "3b4a640b7b1acdb61ac8759aabceeccf91606ec585d033d2830376ed81a2ac3f",
+      "lods": [
+        [
+          4168,
+          "e9ae04422be29d759a7e9b969b027459d1336fe158482bc0998bac088a695896"
+        ],
+        [
+          488,
+          "4eebcb1a106a918d927970c00c93796e8d250450da3f55bd874acfad03a34f67"
+        ],
+        [
+          214,
+          "42ce04bb57a547e95230dadf62cc7f09088b366f9f3706af2fe5f08573d377ac"
+        ]
+      ]
+    },
+    "SM_adc_drybag": {
+      "asset": "00223d5fab438fa44e4b933f64f91ae0df30169b9ae7b32f13bf2d353b0c99eb",
+      "lods": [
+        [
+          1892,
+          "53e3ffca4ce6bbf4c397d1b33200cf07128f436111afa86ed9f0cf578c6410cd"
+        ],
+        [
+          478,
+          "355a0735f3f5c4f812cc6997e8ed71002aec551115b49447e5ddc3f05437d1e9"
+        ],
+        [
+          272,
+          "ed9444ab79761b258a0a68d5ed7441cf2eae472ccad713985f92f1d53de44cf8"
+        ]
+      ]
+    },
+    "SM_edp_pannier": {
+      "asset": "66ed88acbe6a144406c4f12203417e52e03dbc9be8f1def67a5b223ed4fbca61",
+      "lods": [
+        [
+          2752,
+          "49ce385a752815f054356f5039bedad4be45b24a8613642a84218e4a823ca301"
+        ],
+        [
+          732,
+          "a092ffe3a9816d9fea7be6d83947adf619b77da61a15ae5831b20ae5686d9e43"
+        ],
+        [
+          428,
+          "a075290566cc4455175c36ead069c8da8d1c665719bebde7e15e1c06750152a1"
+        ]
+      ]
+    },
+    "SM_edp_wrap": {
+      "asset": "537a49a816010f8ee16c2421b7207127a989d1c6014a4994fd1198c8f7ccc4dc",
+      "lods": [
+        [
+          1500,
+          "3c8146b3b399257150387509b52d501035213765b2b4bf93cd370c6c870a2f3c"
+        ],
+        [
+          272,
+          "c36a899e6320a035368f9e97478dbb4c06cf549da92150a1ffbf405726ab5c69"
+        ],
+        [
+          224,
+          "395648a981fce3a960a8c531904b9dd2594b543eb0af0c80eb409840eb85383c"
+        ]
+      ]
+    }
+  }
+}
