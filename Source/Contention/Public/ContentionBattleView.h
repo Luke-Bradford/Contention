@@ -10,6 +10,8 @@
 #include "ContentionBattleView.generated.h"
 
 class UAnimSequence;
+class UDecalComponent;
+class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class USceneComponent;
 class USkeletalMeshComponent;
@@ -193,6 +195,7 @@ private:
 		FVector ThrownFrom = FVector::ZeroVector;
 		float ThrowDropCm = 0.f;
 		bool bThrownLanded = false;
+		UDecalComponent* Scorch = nullptr;      // vehicles (#1041): the ground scorch under a kit wreck, under Vehicle
 		UMaterialInstanceDynamic* SideTint = nullptr; // model soldiers: the side-tint overlay while alive (#380)
 		FString LookId;                         // model soldiers: the look he wears (#862, FSoldierLook::Id); empty: none
 		UStaticMeshComponent* Kit = nullptr;    // model soldiers: his carried kit model (#862), if it has one
@@ -325,10 +328,16 @@ private:
 	void UpdateThrownTurret(FSoldierView& V, float Now) const;
 	// WreckAnchors for one view, drawn now.
 	bool AnchorsOf(const FSoldierView& V, bool bBrewedUp, ContentionUnitArt::FWreckAnchors& Out) const;
+	// The ground scorch under a wreck drawn with a kit body (#1041): Codex's wreck_scorch decal sized to the body's footprint,
+	// seeded by Seed. Each one laid draws over those laid before it (a fixed sort order, so two that overlap never flicker).
+	void LayWreckScorch(FSoldierView& V, const FVehicleArt& Art, uint32 Seed);
 
 	UMaterialInstanceDynamic* SideTints[2] = {};
 	bool bSideTintTried = false;
 	bool bSideTintOn = true; // Contention.SoldierTint
+	UMaterialInterface* WreckScorchMaterial = nullptr; // #1041, build_vfx.py; kept alive by Loaded
+	bool bWreckScorchTried = false;
+	int32 WreckScorchesLaid = 0; // the next scorch's place in the sort order
 
 	UPROPERTY() TObjectPtr<UContentionSimSubsystem> Subsystem;
 	UPROPERTY() TObjectPtr<UContentionVfxComponent> Vfx;
