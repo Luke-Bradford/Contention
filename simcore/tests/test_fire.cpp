@@ -1,7 +1,7 @@
 // Building fire (#1036; docs/design/building-fire.md): the building_fire block, fire classes from the
 // construction, fire points from HE, ignition, the four stages, the garrison driven out, the fall, the fire
-// cloud, spread, the roof after the fall, the same-tick order, determinism and map 01. T-FIRE-1 to 11 (16);
-// T-FIRE-12 (the slice soak) is reported in the PR, not a gate.
+// cloud, spread, the roof after the fall, the same-tick order, determinism and map 01. T-FIRE-1 to 11 of
+// building-fire.md 16, in 12 test cases; T-FIRE-12 (the slice soak) is reported in the PR, not a gate.
 //
 // Unless stated (building-fire.md 16, buildings.md 15): a 128 x 128 grid (256 m), open terrain, building B0 =
 // the polygon [[100,100],[120,100],[120,112],[100,112]] height 7 (cells x 50..59, y 50..55, 2 floors, SP 120,
