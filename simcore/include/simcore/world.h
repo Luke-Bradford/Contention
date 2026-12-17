@@ -1774,8 +1774,8 @@ class World {
     // Building fire (#1036, building-fire.md); in fire.cpp. initFire() derives the static data (class, cloud,
     // neighbours) once, after the constructions and building damage. fireStage(b): 0..4 at tick_ (6); onFire:
     // stage 1-3. addFirePoints: 5, the points of one blast impact with cell(I) in b (its weapon's matrix
-    // building column), F capped at max_points; nothing on a ruin. updateBuildingFire(): the fire step (11 step 6,
-    // before the damage step). igniteBuilding: 5's ignition and its actions (event, cloud, approaches
+    // building column), F capped at max_points; nothing on a ruin. updateBuildingFire(): the fire step (11
+    // step 6, before the damage step). igniteBuilding: 5's ignition and its actions (event, cloud, approaches
     // dropped, stragglers held); driveOut: 7's stage 2; fallBuilding: 8's raise then 10's spread.
     // farthestDoor: 7's X.
     void initFire();

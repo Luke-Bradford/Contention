@@ -993,8 +993,8 @@ void checkDestructionV2(std::string_view fileLabel, DataLoadResult& out);
 // `sim` is kept (hasSim false); a default must name a wall with one, and upper_walls comes with
 // upper_from_m. #1036 (building-fire.md 4): each material's optional `burns`; the roofs and floors records;
 // a wall's, roof's or floor's `structure`, which when given must be a material (it burns when that material
-// does; no structure: it does not burn); and a default's roof and floors ids. Everything else (the art keys) is not read. Sets DataTables::constructions only when the whole
-// file is good.
+// does; no structure: it does not burn); and a default's roof and floors ids. Everything else (the art keys)
+// is not read. Sets DataTables::constructions only when the whole file is good.
 void parseConstructionsJson(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 
 // Enum spellings used by the data and map files ("open", "road", ...; "hedge", "wall", ..., "vehicle",
