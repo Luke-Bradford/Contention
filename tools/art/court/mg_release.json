@@ -1,0 +1,10 @@
+{
+  "folder": "Saved/Court/Burst904",
+  "sha256": {
+    "burst.json": "f9a6f10191ea03b897e19e1662b21f2249017efac646fc6792e374ae57b9317d",
+    "mg_burst.png": "32f608e4c4aec872f84a5aa12ba639385c46270ad9f6308679a8ad1498e0fb04",
+    "shot_mg/cuts.json": "871f6305a6c13cfbf2f0307aaec9e8d72662fb514a5e22ebec47e3e87c459510",
+    "Install/Content/Bench/Court/Combat/M_MG_Burst.uasset": "2a6c13b830cc163963abb10ccd55ddf82aa160328137ab4934919217853e768c",
+    "Install/Content/Bench/Court/Combat/Textures/T_mg_burst.uasset": "0dfa0e5b4ff2d558c33062a71eb4277c748fe19c143b163f0e5e96bfc64fcb54"
+  }
+}
