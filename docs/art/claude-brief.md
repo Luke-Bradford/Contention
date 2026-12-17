@@ -269,6 +269,28 @@ collision, cover or sight decisions.
   separate upper smoke treatment and the older surrounding terrain.
   Lighting in a live moving view and PO acceptance are still open.
 
+## Asphalt and verge trial · 16 December 2026 · #916
+
+Please compare the existing ground response against the four bands in
+[GRIT.md](../../tools/art/court/GRIT.md) using the same Vale contacts at
+40 and 150 m. Use Saved/Court/Organic/Grit/Kit with the existing road and
+verge meshes. Keep the heavier 40 m study for a separate quality comparison.
+Do not stack the full study over the current battle effects by default.
+
+Use the actual surface, contact, wind, visibility and replay time. Check
+the boundary between asphalt and turf, ground slope, moving occluders,
+times of day, camera rotation and the second roof fall in one take.
+Check the first sound, the smaller landing sounds, then the street after
+the dust clears and after leaving and returning. Keep cosmetic changes
+out of cover, movement, sight and damage. Flag missing surface or event
+information for the simulation lane.
+
+Please return matched quiet, single and overlapping battle samples, HUD off.
+Record hardware, resolution, visible counts, frame time percentiles on CPU
+and GPU, overdraw, resident memory and any culled effects. Repeat with a
+busy map beyond this junction. The 82.7% lower peak projected dust area
+in the 40 m staging test says nothing about actual frame-time savings.
+
 ## Cab breakage test for #916 and #907
 
 Please use the [bodywork handoff](../../tools/art/court/BODYWORK.md) on
