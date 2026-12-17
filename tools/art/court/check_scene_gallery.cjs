@@ -68,7 +68,7 @@ function readRelease(){
   const recent=page.getByRole('link',{name:'Compare wreck fire',exact:true})
   if(process.argv.includes('--require-wreck'))assert.ok(wreck,'missing Vale wreck release')
   if(process.argv.includes('--require-junction'))assert.ok(junction,'missing Vale junction release')
-  const still='battle-01fcbb27ebfe42e0.png'
+  const still='battle-ff966945e54d417f.png'
   const hasSnapshot=reviews.includes(still)
   if(process.argv.includes('--require-infantry')){
    assert.ok(hasSnapshot,'missing Vale capture')
@@ -336,7 +336,7 @@ function readRelease(){
    await snapshot.goto(url)
    if(hasSnapshot){
     await snapshot.waitForFunction(()=>document.querySelector('#battleFrame img').naturalWidth===1920)
-    assert.match(await snapshot.locator('#shotDate').innerText(),/17 Dec 2026.*09:50.*Unreal staging.*40 m/)
+    assert.match(await snapshot.locator('#shotDate').innerText(),/17 Dec 2026.*11:34.*Unreal staging.*150 m/)
     assert.equal(await snapshot.locator('#changes').isVisible(),false)
     assert.equal(await snapshot.locator('#categories a:visible').count(),0)
     assert.ok(fetched[0].endsWith('/'+still))

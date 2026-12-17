@@ -1,5 +1,21 @@
 # Eight engineers at the hedge · Brodek Vale · #916
 
+**17 December 2026 · failed review.** The PO saw soldiers walk
+through the house, crouch in a blown gap and start through the wall
+at the end of the film. The private gallery now carries only the
+150 m landscape still from this run. Both failed films stay off the
+site. Use the recordings in `Saved/Court/ThornTest/Web` for regression
+checks. Extend both ends of the crossing in the next test.
+
+Before judging motion, inspect the west house with its corners at
+(480,478) and (489,485). After the order at step 873, centres 121, 122
+and 124 occur strictly inside that rectangle. For 124 this lasts from
+944 to 983. The churchyard wall follows y = 509. At step 1799,
+124 and 125 are still at y = 509.12 and 509.59. Check whole segments
+against the actual footprint and the drawn bodies against the mesh.
+A valid centre in an adjacent grid cell can still put a shoulder or
+a rifle in the building.
+
 ## Who uses the opening?
 
 On `c99a010` the engineer section cuts three two-metre cells from
@@ -122,3 +138,74 @@ breach. Both still use the existing shapes. Check the proposed patch
 in place of those blocks at both heights before adopting it. The
 private Blender inspection shows three distinct piles. At close range
 individual folded sprays still look angular.
+
+## Private Battle results
+
+Both 1920 × 1080 films cover 420 consecutive frames at 30 fps with
+motion blur off. Both have one blast, two audio starts, no HUD and
+no recorded sound. The two logs match the Auto trace at tick 1200.
+The blast is reported at frame 63 and three cells cut at 64. Look
+at frame 68 for the bright green leaf blocks and at 303 for the
+section splitting around the opening. The measured heights were
+39.92 and 150.69 m. Smoke masks most of the opening at 150 m.
+The standing models imported with zero warnings or errors. The
+Battle logs retain the pre-existing Python startup errors.
+
+At 40 m the outline is uneven and the track is visible through the
+stems. From above, the same hard turn and repeated row are visible.
+The private Slepotice oblique and Drslavice aerial views in
+`Saved/Court/Organic/HouseFire` have deeper tree groups and much
+more varied plot edges. Use these for the shape and depth of the
+boundaries. Their foliage is from a different season.
+
+The [church road load test](vale-rifle-contact.md#performance-at-the-church-road)
+used the same kits and strides for both runs. The 1200 and 2400
+hashes matched the earlier test. This is one pass per version. The
+control process waited through a CPU benchmark during startup. Use
+the four-second frame windows, never the process lifetime.
+
+| Shots and five fires | Stock fps / p95 ms | Hedge trial fps / p95 ms |
+| --- | --- | --- |
+| 40 m | 57.2 / 20.67 | 51.6 / 22.46 |
+| 150 m | 66.9 / 18.33 | 65.5 / 17.09 |
+
+Hold the replacement. The near run has a 105 ms outlier and the
+group window already had a 120 ms frame before the volley. Repeat
+under controlled load and check several villages with the Unreal
+lane. No shared game deployment or PO acceptance.
+
+## Brush animation handoff
+
+The eight named `A_PushThrough` sequences are private in
+`Saved/Court/ValeBrush/Content`. File hashes are in `brush.json`,
+SHA-256 `ea434de4a617e66b5eefcc25232c54c6b790f5474c956c2ce864bffab4ac00fd`.
+They use the [stride](vale-stride.md) A_Walk copies, moving the
+shoulder forward under branches and counter-turning the neck. The
+lower body keeps the full walk. All 86 steps through standing hedge
+exceeded 2.3244 m/s, the nominal crouch cap of 2.98 × 0.6 × 1.3.
+For this check multiply the distance from the preceding CSV position
+of that member by 20. This is a speed comparison, not a boot slip
+measurement.
+
+Run [the bake](../../tools/art/court/vale_brush_bake.py) with
+`CONTENTION_BRUSH=bake` and then `verify` under the same staging
+and editor restrictions. The first run gave eight animation
+compression dependency warnings on duplicate FBX import data. The
+reload completed without warnings or errors. The two reports matched
+for all 4,048 sampled joint positions. The head is 5.8 to 11.7 cm
+lower than in the walk. The change in hand separation and the change
+in the foot positions were each below 0.1 cm. These checks say
+nothing about collision, contact or whether the player selects
+the right action. Footstep cues still need the stride handoff.
+
+The [private preview](../../tools/art/court/vale_brush_preview.py)
+requires the verified copies and `CONTENTION_BRUSH=preview`.
+For a close check set the camera to (487,496), yaw −136°, height
+12 m, and take 180 frames starting at 48.5 s. Film the control first.
+The preview substitutes the new motion in the disposable copy of
+A_CrouchWalk for the entire test. It stretches 45 intervals to 59 to
+compensate for the fallback player's 1.3× cap. This substitution
+affects **every use** of the crouch walk, including on cleared ground
+if the player still requests it. It cannot fix the movement choice.
+Discard these substitutions after filming. Only the separately named
+A_PushThrough copies are candidates for the Unreal lane.

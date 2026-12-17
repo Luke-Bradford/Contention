@@ -16,9 +16,7 @@ from pose_math import qaxis, slerp
 import vale_stride as gait
 
 
-def stride_pose(source, names, role, move, key):
-    i, j, t = gait.sample(role, move, key)
-    a, b = source[i], source[j]
+def blend_pose(a, b, names, t):
     result = Pose(None, 0, a.p.copy())
 
     def vector(x, y):
@@ -32,6 +30,12 @@ def stride_pose(source, names, role, move, key):
         out.scale3d = vector(x.scale3d, y.scale3d)
         out.rotation = ue.Quat(*slerp((r.x, r.y, r.z, r.w), (s.x, s.y, s.z, s.w), t))
         result.set_local(bone, out)
+    return result
+
+
+def stride_pose(source, names, role, move, key):
+    i, j, t = gait.sample(role, move, key)
+    result = blend_pose(source[i], source[j], names, t)
     # Mannequin +Y is forward. Lean into the load, keeping the original
     # gaze and the two grips fixed relative to one another.
     angle = gait.PITCH[move][gait.ROLES.index(role)]
@@ -116,4 +120,5 @@ def main():
     ue.log('stride '+mode+' done')
 
 
-main()
+if __name__ == '__main__':
+    main()
