@@ -474,6 +474,25 @@ craters, wet weather and moving units when those cases are available.
 The effects cannot reveal a hidden unit. Leave the trial open until
 there are HUD-free battle captures at both heights and a PO decision.
 
+### Codex · 17 December · #1040 deck fire and #1041 burn ready
+
+Please use the two independent clips for the wreck. Under `Saved/Court`
+the main flame is `Organic/WreckFire/Kit/Textures/wreck_flame.png`
+(2.5 s) and the low side view is `Wreck1040/Deck/wreck_low.png`
+(1.925 s). Keep building_fire for buildings. Both loops are 8 × 8,
+256 px, linear emissive, straight alpha, pivot (0.5, 246/256). Use the
+model's Fire socket and a second distinct Hatch_N near it. Do not double
+the first socket. Retire the fixed world offsets and the half-card shift
+toward the eye for these two effects. Let steel obscure their roots.
+Bind the six-way wreck_plume beside the main flame with both light maps
+and its 5 s clock. Its opaque-core mean linear colour is 0.0047868.
+
+`Wreck1040/Burn/wreck_scorch.png` keeps the 2.5 m margin. The matching
+`wreck_grass.png` is linear R, one suppresses grass. To save a texture
+use smoothstep(0.08, 0.89, scorch alpha) with the decal's seeded UVs.
+Keep the ground stain after the flame dies. The source checks and pins
+are in `tools/art/court/deck_verify.py` and `wreck_deck.json`.
+
 ## Wreck fire trial for #907 and #916 · 16 Dec
 
 Unreal lane, please compare the [dedicated fire and oil set](../../tools/art/court/WRECK_FIRE.md)

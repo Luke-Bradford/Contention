@@ -1,0 +1,64 @@
+{
+  "deck": {
+    "effects": [
+      {
+        "name": "wreck_flame",
+        "duration_s": 2.5,
+        "loop": true,
+        "frames": 64,
+        "grid": [
+          8,
+          8
+        ],
+        "tile_px": 256,
+        "pivot_uv": [
+          0.5,
+          0.9609375
+        ],
+        "alpha": "straight",
+        "order": "row-major top left",
+        "colour": "linear emissive",
+        "data_linear": [],
+        "texture": "wreck_flame.png"
+      },
+      {
+        "name": "wreck_low",
+        "duration_s": 1.925,
+        "loop": true,
+        "frames": 64,
+        "grid": [
+          8,
+          8
+        ],
+        "tile_px": 256,
+        "pivot_uv": [
+          0.5,
+          0.9609375
+        ],
+        "alpha": "straight",
+        "order": "row-major top left",
+        "colour": "linear emissive",
+        "data_linear": [],
+        "texture": "wreck_low.png"
+      }
+    ],
+    "sha256": {
+      "wreck_flame.png": "df6a1a6c0bae9cb8346c962f90cd542d5c487aad5d521c06896bec34a76fed48",
+      "wreck_low.png": "bd8f93d91529d518aedc1582bf738baf80e58a98eab994b893a1f6a24418e516"
+    }
+  },
+  "burn": {
+    "sha256": {
+      "wreck_scorch.png": "b3ef7d0084115914c4fd6867487d45e3dd64d2115a11b138ecc66e704d329255",
+      "wreck_grass.png": "8179657bc53a6cc0530ca0114c1423e6b8f96f649c3b2e780d5eef0c455f973d"
+    },
+    "size_px": 1024,
+    "margin_m": 2.5,
+    "cover_uv": [
+      0.72,
+      0.85
+    ],
+    "scorch": "sRGB, straight alpha",
+    "grass": "linear R, 1 suppress, 0 retain, same UV as scorch"
+  }
+}
