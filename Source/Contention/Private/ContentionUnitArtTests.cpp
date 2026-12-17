@@ -1,5 +1,7 @@
 #include "ContentionBattleView.h"
 #include "Animation/AnimSequence.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshSocket.h"
 #include "ContentionHudSettings.h"
 #include "ContentionSoldierAnimInstance.h"
 #include "ContentionSimSubsystem.h"
@@ -532,6 +534,108 @@ bool FContentionUnitArtWreckTest::RunTest(const FString&)
 		bVaries |= !FMath::IsNearlyEqual(P.Yaw, WreckPose(0).Yaw);
 	}
 	TestTrue(TEXT("wrecks differ"), bVaries);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtWreckKitTest, "Contention.Units.WreckKit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #907 step 2: Codex's wreck kit paths, which body a wreck draws, and the thrown turret's arc.
+bool FContentionUnitArtWreckKitTest::RunTest(const FString&)
+{
+	TestEqual(TEXT("burnt path"), WreckKitPath(TEXT("adc_mbt"), EWreckPiece::Burnt),
+		FString(TEXT("/Game/Bench/Court/Combat/Vehicles/SM_adc_mbt_burnt.SM_adc_mbt_burnt")));
+	TestEqual(TEXT("turret_off path"), WreckKitPath(TEXT("EDP_MBT"), EWreckPiece::TurretOff),
+		FString(TEXT("/Game/Bench/Court/Combat/Vehicles/SM_edp_mbt_turret_off.SM_edp_mbt_turret_off")));
+	TestEqual(TEXT("detached path"), WreckKitPath(TEXT("adc_ifv"), EWreckPiece::Detached),
+		FString(TEXT("/Game/Bench/Court/Combat/Vehicles/SM_adc_ifv_detached.SM_adc_ifv_detached")));
+	TestTrue(TEXT("nothing usable: no path"), WreckKitPath(TEXT("../.."), EWreckPiece::Burnt).IsEmpty());
+
+	TestEqual(TEXT("brew-up throws the turret"), WreckBody(true, true, true, true).Get(EWreckPiece::Burnt), EWreckPiece::TurretOff);
+	TestEqual(TEXT("knocked out keeps it"), WreckBody(false, true, true, true).Get(EWreckPiece::TurretOff), EWreckPiece::Burnt);
+	TestEqual(TEXT("no detached turret to throw"), WreckBody(true, true, true, false).Get(EWreckPiece::TurretOff), EWreckPiece::Burnt);
+	TestEqual(TEXT("no turret_off body"), WreckBody(true, true, false, true).Get(EWreckPiece::TurretOff), EWreckPiece::Burnt);
+	TestEqual(TEXT("turret pieces but no burnt body"), WreckBody(true, false, true, true).Get(EWreckPiece::Burnt), EWreckPiece::TurretOff);
+	TestFalse(TEXT("no kit"), WreckBody(true, false, false, false).IsSet());
+	TestFalse(TEXT("knocked out, burnt body missing"), WreckBody(false, false, true, true).IsSet());
+
+	// The kit faces +Y, the hull +X (measured on the MBTs: the kit's gun runs out to +567 cm on Y, the run-13 turret's to
+	// +585 cm on X): a quarter turn, nose to nose.
+	TestTrue(TEXT("kit nose is hull nose"), KitToHull(FVector(0, 567, 0)).Equals(FVector(567, 0, 0), 0.01));
+	TestTrue(TEXT("height kept"), KitToHull(FVector(0, 0, 232)).Equals(FVector(0, 0, 232), 0.01));
+	TestTrue(TEXT("kit +X is hull -Y"), KitToHull(FVector(100, 0, 0)).Equals(FVector(0, -100, 0), 0.01));
+	TestEqual(TEXT("hatch socket name"), WreckHatchSocket(2), FName(TEXT("Hatch_2")));
+	// The committed mount table (ContentionWreckMounts.inl): the MBT's turret centre sits forward of the middle, on the roof.
+	const TOptional<FVector> Mount = WreckTurretMount(TEXT("ADC_MBT"));
+	TestTrue(TEXT("mbt has a mount"), Mount.IsSet() && Mount->Y > 50.0 && Mount->Z > 150.0 && FMath::Abs(Mount->X) < 20.0);
+	TestFalse(TEXT("a truck has none"), WreckTurretMount(TEXT("adc_logistics")).IsSet());
+	TestFalse(TEXT("nothing usable"), WreckTurretMount(TEXT("")).IsSet());
+
+	// Flight time: straight up 981 cm/s comes back to the start after 2 s; dropping 0 or a negative drop is the same.
+	TestNearlyEqual(TEXT("flight back to start"), TurretFlightS(981.f, 0.f), 2.f, 1e-4f);
+	TestNearlyEqual(TEXT("negative drop counts as 0"), TurretFlightS(981.f, -50.f), 2.f, 1e-4f);
+	TestNearlyEqual(TEXT("dropped from rest"), TurretFlightS(0.f, 490.5f), 1.f, 1e-4f);
+
+	bool bVaries = false;
+	for (uint32 Seed = 0; Seed < 64; ++Seed)
+	{
+		const FTurretThrow T = TurretThrow(Seed);
+		const FTurretThrow Again = TurretThrow(Seed);
+		TestEqual(TEXT("same seed, same throw"), T.VelocityCmps, Again.VelocityCmps);
+		TestTrue(TEXT("thrown up 9-15 m/s"), T.VelocityCmps.Z >= 900.f && T.VelocityCmps.Z <= 1500.f);
+		const float Out = FVector2D(T.VelocityCmps.X, T.VelocityCmps.Y).Size();
+		TestTrue(TEXT("thrown out 1.5-5.5 m/s"), Out >= 149.f && Out <= 551.f);
+		TestTrue(TEXT("a few turns at most"), FMath::Abs(T.Turns) <= 2);
+		bVaries |= !T.VelocityCmps.Equals(TurretThrow(0).VelocityCmps);
+
+		const float Drop = 150.f;
+		const float Flight = TurretFlightS(T.VelocityCmps.Z, Drop);
+		const FThrownPose OnMount = ThrownTurretPose(T, 0.f, Drop);
+		TestTrue(TEXT("on the mount at launch"), OnMount.OffsetCm.IsNearlyZero() && OnMount.Rotation.IsNearlyZero() && !OnMount.bLanded);
+		TestTrue(TEXT("NaN age: on the mount"), ThrownTurretPose(T, NAN, Drop).OffsetCm.IsNearlyZero());
+		const FThrownPose Top = ThrownTurretPose(T, T.VelocityCmps.Z / GravityCmps2, Drop);
+		TestTrue(TEXT("rises above the mount"), Top.OffsetCm.Z > 400.f && !Top.bLanded);
+		const FThrownPose JustBefore = ThrownTurretPose(T, Flight - 1e-3f, Drop);
+		const FThrownPose Landed = ThrownTurretPose(T, Flight, Drop);
+		const FThrownPose Later = ThrownTurretPose(T, Flight + 60.f, Drop);
+		TestTrue(TEXT("lands"), Landed.bLanded && Later.bLanded);
+		TestNearlyEqual(TEXT("comes to rest at the drop"), static_cast<float>(Later.OffsetCm.Z), -Drop, 1e-3f);
+		TestTrue(TEXT("lies still once landed"), Later.OffsetCm.Equals(Landed.OffsetCm, 1e-2f) && Later.Rotation.Equals(Landed.Rotation, 1e-3f));
+		TestTrue(TEXT("no jump at landing"), JustBefore.OffsetCm.Equals(Landed.OffsetCm, 3.f));
+		TestTrue(TEXT("no snap of rotation at landing"), JustBefore.Rotation.Equals(Landed.Rotation, 1.f));
+		const FRotator Rest(T.Rest.Pitch, T.Rest.Yaw + 360.f * T.Turns, T.Rest.Roll);
+		TestTrue(TEXT("rests at its resting rotation"), Later.Rotation.Equals(Rest, 1e-2f));
+		const float Range = FVector2D(Later.OffsetCm.X, Later.OffsetCm.Y).Size() / 100.f;
+		TestTrue(TEXT("lands 2.5-20 m off"), Range >= 2.5f && Range <= 20.f);
+	}
+	TestTrue(TEXT("throws differ"), bVaries);
+
+	// Against the imported kit (Content/ linked): every unit in the mount table has the body and the turret it throws, and
+	// the bodies carry the sockets the effects start from (Codex's importer makes them from attach_m).
+	UStaticMesh* MbtBody = LoadObject<UStaticMesh>(nullptr, *WreckKitPath(TEXT("adc_mbt"), EWreckPiece::TurretOff), nullptr, LOAD_NoWarn);
+	if (!MbtBody)
+	{
+		AddWarning(TEXT("wreck kit missing (Content/ not linked): kit assets and sockets not checked"));
+		return true;
+	}
+	for (const TCHAR* Unit : {TEXT("adc_mbt"), TEXT("edp_mbt"), TEXT("adc_ifv"), TEXT("edp_ifv"), TEXT("adc_apc"), TEXT("edp_apc")})
+	{
+		TestTrue(FString::Printf(TEXT("%s has a mount"), Unit), WreckTurretMount(Unit).IsSet());
+		for (const EWreckPiece Piece : {EWreckPiece::Burnt, EWreckPiece::TurretOff, EWreckPiece::Detached})
+		{
+			const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *WreckKitPath(Unit, Piece), nullptr, LOAD_NoWarn);
+			TestNotNull(FString::Printf(TEXT("%s piece %d"), Unit, static_cast<int32>(Piece)), Mesh);
+			if (Mesh && Piece != EWreckPiece::Detached)
+			{
+				TestNotNull(FString::Printf(TEXT("%s Fire socket"), Unit), Mesh->FindSocket(WreckFireSocket));
+				TestNotNull(FString::Printf(TEXT("%s Smoke socket"), Unit), Mesh->FindSocket(WreckSmokeSocket));
+				TestNotNull(FString::Printf(TEXT("%s Hatch_0 socket"), Unit), Mesh->FindSocket(WreckHatchSocket(0)));
+			}
+		}
+	}
+	// The light trucks have a burnt body only: no mount, so no throw.
+	TestNotNull(TEXT("ltv burnt"), LoadObject<UStaticMesh>(nullptr, *WreckKitPath(TEXT("adc_ltv"), EWreckPiece::Burnt), nullptr, LOAD_NoWarn));
+	TestFalse(TEXT("ltv has no mount"), WreckTurretMount(TEXT("adc_ltv")).IsSet());
 	return true;
 }
 
