@@ -332,7 +332,7 @@
     "doc": "docs/design/building-fire.md (#714): a building with timber in it catches when the HE fire points it has taken reach its class's ignite_points (class from data/constructions.json: whole, upper, shell); it burns through four stages (burning, untenable: the garrison is driven out, fallen: D rises to burnt_state and neighbours within spread_m of their class catch, out), with one fire smoke cloud. Read by the sim from its sim issue; inert until then.",
     "classes": {
       "shell": {"ignite_points": 60, "untenable_s": 30, "fall_s": 240, "burn_s": 480, "burnt_state": 2, "spread_m": 4},
-      "upper": {"ignite_points": 20, "untenable_s": 10, "fall_s": 120, "burn_s": 600, "burnt_state": 3, "spread_m": 12},
+      "upper": {"ignite_points": 20, "untenable_s": 10, "fall_s": 120, "burn_s": 600, "burnt_state": 2, "spread_m": 12},
       "whole": {"ignite_points": 16, "untenable_s": 10, "fall_s": 60, "burn_s": 240, "burnt_state": 4, "spread_m": 12}
     },
     "smoke": {"margin_m": 6, "build_s": 30, "fade_s": 60}
