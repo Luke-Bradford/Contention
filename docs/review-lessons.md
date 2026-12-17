@@ -237,3 +237,12 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
     `\[0\]` before the first push (#930, PR #1012).
 93. A PR-body claim of the form "every X is guarded/validated" is backed by a grep over the diff, run before writing
     it (#930, PR #1012).
+94. When the HUD handles a new sim event, check the subsystem's event switch forwards it to the HUD queue and test
+    the path end to end; #1012's re-aim flash never fired because it did not (#930, PR #1017).
+95. A test helper that returns "the squad I just spawned" asserts exactly one squad was added and that it has the
+    expected unit type (#930, PR #1017).
+96. Before the first push of a design change, grep the doc for every count or roster figure the change makes stale:
+    header, rule paragraphs, test text (#1010, PR #1018: 7 review rounds).
+97. Wrap added prose to the file's line width before the first push (#1010, PR #1018).
+98. A balance run on a data copy checks its seed-1 hash against the roster it means to test, so a half-edited
+    worktree cannot silently stand in (#1010, PR #1018).
