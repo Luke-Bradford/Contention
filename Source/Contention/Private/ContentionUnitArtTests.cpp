@@ -262,6 +262,55 @@ bool FContentionUnitArtSoldierAnimTest::RunTest(const FString&)
 		In.bWounded = true;
 	}) == ESoldierAnim::Prone);
 
+	// Crew weapon set-up (arcs.md 5.2, #1030): from the halt the team goes down at once; in the open the gunner drops and lies
+	// behind the gun and fires from there; behind cover he kneels over it; packing up he is back on a knee; on the move the
+	// pace rules apply as before.
+	const auto Crew = [](ECrewSetUp SetUp, bool bGunner, uint32 CoverRank = 0) {
+		return [=](FSoldierAnimInput& In) {
+			In.SetUp = SetUp;
+			In.bCrewGunner = bGunner;
+			In.CoverRank = CoverRank;
+			In.StillSeconds = 0.f; // just halted: any other man would still stand a moment
+		};
+	};
+	TestTrue(TEXT("set-up: the gunner drops from a careful walk"),
+		Drill(ESoldierAnim::CrouchWalk, 0.f, Crew(ECrewSetUp::SettingUp, true)) == ESoldierAnim::Dive);
+	TestTrue(TEXT("set-up: then lies behind the gun"),
+		Drill(ESoldierAnim::Kneel, 0.f, Crew(ECrewSetUp::SettingUp, true)) == ESoldierAnim::Prone);
+	TestTrue(TEXT("ready: the gunner fires lying"), Drill(ESoldierAnim::Prone, 0.f, [&](FSoldierAnimInput& In) {
+		Crew(ECrewSetUp::Ready, true)(In);
+		In.bFiring = true;
+	}) == ESoldierAnim::ProneFire);
+	TestTrue(TEXT("set-up: the rest kneel at once"),
+		Drill(ESoldierAnim::CrouchWalk, 0.f, Crew(ECrewSetUp::SettingUp, false)) == ESoldierAnim::Kneel);
+	TestTrue(TEXT("set-up behind cover: the gunner kneels over it"),
+		Drill(ESoldierAnim::CrouchWalk, 0.f, Crew(ECrewSetUp::SettingUp, true, 1)) == ESoldierAnim::Kneel);
+	TestTrue(TEXT("packing: the gunner is back on a knee"),
+		Drill(ESoldierAnim::Prone, 0.f, Crew(ECrewSetUp::Packing, true)) == ESoldierAnim::Kneel);
+	TestTrue(TEXT("packing: the rest stay kneeling"),
+		Drill(ESoldierAnim::Kneel, 0.f, Crew(ECrewSetUp::Packing, false)) == ESoldierAnim::Kneel);
+	TestTrue(TEXT("set-up: a gunner the halt sends on to cover is not put down before he walks there"),
+		Drill(ESoldierAnim::CrouchWalk, 0.f, [&](FSoldierAnimInput& In) {
+			Crew(ECrewSetUp::SettingUp, true)(In);
+			In.bWalkingToCover = true;
+		}) == ESoldierAnim::Idle);
+	TestTrue(TEXT("set-up: and goes down at once when he gets there (kneeling over the cover)"),
+		Drill(ESoldierAnim::CrouchWalk, 0.f, Crew(ECrewSetUp::SettingUp, true, 2)) == ESoldierAnim::Kneel);
+	TestTrue(TEXT("no set-up: a halted gunner stands a moment first, as before"),
+		Drill(ESoldierAnim::CrouchWalk, 0.f, Crew(ECrewSetUp::None, true)) == ESoldierAnim::Idle);
+	// A foot team's careful pace off road: speed_offroad_kmh 5 (data/units.csv) x careful speed_mult 0.5 = 0.69 m/s.
+	TestTrue(TEXT("a team on the move walks at its pace, bent low when careful"), Drill(ESoldierAnim::Kneel, 0.69f,
+		[&](FSoldierAnimInput& In) {
+			Crew(ECrewSetUp::None, true)(In);
+			In.Pace = ESoldierPace::Careful;
+		}) == ESoldierAnim::CrouchWalk);
+	TestTrue(TEXT("set-up, pinned: flat"), Drill(ESoldierAnim::Prone, 0.f, [&](FSoldierAnimInput& In) {
+		Crew(ECrewSetUp::Ready, false)(In);
+		In.bPinned = true;
+	}) == ESoldierAnim::Prone);
+	TestTrue(TEXT("careful walk plays the crouch clip slower than its own speed"),
+		SoldierAnimRate(ESoldierAnim::CrouchWalk, 0.69f) < 1.f);
+
 	// The drag's stand-in: the wounded man drawn 0.9 m behind his dragger, against their move; kept where it ends.
 	TestTrue(TEXT("hauling: the sim has them on one spot"), IsHauling(FVector2f(10.f, 10.f), FVector2f(10.f, 10.02f)));
 	TestFalse(TEXT("not yet: the dragger is on his way"), IsHauling(FVector2f(10.f, 10.f), FVector2f(12.f, 10.f)));
