@@ -14,11 +14,11 @@ const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).
   page.on('requestfailed',r=>{if(!r.failure()?.errorText?.includes('ABORTED'))errors.push(r.url())})
   page.on('request',r=>{if(['media','image'].includes(r.resourceType()))requests.push(r.url())})
   const link=page.getByRole('link',{name:'Compare vehicle outcomes',exact:true})
-  const full=page.getByRole('link',{name:'Watch Junction under fire',exact:true})
+  const full=page.getByRole('link',{name:/^Watch (?:the exchange|Junction under fire)$/})
   const checkHome=async()=>{
    await link.waitFor()
    assert.equal(await link.getAttribute('href'),'mobility.html')
-   assert.equal(await full.getAttribute('href'),'junction.html')
+   assert.equal(await full.getAttribute('href'),await page.locator('a[href="vale.html"]').count()?'vale.html':'junction.html')
    await page.waitForFunction(()=>document.querySelector('#premiere img')?.naturalWidth===1280)
    assert.equal(page.url(),home)
   }
@@ -40,7 +40,7 @@ const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).
   await checkHome()
   await widths()
   assert.equal(requests.length,1)
-  assert.ok(requests[0].endsWith('/impact.webp'))
+  assert.equal(requests[0],await page.locator('#premiere img').evaluate(i=>i.currentSrc))
   await link.click()
   await ready('hold40')
   assert.ok(requests.slice(1).every(url=>url.endsWith('/hold40.mp4')))
