@@ -9,6 +9,9 @@ from PIL import Image
 import ruin_burn as burn
 
 
+RECESS_M = .05
+
+
 def clearance(tris, xz):
     """Shortest distance from the extrusion line at XZ to any projected triangle, in metres."""
     a = tris.astype(float)
@@ -35,6 +38,31 @@ def footprint(height, angle):
     pitch = np.radians(p+(q-p)*burn.smooth(0, 1, np.log(height/low)/np.log(high/low)))
     scale = 960/np.tan(np.radians(25))*np.sin(pitch)/height
     return scale*np.cos(np.radians(angle)), scale*np.cos(pitch)
+
+
+def sightlines():
+    """Directions from a straight, unscaled wall to each test camera at ground focus."""
+    for height in (40, 150):
+        px, pz = footprint(height, 0)
+        slope = np.tan(np.arccos(pz/px))
+        for yaw in np.radians([-45, 0, 45]):
+            yield np.array([np.sin(yaw), np.cos(yaw), slope])
+
+
+def occluded(surface, xz, direction):
+    """Two-sided ray test towards the camera from just inside the exterior face."""
+    a = surface[:, 0]
+    e1, e2 = surface[:, 1]-a, surface[:, 2]-a
+    s = (xz[0], -RECESS_M, xz[1])-a
+    p = np.cross(direction, e2)
+    q = np.cross(s, e1)
+    det = np.sum(e1*p, axis=1)
+    valid = np.abs(det) > 1e-10
+    det = np.where(valid, det, 1.)
+    u = np.sum(s*p, axis=1)/det
+    v = np.sum(q*direction, axis=1)/det
+    t = np.sum(e2*q, axis=1)/det
+    return bool(np.any(valid & (u >= 0) & (v >= 0) & (u+v <= 1) & (t >= 0)))
 
 
 def exposure(mask, tile, h, px, pz):
@@ -68,6 +96,8 @@ def check(root, out):
     red = Image.open(out/'T_Lintel.png').getchannel(0)
     results = {(h, a): [] for h in (40, 150) for a in (0, 45)}
     distances, fixed = [], set()
+    directions = list(sightlines())
+    sight_count = 0
     keys = sorted(a['id'] for a in source['assets'] if a['kind'] in ('wall', 'breach'))
     if sorted(doc['pieces']) != keys:
         raise ValueError('Missing wall')
@@ -82,10 +112,18 @@ def check(root, out):
         if bool(tile.getbbox()) != bool(row['openings']):
             raise ValueError('Unexpected soot on blank piece or empty mask')
         for level in a['LODs']:
-            tris = burn.triangles(burn.checked(root/level['file'], level['sha256']))
+            surface = burn.surface(burn.checked(root/level['file'], level['sha256']))
+            tris = surface[..., (0, 2)]
+            front = surface[surface[:, :, 1].max(axis=1) >= -RECESS_M]
             mask = burn.projected(tris, a['size_m'][0])
             for index, h in enumerate(row['openings']):
-                distances.append([clearance(tris, point) for point in roots(h)])
+                origins = roots(h)
+                distances.append([clearance(tris, point) for point in origins])
+                for origin in origins[1:]:
+                    for direction in directions:
+                        if occluded(front, origin, direction):
+                            raise ValueError(f"Hidden root on {a['id']} LOD{level['lod']} at {origin}")
+                        sight_count += 1
                 x, z = h['xz_m']
                 if clearance(tris, (x, z+.60)) < 1e-6:
                     fixed.add((a['id'], index))
@@ -97,6 +135,7 @@ def check(root, out):
     print(len(distances), 'rays each, minimum centre, smoke, flame clearance in m',
           np.round(np.min(distances, axis=0), 4))
     print(len(fixed), 'openings blocked in at least one LOD if smoke uses a fixed 60 cm rise')
+    print(sight_count, 'unobstructed sightlines to smoke and flame origins')
     for key, areas in results.items():
         if len(areas) != 255 or min(areas) < 1:
             raise ValueError(f'Lost soot over a lintel at {key}')

@@ -24,8 +24,8 @@ def checked(path, digest):
     return data
 
 
-def triangles(raw):
-    """The pinned wall GLBs have one primitive in identity space. Project down Y onto XZ."""
+def surface(raw):
+    """The pinned wall GLBs have one primitive in identity space. Return UE local XYZ in metres."""
     n, = struct.unpack_from('<I', raw, 12)
     doc = json.loads(raw[20:20+n])
     node, = doc['nodes']
@@ -44,7 +44,7 @@ def triangles(raw):
 
     p = array(part['attributes']['POSITION'], 3)
     indices = array(part['indices'], 1).reshape(-1, 3)
-    return p[indices, :2]
+    return p[:, (0, 2, 1)][indices]
 
 
 def projected(tris, width):
@@ -93,7 +93,8 @@ def scan(root):
     for a in sorted(doc['assets'], key=lambda a: a['id']):
         if a['kind'] not in ('wall', 'breach'):
             continue
-        masks = [projected(triangles(checked(root/r['file'], r['sha256'])), a['size_m'][0]) for r in a['LODs']]
+        masks = [projected(surface(checked(root/r['file'], r['sha256']))[..., (0, 2)], a['size_m'][0])
+                 for r in a['LODs']]
         yield a, apertures(np.logical_or.reduce(masks)), masks
 
 

@@ -48,6 +48,18 @@ class BurntSections(unittest.TestCase):
         self.assertAlmostEqual(check.clearance(thin, (1.2, 1.4)), .2)
         self.assertAlmostEqual(check.clearance(wall()[:, ::-1], (1.15, 1.4)), .55)
 
+    def test_recessed_flame_sees_the_reveal_but_not_the_back_wall(self):
+        lip = np.array([[[-1., 0., 1.05], [1., 0., 1.05], [0., 0., 2.]]])
+        views = list(check.sightlines())
+        self.assertEqual(len(views), 6)
+        for ray in views:
+            self.assertFalse(check.occluded(lip, (0., .7), ray))
+            self.assertTrue(check.occluded(lip, (0., 1.1), ray))
+            self.assertTrue(check.occluded(lip[:, ::-1], (0., 1.1), ray))
+            self.assertFalse(check.occluded(lip-[0., .1, 0.], (0., 1.1), ray))
+        self.assertFalse(check.occluded(lip, (0., 1.), views[1]))
+        self.assertTrue(check.occluded(lip, (0., 1.), views[4]))
+
     def test_breaks_leave_two_distinct_vent_anchors(self):
         mask = burn.projected(wall(), 4)
         mask[:, 45:49] = True
