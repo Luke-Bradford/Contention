@@ -123,7 +123,7 @@ bool FContentionBuildingFireRoofTest::RunTest(const FString&)
 	Cell.State = DrawnRoof(ERoofState::Holed, StageFallen);
 	Cell.bRoofGone = RoofGone(StageFallen);
 	TestEqual(TEXT("the same cell once the fire has fallen: none"), RoofMarkerM(Cell), 0.f);
-	// The fall reaches the view as a whole read: a BuildingFire at stage 3 rebuilds the building (once), stages 1 and 2 do not.
+	// The fall reaches the view as a whole read: a BuildingFire at stage 3 rebuilds the building (once), stages 1, 2 and 4 do not.
 	FLedger Ledger;
 	simcore::CombatEvent Fire;
 	Fire.type = simcore::CombatEventType::BuildingFire;
@@ -136,6 +136,10 @@ bool FContentionBuildingFireRoofTest::RunTest(const FString&)
 	Fire.seq = 2;
 	TestTrue(TEXT("stage 3 is taken"), Ledger.Accept(Fire));
 	TestFalse(TEXT("its replay is not"), Ledger.Accept(Fire));
+	Fire.fireStage = StageOut;
+	Fire.tick = 600;
+	Fire.seq = 3;
+	TestFalse(TEXT("stage 4 is not: the roof was already read gone"), Ledger.Accept(Fire));
 	const FLedger::FFrame Frame = Ledger.TakeDirty();
 	TestTrue(TEXT("one whole read of that building"), Frame.Rebuild.Num() == 1 && Frame.Rebuild[0] == 4);
 	return true;

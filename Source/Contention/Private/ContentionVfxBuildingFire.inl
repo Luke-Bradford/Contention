@@ -152,9 +152,12 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 			Subsystem->GetMapView() ? Subsystem->GetMapView()->GetBuildingSpec(static_cast<int32>(F.Building)) : nullptr;
 		const int32 Floors = Drawn >= ContentionBuildingMesh::StateRuined ? 0 : (Spec ? Spec->FloorsKept : -1);
 		const bool bRemake = F.Stage != Stage || F.FloorsKept != Floors;
-		F.Stage = Stage;
+		const int32 WasStage = F.Stage;
+		F.Stage = Stage; // BuildingFireAnchors reads it
 		if (bRemake && !BuildingFireAnchors(F))
 		{
+			// Not drawn yet (no spec): keep the last stage so the next frame tries again, instead of an entry that never gets anchors.
+			F.Stage = WasStage;
 			F.Light = 0.f;
 			continue;
 		}

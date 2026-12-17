@@ -90,8 +90,8 @@ public:
 	};
 
 	// False when the event was already seen (same tick and seq), is not a destruction v2 event (or BuildingDamaged below state 3, or
-	// BuildingFire below stage 3), or does not fit the key (building or cell past 16 bits). BuildingDamaged at state 3 or more and
-	// BuildingFire at stage 3 or more are deduped like the rest and only ask for a whole read; the dedupe runs before anything else
+	// BuildingFire other than stage 3), or does not fit the key (building or cell past 16 bits). BuildingDamaged at state 3 or more and
+	// BuildingFire at stage 3 are deduped like the rest and only ask for a whole read; the dedupe runs before anything else
 	// changes. The state of a piece only rises.
 	bool Accept(const simcore::CombatEvent& E);
 	// The coalesced changes since the last call; clears them. A building in Rebuild is not in Pieces (its rebuild covers them).

@@ -137,10 +137,11 @@ bool KeyFits(const simcore::CombatEvent& E)
 bool FLedger::Accept(const simcore::CombatEvent& E)
 {
 	using simcore::CombatEventType;
-	// A building whose state reached 3 or more, or whose fire reached stage 3 (building-fire.md 8: from then every roof cell is drawn
-	// gone, and a fire that falls on a building already past its burnt state moves no state and no revision): read it whole.
+	// A building whose state reached 3 or more, or whose fire has just fallen, stage 3 (building-fire.md 8: from then every roof cell is
+	// drawn gone, and a fire that falls on a building already past its burnt state moves no state and no revision): read it whole. Only
+	// the fall itself: stage 4 (out) changes nothing the read draws, so its event would be a second whole read for nothing.
 	const bool bDown = (E.type == CombatEventType::BuildingDamaged && E.buildingState >= 3)
-		|| (E.type == CombatEventType::BuildingFire && ContentionBuildingFire::RoofGone(E.fireStage));
+		|| (E.type == CombatEventType::BuildingFire && E.fireStage == ContentionBuildingFire::StageFallen);
 	if (!bDown && !IsSectionEvent(E.type))
 	{
 		return false;
