@@ -447,7 +447,7 @@ Driven only by sim events and reads; nothing here changes a result, a hash or th
 | A charge where a tank already made the gap | `engineers.md` §7 as built: fewer or no gap cells; the blast still happens |
 | A building already ruined | takes no more points; its faces keep theirs (for the rubble's look) |
 | A building loaded damaged from a battle file | no face points (§8.1 starts at 0); if loaded in state 3, the low half has fallen |
-| `burning` and smoke | flames and smoke are picture only (§18) |
+| `burning` and smoke | flames and smoke of props are picture only (§18); buildings burn by `building-fire.md` (#714) |
 | Campaign | v1: props, cells and faces reset between battles; buildings keep §19.10. Persistence: #618 |
 | Reference runs | §13 |
 
@@ -699,7 +699,7 @@ All in `M5 Slice`, by role, not `ai-ready` until the lead releases them, except 
    `buildings.md` §19.10.
 
 ## 18. Not yet
-Fire that spreads (hedges, fields, buildings, props); burning props as sim smoke sources (`combat.md` §6);
+Fire that spreads (hedges, fields, props; buildings: `building-fire.md`, #714); burning props as sim smoke sources (`combat.md` §6);
 military vehicle hulks as map features (`vehicles.md` §8.11); engineers clearing trunks, rubble and craters;
 repair; tree bursts (shells bursting in crowns); props pushed rather than crushed. Per-floor building damage, damage
 where it lands and ground deformation: `destruction-v2.md` (#833).
