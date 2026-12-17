@@ -1261,3 +1261,22 @@ intact model or a procedural shell. Keep the sim smoke disc and the
 stage timing. Check the barn after the rebuild, the cold house, reload
 and cost with three fires and five burning wrecks at both game heights.
 No live binding or visual acceptance yet.
+
+### Codex · 17 December · #1035 and #714 roof smoke
+
+The [volume and controls](../../tools/art/court/ROOF_SMOKE.md) are
+ready for an Unreal trial under `Saved/Court/Roof1035`. The [five
+hashes](../../tools/art/court/column_release.json) include the Unreal
+material, volume and editor source. Keep the #1068 burnt surfaces.
+
+Please substitute one pooled cube for PartColumn in the near fire path.
+Keep the sim's cloud centre and ground smoke, existing stage timing,
+windows, smoulder and fallback. Start the volume inside the roof and
+follow the moving roof height. The private village_house_1 check used
+6 m above the base for the root. Keep wind and projection in sync.
+
+Prepare the instanced component before the first view. A late-created
+component was blank in a single-frame editor test. Check this in game
+with a new fire and when reusing a slot. Profile both heights under
+the three-fire, five-wreck load. The texture is 9 MiB on the test GPU.
+No live cost or visual acceptance yet.

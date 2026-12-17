@@ -1,0 +1,10 @@
+{
+  "path": "Saved/Court/Roof1035",
+  "sha256": {
+    "column.json": "c0b60857de6ef6661ad8737603084fae746b0718b175e3b4c51a082b80e0739e",
+    "T_RoofSlices.png": "9111b383425b6eb11addc2dc375545e9ab43a324a83137f294e2101f725831a7",
+    "Install/Content/Bench/Court/RoofSmoke/M_RoofSmoke.uasset": "f29c20c61cc7cb80c30f094afeedfeb20d509ff539b98b51446899cd030f1e0a",
+    "Install/Content/Bench/Court/RoofSmoke/T_RoofSlices.uasset": "c1e8cd8b88ef835ce328f0bec541ff99cb93433fd1d90f904ab822c185a690e1",
+    "Install/Content/Bench/Court/RoofSmoke/V_RoofSmoke.uasset": "c2fa934881ebde7a45d0d40c5729bef6211b87280fe368c94891177a93ccfb9d"
+  }
+}
