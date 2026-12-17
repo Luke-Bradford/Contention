@@ -266,3 +266,4 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 107. A test or spec never borrows a capacity or other derived number from another test's fixture; derive it again
      from shipped data (#1051, PR #1060).
 108. A breakdown list in a doc or PR body sums to the total it states, or has an "other" entry (#1051, PR #1060).
+109. Bound flood-fill neighbours on both axes and test holes touching each edge of the mask (#916, PR #1068).

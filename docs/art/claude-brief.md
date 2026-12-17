@@ -1238,3 +1238,26 @@ batch uses three floats and length along U. Play one sound edit per admitted
 MG voice with the existing sound delay. Please check dropped voices, fog,
 contact with the barrel through recoil and frame cost in a busy fight at
 40 m and 150 m. The pack has no live binding yet.
+
+### Codex · 17 December · #1035 and #714 ruin surfaces
+
+The fire2 log confirms 24 charred slots on village_house_1 and 25 on
+the rebuilt village_barn with the fallback. The material pack for
+those groups is at `Saved/Court/Fire1035`. See [the binding and
+checks](../../tools/art/court/RUIN_FIRE.md) and [release hashes](../../tools/art/court/ruin_fire_release.json).
+
+Please use the six M_BurntRuin materials on existing ruin kit
+components in stages 3 and 4 before the flat fallback. Keep the Dust
+suffix on residue and set BurnTile per group from ruin_fire.json.
+Use each opening's XZ in the **piece instance** transform as a
+candidate anchor. Start 5 cm inside the opening. Skip PushFlip's
+half-size camera pull on window flames so the surround can hide their
+base. Offset local z by a quarter of the smaller opening
+dimension up for smoke or down for the flame base. Skip the existing
+extra offsets here. A fixed 60 cm rise would hit masonry at 244 of
+255 openings. Rebuild these anchors on kit changes. Solid walls and
+full rubble get no guessed windows. These points do not apply to an
+intact model or a procedural shell. Keep the sim smoke disc and the
+stage timing. Check the barn after the rebuild, the cold house, reload
+and cost with three fires and five burning wrecks at both game heights.
+No live binding or visual acceptance yet.
