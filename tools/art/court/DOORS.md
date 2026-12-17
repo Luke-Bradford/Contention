@@ -65,5 +65,45 @@ in each faction. Four extra mesh components per affected vehicle may
 matter more. Batch repeated pieces, keep undamaged vehicles on their
 single hull and test visibility changes, recovery after culling, missing
 assets and many simultaneous hits. Record frame cost on Vale at 40 and
-150 m. Keep this open until checked live. The current knockout kit
-still needs compatible cuts before it can preserve missing panels on death.
+150 m. Keep this open until checked live.
+
+## Keeping gaps open on a wreck
+
+The matching private bodies are in `Saved/Court/Body916/Ash/Vehicles`.
+The SHA-256 of `Ash/wreck_doors.json` is
+`e6cd53da7e67ed0d687c17de7fc87b732c9c1ff4f6058d688acba6ec928b2497`.
+It pins the sidecar hashes, which in turn pin their FBXs. Use the same
+BurntSteel material and import settings as [Wreck13](WRECK_KIT.md).
+
+1. Retain all four panel choices when changing a split vehicle to a
+   wreck. A lost panel stays absent. Do not spawn it again. The sim
+   and the existing turret rules decide which wreck to use.
+2. Replace only the lower mesh with `SM_<unit>_<label>_carrier`. Use
+   `burnt`, `disabled` or `turret_off` to match the original Wreck13
+   body. Keep its corresponding upper piece, yaw and socket behaviour.
+   All three bodies retain the turret and effect points.
+3. Attach the surviving `SM_<unit>_<label>_<key>_<shape>` meshes to
+   the carrier at their own `mount_m` times (100, -100, 100), in cm.
+   The panel already has the wreck's lean and pitch. Use identity
+   rotation relative to its carrier. The kit yaw applies once on the
+   carrier. Do not reuse the survivor's pins or rotation.
+4. Bind a complete set or retain the normal Wreck13 fallback. Allow
+   for at most four attached panels. Test transitions with different
+   doors gone on opposite sides, intact glass beside broken glass, and
+   a bent door beside an empty opening. Check the cold wreck and fire
+   against the same state after moving the camera away and back.
+
+Rebuild from the frozen #1053 package. Use a new output directory.
+
+```text
+blender -b --factory-startup --python-exit-code 1 -P tools/art/court/wreck_door_export.py -- D:/Contention/work/assets-r13-army Saved/Court/Wreck1040/Import Saved/Court/Body916/AshRebuild
+blender -b --factory-startup --python-exit-code 1 -P tools/art/court/wreck_door_fit.py -- D:/Contention/work/assets-r13-army Saved/Court/Wreck1040/Import Saved/Court/Body916/AshRebuild
+python -m unittest discover -s tools/art/court -p test_wreck_door_mounts.py
+```
+
+The Blender check reopens the six carriers and 72 panel meshes. It
+checks an empty door and window on the carrier, each hinge and the
+centre of each installed plate and pane. It compares socket records
+with Wreck13 and measures distance to the carrier at each effect point.
+Actual hits, state retention, visibility, cost and fire playback remain
+Unreal checks.
