@@ -43,6 +43,7 @@ def preview():
             return blend_pose(keys[i], keys[j], bones, t)
 
         set_keys(target, brush.PREVIEW_INTERVALS+1, pose, 'Temporary crossing comparison')
+        # UE counts intervals here. The inclusive endpoint supplies key 60 for 59 frames.
         if AL.get_num_frames(target) != brush.PREVIEW_INTERVALS:
             raise ValueError('Preview clock')
     brush.sources(root)

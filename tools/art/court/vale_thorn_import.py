@@ -18,6 +18,8 @@ def run():
     check_targets(target, [*BRIAR_NAMES, *CUT_NAMES, 'M_ValeThorn'])
     folder = Path(os.environ['CONTENTION_VALE_THORN']).resolve(strict=True)
     jobs = checked_thorn(folder, rules.check_record)
+    if len(jobs) != 10:
+        raise RuntimeError('Expected seven sections and three cut patches')
     mat = material('M_ValeThorn', BRUSH, two_sided=False)
     if (mat.get_editor_property('two_sided') or
             not mat.get_editor_property('used_with_instanced_static_meshes')):

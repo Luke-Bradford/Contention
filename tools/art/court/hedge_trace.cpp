@@ -23,7 +23,15 @@ bool gapTrace(World& world, std::uint32_t engineers, Formation formation) {
     for (Tick tick = 0; tick < 1800; ++tick) {
         if (tick == 1200)
             std::fprintf(stderr, "tick 1200 hash %016llx\n", static_cast<unsigned long long>(world.stateHash()));
-        const auto before = world.squads().size();
+        if (tick == 100 && world.squads().size() != squad) {
+            std::fprintf(stderr, "expected spawn slot %u, got %zu\n", unsigned(squad), world.squads().size());
+            return false;
+        }
+        if ((tick == 167 || tick == 873) &&
+            (squad >= world.squads().size() || world.squads()[squad].members.empty())) {
+            std::fprintf(stderr, "missing engineer squad %u at tick %u\n", unsigned(squad), unsigned(tick));
+            return false;
+        }
         if (tick == 100)
             world.submit(Command{.tick = tick, .type = CommandType::SpawnSquad,
                                  .target = {493, 483}, .unitType = engineers});
@@ -37,7 +45,10 @@ bool gapTrace(World& world, std::uint32_t engineers, Formation formation) {
         const auto charges = world.charges().size();
         world.step();
         if (tick < 100) continue;
-        if (tick == 100 && (before != squad || world.squads().size() != squad + 1)) return false;
+        if (tick == 100 && world.squads().size() != squad + 1) {
+            std::fprintf(stderr, "engineer spawn failed at tick 100 (size %zu)\n", world.squads().size());
+            return false;
+        }
         if (world.charges().size() != charges) {
             std::fprintf(stderr, "step %u charges %zu gaps %zu", unsigned(tick), world.charges().size(),
                          world.breaches().size());

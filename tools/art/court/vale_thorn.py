@@ -65,6 +65,7 @@ def hedge(index):
                 for pos in (.4, .72, 1.):
                     start = root + pos*(end-root)
                     delta = np.array([rand(-.23, .23), rand(-.23, .23), rand(-.11, .22)])
+                    # Section 6 intentionally skips this draw. Preserve the seeded release.
                     if index != 6 and rng.random() < .23:
                         shoot(start, start+delta, .008, bark)
                     else:
