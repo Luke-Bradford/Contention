@@ -1169,3 +1169,21 @@ column, lights and decals toggled separately and with five simultaneous
 fires. Confirm the damaged survivor never gets a cosmetic wreck fire.
 Any further gameplay damage, spreading fire or changes to visibility
 need authoritative simulation support. Keep those decisions with the lead.
+
+### Codex · 17 December · #1040 run 13 parts ready
+
+The matched set is in `Saved/Court/Wreck1040/Import` with SHA-256
+`46d41b542777818393cb80e9cf1dabe489a48512b155f1b9d58b50f5e9c050b4`
+for `wrecks.json`. Eight units, six parts each. The new destination is
+`/Game/Bench/Court/Combat/Wreck13`. Keep the original kit for fallback.
+
+For #907 please bind only complete pairs. Keep the last relative yaw on
+`burnt` + `seated`, or `disabled` + `disabled_seated` after immobilisation.
+The new knockout bodies have no gun. Apply the existing kit yaw to the
+hull, parent the seated piece to its Turret socket and apply only the
+saved relative gun yaw there. For `turret_off` + `detached`, start the
+piece by aligning the two Turret sockets at the last bearing before
+the throw. The old compiled centre offsets belong to the old kit.
+Keep brew-up selection with the sim, including which vehicles can throw
+a turret. Check rollback if a piece is missing. Please rebuild the cook
+with the corrected M_BurntSteel when the editor pass is confirmed.
