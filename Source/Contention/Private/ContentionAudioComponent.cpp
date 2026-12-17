@@ -365,7 +365,8 @@ void UContentionAudioComponent::PresentStep(TConstArrayView<CombatEvent> Events,
 		case ContentionVfx::EOutcome::Miss:
 		{
 			FRandomStream R = ContentionVfx::CosmeticStream(Step, I);
-			End2 = ContentionVfx::MissPoint(R, S2, T2, VClass.ImpactScale, static_cast<float>(Data.weapons[E.weapon].rangeM));
+			End2 = ContentionVfx::MissPoint(R, S2, T2, VClass.ImpactScale, static_cast<float>(Data.weapons[E.weapon].rangeM),
+				ContentionVfx::MissClearM(UnitOf(E.target)));
 			Surface = ContentionVfx::SurfaceAt(Grid, End2);
 			break;
 		}

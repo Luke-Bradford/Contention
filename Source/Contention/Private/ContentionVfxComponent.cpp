@@ -197,6 +197,10 @@ TAutoConsoleVariable<int32> CVarFxNiagara(TEXT("Contention.FxNiagara"), 1,
 TAutoConsoleVariable<int32> CVarFxFlip(TEXT("Contention.FxFlip"), 1,
 	TEXT("1: muzzle flashes and impact puffs use Codex's flipbooks (/Game/Fx/M_FxFlip_*, build_vfx.py); 0: the old quads."));
 
+// #1046: 1 = a round on open ground kicks up Codex's dust_burst clip (DustKick); 0 = the old puff_dirt ball (before/after shots).
+TAutoConsoleVariable<int32> CVarFxDust(TEXT("Contention.FxDust"), 1,
+	TEXT("1: rounds on soil, mud and dirt tracks kick up the dust_burst clip (#1046); 0: the old puff_dirt clip."));
+
 // Codex's follow-up flipbooks (Saved/Court/Combat/Followup/followup.json), in EBook order: material, clip length (s), sort priority.
 struct FBookArt
 {
@@ -220,6 +224,8 @@ const FBookArt BookArt[] = {
 	// #904, the tank gun's blast: the muzzle gas, and the dust lifted round the hull (Codex's collapse_dust clip).
 	{TEXT("/Game/Fx/M_FxFlip_puff_dust.M_FxFlip_puff_dust"), 0.66f, 1},
 	{TEXT("/Game/Fx/M_FxFlip_collapse_dust.M_FxFlip_collapse_dust"), 3.8f, 1},
+	// #1046: a round's dust kick on open ground (Codex's dust_burst clip, COMBAT.md): soft, low and wide, thinning out.
+	{TEXT("/Game/Fx/M_FxFlip_dust_burst.M_FxFlip_dust_burst"), ContentionVfx::DustClipS, 1},
 };
 // The clips' foot (ground pivot) sits this far below the tile's centre, as a fraction of the tile (pivot v 0.9609375).
 constexpr float FlipFootDrop = 0.4609375f;
@@ -230,6 +236,9 @@ constexpr float FlipPuffHoldX = 1.6f;
 // Codex's oil column averages 0.005: tinted white it was 14x darker than its puffs, one flat black shape whatever the sun did.
 constexpr float OilAtlasMean = 0.0048f;
 constexpr float GreyAtlasMean = 0.038f;
+// #1046: Codex's dust_burst atlas, linear mean colour over alpha > 0.5 (a pale cream). The kick's tint is the surface's colour
+// divided by this, so the clip comes out the colour of the soil it is thrown from; the material darkens its foot.
+const FLinearColor DustAtlasMean(0.793f, 0.694f, 0.517f);
 // #904, the tank gun's blast dust: this many domes (Codex's collapse_dust) round the hull, this far out, each tile this wide.
 // A 120 mm blast lifts dust some 15-20 m across round the vehicle; five 9 m domes 3.5 m out cover about that.
 constexpr int32 BlastDomes = 5;
@@ -498,6 +507,18 @@ void UContentionVfxComponent::Evict(uint32 Id)
 
 // --- Spawning ---
 
+TArray<FString> UContentionVfxComponent::FlipMaterialPaths()
+{
+	TArray<FString> Out;
+	for (const FBookArt& B : BookArt)
+	{
+		Out.Add(B.Material);
+	}
+	return Out;
+}
+
+FString UContentionVfxComponent::DustKickMaterialPath() { return BookArt[static_cast<int32>(EBook::DustBurst)].Material; }
+
 bool UContentionVfxComponent::FlipsReady() const { return Flips.Num() > 0 && CVarFxFlip.GetValueOnGameThread() != 0; }
 
 UContentionVfxComponent::FParticle& UContentionVfxComponent::AddFlip(EBook Book, const FVector& At, const FVector& Axis, float Time,
@@ -713,7 +734,26 @@ void UContentionVfxComponent::ImpactPuff(const FString& Surface, float Scale, co
 	const float Size = SizeM * CmPerMetre;
 	// Codex's impact clips (#904) by the surface's look; the tint shifts the brick clip toward grey stone and concrete.
 	const bool bFlip = FlipsReady() && S.Look != TEXT("water");
-	if (bFlip)
+	// #1046: open ground (soil, mud, a dirt track) kicks up Codex's dust_burst: soft, low and wide, thinning out within about a
+	// second, leaned and carried by the wind, no two the same. puff_dirt there was a dense round ball, the same every hit.
+	const bool bGround = (S.Look == TEXT("soil") || S.Look == TEXT("mud") || S.Look == TEXT("dust"))
+		&& CVarFxDust.GetValueOnGameThread() != 0;
+	const FVector Wind = WindCmps();
+	if (bFlip && bGround)
+	{
+		const FDustKick K = DustKick(R, Size, Wind);
+		// The soil's colour lifted by half of 4.1's pale-dust mix: the full mix, lit by the sun, drew as pale grey smoke (#1046 r1),
+		// the bare soil colour as a faint smear on the grass (r2). The tint cancels the atlas's cream; the material darkens the foot.
+		const FLinearColor Dust = FMath::Lerp(S.Colour, Config.PaleDust, Config.PaleDustMix * 0.5f) * K.Shade;
+		const FLinearColor Tint(Dust.R / DustAtlasMean.R, Dust.G / DustAtlasMean.G, Dust.B / DustAtlasMean.B);
+		FParticle& P = AddFlip(EBook::DustBurst, At, K.Axis, Time, K.LifeS, K.TileCm, K.TileCm, Tint, Id);
+		P.FlipX = K.FlipX;
+		P.Vel = K.Drift;
+		P.bFastStart = true; // bursts out, then hangs and thins
+		P.FadeIn = 0.03f;
+		P.Read = Config.ReadPrimary;
+	}
+	else if (bFlip)
 	{
 		const FString& L = S.Look;
 		const bool bMetal = L == TEXT("metal");
@@ -770,7 +810,7 @@ void UContentionVfxComponent::ImpactPuff(const FString& Surface, float Scale, co
 	// Thin dust left hanging where the rounds land, so a burst's fall of shot stays readable for a few seconds (#341).
 	{
 		FParticle& P = Add(EKind::Puff, At, Time + 0.1f, S.LifeS * Config.LingerLifeX, Size * 0.8f, Size * Config.LingerGrowX, Dust, Id);
-		P.Vel = FVector(R.FRandRange(-0.3f, 0.3f), R.FRandRange(-0.3f, 0.3f), 0.4f) * Size * Spread;
+		P.Vel = FVector(R.FRandRange(-0.3f, 0.3f), R.FRandRange(-0.3f, 0.3f), 0.4f) * Size * Spread + Wind * 0.5f; // drifts off (#1046)
 		P.Drag = 1.f;
 		P.Alpha0 = Config.LingerAlpha;
 		P.FadeIn = 0.15f;
@@ -1472,7 +1512,7 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			End = AimPoint(E.shooter, E.target, &End2);
 			break;
 		default: // Miss
-			End2 = MissPoint(R, S2, T2, Class.ImpactScale, static_cast<float>(Data.weapons[E.weapon].rangeM));
+			End2 = MissPoint(R, S2, T2, Class.ImpactScale, static_cast<float>(Data.weapons[E.weapon].rangeM), MissClearM(UnitOf(E.target)));
 			Surface = SurfaceAt(Grid, End2);
 			bImpact = !Surface.IsEmpty(); // off the map: the tracer still goes there, no impact (2.2)
 			End = bImpact ? Ground(End2) : ContentionCoords::ToWorld(End2, Ground(T2).Z);
@@ -2360,7 +2400,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	// and slid for the foot to sit on Foot. Axis seen end-on (straight at the camera) falls back to screen up. Age: 0..1 through
 	// the clip.
 	auto PushFlip = [&](EBook Book, const FVector& Foot, const FVector& Axis, float Size, const FLinearColor& Colour, float Alpha,
-						float Age) {
+						float Age, float FlipX = 1.f) {
 		const float Sx = static_cast<float>(FVector::DotProduct(Axis, CameraView.Right));
 		const float Sy = static_cast<float>(FVector::DotProduct(Axis, CameraView.Up));
 		const float Len2 = Sx * Sx + Sy * Sy;
@@ -2372,7 +2412,15 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		// below the ground, which cuts it off in a straight line (calib2: flat-bottomed flashes).
 		const FVector Centre = Foot + OnScreen * (Size * FlipFootDrop) - CameraView.Forward * (Size * 0.5f);
 		const int32 B = static_cast<int32>(Book);
-		FlipXf[B].Add(Billboard(Centre, Size, FMath::RadiansToDegrees(FMath::Atan2(Sin, Cos)) - 90.f + FlipRoll));
+		FTransform Xf = Billboard(Centre, Size, FMath::RadiansToDegrees(FMath::Atan2(Sin, Cos)) - 90.f + FlipRoll);
+		if (FlipX != 1.f)
+		{
+			// Wider or narrower, or mirrored (negative): the quad's X runs across the clip. A mirrored quad shows its back to the
+			// camera, so a book drawn mirrored has a two-sided material (build_vfx.py: dust_burst).
+			const FVector S = Xf.GetScale3D();
+			Xf.SetScale3D(FVector(S.X * FlipX, S.Y, S.Z));
+		}
+		FlipXf[B].Add(Xf);
 		FlipData[B].Append({Colour.R, Colour.G, Colour.B, Alpha, Age});
 	};
 	Particles.RemoveAllSwap([Now](const FParticle& P) { return P.Born < 0.f || Now > P.Born + P.Life; });
@@ -2401,7 +2449,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		if (P.Kind == EKind::Flip)
 		{
 			const float In = P.FadeIn > 0.f ? FMath::Min(1.f, T / P.FadeIn) : 1.f;
-			PushFlip(P.Book, P.Pos, P.Axis, Size, P.Colour, P.Alpha0 * In, P.bFastStart ? FastStartAge(T) : T);
+			PushFlip(P.Book, P.Pos, P.Axis, Size, P.Colour, P.Alpha0 * In, P.bFastStart ? FastStartAge(T) : T, P.FlipX);
 			continue;
 		}
 		const FVector Draw = P.Kind == EKind::Puff ? P.Pos + FVector(0, 0, Size * PuffLift) : P.Pos;

@@ -496,16 +496,23 @@ FVector2f MissileVeerPoint(FRandomStream& Random, FVector2f Target)
 	return Target + FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)) * Distance;
 }
 
-FVector2f MissPoint(FRandomStream& Random, FVector2f Shooter, FVector2f Target, float ImpactScale, float RangeM)
+FVector2f MissPoint(FRandomStream& Random, FVector2f Shooter, FVector2f Target, float ImpactScale, float RangeM, float ClearM)
 {
 	const FVector2f Line = Target - Shooter;
 	const float DT = Line.Size();
 	const FVector2f U = DT > UE_KINDA_SMALL_NUMBER ? Line / DT : FVector2f(1.f, 0.f);
 	const FVector2f V(-U.Y, U.X);
-	const float Over = Random.FRandRange(2.f, 10.f + 4.f * ImpactScale);
+	const float Over = FMath::Max(0.f, ClearM) + Random.FRandRange(2.f, 10.f + 4.f * ImpactScale);
 	const float Spread = 0.5f + 2.5f * FMath::Min(RangeM > 0.f ? DT / RangeM : 1.f, 1.f);
 	const float Side = Random.FRandRange(-1.f, 1.f) * Spread;
 	return Target + U * Over + V * Side;
+}
+
+float MissClearM(const simcore::UnitDef* Target)
+{
+	return Target && Target->unitClass != simcore::UnitClass::Infantry && Target->unitClass != simcore::UnitClass::Engineer
+		? VehicleMissClearM
+		: 0.f;
 }
 
 FString SurfaceAt(const simcore::GameplayGrid* Grid, FVector2f Metres)
@@ -806,6 +813,22 @@ FLinearColor ImpactDust(const FLinearColor& SurfaceColour, const FConfig& Config
 FLinearColor ColumnSoil(const FLinearColor& SurfaceColour, bool bBuilding, const FConfig& Config)
 {
 	return bBuilding ? SurfaceColour * Config.BuildingColumnShade : ImpactDust(SurfaceColour, Config) * Config.ColumnShade;
+}
+
+FDustKick DustKick(FRandomStream& Random, float PuffCm, const FVector& WindCmps)
+{
+	FDustKick K;
+	K.TileCm = FMath::Max(1.f, PuffCm) * DustTileX * Random.FRandRange(0.75f, 1.3f);
+	// The clip played in 1.2-1.6 s: it spreads and has thinned out within about a second.
+	K.LifeS = DustClipS * Random.FRandRange(0.6f, 0.8f);
+	K.FlipX = Random.FRandRange(0.85f, 1.25f) * (Random.FRand() < 0.5f ? -1.f : 1.f);
+	const FVector Wind(WindCmps.X, WindCmps.Y, 0.f);
+	const FVector Wobble = FVector(Random.FRandRange(-1.f, 1.f), Random.FRandRange(-1.f, 1.f), 0.f) * 0.08f;
+	K.Axis = (FVector::UpVector + Wind / DustLeanWindCmps * Random.FRandRange(0.6f, 1.f) + Wobble).GetSafeNormal(
+		UE_SMALL_NUMBER, FVector::UpVector);
+	K.Drift = Wind * Random.FRandRange(0.35f, 0.6f);
+	K.Shade = Random.FRandRange(0.85f, 1.1f);
+	return K;
 }
 
 int32 PickVictim(TConstArrayView<FLiveKey> Live, const FLiveKey& New)

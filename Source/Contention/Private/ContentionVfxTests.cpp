@@ -1,6 +1,9 @@
 #include "ContentionFog.h"
 #include "ContentionMapMesh.h"
 #include "ContentionVfx.h"
+#include "ContentionVfxComponent.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 #include "simcore/data.h"
@@ -178,6 +181,31 @@ bool FContentionVfxMissTest::RunTest(const FString&)
 	FRandomStream A = CosmeticStream(4210, 3);
 	FRandomStream B = CosmeticStream(4210, 3);
 	TestTrue(TEXT("same step and index, same M"), MissPoint(A, S, T, 1.2f, 900.f).Equals(MissPoint(B, S, T, 1.2f, 900.f)));
+
+	// #1046: a miss at a vehicle starts past its hull. Same draws: only `over` moves, by exactly ClearM.
+	bool bPast = true;
+	for (int32 Seed = 0; Seed < 200; ++Seed)
+	{
+		FRandomStream R0 = CosmeticStream(static_cast<uint32>(Seed), 1);
+		FRandomStream R1 = CosmeticStream(static_cast<uint32>(Seed), 1);
+		const FVector2f M0 = MissPoint(R0, S, T, 6.f, 3000.f);
+		const FVector2f M1 = MissPoint(R1, S, T, 6.f, 3000.f, VehicleMissClearM);
+		bPast &= FMath::IsNearlyEqual(M1.Y - M0.Y, VehicleMissClearM, 1e-3f) && FMath::IsNearlyEqual(M1.X, M0.X, 1e-3f)
+			&& M1.Y - T.Y >= VehicleMissClearM + 2.f - 1e-3f;
+	}
+	TestTrue(TEXT("vehicle miss: over moved by ClearM alone, at least ClearM + 2 m past"), bPast);
+	FRandomStream Rn = CosmeticStream(7, 1);
+	FRandomStream Rz = CosmeticStream(7, 1);
+	TestTrue(TEXT("negative ClearM is 0"), MissPoint(Rn, S, T, 1.f, 900.f, -5.f).Equals(MissPoint(Rz, S, T, 1.f, 900.f)));
+	const simcore::DataLoadResult& Data = ShippedData();
+	if (TestTrue(TEXT("data loads"), Data.ok()))
+	{
+		TestEqual(TEXT("clear of a tank"), MissClearM(Unit("adc_mbt")), VehicleMissClearM);
+		TestEqual(TEXT("clear of a light vehicle"), MissClearM(Unit("adc_ltv")), VehicleMissClearM);
+		TestEqual(TEXT("a man: 2.2 unchanged"), MissClearM(Unit("adc_rifle_squad")), 0.f);
+		TestEqual(TEXT("an engineer: 2.2 unchanged"), MissClearM(Unit("adc_combat_engineers")), 0.f);
+		TestEqual(TEXT("no unit"), MissClearM(nullptr), 0.f);
+	}
 
 	// T-VFX-5
 	std::optional<simcore::GameplayGrid> Grid = simcore::GameplayGrid::create(64, 64);
@@ -479,6 +507,78 @@ bool FContentionVfxWreckTest::RunTest(const FString&)
 	TestEqual(TEXT("fast start: before birth"), FastStartAge(-1.f), 0.f);
 	TestEqual(TEXT("fast start: past the end"), FastStartAge(2.f), 1.f);
 	TestEqual(TEXT("fast start: NaN"), FastStartAge(NAN), 0.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxDustKickTest, "Contention.Vfx.DustKick",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionVfxDustKickTest::RunTest(const FString&)
+{
+	// #1046: an MG round on open ground (puff 0.5 m x impact_scale 1.2) in the shipped 3 m/s breeze toward +X.
+	const float PuffCm = 60.f;
+	const FVector Wind(300.f, 0.f, 0.f);
+	float MinTile = TNumericLimits<float>::Max(), MaxTile = 0.f, MinLife = TNumericLimits<float>::Max(), MaxLife = 0.f;
+	int32 Mirrored = 0;
+	bool bDownwind = true, bDrifts = true, bLeanSane = true, bShade = true;
+	const int32 N = 300;
+	for (int32 Seed = 0; Seed < N; ++Seed)
+	{
+		FRandomStream R = CosmeticStream(static_cast<uint32>(Seed), 2);
+		const FDustKick K = DustKick(R, PuffCm, Wind);
+		MinTile = FMath::Min(MinTile, K.TileCm);
+		MaxTile = FMath::Max(MaxTile, K.TileCm);
+		MinLife = FMath::Min(MinLife, K.LifeS);
+		MaxLife = FMath::Max(MaxLife, K.LifeS);
+		Mirrored += K.FlipX < 0.f ? 1 : 0;
+		bDownwind &= K.Axis.X > 0.f && K.Axis.Z > 0.9f; // leaned off upright toward the wind, never more than ~25 degrees
+		bLeanSane &= FMath::IsNearlyEqual(K.Axis.Size(), 1.f, 1e-4f) && FMath::Abs(FMath::Abs(K.FlipX) - 1.05f) <= 0.2f + 1e-4f;
+		bDrifts &= K.Drift.X > 0.f && FMath::IsNearlyZero(K.Drift.Y) && FMath::IsNearlyZero(K.Drift.Z);
+		bShade &= K.Shade >= 0.85f && K.Shade <= 1.1f;
+	}
+	TestTrue(TEXT("tile: 2.4 puffs x 0.75-1.3"), MinTile >= PuffCm * DustTileX * 0.75f - 1e-3f && MaxTile <= PuffCm * DustTileX * 1.3f + 1e-3f);
+	TestTrue(TEXT("sizes vary between hits (largest / smallest > 1.5)"), MaxTile / MinTile > 1.5f);
+	TestTrue(TEXT("thinned out within 1.2-1.6 s"), MinLife >= 1.2f - 1e-3f && MaxLife <= 1.6f + 1e-3f && MaxLife - MinLife > 0.2f);
+	TestTrue(TEXT("some mirrored, some not"), Mirrored > N / 4 && Mirrored < 3 * N / 4);
+	TestTrue(TEXT("leaned downwind"), bDownwind);
+	TestTrue(TEXT("unit axis, width 0.85-1.25"), bLeanSane);
+	TestTrue(TEXT("carried downwind"), bDrifts);
+	TestTrue(TEXT("shade 0.85-1.1"), bShade);
+	FRandomStream Calm = CosmeticStream(11, 2);
+	const FDustKick Still = DustKick(Calm, PuffCm, FVector::ZeroVector);
+	TestTrue(TEXT("no wind: near upright, no drift"), Still.Axis.Z > 0.99f && Still.Drift.IsZero());
+	FRandomStream A = CosmeticStream(4210, 3);
+	FRandomStream B = CosmeticStream(4210, 3);
+	const FDustKick KA = DustKick(A, PuffCm, Wind);
+	const FDustKick KB = DustKick(B, PuffCm, Wind);
+	TestTrue(TEXT("same impact, same kick"), KA.TileCm == KB.TileCm && KA.FlipX == KB.FlipX && KA.Axis.Equals(KB.Axis, 0.f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxFlipBooksTest, "Contention.Vfx.FlipBooks",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionVfxFlipBooksTest::RunTest(const FString&)
+{
+	// #1046: the flipbooks are all or none (UContentionVfxComponent::Init), so a project that has Codex's flips but not the new
+	// dust_burst book (build_vfx.py --flip-only --only dust_burst) would draw every muzzle flash and puff with the old quads.
+	const TArray<FString> Paths = UContentionVfxComponent::FlipMaterialPaths();
+	if (!LoadObject<UMaterialInterface>(nullptr, *Paths[0], nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		AddInfo(TEXT("skipped: no /Game/Fx flipbooks in this project (tools/unreal/build_vfx.py not run here)"));
+		return true;
+	}
+	for (const FString& Path : Paths)
+	{
+		TestNotNull(*FString::Printf(TEXT("%s loads"), *Path), LoadObject<UMaterialInterface>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet));
+	}
+	const UMaterialInterface* Dust =
+		LoadObject<UMaterialInterface>(nullptr, *UContentionVfxComponent::DustKickMaterialPath(), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (TestNotNull(TEXT("dust kick book"), Dust))
+	{
+		TestTrue(TEXT("dust kick: two-sided (drawn mirrored)"), Dust->IsTwoSided());
+		TestTrue(TEXT("dust kick: used with instanced meshes"), Dust->GetMaterial_Concurrent()->bUsedWithInstancedStaticMeshes);
+	}
 	return true;
 }
 

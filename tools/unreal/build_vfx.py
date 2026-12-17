@@ -23,7 +23,11 @@ Assets (Content/ is Perforce, never git), all under /Game/Fx:
   Textures/T_FxFlip_*, M_FxFlip_*
                             Codex's follow-up flipbooks (--flip-dir): muzzle flashes (rifle, MG, big gun; unlit) and impact puffs
                             (dirt, brick, wood, metal; lit, round-masked). Never streamed. Instanced quads, not Niagara: per-instance
-                            custom data R, G, B, alpha, age 0-1 picks the frame. `--flip-only` rebuilds just these (editor running).
+                            custom data R, G, B, alpha, age 0-1 picks the frame. `--flip-only` rebuilds just these (editor running),
+                            `--flip-only --only dust_burst` one of them.
+  Textures/T_FxFlip_dust_burst, M_FxFlip_dust_burst
+                            #1046: a round's dust kick on open ground, from Codex's dust_burst (--tex-dir): lit, two-sided (drawn
+                            mirrored on half the hits), its foot darkened by FootTint.
   Textures/T_FxWreckScorch, M_FxWreckScorch
                             the ground scorch under a kit wreck (#1041): Codex's wreck_scorch.png (--kills-dir, Saved/Court/Combat/
                             Kills, 1024 px, sRGB, straight alpha, centred). A deferred decal: base colour = the texture, opacity =
@@ -71,6 +75,10 @@ FLIPBOOKS = {
     # that sits on the tile's foot, so its base is faded rather than masked round).
     "puff_dust": ("puff_dust.png", False, True), "collapse_dust": ("collapse_dust.png", False, False, True),
 }
+# #1046: books drawn from Codex's main combat package (--tex-dir) rather than the follow-up pack: key -> file. dust_burst is a
+# round's dust kick on open ground (ContentionVfxComponent::ImpactPuff): it stays inside its tile (alpha 0 on every tile edge,
+# measured), so no round mask; drawn mirrored on half the hits, so two-sided; its foot is darkened (earth at the base).
+TEX_FLIPBOOKS = {"dust_burst": "dust_burst.png"}
 # Codex's six-way lighting maps for the lit smoke books (#904): linear, same grid; rlt = lit from the right, left, top; bbf = from
 # below, behind (through the thin edges), in front. Alpha = density, as the colour atlas.
 SIX_WAY = {"oil_column": ("oil_column_rlt.png", "oil_column_bbf.png"),
@@ -253,11 +261,15 @@ def six_way_shade(m, uv8, rlt_tex, bbf_tex):
     return out
 
 
-def flip_material(key, tex, emissive, round_mask, foot_fade=False, six_way=None):
+def flip_material(key, tex, emissive, round_mask, foot_fade=False, six_way=None, dark_foot=False, two_sided=False):
     """An instanced quad playing one of Codex's 8 x 8 flipbooks by its per-instance age (custom data 4, 0-1): frame = floor(age x 64),
     UV = (quad UV + (frame mod 8, floor(frame / 8))) / 8. Flashes: unlit, emissive = colour (HDR) x the linear atlas. Puffs: lit
-    translucent like the shell impact's dust. Opacity = atlas alpha x alpha (custom data 3), soft at the ground."""
+    translucent like the shell impact's dust. Opacity = atlas alpha x alpha (custom data 3), soft at the ground. dark_foot: the
+    colour is multiplied by FootTint at the tile's foot, rising to 1 a quarter of the tile up (#1046: dust darker and earthier at
+    its base). two_sided: for a book the C++ mirrors with a negative width."""
     props = dict(BlendMode="BLEND_Translucent", bUsedWithInstancedStaticMeshes=True)
+    if two_sided:
+        props.update(TwoSided=True)
     props.update(ShadingModel="MSM_Unlit") if emissive else props.update(
         ShadingModel="MSM_DefaultLit", TranslucencyLightingMode="TLM_VolumetricPerVertexNonDirectional")
     m = Mat(f"M_FxFlip_{key}", **props)
@@ -287,6 +299,21 @@ def flip_material(key, tex, emissive, round_mask, foot_fade=False, six_way=None)
     colour = m.mul(atlas, "RGB", rgb, "")
     if six_way:
         colour = m.mul(colour, "", six_way_shade(m, uv8, *six_way), "")
+    if dark_foot:
+        # V runs down the tile (foot at 0.96): up = saturate((0.96 - V) x 4), 0 at the foot, 1 a quarter of the tile above it.
+        v = m.node("ComponentMask", R=False, G=True, B=False, A=False)
+        m.link(m.node("TextureCoordinate"), "", v, "")
+        rise = m.node("Subtract")
+        m.link(m.node("Constant", R=0.96), "", rise, "A")
+        m.link(v, "", rise, "B")
+        up = m.node("Saturate")
+        m.link(m.mul(rise, "", m.node("Constant", R=4.0), ""), "", up, "")
+        shade = m.node("LinearInterpolate")
+        m.link(m.node("VectorParameter", ParameterName="FootTint", DefaultValue={"R": 0.55, "G": 0.47, "B": 0.4, "A": 1.0}), "",
+               shade, "A")
+        m.link(m.node("Constant3Vector", Constant={"R": 1.0, "G": 1.0, "B": 1.0, "A": 1.0}), "", shade, "B")
+        m.link(up, "", shade, "Alpha")
+        colour = m.mul(colour, "", shade, "")
     m.out(colour, "", "MP_EmissiveColor" if emissive else "MP_BaseColor")
     alpha = m.mul(atlas, "A", cd[3], "")
     if round_mask:
@@ -320,12 +347,21 @@ def flip_material(key, tex, emissive, round_mask, foot_fade=False, six_way=None)
     return m.finish()
 
 
-def build_flipbooks(flip_dir):
-    for key, (file, emissive, round_mask, *foot) in FLIPBOOKS.items():
+def build_flipbooks(flip_dir, tex_dir, only=None):
+    books = [(k, flip_dir, v) for k, v in FLIPBOOKS.items()]
+    books += [(k, tex_dir, (f, False, False)) for k, f in TEX_FLIPBOOKS.items()]   # lit, no round mask
+    if only:
+        books = [b for b in books if b[0] in only]
+        missing = set(only) - {b[0] for b in books}
+        if missing:
+            sys.exit(f"--only: no such book {sorted(missing)} (books: {sorted(FLIPBOOKS) + sorted(TEX_FLIPBOOKS)})")
+    for key, src_dir, (file, emissive, round_mask, *foot) in books:
+        src = os.path.abspath(os.path.join(src_dir, file))
+        if not os.path.isfile(src):   # checked before anything of this book is deleted
+            sys.exit(f"{src} missing: book {key} not built (existing assets kept)")
         delete_if_exists(f"{ROOT}/M_FxFlip_{key}")   # users first, as in main
         name = f"T_FxFlip_{key}"
         delete_if_exists(f"{ROOT}/Textures/{name}")
-        src = os.path.abspath(os.path.join(flip_dir, file))
         call(f"{TEX_TS}.import_file", folder_path=f"{ROOT}/Textures", asset_name=name, source_file=src.replace("\\", "/"))
         # Never streamed: a flash lives 0.1 s, far too short to wait for its mips; streamed in a short run it drew from a 32 px mip,
         # where the tiles bleed into each other (blurred blocks and a white triangle, fire3).
@@ -342,7 +378,9 @@ def build_flipbooks(flip_dir):
                 set_props(obj(f"{ROOT}/Textures/{name6}"), SRGB=False, NeverStream=True, LODGroup="TEXTUREGROUP_Effects")
                 call(f"{ASSET_TS}.save_assets", asset_paths=[f"{ROOT}/Textures/{name6}"])
                 six.append(obj(f"{ROOT}/Textures/{name6}"))
-        flip_material(key, obj(f"{ROOT}/Textures/{name}"), emissive, round_mask, bool(foot and foot[0]), six)
+        dust = key in TEX_FLIPBOOKS
+        flip_material(key, obj(f"{ROOT}/Textures/{name}"), emissive, round_mask, bool(foot and foot[0]), six, dark_foot=dust,
+                      two_sided=dust)
         print(f"flipbook {key}: built")
 
 
@@ -650,6 +688,7 @@ def main():
     ap.add_argument("--skip-materials", action="store_true")
     ap.add_argument("--flip-dir", default="Saved/Court/Combat/Followup/Textures")  # Codex's follow-up pack
     ap.add_argument("--flip-only", action="store_true", help="build only the instanced flipbook materials (muzzle flashes, puffs)")
+    ap.add_argument("--only", nargs="+", metavar="BOOK", help="with --flip-only: just these books (e.g. dust_burst)")
     ap.add_argument("--kills-dir", default="Saved/Court/Combat/Kills/Textures")  # Codex's vehicle kill pack (#907, #1041)
     ap.add_argument("--scorch-only", action="store_true", help="build only the wreck scorch decal (#1041)")
     args = ap.parse_args()
@@ -659,8 +698,10 @@ def main():
         sys.exit(f"{os.path.abspath(args.kills_dir)} has no wreck_scorch.png (Codex's kill pack, Saved/Court/Combat/Kills): "
                  "nothing deleted, nothing built")
     ue_mcp.connect()
+    if args.only and not args.flip_only:
+        sys.exit("--only needs --flip-only")
     if args.flip_only:
-        build_flipbooks(args.flip_dir)
+        build_flipbooks(args.flip_dir, args.tex_dir, args.only)
         return
     if args.scorch_only:
         build_wreck_scorch(scorch_src)
@@ -692,7 +733,7 @@ def main():
     else:
         mats = build_materials(textures)
     if not args.skip_materials:
-        build_flipbooks(args.flip_dir)
+        build_flipbooks(args.flip_dir, args.tex_dir)
         if scorch_src:
             build_wreck_scorch(scorch_src)
         else:   # the rest of the effects do not need it: keep whatever scorch the project has and go on
