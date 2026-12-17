@@ -41,11 +41,22 @@ class TestGallery(unittest.TestCase):
             '../Court/Organic/MillLane/index.html', '../Court/Combat/Followup/index.html',
             '../Court/Combat/Kills/index.html',
             'roof.html', 'grit.html', 'mobility.html', 'junction.html',
-            'vale.html', 'wreck-fire.html', 'battle-b00b2099aa2d8ca0.png', 'index.html?battle',
+            'vale.html', 'wreck-fire.html', gallery.SNAPSHOT, 'index.html?battle',
             "${shear?'shear':'aftermath'}.html",
             "${drift?'drift.html':volume?'volume.html':'runoff.html'}"})
         self.assertNotRegex(html, r'https?://|history\.json')
         self.assertNotIn("_blank",html)
+
+    def test_retire_wall_views_and_short_crossing_on_refresh(self):
+        old = ['battle-b00b2099aa2d8ca0.png', 'battle-74ae15f58bd66d2f.png', 'playback/04_bounding.mp4']
+        missing = [gallery.SNAPSHOT, 'playback/04_hedge.mp4']
+        doc = {'reviews': ['local.html', *old, *missing]}
+        self.assertEqual(gallery.with_battle_review(doc, self.site)['reviews'], ['local.html'])
+        (self.site/'playback').mkdir()
+        for path in missing:
+            (self.site/path).write_bytes(b'truncated')
+        with self.assertWarnsRegex(UserWarning, 'Skipping unverified review'):
+            self.assertEqual(gallery.with_battle_review(doc, self.site)['reviews'], ['local.html'])
 
     @unittest.skipUnless(gallery.shutil.which("node"),"JavaScript parser unavailable")
     def test_script_error_preserves_both_files(self):
