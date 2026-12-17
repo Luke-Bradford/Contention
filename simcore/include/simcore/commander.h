@@ -21,6 +21,7 @@
 #include <span>
 #include <vector>
 
+#include "simcore/building.h"
 #include "simcore/command.h"
 #include "simcore/data.h"
 #include "simcore/rng.h"
@@ -60,6 +61,8 @@ struct AiSquadIntent {
     bool hasGoal = false;
     Vec2 goal{};
     bool resting = false; // R4: holds until the rest after a fall-back or a rally is over
+    // 5.7 (#1061): the garrison building of record (the commander sent the squad there), kNoBuilding none.
+    std::uint32_t building = kNoBuilding;
 };
 
 struct AiPlanIntent {
@@ -211,6 +214,24 @@ class Commander {
         bool breachSent = false;
         std::uint32_t sentCharges = 0;
         Tick noBreachUntil = 0;
+        // Garrisons (5.7, #1061; opponent commander only): the building our Garrison went to (kNoBuilding =
+        // no record), the point the squad held then, the threat point T of that think (the Face target),
+        // whether the World ever had it Entering / Garrisoned / Exiting since, whether the once-per-entry
+        // Face went out (6.4's `faced` is not touched), and the first tick a refused squad may be sent again.
+        std::uint32_t garrisonBuilding = kNoBuilding;
+        std::uint32_t garrisonPoint = kNoPoint;
+        Vec2 garrisonT{};
+        bool garrisonEntered = false;
+        bool garrisonFaced = false;
+        Tick noGarrisonUntil = 0;
+        // 5.7: the record cleared (noGarrisonUntil stays: it is the wait after a refusal, not the record).
+        void clearGarrison() {
+            garrisonBuilding = kNoBuilding;
+            garrisonPoint = kNoPoint;
+            garrisonT = {};
+            garrisonEntered = false;
+            garrisonFaced = false;
+        }
     };
 
     struct PointMemo {
@@ -292,6 +313,17 @@ class Commander {
     bool breachTactic(World& world, std::uint32_t s);
     // arcs.md 8.2: a halted directed team turns to a fresh contact outside its arc when none is inside.
     bool refaceTeam(World& world, std::uint32_t s);
+    // 5.7, R4c for squad `s` (opponent commander only): true when R5 must send it nothing this think (a
+    // Garrison or the entry's Face went out, our last command has not run, or it stays inside or on the way).
+    bool garrisonTactic(World& world, std::uint32_t s);
+    // 5.7: `s` is a holder (Guard or Hold, its unit's role in garrison_roles; never a generic squad).
+    bool isHolder(const World& w, std::uint32_t s) const;
+    // 5.7: the threat point T for point `p`, if any (fresh contact, remembered contact, another player's
+    // point, a neutral point other than p; each the nearest to p's centre).
+    bool garrisonThreat(const World& w, std::uint32_t p, Vec2& out) const;
+    // 5.7 rules 1-6 and the choice: the building holder `s` takes at point `p` against threat T, or
+    // kNoBuilding.
+    std::uint32_t chooseGarrison(const World& w, std::uint32_t s, std::uint32_t p, Vec2 T) const;
 
     PlayerId player_;
     AiLevel level_;

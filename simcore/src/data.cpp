@@ -2195,6 +2195,40 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
                 }
                 if (lv.secondWaveMinSquads < 1 || lv.secondWaveMinSquads > 10)
                     r.fail(path + ".second_wave_min_squads", "must be between 1 and 10");
+                // Garrisons (opponent-ai.md 5.7, #1061): roles are line roles (rifle, recon, engineer), each
+                // once; the share 0..100; the leave state 1..4 (buildings.md 19.1: 4 = ruined).
+                if (const JsonValue* roles = r.member(row, "garrison_roles", path)) {
+                    const std::string rpath = path + ".garrison_roles";
+                    if (roles->kind != JsonValue::Kind::Array) {
+                        r.fail(rpath, "must be an array of unit roles");
+                    } else {
+                        for (const JsonValue& item : roles->items) {
+                            const UnitRole* found = nullptr;
+                            if (item.kind == JsonValue::Kind::String)
+                                for (const auto& [roleName, role] : kUnitRoles)
+                                    if (roleName == item.text) found = &role;
+                            if (!found || (*found != UnitRole::Rifle && *found != UnitRole::Recon &&
+                                           *found != UnitRole::Engineer)) {
+                                r.fail(rpath, "'" +
+                                                  (item.kind == JsonValue::Kind::String ? item.text
+                                                                                        : std::string("?")) +
+                                                  "' is not a line role (rifle, recon, engineer)");
+                                continue;
+                            }
+                            if (std::find(lv.garrisonRoles.begin(), lv.garrisonRoles.end(), *found) !=
+                                lv.garrisonRoles.end())
+                                r.fail(rpath, "'" + item.text + "' is listed twice");
+                            else
+                                lv.garrisonRoles.push_back(*found);
+                        }
+                    }
+                }
+                lv.garrisonInCirclePct = r.integer(row, "garrison_in_circle_pct", path);
+                if (lv.garrisonInCirclePct < 0 || lv.garrisonInCirclePct > 100)
+                    r.fail(path + ".garrison_in_circle_pct", "must be between 0 and 100");
+                lv.garrisonLeaveState = r.integer(row, "garrison_leave_state", path);
+                if (lv.garrisonLeaveState < 1 || lv.garrisonLeaveState > 4)
+                    r.fail(path + ".garrison_leave_state", "must be between 1 and 4");
                 lv.assaultRatioCurve = assault;
                 lv.threatCostCurve = threat;
                 a.levels.emplace_back(name, lv);

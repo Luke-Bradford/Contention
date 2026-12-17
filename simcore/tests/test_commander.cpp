@@ -13,6 +13,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "simcore/commander.h"
@@ -272,6 +273,9 @@ TEST_CASE("ai: combat_rules.json ai loads the designed numbers and stays out of 
     CHECK(n.rideMaxM == doctest::Approx(150.0));        // #401: transport.md 2's ai keys
     CHECK(n.rideMinM == doctest::Approx(200.0));
     CHECK(n.rideWaitS == doctest::Approx(90.0));
+    CHECK(n.garrisonRoles == std::vector<UnitRole>{UnitRole::Rifle}); // #1061: section 5.7's keys
+    CHECK(n.garrisonInCirclePct == 50);
+    CHECK(n.garrisonLeaveState == 3);
     CHECK(ai.level("normal") == &n);
     CHECK(ai.level("nope") == nullptr);
 
@@ -292,6 +296,17 @@ TEST_CASE("ai: combat_rules.json ai loads the designed numbers and stays out of 
     {
         AiLevel lv = normal(); // #361: a save made under another stalemate clock refuses to load
         lv.stalemateAfterS = 0;
+        CHECK_FALSE(Commander::loadSnapshot(Commander(1, normal(), 1).saveSnapshot(), lv));
+    }
+    // #1061: the garrison keys are level numbers too: in the hash, and a save under another refuses to load.
+    for (const auto& change : std::vector<void (*)(AiLevel&)>{
+             [](AiLevel& l) { l.garrisonRoles.clear(); },
+             [](AiLevel& l) { l.garrisonRoles.push_back(UnitRole::Engineer); },
+             [](AiLevel& l) { l.garrisonRoles = {UnitRole::Recon}; },
+             [](AiLevel& l) { l.garrisonInCirclePct = 51; }, [](AiLevel& l) { l.garrisonLeaveState = 4; }}) {
+        AiLevel lv = normal();
+        change(lv);
+        CHECK(Commander(1, lv, 1).stateHash() != Commander(1, normal(), 1).stateHash());
         CHECK_FALSE(Commander::loadSnapshot(Commander(1, normal(), 1).saveSnapshot(), lv));
     }
     for (std::int32_t AiLevel::* f : {&AiLevel::secondWaveMinSquads, &AiLevel::pressSpentMinMen}) {
@@ -360,6 +375,47 @@ TEST_CASE("ai: a bad ai block is a load error") {
                    "ai.levels.normal.ride_max_m: must be between 0 and 100000"));
     CHECK(hasError(withReplaced("\"ride_wait_s\": 90.0", "\"ride_wait_s\": 3601"),
                    "ai.levels.normal.ride_wait_s: must be between 0 and 3600 seconds"));
+    // #1061: the garrison keys (opponent-ai.md 8): required; roles are line roles, each once; pct 0..100; the
+    // leave state 1..4.
+    const std::string roles = "\"garrison_roles\": [\"rifle\"]";
+    CHECK(hasError(withReplaced(roles + ",", ""), "ai.levels.normal: missing 'garrison_roles'"));
+    CHECK(hasError(withReplaced("\"garrison_in_circle_pct\": 50,", ""),
+                   "ai.levels.normal: missing 'garrison_in_circle_pct'"));
+    CHECK(hasError(withReplaced("\"garrison_leave_state\": 3", "\"x_garrison_leave_state\": 3"),
+                   "ai.levels.normal: missing 'garrison_leave_state'"));
+    CHECK(hasError(withReplaced(roles, "\"garrison_roles\": [\"mg\"]"),
+                   "ai.levels.normal.garrison_roles: 'mg' is not a line role (rifle, recon, engineer)"));
+    CHECK(hasError(withReplaced(roles, "\"garrison_roles\": [\"tank\"]"),
+                   "ai.levels.normal.garrison_roles: 'tank' is not a line role"));
+    CHECK(hasError(withReplaced(roles, "\"garrison_roles\": [3]"),
+                   "ai.levels.normal.garrison_roles: '?' is not a line role"));
+    CHECK(hasError(withReplaced(roles, "\"garrison_roles\": [\"rifle\", \"rifle\"]"),
+                   "ai.levels.normal.garrison_roles: 'rifle' is listed twice"));
+    CHECK(hasError(withReplaced(roles, "\"garrison_roles\": \"rifle\""),
+                   "ai.levels.normal.garrison_roles: must be an array of unit roles"));
+    CHECK(hasError(withReplaced("\"garrison_in_circle_pct\": 50", "\"garrison_in_circle_pct\": 101"),
+                   "ai.levels.normal.garrison_in_circle_pct: must be between 0 and 100"));
+    CHECK(hasError(withReplaced("\"garrison_in_circle_pct\": 50", "\"garrison_in_circle_pct\": -1"),
+                   "ai.levels.normal.garrison_in_circle_pct: must be between 0 and 100"));
+    CHECK(hasError(withReplaced("\"garrison_leave_state\": 3", "\"garrison_leave_state\": 0"),
+                   "ai.levels.normal.garrison_leave_state: must be between 1 and 4"));
+    CHECK(hasError(withReplaced("\"garrison_leave_state\": 3", "\"garrison_leave_state\": 5"),
+                   "ai.levels.normal.garrison_leave_state: must be between 1 and 4"));
+    { // every line role, an empty list and the range ends load
+        for (const char* ok : {"[]", "[\"rifle\", \"recon\", \"engineer\"]"}) {
+            const DataLoadResult r = withReplaced(roles, std::string("\"garrison_roles\": ") + ok);
+            CHECK(r.errors.empty());
+        }
+        CHECK(withReplaced("\"garrison_in_circle_pct\": 50", "\"garrison_in_circle_pct\": 0").errors.empty());
+        CHECK(
+            withReplaced("\"garrison_in_circle_pct\": 50", "\"garrison_in_circle_pct\": 100").errors.empty());
+        CHECK(withReplaced("\"garrison_leave_state\": 3", "\"garrison_leave_state\": 1").errors.empty());
+        CHECK(withReplaced("\"garrison_leave_state\": 3", "\"garrison_leave_state\": 4").errors.empty());
+        const DataLoadResult all = withReplaced(roles, "\"garrison_roles\": [\"engineer\", \"recon\"]");
+        REQUIRE(all.tables.combat);
+        CHECK(all.tables.combat->ai.levels[0].second.garrisonRoles ==
+              std::vector<UnitRole>{UnitRole::Engineer, UnitRole::Recon}); // file order
+    }
 }
 
 TEST_CASE("ai: cadence offsets and the seeded Rng") {
@@ -2341,13 +2397,827 @@ TEST_CASE("ai: T-AI-ENG-2 no friendly fire, and a failed breach is not tried aga
     }
 }
 
-TEST_CASE("ai: T-AI-ENG-3 AI vs AI on the slice sends no Breach (nobody garrisons), seeds 1-5") {
+namespace {
+
+// opponent-ai.md 13, "Garrisons" (#1061): "B at (x0, y0)-(x1, y1)" is one map building, kind house, height 7
+// m, the axis-aligned rectangle with those corners, its cells Building and the grid's costs rebuilt
+// (T-AI-ENG-1's rig), with combat rules and constructions as shipped: 60 cells (x 50..59, 6 rows), 28 facade
+// cells, 2 floors, capacity 20. Slot cells and rule 6's k come from docs/research/50-ai-garrison-oracle.py.
+// The commander is player 1 (thinks on 20 + 40k); the squad under test is squad 1. Tickets are 100,000
+// (manyTickets): no run ends on tickets.
+struct GRect {
+    std::int32_t x0, y0, x1, y1;
+};
+constexpr GRect kBehindH{100, 92, 120, 104};    // T-AI-17 (a): behind H, its row 51 faces E
+constexpr GRect kBetweenHE{100, 136, 120, 148}; // T-AI-17 (b): between H and E
+constexpr GRect kFar{100, 200, 120, 212};       // T-AI-17 (c): 91 m from H, out of reach
+constexpr GRect kPastH{100, 124, 120, 136};     // T-AI-21's B2: 4 m past H's centre toward E
+
+struct GRig {
+    GameplayGrid grid;
+    std::vector<MapBuilding> buildings;
+    VictoryConfig vc;
+    std::unique_ptr<Match> m;
+    std::uint32_t squad = 1;       // the squad whose garrison events are recorded
+    std::vector<Tick> entered;     // ticks of its GarrisonEntered events
+    std::vector<Tick> exited;      // ...and GarrisonExited
+    Tick firstInside = kNeverTick; // the first think tick at which it is Entering or Garrisoned
+
+    bool think() const { return m->world.tick() % 40 == 20; }
+    // Steps to `until`; `before` runs ahead of every step (between steps: hooks act on the next tick).
+    template <typename F> void run(Tick until, F&& before) {
+        while (m->world.tick() < until) {
+            before();
+            if (think() && firstInside == kNeverTick && squad < m->world.squads().size()) {
+                const GarrisonState g = m->world.squads()[squad].garrisonState;
+                if (g == GarrisonState::Entering || g == GarrisonState::Garrisoned)
+                    firstInside = m->world.tick();
+            }
+            m->step();
+            const Tick t = m->world.tick() - 1;
+            for (const CombatEvent& e : m->world.events()) {
+                if (e.squad != squad) continue;
+                if (e.type == CombatEventType::GarrisonEntered) entered.push_back(t);
+                if (e.type == CombatEventType::GarrisonExited) exited.push_back(t);
+            }
+        }
+    }
+    void run(Tick until) {
+        run(until, [] {});
+    }
+    std::vector<Logged> of(CommandType type) const {
+        std::vector<Logged> out;
+        for (const auto& l : m->commandsFor(squad))
+            if (l.cmd.type == type) out.push_back(l);
+        return out;
+    }
+};
+
+std::unique_ptr<GRig> gRig(const std::vector<GRect>& houses, std::vector<VictoryPointConfig> pts) {
+    auto g = GameplayGrid::create(256, 256);
+    REQUIRE(g);
+    auto r = std::make_unique<GRig>();
+    for (std::size_t k = 0; k < houses.size(); ++k) {
+        const GRect& h = houses[k];
+        r->buildings.push_back({.id = "b" + std::to_string(k),
+                                .kind = "house",
+                                .heightM = 7,
+                                .polygon = {{h.x0, h.y0}, {h.x1, h.y0}, {h.x1, h.y1}, {h.x0, h.y1}}});
+        for (const CellXY c : polygonCells(r->buildings.back().polygon, 256))
+            g->setFeature(std::uint32_t(c.x), std::uint32_t(c.y), Feature::Building);
+    }
+    g->rebuildCosts(tables().terrain);
+    r->grid = *g;
+    r->vc = manyTickets(std::move(pts));
+    r->m = std::make_unique<Match>(WorldConfig{
+        .seed = 1, .data = &tables(), .grid = &r->grid, .victory = &r->vc, .buildings = &r->buildings});
+    return r;
+}
+
+// T-AI-17's world: points H (110, 120) r 20 (player 1) and E (110, 400) r 20 (player 0); squad 0 a generic
+// 1-soldier squad of player 0 at (480, 20) (368 m or more from H and every cell of B: never seen), squad 1 a
+// `unitId` squad of player 1 at (150, 120). No contact all run, so T = E's centre, Tc = (55, 200).
+std::unique_ptr<GRig> holderRig(const std::vector<GRect>& houses, const char* unitId = "edp_rifle_squad",
+                                const AiLevel& level = normal()) {
+    auto r = gRig(houses, {point("H", {110, 120}, PlayerId(1)), point("E", {110, 400}, PlayerId(0))});
+    r->m->world.submit(spawn(0, {480, 20}, kNoUnitType));
+    r->m->world.submit(spawn(1, {150, 120}, unit(unitId)));
+    r->m->addCommander(1, level);
+    return r;
+}
+
+// The first think of player 1 at or after tick t.
+Tick thinkAtOrAfter(Tick t) {
+    return t <= 20 ? 20 : 20 + (t - 20 + 39) / 40 * 40;
+}
+
+// The 8 slots (cell, floor) squad `s`'s living men hold, sorted.
+std::vector<std::tuple<std::int32_t, std::int32_t, std::int32_t>> slotsOf(const World& w, std::uint32_t s) {
+    std::vector<std::tuple<std::int32_t, std::int32_t, std::int32_t>> out;
+    for (const auto m : w.squads()[s].members)
+        if (w.soldierAlive(m))
+            if (const auto slot = w.soldierSlot(m)) out.emplace_back(slot->cell.x, slot->cell.y, slot->floor);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+// T-AI-17 (b)-(e) and the isolations: a Move to exactly H's centre at think 20 (running at 40) and no
+// Garrison up to `until`.
+void expectNoGarrison(GRig& r, Tick until) {
+    r.run(until);
+    const auto cmds = r.m->commandsFor(1);
+    REQUIRE_FALSE(cmds.empty());
+    CHECK(cmds[0].think == 20);
+    CHECK(cmds[0].cmd.tick == 40);
+    CHECK(cmds[0].cmd.type == CommandType::Move);
+    CHECK(cmds[0].cmd.target == Vec2{110, 120});
+    CHECK(r.of(CommandType::Garrison).empty());
+    CHECK(r.entered.empty());
+    const AiSquadIntent* s = intentOf(r.m->commanders[0], 1);
+    REQUIRE(s);
+    CHECK(s->building == kNoBuilding);
+}
+
+// T-AI-17 (a)'s Garrison at think 20 to `target` (the chosen building's first cell), the entry by 1,200, the
+// one Face at the recorded T (E's centre) at the first think the squad is inside, and nothing else up to
+// `until`, with intent() showing Guard(H) and `building`.
+void expectGarrisonAndStay(GRig& r, Vec2 target, std::uint32_t building, Tick until) {
+    r.run(until);
+    const auto cmds = r.m->commandsFor(1);
+    REQUIRE(cmds.size() == 2);
+    CHECK(cmds[0].think == 20);
+    CHECK(cmds[0].cmd.tick == 40);
+    CHECK(cmds[0].cmd.type == CommandType::Garrison);
+    CHECK(cmds[0].cmd.target == target);
+    CHECK(cmds[0].cmd.pace == MovePace::Normal);
+    REQUIRE_FALSE(r.entered.empty());
+    CHECK(r.entered.front() <= 1200);
+    REQUIRE(r.firstInside != kNeverTick);
+    CHECK(cmds[1].think == r.firstInside);
+    CHECK(cmds[1].cmd.type == CommandType::Face);
+    CHECK(cmds[1].cmd.target == Vec2{110, 400});
+    CHECK(r.exited.empty());
+    const AiSquadIntent* s = intentOf(r.m->commanders[0], 1);
+    REQUIRE(s);
+    CHECK(s->job == AiJob::Guard);
+    CHECK(s->point == 0);
+    CHECK(s->building == building);
+}
+
+} // namespace
+
+TEST_CASE("ai: T-AI-17 a holder garrisons a building behind its point, not one in front or out of reach") {
+    SUBCASE("(a) B behind H: Garrison at think 20, in by 1,200 at the oracle's slots, one Face at T, then "
+            "nothing; T-AI-18's isolation: still nothing at 12,000") {
+        auto r = holderRig({kBehindH});
+        r->run(1200);
+        REQUIRE(r->m->world.squadGarrison(1).state == GarrisonState::Garrisoned);
+        // The oracle's first 8 slots against Tc = (55, 200): (55, 51), (54, 51), (56, 51) on floors 1 and 0,
+        // (53, 51) and (57, 51) on floor 1, all within 20 m of H.
+        using S = std::tuple<std::int32_t, std::int32_t, std::int32_t>;
+        std::vector<S> want = {{55, 51, 1}, {55, 51, 0}, {54, 51, 1}, {54, 51, 0},
+                               {56, 51, 1}, {56, 51, 0}, {53, 51, 1}, {57, 51, 1}};
+        std::sort(want.begin(), want.end());
+        CHECK(slotsOf(r->m->world, 1) == want);
+        for (const auto& [x, y, f] : want)
+            CHECK(length(GameplayGrid::cellCentre(std::uint32_t(x), std::uint32_t(y)) - Vec2{110, 120}) <=
+                  20);
+        // The record is saved and hashed (snapshot version 32): a loaded commander hashes and saves the same,
+        // and each field of the record, changed in a copy, moves the hash.
+        const Commander& c = r->m->commanders[0];
+        const auto bytes = c.saveSnapshot();
+        const auto loaded = Commander::loadSnapshot(bytes, normal());
+        REQUIRE(loaded);
+        CHECK(loaded->stateHash() == c.stateHash());
+        CHECK(loaded->saveSnapshot() == bytes);
+        REQUIRE(intentOf(*loaded, 1));
+        CHECK(intentOf(*loaded, 1)->building == 0);
+        for (const auto& change : std::vector<void (*)(Commander&)>{
+                 [](Commander& d) { CommanderTestAccess::setGarrisonBuilding(d, 1, 1); },
+                 [](Commander& d) { CommanderTestAccess::setGarrisonPoint(d, 1, 1); },
+                 [](Commander& d) { CommanderTestAccess::setGarrisonT(d, 1, {110, 401}); },
+                 [](Commander& d) { CommanderTestAccess::setGarrisonEntered(d, 1, false); },
+                 [](Commander& d) { CommanderTestAccess::setGarrisonFaced(d, 1, false); },
+                 [](Commander& d) { CommanderTestAccess::setNoGarrisonUntil(d, 1, 12345); }}) {
+            Commander d = *loaded;
+            change(d);
+            CHECK(d.stateHash() != c.stateHash());
+            const auto back = Commander::loadSnapshot(d.saveSnapshot(), normal());
+            REQUIRE(back);
+            CHECK(back->stateHash() == d.stateHash());
+        }
+        // A record that is neither whole nor empty is refused on load.
+        for (const auto& broken : std::vector<void (*)(Commander&)>{
+                 [](Commander& d) { CommanderTestAccess::setGarrisonBuilding(d, 1, kNoBuilding); },
+                 [](Commander& d) { CommanderTestAccess::setGarrisonPoint(d, 1, kNoPoint); },
+                 [](Commander& d) {
+                     CommanderTestAccess::setGarrisonBuilding(d, 1, kNoBuilding);
+                     CommanderTestAccess::setGarrisonPoint(d, 1, kNoPoint);
+                     CommanderTestAccess::setGarrisonFaced(d, 1, false);
+                 },
+                 [](Commander& d) {
+                     CommanderTestAccess::setGarrisonBuilding(d, 1, kNoBuilding);
+                     CommanderTestAccess::setGarrisonPoint(d, 1, kNoPoint);
+                     CommanderTestAccess::setGarrisonEntered(d, 1, false);
+                 },
+                 [](Commander& d) { CommanderTestAccess::setGarrisonBuilding(d, 0, 0); }}) {
+            Commander d = *loaded;
+            broken(d);
+            CHECK_FALSE(Commander::loadSnapshot(d.saveSnapshot(), normal()));
+        }
+        {
+            Commander d = *loaded; // the whole record cleared loads
+            CommanderTestAccess::setGarrisonBuilding(d, 1, kNoBuilding);
+            CommanderTestAccess::setGarrisonPoint(d, 1, kNoPoint);
+            CommanderTestAccess::setGarrisonEntered(d, 1, false);
+            CommanderTestAccess::setGarrisonFaced(d, 1, false);
+            CHECK(Commander::loadSnapshot(d.saveSnapshot(), normal()));
+        }
+        expectGarrisonAndStay(*r, {101, 93}, 0, 12000);
+    }
+    SUBCASE("(b) B between H and E: k = 0, a Move to H's centre, no Garrison") {
+        auto r = holderRig({kBetweenHE});
+        expectNoGarrison(*r, 4000);
+    }
+    SUBCASE("(c) B out of reach (91 m): as (b)") {
+        auto r = holderRig({kFar});
+        expectNoGarrison(*r, 4000);
+    }
+    SUBCASE("(d) an engineer squad (role not in garrison_roles): as (b)") {
+        auto r = holderRig({kBehindH}, "edp_engineers");
+        expectNoGarrison(*r, 4000);
+    }
+    SUBCASE("(e) garrison_roles []: as (b)") {
+        AiLevel lv = normal();
+        lv.garrisonRoles.clear();
+        auto r = holderRig({kBehindH}, "edp_rifle_squad", lv);
+        expectNoGarrison(*r, 4000);
+    }
+    SUBCASE("(not in the design's list) rule 1: a house too small for the squad (capacity 6 < 8): as (b)") {
+        auto r = holderRig({{104, 96, 114, 104}});
+        REQUIRE(r->m->world.buildingCapacity(0) < 8);
+        REQUIRE_FALSE(r->m->world.buildingInfo(0).doors.empty());
+        expectNoGarrison(*r, 4000);
+    }
+    SUBCASE("(not in the design's list) rule 5: an enemy soldier spotted on a cell of B: no Garrison") {
+        auto r = holderRig({kBehindH});
+        World& w = r->m->world;
+        r->run(1);
+        const std::uint32_t foe = w.squads()[0].members[0];
+        WorldTestAccess::place(w, foe, {110, 98});
+        WorldTestAccess::setHp(w, foe, 1000000);
+        REQUIRE(w.buildingAt(cellOf(Vec2{110, 98})) == std::optional<std::uint32_t>(0));
+        r->run(400, [&] { WorldTestAccess::forceSpotted(w, PlayerId(1), foe); });
+        CHECK_FALSE(r->m->commandsFor(1).empty());
+        CHECK(r->of(CommandType::Garrison).empty());
+    }
+    SUBCASE("(not in the design's list) rule 6 with a fallen half: the half on H's side fell, k < need") {
+        // garrison_leave_state 4 lets a state-3 building be chosen; its slots then skip the facade cells of
+        // the half that fell (World::buildSlotOrder). B's south half faces H; the north wall is beyond 20 m.
+        AiLevel lv = normal();
+        lv.garrisonLeaveState = 4;
+        auto r = holderRig({kBehindH}, "edp_rifle_squad", lv);
+        World& w = r->m->world;
+        r->run(1);
+        const BuildingInfo& info = w.buildingInfo(0);
+        REQUIRE_FALSE(info.facadeHalf.empty());
+        std::uint8_t south = 0; // the half of B's southernmost facade cell (the side facing H)
+        std::int32_t maxY = -1;
+        for (std::size_t k = 0; k < info.facade.size(); ++k)
+            if (info.facade[k].y > maxY) {
+                maxY = info.facade[k].y;
+                south = info.facadeHalf[k];
+            }
+        REQUIRE(south != 0);
+        WorldTestAccess::setFallenHalf(w, 0, south);
+        expectNoGarrison(*r, 4000);
+    }
+    SUBCASE(
+        "(not in the design's list) pinned inside B: no Smoke (the World refuses it there), no FallBack") {
+        auto r = holderRig({kBehindH});
+        World& w = r->m->world;
+        r->run(1200);
+        REQUIRE(w.squadGarrison(1).state == GarrisonState::Garrisoned);
+        REQUIRE(w.squads()[1].smokeCharges > 0);
+        const std::size_t before = r->m->commandsFor(1).size();
+        REQUIRE(before == 2); // the Garrison and the Face
+        r->run(2000, [&] {
+            for (const auto i : w.squads()[1].members)
+                if (w.soldierAlive(i))
+                    WorldTestAccess::setSuppression(w, i, 70, SuppressionState::Pinned, w.tick(),
+                                                    Vec2{110, 300});
+        });
+        CHECK(r->m->commandsFor(1).size() == before);
+        CHECK(r->exited.empty());
+    }
+    SUBCASE(
+        "(not in the design's list) pinned inside B with its men outside the point's circle: still stays") {
+        // R2's "inside" alone keeps it: after the entry H's radius is cut to 10 m (a test device: the men's
+        // slots, about 17 m from H's centre, are then outside the circle), and the men are held pinned.
+        auto r = holderRig({kBehindH});
+        World& w = r->m->world;
+        r->run(1200);
+        REQUIRE(w.squadGarrison(1).state == GarrisonState::Garrisoned);
+        r->vc.points[0].radius = 10;
+        REQUIRE(length(centroid(w, 1) - Vec2{110, 120}) > 10);
+        const std::size_t before = r->m->commandsFor(1).size();
+        r->run(2000, [&] {
+            for (const auto i : w.squads()[1].members)
+                if (w.soldierAlive(i))
+                    WorldTestAccess::setSuppression(w, i, 70, SuppressionState::Pinned, w.tick(),
+                                                    Vec2{110, 300});
+        });
+        CHECK(r->m->commandsFor(1).size() == before);
+        CHECK(r->exited.empty());
+    }
+    SUBCASE(
+        "(not in the design's list) a reaction longer than a think: no booking before the Garrison runs") {
+        // reaction_s 3 (60 ticks) against think_s 2 (40): at think 60 the Garrison sent at 20 has not run.
+        // Reading the squad then would book a refusal and send R5's Move.
+        AiLevel lv = normal();
+        lv.reactionS = 3;
+        auto r = holderRig({kBehindH}, "edp_rifle_squad", lv);
+        r->run(4000);
+        const auto cmds = r->m->commandsFor(1);
+        REQUIRE(cmds.size() == 2);
+        CHECK(cmds[0].think == 20);
+        CHECK(cmds[0].cmd.tick == 80);
+        CHECK(cmds[0].cmd.type == CommandType::Garrison);
+        CHECK(cmds[1].cmd.type == CommandType::Face);
+        CHECK_FALSE(r->entered.empty());
+    }
+    SUBCASE("(not in the design's list) T: a fresh contact before a nearer remembered one") {
+        // The commander starts at tick 401 (first think 420). Squad 0 is remembered at (110, 200), 80 m from
+        // H, last seen at tick 100 (past fresh_s, within contact_memory_s); squad 2, a soldier of player 0 at
+        // (300, 420), is spotted. T is squad 2's position: the Face after the entry goes there.
+        auto r = gRig({kBehindH}, {point("H", {110, 120}, PlayerId(1)), point("E", {110, 400}, PlayerId(0))});
+        Match& m = *r->m;
+        m.world.submit(spawn(0, {480, 20}, kNoUnitType));
+        m.world.submit(spawn(1, {150, 120}, unit("edp_rifle_squad")));
+        m.world.submit(spawn(0, {300, 420}, kNoUnitType)); // squad 2
+        const auto spot = [&] { // spotted for good, and never killed by squad 1's fire
+            if (m.world.squads().size() < 3) return;
+            const std::uint32_t foe = m.world.squads()[2].members[0];
+            WorldTestAccess::forceSpotted(m.world, PlayerId(1), foe);
+            if (m.world.tick() == 1) WorldTestAccess::setHp(m.world, foe, 1000000);
+        };
+        r->run(401, spot);
+        m.addCommander(1);
+        CommanderTestAccess::putContact(
+            m.commanders[0], {.squad = 0, .pos = {110, 200}, .men = 1, .vehicle = false, .seen = 100});
+        r->run(421, spot);
+        const AiContact* fresh = contactOf(m.commanders[0], 2); // as of the think at 420
+        REQUIRE(fresh);
+        const Vec2 T = fresh->pos;
+        CHECK(length(T - Vec2{110, 200}) > 100); // nowhere near the remembered one
+        r->run(3000, spot);
+        const auto cmds = m.commandsFor(1);
+        REQUIRE(cmds.size() >= 2);
+        CHECK(cmds[0].think == 420);
+        CHECK(cmds[0].cmd.type == CommandType::Garrison);
+        REQUIRE_FALSE(r->entered.empty());
+        CHECK(cmds[1].cmd.type == CommandType::Face);
+        CHECK(cmds[1].cmd.target == T);
+    }
+    SUBCASE("a group commander never garrisons (delegation.md 4.2; Hold(H) of the same squad)") {
+        auto r = gRig({kBehindH}, {point("H", {110, 120}, PlayerId(1)), point("E", {110, 400}, PlayerId(0))});
+        Match& m = *r->m;
+        m.world.submit(spawn(0, {480, 20}, kNoUnitType));
+        m.world.submit(spawn(1, {150, 120}, unit("edp_rifle_squad")));
+        m.step();
+        m.commanders.emplace_back(PlayerId(1), normal(), m.world.replay().seed,
+                                  AiGroupSpec{.number = 1,
+                                              .made = m.world.tick(),
+                                              .squads = {1},
+                                              .task = AiTask::Hold,
+                                              .point = 0,
+                                              .g0 = centroid(m.world, 1)});
+        r->run(4000);
+        CHECK_FALSE(m.commandsFor(1).empty());
+        CHECK(r->of(CommandType::Garrison).empty());
+        CHECK(r->entered.empty());
+    }
+}
+
+TEST_CASE("ai: T-AI-18 driven out by fire at stage 2, back into the burnt shell when the fire is out") {
+    auto r = holderRig({kBehindH});
+    World& w = r->m->world;
+    r->run(2000);
+    REQUIRE(w.squadGarrison(1).state == GarrisonState::Garrisoned);
+    const std::size_t before = r->m->commandsFor(1).size();
+    REQUIRE(before == 2); // T-AI-17 (a)'s Garrison and Face
+    WorldTestAccess::addFirePoints(w, 0, 60);
+    Tick stage2 = kNeverTick, stage4 = kNeverTick;
+    bool checkedShell = false;
+    r->run(11700, [&] {
+        const std::int32_t stage = w.buildingFireStage(0);
+        if (stage >= 2 && stage2 == kNeverTick) stage2 = w.tick();
+        if (stage == 4 && stage4 == kNeverTick) stage4 = w.tick();
+        if (w.tick() == 11620) { // the think that sends the squad back in
+            checkedShell = true;
+            CHECK(w.buildingState(0) == 2);     // class shell's burnt_state
+            CHECK(w.buildingFloors(0) == 1);    // one floor
+            CHECK(w.buildingCapacity(0) == 10); // 60 x 4 x 1 / 24
+        }
+    });
+    CHECK(checkedShell);
+    // The fire reads stage 2 from tick 2,600 and stage 4 from 11,600 (read before each step: the stage of the
+    // tick about to run).
+    CHECK(stage2 == 2600);
+    CHECK(stage4 == 11600);
+    REQUIRE(r->exited.size() == 1);
+    CHECK(r->exited[0] >= 2600);
+    CHECK(r->exited[0] <= 2700);
+    const auto cmds = r->m->commandsFor(1);
+    REQUIRE(cmds.size() == before + 2);
+    // Nothing while the World drives it out; at the first think after the exit, R5's Move to H's centre (B is
+    // on fire: no building qualifies).
+    CHECK(cmds[before].think == thinkAtOrAfter(r->exited[0] + 1));
+    CHECK(cmds[before].cmd.type == CommandType::Move);
+    CHECK(cmds[before].cmd.target == Vec2{110, 120});
+    // No Garrison until think 11,620, then one to B again (it had entered: no wait), rule 6 on one floor k
+    // = 8.
+    CHECK(cmds[before + 1].think == 11620);
+    CHECK(cmds[before + 1].cmd.type == CommandType::Garrison);
+    CHECK(cmds[before + 1].cmd.target == Vec2{101, 93});
+}
+
+TEST_CASE(
+    "ai: T-AI-18 (not in the design's list) driven out with another house on the point: straight in, no "
+    "wait") {
+    // T-AI-21's two houses: the squad takes B2 (index 1) at think 20. The fire is lit in B2; after the
+    // drive-out B (index 0) still qualifies, and the squad had entered B2, so R4c's bookkeeping sets no wait:
+    // the first think after the exit sends the Garrison to B, with no Move in between (research 50 section 4,
+    // seed 33).
+    auto r = holderRig({kBehindH, kPastH});
+    World& w = r->m->world;
+    r->run(2000);
+    REQUIRE(w.squadGarrison(1).state == GarrisonState::Garrisoned);
+    REQUIRE(w.squadGarrison(1).building == 1);
+    WorldTestAccess::addFirePoints(w, 1, 60);
+    r->run(3000);
+    REQUIRE(r->exited.size() == 1);
+    const auto cmds = r->m->commandsFor(1);
+    REQUIRE(cmds.size() >= 3);
+    CHECK(cmds[2].think == thinkAtOrAfter(r->exited[0] + 1));
+    CHECK(cmds[2].cmd.type == CommandType::Garrison);
+    CHECK(cmds[2].cmd.target == Vec2{101, 93});
+    REQUIRE(intentOf(r->m->commanders[0], 1));
+    CHECK(intentOf(r->m->commanders[0], 1)->building == 0);
+}
+
+TEST_CASE("ai: T-AI-19 leaves when its point no longer needs it") {
+    // T-AI-14 isolation 2 plus B at (90, 370)-(110, 382), south of N.
+    struct Think {
+        Tick tick = 0;
+        AiJob job = AiJob::None;
+        std::uint32_t point = kNoPoint;
+        AiStanding standing = AiStanding::Even;
+    };
+    struct Run {
+        std::unique_ptr<GRig> r;
+        Tick k = kNeverTick;       // the first think with N owned by player 1
+        Tick t = kNeverTick;       // the first think after the kill with the contact no longer fresh
+        Vec2 Gt{};                 // squad 1's centroid at t
+        Vec2 Tk{};                 // the threat's contact position as of the think at k (the recorded T)
+        std::vector<Think> thinks; // squad 1's job and the standing after each think
+    };
+    const auto play = [](bool kill) {
+        Run run;
+        run.r = gRig({{90, 370, 110, 382}},
+                     {point("N", {100, 400}, std::nullopt), point("E1", {450, 450}, PlayerId(0)),
+                      point("E2", {40, 480}, PlayerId(0))});
+        GRig& r = *run.r;
+        Match& m = *r.m;
+        m.world.submit(spawn(0, {480, 20}, kNoUnitType));
+        m.world.submit(spawn(1, {100, 100}, unit("edp_rifle_squad")));
+        m.world.submit(spawn(0, {100, 505}, unit("test_dummy"))); // squad 2, the threat
+        m.addCommander(1);
+        m.step();
+        const std::uint32_t threat = m.world.squads()[2].members[0];
+        WorldTestAccess::setHp(m.world, threat, 1000000);
+        const Commander& c = m.commanders[0];
+        Tick seen = kNeverTick;
+        r.run(12000, [&] {
+            const World& w = m.world;
+            if (run.k != kNeverTick && w.tick() == run.k + 1)
+                if (const AiContact* ct = contactOf(c, 2)) run.Tk = ct->pos;
+            if (w.tick() % 40 == 21) { // the think one tick ago
+                const AiSquadIntent* s = intentOf(c, 1);
+                run.thinks.push_back({.tick = w.tick() - 1,
+                                      .job = s ? s->job : AiJob::None,
+                                      .point = s ? s->point : kNoPoint,
+                                      .standing = c.intent().standing});
+            }
+            if (r.think()) {
+                const auto owner = w.pointOwnerPlayer(0);
+                if (run.k == kNeverTick && owner && *owner == 1) run.k = w.tick();
+                if (const AiContact* ct = contactOf(c, 2)) seen = ct->seen;
+                if (kill && run.k != kNeverTick && run.t == kNeverTick && !w.soldierAlive(threat) &&
+                    seen != kNeverTick && w.tick() - seen > 200) {
+                    run.t = w.tick();
+                    run.Gt = centroid(w, 1);
+                }
+            }
+            if (kill && run.k != kNeverTick && w.tick() == run.k + 2000)
+                WorldTestAccess::kill(m.world, threat);
+        });
+        return run;
+    };
+    SUBCASE(
+        "the contact goes stale: released (behind), out by the stage Move; no Garrison while not a holder") {
+        Run run = play(true);
+        const Tick k = run.k, t = run.t;
+        GRig& r = *run.r;
+        REQUIRE(k != kNeverTick);
+        REQUIRE(t != kNeverTick);
+        const auto garrisons = r.of(CommandType::Garrison);
+        REQUIRE_FALSE(garrisons.empty());
+        CHECK(garrisons[0].think == k);
+        CHECK(garrisons[0].cmd.target == Vec2{91, 371}); // B's first cell (45, 185)
+        REQUIRE_FALSE(r.entered.empty());
+        CHECK(r.entered.front() <= k + 1200);
+        // Between k and t: no Move (it stays inside while the threat is fresh, then while it is remembered).
+        const auto moves = r.of(CommandType::Move);
+        for (const auto& l : moves)
+            CHECK_FALSE((l.think >= k && l.think < t));
+        // At t: behind and no fresh contact near N, so 5.6 rule 1 releases it; the Move to E2's stage point.
+        std::optional<Logged> atT;
+        for (const auto& l : moves)
+            if (l.think == t) atT = l;
+        REQUIRE(atT);
+        CHECK(atT->cmd.pace == MovePace::Normal);
+        CHECK(stageMatches(atT->cmd.target, run.Gt, {40, 480}));
+        const auto at = [&](Tick tick) {
+            const auto it = std::find_if(run.thinks.begin(), run.thinks.end(),
+                                         [&](const Think& x) { return x.tick == tick; });
+            REQUIRE(it != run.thinks.end());
+            return *it;
+        };
+        CHECK(at(t).standing == AiStanding::Behind);
+        CHECK(at(t).job == AiJob::Attack);
+        REQUIRE_FALSE(r.exited.empty());
+        CHECK(r.exited.front() <= t + 200);
+        CHECK(r.exited.front() > t);
+        // From the kill to tick 12,000 a Garrison goes out only at a think where squad 1 is Hold(N) again.
+        // The design's "no Garrison to 12,000" does not hold on this geometry: the released squad neutralises
+        // E2, the standing is then even (1 against 1, E2 neutral, before 10:00), and 5.1 rule 3 makes it N's
+        // holder again, which may garrison B as any holder (seed 1: at think 7,700).
+        for (const auto& g : garrisons) {
+            if (g.think < k + 2000) continue;
+            const Think x = at(g.think);
+            CHECK(x.job == AiJob::Hold);
+            CHECK(x.point == 0);
+            CHECK(x.standing == AiStanding::Even);
+            bool releasedBetween = false; // it was not a holder at some think between t and this Garrison
+            for (const Think& y : run.thinks)
+                releasedBetween =
+                    releasedBetween || (y.tick >= t && y.tick < g.think && y.job != AiJob::Hold);
+            CHECK(releasedBetween);
+        }
+        for (const Think& y : run.thinks)
+            if (y.tick >= k + 2000 && y.job != AiJob::Hold)
+                for (const auto& g : garrisons)
+                    CHECK(g.think != y.tick);
+    }
+    SUBCASE("isolation: without the kill, nothing after its Garrison and its Face up to 12,000") {
+        Run run = play(false);
+        REQUIRE(run.k != kNeverTick);
+        std::vector<Logged> after;
+        for (const auto& l : run.r->m->commandsFor(1))
+            if (l.think >= run.k) after.push_back(l);
+        REQUIRE(after.size() == 2);
+        CHECK(after[0].cmd.type == CommandType::Garrison);
+        CHECK(after[0].think == run.k);
+        CHECK(after[1].cmd.type == CommandType::Face);
+        CHECK(after[1].cmd.target == run.Tk); // T: the fresh contact nearest N, recorded at k
+        CHECK(run.Tk != Vec2{});
+        CHECK(run.r->exited.empty());
+    }
+}
+
+TEST_CASE("ai: T-AI-20 leaves a partly collapsed building; a damaged one is not chosen") {
+    const std::uint32_t mortar = *tables().weaponIndex("mortar_81");
+    SUBCASE("(a) state 3 at tick 2,000: out by R5's Move at think 2,020, no Garrison after") {
+        auto r = holderRig({kBehindH});
+        World& w = r->m->world;
+        r->run(2000);
+        REQUIRE(w.squadGarrison(1).state == GarrisonState::Garrisoned);
+        REQUIRE(w.buildingStructure(0) == 240);
+        WorldTestAccess::addBuildingDamage(w, 0, 168, w.squads()[0].members[0], mortar); // ceil(0.7 x 240)
+        r->run(2001);
+        CHECK(w.buildingState(0) == 3);
+        std::uint32_t living = 0;
+        for (const auto m : w.squads()[1].members)
+            living += w.soldierAlive(m);
+        MESSAGE("T-AI-20 (a): " << living << " of 8 survive the collapse roll (seed 1)");
+        REQUIRE(living > 0);
+        r->run(4000);
+        const auto cmds = r->m->commandsFor(1);
+        REQUIRE(cmds.size() >= 3);
+        CHECK(cmds[2].think == 2020);
+        CHECK(cmds[2].cmd.type == CommandType::Move);
+        CHECK(cmds[2].cmd.target == Vec2{110, 120});
+        REQUIRE_FALSE(r->exited.empty());
+        CHECK(r->exited.front() <= 2200);
+        for (std::size_t k = 3; k < cmds.size(); ++k) // nothing while it is Exiting (R4c step 2)
+            CHECK(cmds[k].think > r->exited.front());
+        CHECK(r->of(CommandType::Garrison).size() == 1); // B fails rule 2; no other building
+    }
+    SUBCASE("(a) isolation: garrison_leave_state 4: it stays") {
+        AiLevel lv = normal();
+        lv.garrisonLeaveState = 4;
+        auto r = holderRig({kBehindH}, "edp_rifle_squad", lv);
+        World& w = r->m->world;
+        r->run(2000);
+        WorldTestAccess::addBuildingDamage(w, 0, 168, w.squads()[0].members[0], mortar);
+        r->run(4000);
+        CHECK(w.buildingState(0) == 3);
+        CHECK(r->m->commandsFor(1).size() == 2);
+        CHECK(r->exited.empty());
+    }
+    const auto damagedAtStart = [&](const AiLevel& lv) {
+        auto r = holderRig({kBehindH}, "edp_rifle_squad", lv);
+        World& w = r->m->world;
+        r->run(1); // tick 0's spawns; the points act in tick 1's damage step, long before the think at 20
+        WorldTestAccess::addBuildingDamage(w, 0, 96, w.squads()[0].members[0], mortar); // 40 % of 240
+        r->run(20);
+        CHECK(w.buildingState(0) == 2); // structural: one floor, capacity 10, no collapse kill
+        CHECK(w.buildingFloors(0) == 1);
+        CHECK(w.buildingCapacity(0) == 10);
+        return r;
+    };
+    SUBCASE("(b) rule 2 when choosing: state 2 with garrison_leave_state 2: no Garrison") {
+        AiLevel lv = normal();
+        lv.garrisonLeaveState = 2;
+        auto r = damagedAtStart(lv);
+        expectNoGarrison(*r, 4000);
+    }
+    SUBCASE("(b) isolation: the shipped 3: the Garrison at think 20 (one floor, k = 8)") {
+        auto r = damagedAtStart(normal());
+        r->run(41);
+        const auto cmds = r->m->commandsFor(1);
+        REQUIRE(cmds.size() == 1);
+        CHECK(cmds[0].think == 20);
+        CHECK(cmds[0].cmd.type == CommandType::Garrison);
+        CHECK(cmds[0].cmd.target == Vec2{101, 93});
+    }
+}
+
+TEST_CASE("ai: T-AI-21 the choice: the building with most windows on the point, not the lowest index") {
+    SUBCASE("B and B2 qualify; B2 has all 28 facade cells within 20 m of H, B 10") {
+        auto r = holderRig({kBehindH, kPastH});
+        expectGarrisonAndStay(*r, {101, 125}, 1, 4000);
+    }
+    SUBCASE("isolation: without B2, T-AI-17 (a)") {
+        auto r = holderRig({kBehindH});
+        expectGarrisonAndStay(*r, {101, 93}, 0, 4000);
+    }
+    SUBCASE(
+        "(not in the design's list) the World drops the approach to B2 (ruined): R5's Move, no Garrison for "
+        "regroup_s, then B") {
+        auto r = holderRig({kBehindH, kPastH});
+        World& w = r->m->world;
+        r->run(41); // the Garrison to B2 (think 20) ran at tick 40
+        REQUIRE(w.squadGarrison(1).state == GarrisonState::Approaching);
+        REQUIRE(w.buildingStructure(1) == 240);
+        WorldTestAccess::addBuildingDamage(w, 1, 240, w.squads()[0].members[0],
+                                           *tables().weaponIndex("mortar_81"));
+        bool dropped = false;
+        r->run(1400, [&] {
+            for (const CombatEvent& e : w.events())
+                dropped = dropped || (e.type == CombatEventType::OrderDropped && e.squad == 1);
+        });
+        REQUIRE(dropped);
+        CHECK(r->entered.size() >= 1);
+        const auto cmds = r->m->commandsFor(1);
+        REQUIRE(cmds.size() >= 3);
+        CHECK(cmds[0].think == 20);
+        CHECK(cmds[0].cmd.target == Vec2{101, 125}); // B2
+        // Think 60 books the drop (never entered): R5's Move to H, and no Garrison before 60 + 600.
+        CHECK(cmds[1].think == 60);
+        CHECK(cmds[1].cmd.type == CommandType::Move);
+        CHECK(cmds[1].cmd.target == Vec2{110, 120});
+        const auto garrisons = r->of(CommandType::Garrison);
+        REQUIRE(garrisons.size() == 2);
+        CHECK(garrisons[1].think == 660);
+        CHECK(garrisons[1].cmd.target == Vec2{101, 93}); // B
+    }
+}
+
+TEST_CASE("ai: T-AI-22 one squad per building, also within one think") {
+    const auto setUp = [](bool both, const AiLevel& level = normal()) {
+        VictoryPointConfig h1 = point("H1", {95, 120}, PlayerId(1)),
+                           h2 = point("H2", {125, 120}, PlayerId(1));
+        h1.radius = h2.radius = 25;
+        auto r = gRig({kBehindH}, {h1, h2, point("E", {110, 400}, PlayerId(0))});
+        r->m->world.submit(spawn(0, {480, 20}, kNoUnitType));
+        if (both) r->m->world.submit(spawn(1, {95, 150}, unit("edp_rifle_squad")));
+        r->m->world.submit(spawn(1, {125, 150}, unit("edp_rifle_squad")));
+        r->m->addCommander(1, level);
+        return r;
+    };
+    SUBCASE("squad 1 (Guard H1) takes B at think 20; squad 2 (Guard H2) gets the Move, then never B") {
+        auto r = setUp(true);
+        r->run(4000);
+        const Commander& c = r->m->commanders[0];
+        REQUIRE(intentOf(c, 1));
+        REQUIRE(intentOf(c, 2));
+        CHECK(intentOf(c, 1)->point == 0);
+        CHECK(intentOf(c, 2)->point == 1);
+        const auto one = r->m->commandsFor(1), two = r->m->commandsFor(2);
+        REQUIRE_FALSE(one.empty());
+        REQUIRE_FALSE(two.empty());
+        CHECK(one[0].think == 20);
+        CHECK(one[0].cmd.type == CommandType::Garrison);
+        CHECK(one[0].cmd.target == Vec2{101, 93});
+        CHECK(two[0].think == 20);
+        CHECK(two[0].cmd.type == CommandType::Move);
+        CHECK(two[0].cmd.target == Vec2{125, 120});
+        for (const auto& l : two)
+            CHECK(l.cmd.type != CommandType::Garrison);
+        CHECK(intentOf(c, 1)->building == 0);
+        CHECK(intentOf(c, 2)->building == kNoBuilding);
+    }
+    SUBCASE("isolation: without squad 1, the other squad is Guard(H1) and takes B (k = 7)") {
+        auto r = setUp(false);
+        r->run(41);
+        const auto cmds = r->m->commandsFor(1);
+        REQUIRE(cmds.size() == 1);
+        CHECK(cmds[0].think == 20);
+        CHECK(cmds[0].cmd.type == CommandType::Garrison);
+        CHECK(cmds[0].cmd.target == Vec2{101, 93});
+        REQUIRE(intentOf(r->m->commanders[0], 1));
+        CHECK(intentOf(r->m->commanders[0], 1)->point == 0);
+    }
+    SUBCASE(
+        "(not in the design's list) rule 4 by the World's state: squad 1 on its way into B with no record") {
+        // A Garrison the commander did not send (as a test hook) puts squad 1 on its way into B at tick 1. At
+        // think 20 squad 1 has no record, yet squad 2 must not pick B.
+        auto r = setUp(true);
+        r->run(1);
+        r->m->world.submit(
+            {.tick = 1, .player = 1, .type = CommandType::Garrison, .squad = 1, .target = {101, 93}});
+        r->run(21);
+        REQUIRE(r->m->world.squadGarrison(1).state == GarrisonState::Approaching);
+        const auto two = r->m->commandsFor(2);
+        REQUIRE_FALSE(two.empty());
+        CHECK(two[0].think == 20);
+        CHECK(two[0].cmd.type == CommandType::Move);
+        CHECK(two[0].cmd.target == Vec2{125, 120});
+    }
+    SUBCASE(
+        "(not in the design's list) squad 1 dies inside B (step 0): squad 2 takes B; it leaves at state 3 "
+        "with R5's Move again") {
+        auto r = setUp(true);
+        World& w = r->m->world;
+        r->run(2000);
+        REQUIRE(w.squadGarrison(1).state == GarrisonState::Garrisoned);
+        for (const auto i : w.squads()[1].members)
+            if (w.soldierAlive(i)) WorldTestAccess::kill(w, i);
+        r->squad = 2;
+        r->run(5000);
+        // The World keeps squad 1's last state (Garrisoned) after the last man dies; rule 4 skips it.
+        CHECK(w.squadGarrison(1).state == GarrisonState::Garrisoned);
+        REQUIRE(w.squadGarrison(2).state == GarrisonState::Garrisoned);
+        REQUIRE(w.squadGarrison(2).building == 0);
+        const Commander& c = r->m->commanders[0];
+        REQUIRE(intentOf(c, 2));
+        CHECK(intentOf(c, 2)->building == 0);
+        const auto two = r->m->commandsFor(2);
+        REQUIRE(two.size() >= 2);
+        CHECK(two[0].cmd.type == CommandType::Move); // think 20: B is squad 1's
+        const Vec2 goal = two[0].cmd.target;
+        std::optional<Logged> in;
+        for (const auto& l : two)
+            if (l.cmd.type == CommandType::Garrison) in = l;
+        REQUIRE(in);
+        CHECK(in->think > 2000);
+        CHECK(in->cmd.target == Vec2{101, 93});
+        MESSAGE("squad 2: Move to (" << goal.x << ", " << goal.y << ") at 20, Garrison at " << in->think
+                                     << ", point " << intentOf(c, 2)->point);
+        // State 3: it leaves with R5's Move to its point's centre, though its last Move (think 20) went to
+        // the same goal (4.3: the Garrison cleared it).
+        const std::uint32_t mortar = *tables().weaponIndex("mortar_81");
+        WorldTestAccess::addBuildingDamage(w, 0, 168, w.squads()[0].members[0], mortar);
+        const std::size_t before = two.size();
+        r->run(5100);
+        const auto after = r->m->commandsFor(2);
+        REQUIRE(after.size() > before);
+        CHECK(after[before].think == 5020);
+        CHECK(after[before].cmd.type == CommandType::Move);
+        CHECK(after[before].cmd.target == goal);
+    }
+    SUBCASE("rule 6's share (not in the design's list): at garrison_in_circle_pct 100, k = 7 of 8 is short") {
+        AiLevel lv = normal();
+        lv.garrisonInCirclePct = 100;
+        auto r = setUp(false, lv);
+        r->run(2000);
+        const auto cmds = r->m->commandsFor(1);
+        REQUIRE_FALSE(cmds.empty());
+        CHECK(cmds[0].think == 20);
+        CHECK(cmds[0].cmd.type == CommandType::Move);
+        CHECK(cmds[0].cmd.target == Vec2{95, 120});
+        CHECK(r->of(CommandType::Garrison).empty());
+    }
+}
+
+TEST_CASE("ai: T-AI-ENG-3 v2 AI vs AI on the slice: garrison invariants, seeds 1-20") {
+    // Replaces v1's "no Breach" (nobody garrisoned then). At every think of each commander: each Garrison
+    // goes to a rifle squad whose job is Guard or Hold, to a building with no living enemy soldier spotted by
+    // that side on its cells (rule 5); no two of its squads share a `building` in intent(); two Garrisons to
+    // one squad that stayed a holder of the same point and never entered in between are at least regroup_s
+    // (600 ticks) apart. Over the 20 seeds at least 3 have a GarrisonEntered for a commander squad. Each
+    // match stops at its end.
     const std::string dir = std::string(CONTENTION_DATA_DIR) + "/maps/greybox_01/";
     const MapLoadResult map = loadMapFile(dir + "map.json", tables().terrain);
     REQUIRE(map.ok());
     const auto sc = loadScenarioFile(dir + "scenario_slice.json", tables());
     REQUIRE(sc.ok());
-    for (std::uint64_t seed = 1; seed <= 5; ++seed) {
+    const std::uint32_t rifleRole = static_cast<std::uint32_t>(UnitRole::Rifle);
+    std::uint32_t seedsWithEntry = 0, entriesBySide[2] = {0, 0};
+    std::string seedList;
+    for (std::uint64_t seed = 1; seed <= 20; ++seed) {
         CAPTURE(seed);
         Match m({.seed = seed,
                  .data = &tables(),
@@ -2358,10 +3228,80 @@ TEST_CASE("ai: T-AI-ENG-3 AI vs AI on the slice sends no Breach (nobody garrison
         submitScenario(m.world, *sc.scenario);
         m.addCommander(0);
         m.addCommander(1);
-        m.run(36000);
-        for (const auto& l : m.log)
-            if (l.cmd.type == CommandType::Breach) FAIL("a Breach at tick " << l.cmd.tick);
-        CHECK(m.world.charges().empty());
-        CHECK(m.world.breaches().empty());
+        struct Track {
+            Tick last = kNeverTick; // think of the last Garrison
+            std::uint32_t point = kNoPoint;
+            bool entered = false, stayedHolder = true;
+        };
+        std::vector<Track> track;
+        std::uint32_t entries[2] = {0, 0};
+        while (m.world.tick() < 36000 && m.world.matchOutcome().state == MatchState::Running) {
+            const std::size_t logged = m.log.size();
+            const World& w = m.world;
+            const Tick now = w.tick();
+            // Rule 5 is read on the World the think saw (before the step).
+            const std::vector<std::uint8_t> spottedOnBuilding = [&] {
+                // per player 0 / 1: bit p set when a living soldier of the other side spotted by p stands on
+                // b
+                std::vector<std::uint8_t> out(w.buildingCount(), 0);
+                for (std::uint32_t j = 0; j < w.soldierCount(); ++j) {
+                    if (!w.soldierAlive(j)) continue;
+                    const auto b = w.buildingAt(cellOf(w.soldierPosition(j)));
+                    if (!b) continue;
+                    for (PlayerId p = 0; p < 2; ++p)
+                        if (w.soldierOwner(j) != p && w.spottedBy(p, j)) out[*b] |= std::uint8_t(1u << p);
+                }
+                return out;
+            }();
+            m.step();
+            track.resize(m.world.squads().size());
+            for (std::size_t k = logged; k < m.log.size(); ++k) {
+                const Logged& l = m.log[k];
+                if (l.cmd.type != CommandType::Garrison) continue;
+                const Commander& c = m.commanders[l.player == 0 ? 0 : 1];
+                const AiSquadIntent* s = intentOf(c, l.cmd.squad);
+                REQUIRE(s);
+                CHECK((s->job == AiJob::Guard || s->job == AiJob::Hold));
+                const std::uint32_t type =
+                    m.world.soldierUnitType(m.world.squads()[l.cmd.squad].members.front());
+                REQUIRE(type < tables().units.size());
+                CHECK(static_cast<std::uint32_t>(tables().units[type].role) == rifleRole);
+                const auto b = m.world.buildingAt(cellOf(l.cmd.target));
+                REQUIRE(b);
+                CHECK(s->building == *b);
+                CHECK((spottedOnBuilding[*b] & (1u << l.player)) == 0);
+                Track& t = track[l.cmd.squad];
+                if (t.last != kNeverTick && !t.entered && t.stayedHolder && t.point == s->point)
+                    CHECK(l.think >= t.last + 600);
+                t = {.last = l.think, .point = s->point, .entered = false, .stayedHolder = true};
+            }
+            for (const CombatEvent& e : m.world.events())
+                if (e.type == CombatEventType::GarrisonEntered && e.squad < track.size()) {
+                    track[e.squad].entered = true;
+                    ++entries[m.world.squads()[e.squad].owner == 0 ? 0 : 1];
+                }
+            for (const Commander& c : m.commanders) {
+                if (now % c.thinkTicks() != c.thinkOffset()) continue;
+                std::vector<std::uint32_t> held;
+                for (const AiSquadIntent& s : c.intent().squads) {
+                    if (s.building != kNoBuilding) held.push_back(s.building);
+                    if (s.squad < track.size() && track[s.squad].last != kNeverTick &&
+                        !((s.job == AiJob::Guard || s.job == AiJob::Hold) && s.point == track[s.squad].point))
+                        track[s.squad].stayedHolder = false;
+                }
+                std::sort(held.begin(), held.end());
+                CHECK(std::adjacent_find(held.begin(), held.end()) == held.end());
+            }
+        }
+        if (entries[0] + entries[1] > 0) {
+            ++seedsWithEntry;
+            seedList += " " + std::to_string(seed) + "(" + std::to_string(entries[0]) + "/" +
+                        std::to_string(entries[1]) + ")";
+        }
+        entriesBySide[0] += entries[0];
+        entriesBySide[1] += entries[1];
     }
+    MESSAGE("T-AI-ENG-3 v2: seeds with an entry (ADC/EDP entries):"
+            << seedList << "; total ADC " << entriesBySide[0] << ", EDP " << entriesBySide[1]);
+    CHECK(seedsWithEntry >= 3);
 }
