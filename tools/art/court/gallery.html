@@ -275,6 +275,7 @@ body:has(#battleFrame:not([hidden])) #categories a{display:none}
 #battleFrame select{font:inherit;padding:7px 9px;max-width:100%;background:var(--ink);border:1px solid #636c60;color:var(--text)}
 #battleFrame .choices{margin:8px 0;align-items:center;font-size:14px}
 #battleFrame .choices a{color:var(--gold)}
+#switches button{font:inherit;color:var(--gold);padding:6px 8px;text-decoration:underline;text-underline-offset:3px}
 @media(max-width:480px){#battleFrame select{width:100%}}
 </style>
 </head>
@@ -292,15 +293,14 @@ body:has(#battleFrame:not([hidden])) #categories a{display:none}
 <section id="battleFrame" aria-label="Battle snapshot" hidden>
  <div>
   <h1>Brodek Crossroads</h1>
-  <span id="shotDate">16 Dec 2026 · 18:42 UTC · Unreal · 14 m</span>
+  <span id="shotDate">17 Dec 2026 · 03:40 UTC · Unreal test · 40 m</span>
  </div>
  <div class="choices">
   <select id="gameClips" aria-label="Game footage" hidden>
-   <option value="">Latest · At the wall · 14 m</option>
-   <option value="battle-74ae15f58bd66d2f.png">Same test · 30 m</option>
+   <option value="">Latest · Hedge cover · 40 m</option>
    <optgroup label="Earlier gameplay · 14 Dec 2026">
+    <option value="playback/04_hedge.mp4">Squad crossing · 9.5 s</option>
     <option value="playback/03_contact.mp4">First contact · 6 s</option>
-    <option value="playback/04_bounding.mp4">Movement under fire · 8 s</option>
     <option value="playback/06_casualty.mp4">Casualty drag · 11 s</option>
     <option value="playback/09_armour.mp4">Armour on the road · 10 s</option>
     <option value="playback/12_destruction.mp4">Village impacts · 9 s</option>
@@ -308,9 +308,10 @@ body:has(#battleFrame:not([hidden])) #categories a{display:none}
   </select>
   <a id="stagedExchange" href="vale.html" hidden>Watch Vale exchange · Blender study</a>
  </div>
- <a id="gamePhoto" href="battle-b00b2099aa2d8ca0.png"><img width="1920" height="1080" alt="Infantry by the wall at Brodek Crossroads. Open the original 1920 × 1080 capture."></a>
- <video id="gamePlayback" aria-label="Earlier Unreal gameplay" controls playsinline preload="none" hidden></video>
- <p id="shotCaption" aria-live="polite">Hold Wall · 75 s into #1007. The squad now kneels against the wall. Changes shows Vale on 15 Dec.</p>
+ <a id="gamePhoto" href="battle-f6922c33d7ef0a41.png"><img width="1920" height="1080" alt="Three soldiers and their firing arc beside the Crossroads hedge. Open the original 1920 × 1080 capture."></a>
+ <video id="gamePlayback" aria-label="Earlier Unreal gameplay" tabindex="0" controls playsinline preload="none" hidden></video>
+ <p id="shotCaption" aria-live="polite">Hold Wall · #930 firing arc test. The panel counts three in cover. It includes soldiers hidden from the expected threat. Only one looks close to the hedge.</p>
+ <p id="switches" hidden>Team changes <button type="button" data-frame="93">3.1 s</button> <button type="button" data-frame="186">6.2 s</button> <button type="button" id="resumeSquad" hidden>Resume</button></p>
 </section>
 <section id="premiere" aria-label="Latest review" hidden></section>
 <section id="changes" aria-label="Latest art changes" hidden>
@@ -813,6 +814,43 @@ window.artNow=({template,data,revision})=>{
   const live=reviews.includes(source);
   const clips=$('#gameClips'), playback=$('#gamePlayback'), photo=$('#gamePhoto');
   const date=$('#shotDate'), caption=$('#shotCaption');
+  const switches=$('#switches'), crossing='playback/04_hedge.mp4';
+  const resume=$('#resumeSquad');
+  function restoreControls(){
+   resume.hidden=true;
+   playback.controls=true;
+  }
+  playback.onemptied=()=>{
+   restoreControls();
+   switches.hidden=true;
+  };
+  playback.onloadedmetadata=()=>{
+   restoreControls();
+   switches.hidden=clips.value!==crossing||!playback.currentSrc.endsWith('/'+crossing);
+  };
+  playback.onplay=()=>{
+   if(!playback.paused)restoreControls();
+  };
+  playback.onkeydown=event=>{
+   if(!playback.controls&&(event.key===' '||event.key==='Enter')){
+    event.preventDefault();
+    if(!event.repeat)resume.click();
+   }
+  };
+  resume.onclick=()=>{
+   restoreControls();
+   playback.focus();
+   playback.play().catch(()=>{}); // Native controls remain available.
+  };
+  for(const cue of switches.querySelectorAll('[data-frame]')){
+   cue.onclick=()=>{
+    playback.pause();
+    // On narrow screens the native pause overlay hides the rear team.
+    playback.controls=false;
+    resume.hidden=false;
+    playback.currentTime=Number(cue.dataset.frame)/30;
+   };
+  }
   const stamp=date.textContent, description=caption.textContent;
   $('#stagedExchange').hidden=!take;
   for(const option of [...clips.options]){
@@ -820,6 +858,8 @@ window.artNow=({template,data,revision})=>{
   }
   clips.hidden=clips.options.length<2;
   function stopClip(){
+   restoreControls();
+   switches.hidden=true;
    if(playback.hasAttribute('src')){
     playback.pause();playback.removeAttribute('src');playback.load();
    }
@@ -828,25 +868,20 @@ window.artNow=({template,data,revision})=>{
   }
   clips.onchange=()=>{
    const file=clips.value;
-   if(!file||!reviews.includes(file)||file.endsWith('.png')){
+   if(!file||!reviews.includes(file)){
     stopClip();
-    const wide=file&&reviews.includes(file);
-    const selected=wide?file:source;
-    photo.setAttribute('href',selected);
-    photo.querySelector('img').src=selected;
-    if(wide){
-     clips.value=file;
-     date.textContent='16 Dec 2026 · 18:43 UTC · Unreal · 30 m';
-     caption.textContent='Hold Wall · 90 s into #1007. Same squad from the game camera.';
-    }
     return;
    }
+   restoreControls();
+   switches.hidden=true;
    photo.hidden=true;playback.hidden=false;
    date.textContent='14 Dec 2026 · Unreal · Earlier gameplay';
-   caption.textContent='Crossroads · #899 capture. Recorded before the 16 Dec cover changes.';
+   caption.textContent=file===crossing?
+    'Squad crossing · #899 before the cover changes. Watch the soldiers left of the tree as the teams trade places.':
+    'Crossroads · #899 capture. Recorded before the 16 Dec cover changes.';
    playback.src=file;
-   playback.play().catch(()=>{
-    if(playback.getAttribute('src')===file)
+   playback.play().catch(error=>{
+    if(error.name!=='AbortError'&&playback.getAttribute('src')===file)
      caption.textContent='Press Play to start. If the clip is unavailable, select another view.';
    });
   };
