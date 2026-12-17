@@ -2,6 +2,7 @@
 
 #include "Contention.h"
 #include "ContentionAi.h"
+#include "ContentionArcs.h"
 #include "ContentionBattleView.h"
 #include "ContentionHudSettings.h"
 #include "ContentionMapView.h"
@@ -223,6 +224,8 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	ToastNews.Reset();
 	OrderDrops.Reset();
 	BrokenExits.Reset();
+	LoggedBoundPhase.Reset(); // squad indices are the new battle's
+	LoggedSetUp.Reset();
 	PointsCaptured = 0;
 	PointsNeutralised = 0;
 	for (uint32& Count : VehicleOutcomes)
@@ -371,6 +374,18 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 				LoggedBoundPhase[Q] = Phase;
 			}
 		}
+		// Nor is a crew weapon's set-up cycle (arcs.md 5.2): logged when a team starts moving, packs up, sets up or is ready, so
+		// a capture can time its shots on the halt and the set-up (#1030). None (not a listed team) is never logged.
+		LoggedSetUp.SetNumZeroed(static_cast<int32>(Sim->squads().size()));
+		for (uint32 Q = 0; Q < Sim->squads().size(); ++Q)
+		{
+			const simcore::SetUpState State = Sim->squadSetUp(Q).state;
+			if (static_cast<uint8>(State) != LoggedSetUp[Q])
+			{
+				LoggedSetUp[Q] = static_cast<uint8>(State);
+				UE_LOG(LogContention, Display, TEXT("Crew: squad %u %s (tick %u)"), Q, ContentionArcs::SetUpStateName(State), Stepped);
+			}
+		}
 		while (PendingEventTicks.Num() < PendingEvents.Num())
 		{
 			PendingEventTicks.Add(Stepped);
@@ -467,6 +482,10 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 				}
 				break;
 			}
+			case simcore::CombatEventType::ContactHalt:
+				// A squad on a careful move stopped by a sighting (orders.md 3); the #1030 captures time a support team's halt from it.
+				UE_LOG(LogContention, Display, TEXT("Contact halt: squad %u (tick %u)"), E.squad, Stepped);
+				break;
 			// Drills (drills.md 8, #840): logged so a run's log says when a squad went to ground, which man was wounded and
 			// who dragged whom; a throw the squad's own drill made goes to the HUD (the SCREEN glyph flashes, H-7).
 			case simcore::CombatEventType::ContactReact:

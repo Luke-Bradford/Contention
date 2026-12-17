@@ -1653,13 +1653,21 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			In.bHit = Now < V.HitUntil;
 			In.bCrossing = bCrossing;
 			In.CoverRank = Alive && !V.bInWindow ? Sim->soldierCoverRank(S) : 0;
-			if (In.CoverRank > 0 && SquadIndex < Sim->squads().size())
+			// His team's crew weapon (arcs.md 5.2, #1030): the sim's set-up state; not in a window or aboard (a garrison or a
+			// passenger has its own pose).
+			if (Alive && !V.bInWindow && !Aboard && SquadIndex < Sim->squads().size())
+			{
+				In.SetUp = ContentionArcs::CrewSetUpOf(Sim->squadSetUp(SquadIndex).state);
+			}
+			if ((In.CoverRank > 0 || In.SetUp != ContentionUnitArt::ECrewSetUp::None) && SquadIndex < Sim->squads().size())
 			{
 				const simcore::DataTables* RoleData = Subsystem ? Subsystem->GetData() : nullptr;
 				if (RoleData) // the same table the model choice read at spawn; absent only before a battle is loaded
 				{
 					const auto ManRole = static_cast<ContentionUnitArt::ESoldierRole>(ContentionAppearance::SoldierRole(*Sim, *RoleData, S));
-					In.bKeepsKneeling = ManRole == ContentionUnitArt::ESoldierRole::Leader || ManRole == ContentionUnitArt::ESoldierRole::Gunner;
+					In.bKeepsKneeling = In.CoverRank > 0
+						&& (ManRole == ContentionUnitArt::ESoldierRole::Leader || ManRole == ContentionUnitArt::ESoldierRole::Gunner);
+					In.bCrewGunner = In.SetUp != ContentionUnitArt::ECrewSetUp::None && ManRole == ContentionUnitArt::ESoldierRole::Gunner;
 				}
 			}
 			const ESoldierAnim Was = V.Anim;

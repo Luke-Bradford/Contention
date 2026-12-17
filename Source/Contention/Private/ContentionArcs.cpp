@@ -96,6 +96,32 @@ FString StateLine(simcore::SetUpState State, int32 TicksLeft)
 	return FString();
 }
 
+const TCHAR* SetUpStateName(simcore::SetUpState State)
+{
+	switch (State)
+	{
+	case simcore::SetUpState::Moving: return TEXT("moving");
+	case simcore::SetUpState::Packing: return TEXT("packing");
+	case simcore::SetUpState::SettingUp: return TEXT("setting up");
+	case simcore::SetUpState::Ready: return TEXT("ready");
+	case simcore::SetUpState::None: break;
+	}
+	return TEXT("none");
+}
+
+ContentionUnitArt::ECrewSetUp CrewSetUpOf(simcore::SetUpState State)
+{
+	switch (State)
+	{
+	case simcore::SetUpState::SettingUp: return ContentionUnitArt::ECrewSetUp::SettingUp;
+	case simcore::SetUpState::Ready: return ContentionUnitArt::ECrewSetUp::Ready;
+	case simcore::SetUpState::Packing: return ContentionUnitArt::ECrewSetUp::Packing;
+	case simcore::SetUpState::None:
+	case simcore::SetUpState::Moving: break;
+	}
+	return ContentionUnitArt::ECrewSetUp::None;
+}
+
 bool InLaySector(FVector2f Tube, FVector2f To, FVector2f Lay, float LayHalfDeg)
 {
 	return InArc(Tube, To, Lay, 2.f * LayHalfDeg);

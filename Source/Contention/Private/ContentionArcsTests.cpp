@@ -119,6 +119,17 @@ bool FContentionArcsRingTest::RunTest(const FString&)
 	TestEqual(TEXT("ready"), StateLine(SetUpState::Ready, 0), FString(TEXT("READY")));
 	TestTrue(TEXT("moving says nothing"), StateLine(SetUpState::Moving, 0).IsEmpty());
 	TestTrue(TEXT("unlisted says nothing"), StateLine(SetUpState::None, 0).IsEmpty());
+	TestEqual(TEXT("log name: setting up"), FString(SetUpStateName(SetUpState::SettingUp)), FString(TEXT("setting up")));
+	TestEqual(TEXT("log name: ready"), FString(SetUpStateName(SetUpState::Ready)), FString(TEXT("ready")));
+	TestEqual(TEXT("log name: packing"), FString(SetUpStateName(SetUpState::Packing)), FString(TEXT("packing")));
+	TestEqual(TEXT("log name: moving"), FString(SetUpStateName(SetUpState::Moving)), FString(TEXT("moving")));
+	TestEqual(TEXT("log name: none"), FString(SetUpStateName(SetUpState::None)), FString(TEXT("none")));
+	using ContentionUnitArt::ECrewSetUp;
+	TestTrue(TEXT("clips: setting up"), CrewSetUpOf(SetUpState::SettingUp) == ECrewSetUp::SettingUp);
+	TestTrue(TEXT("clips: ready"), CrewSetUpOf(SetUpState::Ready) == ECrewSetUp::Ready);
+	TestTrue(TEXT("clips: packing"), CrewSetUpOf(SetUpState::Packing) == ECrewSetUp::Packing);
+	TestTrue(TEXT("clips: moving is no set-up"), CrewSetUpOf(SetUpState::Moving) == ECrewSetUp::None);
+	TestTrue(TEXT("clips: unlisted is no set-up"), CrewSetUpOf(SetUpState::None) == ECrewSetUp::None);
 	TestEqual(TEXT("re-lay words"), RelayText(15.f), FString(TEXT("RE-LAY 15 s")));
 	TestEqual(TEXT("face words"), FaceSetUpText(3.f), FString(TEXT("SET UP 3 s")));
 	return true;
