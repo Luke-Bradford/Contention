@@ -48,7 +48,10 @@ class TestGallery(unittest.TestCase):
         self.assertNotIn("_blank",html)
 
     def test_retire_replaced_game_views_on_refresh(self):
-        old = ['battle-01fcbb27ebfe42e0.png', 'battle-df9e78b4b50ba738.png',
+        old = ['battle-ab2415083c88e1db.png', 'battle-df88fac6e3106050.png', 'playback/ClimbSide2.mp4',
+               'battle-e879ba572a560fa9.png', 'playback/Crossing40.mp4', 'playback/Crossing150.mp4',
+               'battle-ff966945e54d417f.png', 'playback/Pace40.mp4', 'playback/Pace150.mp4',
+               'playback/After.mp4', 'playback/Clear.mp4', 'battle-01fcbb27ebfe42e0.png', 'battle-df9e78b4b50ba738.png',
                'playback/Gap40.mp4', 'playback/Gap150.mp4',
                'battle-5fa6bb71db624e38.png', 'playback/Brush40.mp4', 'playback/Cross40.mp4',
                'playback/Rush40.mp4', 'playback/Rush150.mp4',

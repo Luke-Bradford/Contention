@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "simcore/grid.h"
 
+namespace simcore { struct DataTables; }
+
 // Where the unit models live (#360). tools/unreal/setup_units.py builds them under /Game/Units from the FBX files the
 // Blender scripts (tools/unreal/soldier_meshes.py, vehicle_meshes.py) write; the battle view loads them by these names
 // and falls back to the template mannequins and grey boxes when one is missing (a fresh clone has no Content/).
@@ -31,6 +33,7 @@ enum class ESoldierAnim : uint8
 	Dive,       // dropping to the ground when pinned (one-shot, ends in the prone pose) (#818)
 	TurnLeft,   // standing, stepping round on the spot (#818)
 	TurnRight,
+	PushThrough, // shoulder first through live brush, on the walk stride
 	Count
 };
 // The asset name part (A_<name>, SRC_<name>).
@@ -84,8 +87,7 @@ struct FSoldierAnimInput
 	// (World::soldierCoverRank): 2 heavy cover or hidden, 1 light cover, 0 none. A man behind cover goes down at once
 	// instead of standing a moment first; suppressed behind it he lies flat, otherwise he kneels over it (#1006).
 	uint32 CoverRank = 0;
-	// He is moving through a hedge, fence or wall cell (the sim's path crosses there): bent low, pushing through.
-	bool bCrossing = false;
+	bool bPushThrough = false; // moving across intact brush, clear in an opening
 	// The squad leader or a machine gunner: stays kneeling (aiming, directing), never lies down for cover (#908).
 	bool bKeepsKneeling = false;
 	// Crew weapon (arcs.md 5.2, #1030): his team's set-up state, and whether he is the man on the gun (the machine gunner of
@@ -174,14 +176,39 @@ CONTENTION_API float CoverDepthMetres(uint32 SoldierId);
 CONTENTION_API float CoverYawSpreadDeg(uint32 SoldierId);
 // How far (metres) past the cell edge he stands, so his body clears the hedge or wall.
 inline constexpr float CoverStandOffMetres = 0.55f;
-// Wall cells (not hedges) he climbs over while crossing: how high he is lifted at the middle of the cell (cm).
-inline constexpr float WallCrossLiftCm = 45.f;
+// Read the current world grid, including cleared gaps. Progress is measured from the entry side.
+struct FCrossing
+{
+	bool bPushThrough = false;
+	float VaultPhase = -1.f; // entry to landing, negative when no obstacle needs stepping over
+	float Scale = 1.f; // damaged obstacle height relative to a full wall
+};
+CONTENTION_API FCrossing CrossingAt(const simcore::GameplayGrid& Grid, const FVector2f& Point, const FVector2f& Step,
+	const simcore::DataTables* Data = nullptr);
+CONTENTION_API float VaultWeight(float Phase);
+inline constexpr float VaultLiftCm = 72.f;
+
+// A wall climb uses the simulation clock. Negative lift bends the knees on the ground.
+struct FWallPose
+{
+	float Phase = -1.f;
+	float OffsetCm = 0.f; // signed distance along the normal from the centre of the cap
+	float HeightCm = 0.f;
+	float LiftCm = 0.f;
+	float Support = 0.f;
+	float Turn = 0.f;
+	FVector2f Lead = FVector2f::ZeroVector;
+	FVector2f Rear = FVector2f::ZeroVector;
+};
+CONTENTION_API FWallPose WallPose(float Phase, float OffsetCm, float HeightCm, uint32 Soldier = 0);
 // The yaw a man on foot wants to face (Unreal degrees): his target's while he has one; else the way he steps while he moves
 // (Step is his move this tick, metres); else, halted, his squad's cover threat point Q when it has one (#824, formations.md
 // 13.5); else the yaw he has. Threat and Pos are sim metres; a threat on top of him (under 0.1 m) keeps CurrentYaw.
 CONTENTION_API float SoldierWantYaw(float CurrentYaw, TOptional<float> TargetYaw, bool bMoving, FVector2f Step, FVector2f Pos,
 	TOptional<FVector2f> Threat);
 // Play rate: walking, running and crawling clips follow his speed (so feet do not slide much), others 1.
+// Start fraction for a walking or running cycle. All other actions start at zero.
+CONTENTION_API float GaitStart(ESoldierAnim From, ESoldierAnim To, uint32 Soldier, float PreviousFraction);
 CONTENTION_API float SoldierAnimRate(ESoldierAnim Anim, float SpeedMps);
 // Seconds to cross-fade from one clip to the next: quick for fire and hits, longer to kneel, longest to drop prone; quick
 // into a dive (it starts from the pose he is in) and from it to the ground clips (it ends in their pose).

@@ -241,10 +241,11 @@ private:
 		// dragger, from the first hauled step on (ContentionUnitArt::HaulOffset). Presentation only.
 		FVector2f HaulOffset = FVector2f::ZeroVector;
 		// Cover (#908): a halted man whose sim cell is a hedge, wall or fence is drawn CoverShift (sim metres) off it, on the
-		// side away from his squad's threat point, eased in and out so he steps there. CrossLiftCm: the hop over a wall
-		// cell while he crosses it. Presentation only.
+		// side away from his squad's threat point, eased in and out so he steps there. CrossLiftCm follows his lift
+		// over the obstacle. Presentation only.
 		FVector2f CoverShift = FVector2f::ZeroVector;
 		float CrossLiftCm = 0.f;
+		bool bRestoreClimbRate = false;
 	};
 	// A mortar team's tube (#812, ContentionMortar): baseplate, tube and bipod from engine shapes, on the ground while the
 	// team is deployed, on the gunner's back while it is carried.
@@ -292,7 +293,7 @@ private:
 	void BuildLookDev(FVector2f At, int32 Crowd = 0);
 	void PlaceRifle(FSoldierView& V) const;
 	// Infantry: play Anim (cross-fading from the last clip) at the rate for Speed (m/s).
-	void PlaySoldierAnim(FSoldierView& View, ESoldierAnim Anim, float Speed) const;
+	void PlaySoldierAnim(FSoldierView& View, ESoldierAnim Anim, float Speed, uint32 Soldier = 0) const;
 	// The stance soldier Soldier is drawn in, for muzzle and impact heights (the dead: how his body ends up).
 	ESoldierAnim DrawnStance(uint32 Soldier) const;
 	// Infantry: fall dead at time Now: a ragdoll (#818) when his skeleton has the bones for one and Contention.Ragdoll is

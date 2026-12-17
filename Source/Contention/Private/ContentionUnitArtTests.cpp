@@ -9,6 +9,8 @@
 #include "ContentionUnitArt.h"
 #include "UObject/StrongObjectPtr.h"
 #include "simcore/world.h"
+#include "simcore/data.h"
+#include "simcore/grid.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -868,8 +870,95 @@ bool FContentionUnitArtCoverTest::RunTest(const FString&)
 
 	In = FSoldierAnimInput();
 	In.SpeedMps = 1.5f;
-	In.bCrossing = true;
-	TestEqual(TEXT("crossing a hedge: bent low"), ChooseSoldierAnim(In), ESoldierAnim::CrouchWalk);
+	auto Grid = simcore::GameplayGrid::create(32, 32);
+	if (!TestTrue(TEXT("crossing test grid"), Grid.has_value())) return false;
+	for (int32 X = 3; X <= 5; ++X) Grid->setFeature(X, 4, simcore::Feature::Hedge);
+	const FVector2f AcrossStep(0.f, 0.15f);
+	const FVector2f PanelCentre(9.f, 9.f);
+	In.bPushThrough = CrossingAt(*Grid, PanelCentre, AcrossStep).bPushThrough;
+	TestEqual(TEXT("push through an intact hedge"), ChooseSoldierAnim(In), ESoldierAnim::PushThrough);
+	TestFalse(TEXT("running parallel"), CrossingAt(*Grid, PanelCentre, FVector2f(0.1f, 0.f)).bPushThrough);
+	TestEqual(TEXT("older content fallback"), SoldierAnimFallback(ESoldierAnim::PushThrough), ESoldierAnim::CrouchWalk);
+	TestEqual(TEXT("brush clip name"), FString(SoldierAnimName(ESoldierAnim::PushThrough)), FString(TEXT("PushThrough")));
+	TestTrue(TEXT("keep pushing until clear"), SoldierAnimLoops(ESoldierAnim::PushThrough));
+	TestEqual(TEXT("blend into standing push"), SoldierAnimBlendSeconds(ESoldierAnim::Run, ESoldierAnim::PushThrough), 0.15f);
+	TestEqual(TEXT("return to walking"), SoldierAnimBlendSeconds(ESoldierAnim::PushThrough, ESoldierAnim::Walk), 0.15f);
+	TestEqual(TEXT("slow push tracks feet"), SoldierAnimRate(ESoldierAnim::PushThrough, 1.49f), 0.5f, 0.001f);
+	In.bPinned = true;
+	TestEqual(TEXT("pinned man stays down"), ChooseSoldierAnim(In), ESoldierAnim::Crawl);
+	In.bPinned = false;
+	Grid->setFeature(4, 4, simcore::Feature::None);
+	In.bPushThrough = CrossingAt(*Grid, PanelCentre, AcrossStep).bPushThrough;
+	TestEqual(TEXT("through the cut on the ordinary stride"), ChooseSoldierAnim(In), ESoldierAnim::Walk);
+	for (int32 X = 3; X <= 5; ++X) Grid->setFeature(X, 4, simcore::Feature::Wall);
+	const FVector2f PanelEdge(8.01f, 8.5f);
+	TestEqual(TEXT("approach"), CrossingAt(*Grid, PanelEdge, AcrossStep).VaultPhase, 0.25f);
+	TestEqual(TEXT("reverse"), CrossingAt(*Grid, PanelEdge, -AcrossStep).VaultPhase, 0.75f);
+	TestEqual(TEXT("full lift at a panel seam"), VaultWeight(CrossingAt(*Grid, FVector2f(8.f, 9.f), AcrossStep).VaultPhase), 1.f);
+	TestEqual(TEXT("no lift along wall"), VaultWeight(CrossingAt(*Grid, PanelCentre, FVector2f(0.1f, 0.f)).VaultPhase), 0.f);
+	TestEqual(TEXT("landing"), VaultWeight(1.f), 0.f);
+	Grid->setFeature(4, 4, simcore::Feature::None);
+	TestEqual(TEXT("wall gone"), VaultWeight(CrossingAt(*Grid, PanelCentre, AcrossStep).VaultPhase), 0.f);
+
+	TestEqual(TEXT("plant starts on ground"), WallPose(0.f, -78.f, 120.f).LiftCm, 0.f);
+	TestTrue(TEXT("compression before lift"), WallPose(0.14f, -78.f, 120.f).LiftCm < 0.f);
+	TestTrue(TEXT("taller wall takes more lift"), WallPose(0.5f, 0.f, 120.f).LiftCm > WallPose(0.5f, 0.f, 90.f).LiftCm);
+	TestTrue(TEXT("absorb landing"), WallPose(0.87f, 78.f, 120.f).LiftCm < 0.f);
+	TestEqual(TEXT("stride resumes on ground"), WallPose(1.f, 78.f, 120.f).LiftCm, 0.f);
+	for (uint32 Man : {120u, 121u, 126u})
+	{
+		const auto Push = WallPose(0.23f, -78.f, 120.f, Man);
+		TestEqual(TEXT("palm supports the push"), Push.Support, 1.f);
+		TestEqual(TEXT("rear boot still down"), Push.Rear.Y, 10.f);
+		TestTrue(TEXT("lead knee already lifting"), Push.Lead.Y > 55.f);
+		const auto Across = WallPose(0.55f, 10.f, 120.f, Man);
+		TestTrue(TEXT("leg either side of the cap"), Across.Lead.X > 30.f && Across.Rear.X < -30.f);
+		TestTrue(TEXT("hip takes weight before hand release"), Across.Support > 0.98f && Across.Turn > 0.9f);
+		const auto Down = WallPose(0.83f, 78.f, 120.f, Man);
+		TestTrue(TEXT("one foot lands before the other"), Down.Lead.Y == 10.f && Down.Rear.Y > 25.f);
+		for (int32 Tick = 0; Tick <= 100; ++Tick)
+		{
+			const auto Pose = WallPose(Tick / 100.f, 0.f, 120.f, Man);
+			// Churchyard coping extends 35 cm either side of the wall centre.
+			for (const auto Boot : {Pose.Lead, Pose.Rear})
+			{
+				if (FMath::Abs(Boot.X) <= 35.f) TestTrue(TEXT("ankle target clears coping"), Boot.Y >= 130.f);
+			}
+		}
+	}
+	TestTrue(TEXT("individual turn"), WallPose(0.5f, 0.f, 120.f, 120).Turn != WallPose(0.5f, 0.f, 120.f, 121).Turn);
+	const auto Start = [](uint32 Soldier) { return GaitStart(ESoldierAnim::Idle, ESoldierAnim::Run, Soldier, 0.f); };
+	TestTrue(TEXT("same-role runners separate"), Start(122) != Start(124) && Start(124) != Start(126));
+	TestTrue(TEXT("phase within the first stride"), Start(122) >= 0.f && Start(122) < 1.f / 3.f);
+	TestEqual(TEXT("repeatable start"), Start(122), Start(122));
+	TestEqual(TEXT("run into brush keeps stride"), GaitStart(ESoldierAnim::Run, ESoldierAnim::PushThrough, 122, 0.5f), 0.25f);
+	for (const auto Cue : {ESoldierAnim::Hit, ESoldierAnim::Fire, ESoldierAnim::Dive, ESoldierAnim::TurnLeft})
+	{
+		TestEqual(TEXT("event always starts on cue"), GaitStart(ESoldierAnim::Run, Cue, 122, 0.5f), 0.f);
+	}
+
+	// Damage slots are allocated by the loaded tables. The same crossing must respect
+	// the live row even when its slot number changes between data sets.
+	simcore::DataTables Tables;
+	Tables.featureHeightM[static_cast<size_t>(simcore::Feature::Wall)] = 1.2f;
+	auto& Rules = Tables.combat.emplace().destruction;
+	const auto Damaged = [&](simcore::DestructionClass Class, int32 Slot, float Height) {
+		auto& State = Rules.classes[static_cast<size_t>(Class)].states.emplace_back();
+		State.slot = Slot;
+		State.row.emplace().heightM = Height;
+		Grid->setFeature(4, 4, simcore::destructionFeature(Slot));
+		return CrossingAt(*Grid, PanelCentre, AcrossStep, &Tables);
+	};
+	const FCrossing Rubble = Damaged(simcore::DestructionClass::Wall, 4, 0.4f);
+	TestEqual(TEXT("step at the midpoint of damaged stone"), Rubble.VaultPhase, 0.5f);
+	TestEqual(TEXT("rubble needs a third of full lift"), Rubble.Scale, 1.f / 3.f, 0.001f);
+	TestTrue(TEXT("standing branches"), Damaged(simcore::DestructionClass::Hedge, 1, 1.6f).bPushThrough);
+	const FCrossing Stumps = Damaged(simcore::DestructionClass::Hedge, 3, 0.6f);
+	TestFalse(TEXT("no shoulder push through low stumps"), Stumps.bPushThrough);
+	TestEqual(TEXT("step over stumps"), Stumps.Scale, 0.5f);
+	TestTrue(TEXT("a vehicle is not a low wall"), Damaged(simcore::DestructionClass::Vehicle, 2, 1.5f).VaultPhase < 0.f);
+	Grid->setFeature(4, 4, simcore::Feature::Fence);
+	TestEqual(TEXT("intact fence"), CrossingAt(*Grid, PanelCentre, AcrossStep).VaultPhase, 0.5f);
 	return true;
 }
 
