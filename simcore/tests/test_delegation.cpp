@@ -354,6 +354,31 @@ TEST_CASE("delegation: T-DEL-2 take back cancels held commands") {
     }
 }
 
+// arcs.md 8 rule 5 (#1015): every Move a commander sends a Support team is careful, in a Hold group too
+// (Commander::holdGoals); the group's line squad keeps the normal pace.
+TEST_CASE("delegation: a Hold group's Support team moves careful, its line squad normal") {
+    const GameplayGrid grid = openGrid();
+    const VictoryConfig vc =
+        points({point("H", {100, 100}, PlayerId(0)), point("E", {100, 400}, PlayerId(1))});
+    Match m({.seed = 1, .data = &tables(), .grid = &grid, .victory = &vc});
+    m.world.submit(spawn(0, {300, 60}, unit("edp_rifle_squad"))); // 0: Hold
+    m.world.submit(spawn(0, {300, 120}, unit("edp_mg_team")));    // 1: Support
+    m.world.submit(spawn(1, {480, 480}, kNoUnitType));
+    m.step();
+    REQUIRE(handOver(m, {0, 1}, 0) == 1);
+    CHECK(m.del.groups()[0].task == AiTask::Hold);
+    m.run(200);
+    for (const std::uint32_t s : {0u, 1u}) {
+        CAPTURE(s);
+        std::vector<Command> moves;
+        for (const auto& l : m.commandsFor(s))
+            if (l.cmd.type == CommandType::Move) moves.push_back(l.cmd);
+        REQUIRE_FALSE(moves.empty());
+        for (const Command& c : moves)
+            CHECK(c.pace == (s == 1 ? MovePace::Careful : MovePace::Normal));
+    }
+}
+
 TEST_CASE("delegation: T-DEL-3 Hold slots, sorted") {
     const GameplayGrid grid = openGrid();
     const VictoryConfig vc =

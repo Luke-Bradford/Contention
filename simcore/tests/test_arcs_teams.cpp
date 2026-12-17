@@ -902,9 +902,9 @@ struct AiRun {
     VictoryConfig vc;
     World world;
     Commander commander;
-    AiRun(VictoryConfig v, const DataTables& data = aiData())
+    AiRun(VictoryConfig v, const DataTables& data = aiData(), const AiLevel& level = normalLevel())
         : vc(std::move(v)), world({.seed = 1, .data = &data, .grid = &openGrid(), .victory = &vc}),
-          commander(1, normalLevel(), 1) {}
+          commander(1, level, 1) {}
     void spawn(PlayerId p, Vec2 at, const char* unit, Tick tick = 0, Vec2 heading = {0, 1}) {
         Command c;
         c.heading = heading;
@@ -1099,4 +1099,134 @@ TEST_CASE("arcs: AI the commander's last re-face is in its hash and its snapshot
     const std::uint64_t before = a.commander.stateHash();
     CommanderTestAccess::setLastReface(a.commander, 1, last + 7);
     CHECK(a.commander.stateHash() != before);
+}
+
+namespace {
+
+// T-ARC-14's rig (arcs.md 8 rule 5, 13; #1015). Player 1's commander has one edp_mg_team (squad 0) at
+// (500, 100). Its side owns H (500, 500), 400 m north of the team; the enemy home point E is at (500, 1000).
+// With no line squad there is no group and no plan, so the Support goal is the owned point nearest the squad
+// (opponent-ai.md 5.5): the same branch of Commander::computeGoals as the plan's stage point. Squad 1 is
+// player 0's anchor in the far corner (1020, 1020): out of the team's sight and range all match, it keeps
+// the match running. At `foeTick` an adc_rifle_squad (squad 2, player 0) appears `foeM` metres from the
+// team's leader, `foeDeg` degrees clockwise of north, on hold fire (it never shoots the team) and walking
+// east at the normal pace (a mover is seen at 400 m in the open, orders.md 3.1).
+struct CarefulRun {
+    AiRun a;
+    Tick halt = 0;  // the tick of squad 0's ContactHalt event (0: none by the end)
+    Tick shot = 0;  // the tick of its first gpmg_762 Shot (0: none by the end)
+    Scalar gap = 0; // leader to the foe's leader on the halt tick
+    Vec2 foe{};     // where the foe appeared
+    CarefulRun(double foeDeg, double foeM, const AiLevel& level = normalLevel(), Tick foeTick = 600,
+               Tick until = 3600)
+        : a(points({point("H", {500, 500}, PlayerId(1)), point("E", {500, 1000}, PlayerId(0))}), aiData(),
+            level) {
+        REQUIRE(foeTick >
+                0); // 0 is the "none" sentinel of halt and shot: nothing can halt or fire before the foe
+        a.spawn(1, {500, 100}, "edp_mg_team");
+        a.spawn(0, {1020, 1020}, "adc_rifle_squad");
+        a.run(foeTick);
+        const World& w = a.world;
+        foe = at(w.soldierPosition(w.squads()[0].leader), foeDeg, foeM);
+        a.spawn(0, foe, "adc_rifle_squad", foeTick);
+        Command hold = order(CommandType::SetFireMode, 2, foeTick, {}, 0);
+        hold.fireMode = FireMode::HoldFire;
+        a.world.submit(hold);
+        a.world.submit(moveTo(2, foeTick, foe + Vec2{300, 0}, 0));
+        const std::uint32_t gpmg = weaponOf("gpmg_762");
+        while (a.world.tick() < until) {
+            a.run(a.world.tick() + 1);
+            for (const auto& e : w.events()) {
+                if (e.type == CombatEventType::ContactHalt && e.squad == 0 && halt == 0) {
+                    halt = e.tick;
+                    CHECK_FALSE(w.squads()[0].moving); // halted on the tick the rule fired
+                    gap = length(w.soldierPosition(w.squads()[2].leader) -
+                                 w.soldierPosition(w.squads()[0].leader));
+                }
+                if (e.type == CombatEventType::Shot && e.weapon == gpmg && w.soldierSquad(e.shooter) == 0 &&
+                    shot == 0)
+                    shot = e.tick;
+            }
+        }
+    }
+};
+
+// The commander's (player 1's) Moves to squad `s`.
+std::vector<Command> movesOf(const World& w, std::uint32_t s) {
+    std::vector<Command> out;
+    for (const Command& c : w.replay().commands)
+        if (c.type == CommandType::Move && c.squad == s && c.player == 1) out.push_back(c);
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("arcs: T-ARC-14 an AI Support team moves careful, halts on contact, sets up and fires") {
+    // The foe straight ahead (inside the 90 degree arc, within 45 degrees of the heading): no Face. Then
+    // 60 degrees right (outside the arc, more than 45 degrees off): the arrival Face turns the team to it.
+    for (const double deg : {0.0, 60.0}) {
+        CAPTURE(deg);
+        CarefulRun r(deg, 300);
+        const World& w = r.a.world;
+        MESSAGE("T-ARC-14 foe at " << deg << " deg: halt tick " << r.halt << " at " << r.gap
+                                   << " m, first MG shot " << r.shot);
+        const auto team = movesOf(w, 0);
+        REQUIRE_FALSE(team.empty());
+        for (const Command& c : team)
+            CHECK(c.pace == MovePace::Careful);
+        REQUIRE(r.halt > 600);
+        CHECK(r.halt < 600 + 100); // seen at once: about 300 m, not after the gap closed
+        CHECK(r.gap > 250);
+        CHECK(r.gap < 350);
+        // Halted short of H with the same goal: arrived, so R5 sends no Move (re-issue needs reissue_m) in
+        // the 150 s the run goes on after the halt.
+        CHECK(team.back().tick < r.halt);
+        CHECK(length(w.soldierPosition(w.squads()[0].leader) - Vec2{500, 500}) > 100);
+        std::vector<std::pair<Tick, Vec2>> after;
+        for (const auto& f : r.a.faces(0))
+            if (f.first > r.halt) after.push_back(f);
+        if (deg == 0.0) {
+            CHECK(after.empty());
+        } else {
+            REQUIRE(after.size() == 1);
+            CHECK(after[0].first < r.halt + 100);        // the next think's arrival look
+            CHECK(length(after[0].second - r.foe) < 30); // toward where the contact stood
+        }
+        // Its MG fires only once it is set up: no earlier than the halt plus setup_s 3 x 20 ticks.
+        REQUIRE(r.shot != 0);
+        CHECK(r.shot >= r.halt + 60);
+    }
+}
+
+TEST_CASE("arcs: T-ARC-14 a Vehicle job keeps the normal pace; only AiJob::Support moves careful") {
+    AiRun a(points({point("H", {500, 500}, PlayerId(1)), point("E", {500, 1000}, PlayerId(0))}));
+    a.spawn(1, {500, 100}, "edp_mg_team"); // squad 0: Support
+    a.spawn(1, {700, 100}, "edp_ltv");     // squad 1: Vehicle (the same switch case in computeGoals)
+    a.spawn(0, {1020, 1020}, "adc_rifle_squad");
+    a.run(400);
+    const auto team = movesOf(a.world, 0);
+    const auto ltv = movesOf(a.world, 1);
+    REQUIRE_FALSE(team.empty());
+    REQUIRE_FALSE(ltv.empty());
+    for (const Command& c : team)
+        CHECK(c.pace == MovePace::Careful);
+    for (const Command& c : ltv)
+        CHECK(c.pace == MovePace::Normal);
+}
+
+TEST_CASE(
+    "arcs: with supportCareful off (T-AI-12's pin) the team walks at the normal pace, as before #1015") {
+    AiLevel level = normalLevel();
+    level.supportCareful = false;
+    CarefulRun r(0.0, 300, level);
+    const auto team = movesOf(r.a.world, 0);
+    REQUIRE_FALSE(team.empty());
+    for (const Command& c : team)
+        CHECK(c.pace == MovePace::Normal);
+    CHECK(r.halt == 0); // a normal mover does not halt on contact
+    // The switch is in the commander's hash (only when off) and in the level fingerprint its snapshot checks.
+    AiRun on(eastHome());
+    AiRun off(eastHome(), aiData(), level);
+    CHECK(on.commander.stateHash() != off.commander.stateHash());
+    CHECK_FALSE(Commander::loadSnapshot(off.commander.saveSnapshot(), normalLevel()));
 }
