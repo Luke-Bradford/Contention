@@ -1473,3 +1473,82 @@ TEST_CASE("breach: a kill by the blast names the charge, not the placer's rifle"
     }
     CHECK(kills > 0);
 }
+
+TEST_CASE("breach: a wedge uses a vertical cut in both directions and spreads out beyond it") {
+    auto r = rig({.dress = [](GameplayGrid& g) {
+        for (std::uint32_t y = 0; y < g.height(); ++y)
+            g.setFeature(50, y, Feature::Wall);
+    }});
+    World& w = *r->world;
+    const auto s = engineers(w, {135, 101});
+    breach(w, s, {101, 101});
+    w.stepN(1400);
+    REQUIRE(w.breaches().size() == 1);
+    for (int sign : {-1, 1}) {
+        CAPTURE(sign);
+        const Vec2 end{101 + Scalar(sign) * 34, 101};
+        w.submit(order(CommandType::Move, s, end, w.tick(), MovePace::Fast));
+        unsigned misses = 0;
+        for (int t = 0; t < 900; ++t) {
+            w.step();
+            for (auto m : w.squads()[s].members) {
+                const CellXY cell = cellOf(w.soldierPosition(m));
+                if (cell.x == 50 && !w.isBreachedCell(cell)) ++misses;
+            }
+            if (!w.squads()[s].moving) break;
+        }
+        CHECK(misses == 0);
+        CHECK_FALSE(w.squads()[s].moving);
+        bool fannedOut = false;
+        for (auto m : w.squads()[s].members) {
+            const Vec2 p = w.soldierPosition(m);
+            CHECK((p.x - 101) * sign > 0);
+            if (p.y < 97 || p.y > 105) fannedOut = true;
+        }
+        CHECK(fannedOut);
+    }
+}
+
+TEST_CASE("breach: a rear rank can stay on the approach side and an elbow is not a straight cut") {
+    bool corner = false;
+    SUBCASE("short order") {}
+    SUBCASE("elbow") {
+        corner = true;
+    }
+    auto r = rig({.dress = [corner](GameplayGrid& g) {
+        for (std::uint32_t x = 0; x < g.width(); ++x)
+            g.setFeature(x, 50, Feature::Wall);
+        if (corner) g.setFeature(51, 51, Feature::Wall);
+    }});
+    World& w = *r->world;
+    const auto s = engineers(w);
+    breach(w, s, {101, 101});
+    w.stepN(1400);
+    REQUIRE(w.breaches().size() == 1);
+    REQUIRE(w.breaches().front().cells.size() == (corner ? 4 : 3));
+    const Vec2 end{101, corner ? 135.f : 107.f};
+    w.submit(order(CommandType::Move, s, end, w.tick(), MovePace::Fast));
+    bool wide = false;
+    for (int t = 0; t < 900; ++t) {
+        w.step();
+        for (auto m : w.squads()[s].members) {
+            const CellXY c = cellOf(w.soldierPosition(m));
+            if (c.y == 50 && !w.isBreachedCell(c)) wide = true;
+        }
+        if (!w.squads()[s].moving) break;
+    }
+    CHECK_FALSE(w.squads()[s].moving);
+    CHECK(w.soldierPosition(w.squads()[s].leader).y > 102);
+    if (corner) {
+        CHECK(wide);
+    } else {
+        const auto& men = w.squads()[s].members;
+        CHECK(std::any_of(men.begin(), men.end(), [&](auto m) { return w.soldierPosition(m).y < 100; }));
+        for (auto m : men) {
+            const auto c = cellOf(w.soldierPosition(m));
+            const Vec2 at = w.soldierPosition(m), goal = w.soldierGoal(m);
+            INFO("man " << m << " at " << at.x << "," << at.y << " goal " << goal.x << "," << goal.y);
+            CHECK(featureOfCell(w.grid(), c) != Feature::Wall);
+        }
+    }
+}

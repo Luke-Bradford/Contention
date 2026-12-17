@@ -84,12 +84,18 @@ class BuildingTable {
     const BuildingInfo& operator[](std::uint32_t b) const { return buildings_[b]; }
     // Building index of cell c, or nullopt (not a building cell, outside the grid, or no buildings).
     std::optional<std::uint32_t> at(CellXY c) const;
+    // One bit per cell. Only this fringe needs a continuous foot-clearance test.
+    bool nearFacade(CellXY c) const {
+        return !fringe_.empty() && c.x >= 0 && c.y >= 0 && std::uint32_t(c.x) < width_ &&
+               std::uint32_t(c.y) < height_ && fringe_[std::size_t(c.y) * width_ + std::uint32_t(c.x)];
+    }
 
   private:
     std::uint32_t width_ = 0, height_ = 0;
     std::vector<BuildingInfo> buildings_;
     // Per cell, row-major (y * width + x): building index or kNoBuilding. Empty when there are no buildings.
     std::vector<std::uint32_t> index_;
+    std::vector<bool> fringe_;
 };
 
 } // namespace simcore
