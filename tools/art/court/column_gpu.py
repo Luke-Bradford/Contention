@@ -24,6 +24,12 @@ def run():
         created.append(a)
         return a
 
+    def retire(a):
+        # Untrack before the engine call. An exception must not schedule a second destroy.
+        created.remove(a)
+        if not actors.destroy_actor(a):
+            raise RuntimeError('Could not retire the test actor')
+
     def box(loc):
         a = spawn(ue.StaticMeshActor, loc)
         c = a.static_mesh_component
@@ -115,6 +121,10 @@ def run():
                         or abs(changed[0]-both[0]) > .01 or abs(changed[1]-both[1]) < .01):
                     raise ValueError('Instance cross-talk')
 
+        def through(reference):
+            base = frame(density=0.)
+            return sum(abs(r-b) for r, b in zip(frame(), base))/sum(reference)
+
         check_batch()
         pair(0., 0.)
         plume.set_actor_hidden_in_game(False)
@@ -141,15 +151,10 @@ def run():
             wall = box((-1300, 0, 1600))
             wall.set_actor_scale3d(ue.Vector(.2, 120, 120))
 
-            def through():
-                base = frame(density=0.)
-                return sum(abs(r-b) for r, b in zip(frame(), base))/sum(ref)
-
-            full = through()
+            full = through(ref)
             wall.set_actor_location(ue.Vector(0, 0, 1600), False, True)
-            partial = through()
-            actors.destroy_actor(wall)
-            created.remove(wall)
+            partial = through(ref)
+            retire(wall)
             ue.log(f'COLUMN1035 h={h} red={sum(ref):.3f} off={off:.4f} sun={day:.4f} '
                    f'heat={heat:.4f} dark={dark:.4f} motion={change:.4f} wrap={seam:.4f} '
                    f'windPx={wind:.2f} start={short:.4f} tail={cold:.4f} wall={full:.4f} split={partial:.4f}')
@@ -169,8 +174,7 @@ def run():
             base = frame(density=0.)
             foot = sum(abs(r-b) for r, b in zip(frame(end=3.5), base))/clear_foot
             body = sum(abs(r-b) for r, b in zip(frame(), base))/clear_full
-            actors.destroy_actor(house)
-            created.remove(house)
+            retire(house)
             ue.log(f'COLUMN1035 house h={h} first3.5m={foot:.4f} whole={body:.4f}')
             if not 0. < foot < .95 or not foot < body < 1.01:
                 raise ValueError('Unexpected roof contact')
@@ -183,9 +187,11 @@ def run():
         check_batch()
         ue.log('COLUMN1035 checked camera response')
     finally:
-        for a in reversed(created):
-            actors.destroy_actor(a)
-        RENDER.release_render_target2d(target)
+        try:
+            for a in reversed(created):
+                actors.destroy_actor(a)
+        finally:
+            RENDER.release_render_target2d(target)
 
 
 if __name__ == '__main__':

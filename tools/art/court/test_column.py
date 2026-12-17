@@ -51,6 +51,20 @@ class RoofSmoke(unittest.TestCase):
             self.assertFalse(np.take(a, [0, -1], axis=axis).any())
         self.assertGreater(a[24, 24, 36], .95)
 
+    def test_wrong_layout_identifies_the_mismatched_field(self):
+        record = dict(file='T_RoofSlices.png', sha256='example', frame_xyz=[48, 48, 64],
+                      count=64, frames_per_second=12, width_m=18, height_m=32)
+        check.check_metadata(record, 'example')
+        for name in record:
+            changed = dict(record)
+            del changed[name]
+            with self.assertRaisesRegex(ValueError, name):
+                check.check_metadata(changed, 'example')
+        with self.assertRaisesRegex(ValueError, 'height_m'):
+            check.check_metadata(dict(record, height_m=20), 'example')
+        with self.assertRaisesRegex(ValueError, 'smoke field'):
+            plume.entrain(np.zeros((48, 48, 63)), 0.)
+
     def test_light_faces_sun_while_core_is_sheltered(self):
         a = np.zeros((15, 15, 20), 'f')
         a[2:13, 2:13, 2:18] = .64

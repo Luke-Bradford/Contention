@@ -80,7 +80,11 @@ def sample(a, x, y, z, wrap=False):
 
 def entrain(d, phase):
     """Fold air into the plume. Carry detail upwards continuously through the loop seam."""
-    x, y, z = np.ogrid[:48, :48, :64]
+    if d.shape != SIZE:
+        raise ValueError(f'Expected {SIZE} smoke field, got {d.shape}')
+    nx, ny, nz = SIZE
+    cx, cy = (nx-1)/2, (ny-1)/2
+    x, y, z = np.ogrid[:nx, :ny, :nz]
     rng = np.random.default_rng(714)
 
     def eddy(n, rate, bend=0.):
@@ -96,13 +100,14 @@ def entrain(d, phase):
     fine = eddy(24, 1, 1.1*rolls+2.*broad)
     width = np.clip(.51+.45*smooth(z/41)+.096*swirl+.071*rolls, .31, 1.25)
     lift = smooth(z/15)
-    u = 23.5+(x-23.5)/width+lift*(4.8*eddy(4, 1)+1.93*broad)+.81*fine
-    v = 22.0+(y-23.5)/width+lift*(3.9*eddy(5, 1)-2.1*rolls)-.66*fine
-    w = z*(top/49)+lift*(2.7*swirl+2.*broad+1.5*rolls+.9*fine)
+    u = cx+(x-cx)/width+lift*(4.8*eddy(4, 1)+1.93*broad)+.81*fine
+    v = (cy-1.5)+(y-cy)/width+lift*(3.9*eddy(5, 1)-2.1*rolls)-.66*fine
+    # Align the height containing 97.7% of the mass to the same fraction of the cell.
+    w = z*(top/(nz*.765625))+lift*(2.7*swirl+2.*broad+1.5*rolls+.9*fine)
     a = sample(d, u, v, w)
     strength = np.clip(1.+.56*broad+.66*rolls+.43*fine, .033, 2.6)
-    sides = np.minimum(np.minimum(x, 47-x), np.minimum(y, 47-y))
-    fade = smooth((sides-1)/6)*smooth((63-z)/12)*smooth(z/3)
+    sides = np.minimum(np.minimum(x, nx-1-x), np.minimum(y, ny-1-y))
+    fade = smooth((sides-1)/6)*smooth((nz-1-z)/12)*smooth(z/3)
     return np.clip(a*strength*fade, 0, 1).astype('f')
 
 
@@ -138,6 +143,7 @@ def to_sheet(volume):
 
 
 def solve(folder, raw):
+    """Run inside Blender's Python, which supplies bpy, NumPy and OpenVDB."""
     from column_gas import SHAPE, STEP, LAST
 
     field = np.empty(tuple(4*n for n in SIZE)+(4,), 'u1')

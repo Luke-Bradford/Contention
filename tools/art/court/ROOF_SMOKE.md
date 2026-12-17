@@ -106,8 +106,10 @@ pair. These checks do not assess the look of the full battle.
 
 ## Rebuild in private scratch
 
-Use Blender 5.3 with OpenVDB, then Python with NumPy and Pillow. Run
-from the repo root with an unused output path and Blender on PATH.
+The first two commands run inside Blender. Use Blender 5.3 with bpy,
+NumPy and openvdb available to its bundled Python. The final three use
+standalone Python with NumPy and Pillow. Run from the repo root with
+an unused output path and Blender on PATH.
 
 ```powershell
 $out = 'Saved/Court/ColumnRebuild'

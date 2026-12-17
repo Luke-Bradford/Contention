@@ -21,13 +21,19 @@ def unpack(sheet):
     return volume
 
 
+def check_metadata(doc, digest):
+    # Check the fixed UE sampling layout independently of the baker constants.
+    expected = dict(file='T_RoofSlices.png', sha256=digest, frame_xyz=[48, 48, 64],
+                    count=64, frames_per_second=12, width_m=18, height_m=32)
+    for key, value in expected.items():
+        if doc.get(key) != value:
+            raise ValueError(f'Column {key}: expected {value!r}, got {doc.get(key)!r}')
+
+
 def inspect(root):
     doc = json.loads((root/'column.json').read_bytes())
     file = root/bake.SHEET
-    if (doc['file'] != file.name or doc['sha256'] != sha256(file.read_bytes()).hexdigest()
-            or (doc['frame_xyz'], doc['count'], doc['frames_per_second'], doc['width_m'], doc['height_m'])
-            != ([48, 48, 64], 64, 12, 18, 32)):
-        raise ValueError('Unexpected volume')
+    check_metadata(doc, sha256(file.read_bytes()).hexdigest())
     data = unpack(np.asarray(Image.open(file)))
     sides = []
     for i in range(64):
