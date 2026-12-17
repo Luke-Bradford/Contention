@@ -78,6 +78,9 @@ function readRelease(){
   if(process.argv.includes('--require-contact')){
    for(const name of ['Contact40','Contact150'])assert.ok(reviews.includes('playback/'+name+'.mp4'),'missing '+name)
   }
+  if(process.argv.includes('--require-breakup')){
+   for(const name of ['Break40','Break150'])assert.ok(reviews.includes('playback/'+name+'.mp4'),'missing '+name)
+  }
   async function studies(){
    if(hasSnapshot&&await page.locator('#battleFrame').isVisible())
     await page.getByRole('button',{name:'Studies',exact:true}).click()
@@ -347,7 +350,8 @@ function readRelease(){
       return v.readyState>=2&&v.currentSrc.endsWith('/'+name+'.mp4')&&Math.abs(v.duration-length)<.01
      },[file,seconds])
      await switches.waitFor({state:'visible'})
-     assert.match(await snapshot.locator('#shotDate').innerText(),/17 Dec 2026.*Unreal staging.*Silent/)
+     const label=file.startsWith('Break')?/17 Dec 2026.*Blender study.*Staged sound/:/17 Dec 2026.*Unreal staging.*Silent/
+     assert.match(await snapshot.locator('#shotDate').innerText(),label)
      assert.ok(await snapshot.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     }
     const paused=async time=>snapshot.waitForFunction(t=>{
@@ -395,6 +399,25 @@ function readRelease(){
      })
      await switches.waitFor({state:'visible'})
     }
+    if(available('Break40')&&available('Break150')){
+     await choose('Breakup')
+     await loaded('Break40',6)
+     assert.equal(await snapshot.locator('#stagedExchange').isVisible(),false)
+     await cue('Door',46)
+     await match.click()
+     await loaded('Break150',6)
+     await paused(46/30)
+     await cue('Glass',31)
+     await cue('Fire',146)
+     await cue('Cold wreck',155)
+     await match.click()
+     await loaded('Break40',6)
+     await paused(155/30)
+     await choose('Snapshot')
+     assert.equal(await player.getAttribute('src'),null)
+    }else{
+     assert.equal(await choices.getByRole('button',{name:'Breakup'}).count(),0)
+    }
     if(available('Contact40')&&available('Contact150')){
      await choose('Truck hit')
      await loaded('Contact40')
@@ -429,6 +452,19 @@ function readRelease(){
    assert.match(await snapshot.locator('#full').getAttribute('href'),/BattlePairs\/after\/vale_01_village_40\.png/)
    assert.equal(fetched.length,hasSnapshot?2:1,JSON.stringify(fetched))
    assert.ok(fetched.at(-1).includes('/BattlePairs/after/vale_01_village_40.webp'))
+   if(hasSnapshot&&['Break40','Break150'].every(file=>reviews.includes('playback/'+file+'.mp4'))){
+    await snapshot.goto(home+'?breakup')
+    await snapshot.waitForFunction(()=>{
+     const v=document.querySelector('#gamePlayback')
+     return v.paused&&v.readyState>=2&&!v.seeking&&Math.abs(v.currentTime-1/30)<.01
+    })
+    assert.equal(await snapshot.locator('#gameClips [aria-pressed=true]').innerText(),'Breakup')
+    assert.ok(await snapshot.locator('#resumeSquad').isVisible())
+    await snapshot.locator('#resumeSquad').click()
+    await snapshot.waitForFunction(()=>!document.querySelector('#gamePlayback').paused)
+    await snapshot.getByRole('button',{name:'Snapshot',exact:true}).click()
+    assert.equal(await snapshot.locator('#gamePlayback').getAttribute('src'),null)
+   }
   }finally{await snapshot.close()}
   console.log('Initial picture requests',images)
   assert.equal(images.length,1)

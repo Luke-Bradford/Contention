@@ -85,6 +85,19 @@ near versus far, with and without fire on the same replay. Include
 the transition frame, peak component counts and several villages in
 view. No runtime cost or Unreal import has been verified for this set.
 
+### Why the game shot needs its own comparison
+
+In `ce7b41a` the [vehicle aim point](../../Source/Contention/Private/ContentionVfxComponent.cpp)
+uses 1.8 m horizontally towards the shooter and 1.2 m above ground.
+For a horizontal approach from the struck side the endpoint lies
+outside this truck's maximum half width of 1.428 m. The selected
+door strike sits 1.155 m off centre and 1.84 m high. The old aim
+point would also miss its position along the length of the truck.
+These are local placement checks. The [simulation event](../../simcore/src/world.cpp)
+does not identify the three specific damaged parts. The game needs
+a reliable connection to a visible shot before applying local
+presentation. Without it keep the previous generic response.
+
 ## Repeat the private checks
 
 1. Use Blender 5.3 in background mode, with Python exit code 1 on
