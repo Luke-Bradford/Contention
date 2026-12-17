@@ -22,6 +22,13 @@ def clearance(tris, xz):
     return float(np.linalg.norm(p-e*np.clip(t, 0, 1)[..., None], axis=2).min())
 
 
+def roots(opening):
+    """Local XZ in metres for the centre, smoke origin and ground-pivot flame origin."""
+    x, z = opening['xz_m']
+    rise = .25*min(opening['span_m'])
+    return ((x, z), (x, z+rise), (x, z-rise))
+
+
 def footprint(height, angle):
     """Approximate screen pixels per metre at ground focus at the stock 1920 px framing."""
     low, high, p, q = (12, 90, 28, 50) if height <= 90 else (90, 1500, 50, 82)
@@ -60,7 +67,7 @@ def check(root, out):
         burn.checked(out/name, doc['textures'][name])
     red = Image.open(out/'T_Lintel.png').getchannel(0)
     results = {(h, a): [] for h in (40, 150) for a in (0, 45)}
-    distances = []
+    distances, fixed = [], set()
     keys = sorted(a['id'] for a in source['assets'] if a['kind'] in ('wall', 'breach'))
     if sorted(doc['pieces']) != keys:
         raise ValueError('Missing wall')
@@ -77,14 +84,19 @@ def check(root, out):
         for level in a['LODs']:
             tris = burn.triangles(burn.checked(root/level['file'], level['sha256']))
             mask = burn.projected(tris, a['size_m'][0])
-            for h in row['openings']:
-                distances.append(clearance(tris, h['xz_m']))
+            for index, h in enumerate(row['openings']):
+                distances.append([clearance(tris, point) for point in roots(h)])
+                x, z = h['xz_m']
+                if clearance(tris, (x, z+.60)) < 1e-6:
+                    fixed.add((a['id'], index))
                 for camera, areas in results.items():
                     if level['lod'] == (1 if camera[0] == 40 else 2):
                         areas.append(exposure(mask, tile, h, *footprint(*camera)))
-    if len(distances) != 765 or not np.isfinite(distances).all() or min(distances) < .06:
-        raise ValueError(f'Blocked anchor {min(distances, default=0)}')
-    print(f'{len(distances)} rays, narrowest clearance {min(distances):.4f} m')
+    if len(distances) != 765 or not np.isfinite(distances).all() or np.min(distances) < .06:
+        raise ValueError('Missing or blocked anchor')
+    print(len(distances), 'rays each, minimum centre, smoke, flame clearance in m',
+          np.round(np.min(distances, axis=0), 4))
+    print(len(fixed), 'openings blocked in at least one LOD if smoke uses a fixed 60 cm rise')
     for key, areas in results.items():
         if len(areas) != 255 or min(areas) < 1:
             raise ValueError(f'Lost soot over a lintel at {key}')
@@ -92,5 +104,24 @@ def check(root, out):
               'under 1 px^2', sum(x < 1 for x in areas))
 
 
+def check_packages(out, project):
+    """Verify the actual staged delivery and its dependencies, separate from a source rebake."""
+    release = json.loads(Path(__file__).with_name('ruin_fire_release.json').read_bytes())
+    for field, base, count in (('install_sha256', out, 8), ('dependency_sha256', project, 9)):
+        entries = release[field]
+        if len(entries) != count:
+            raise ValueError(f'Incomplete release {field}')
+        for path, pin in entries.items():
+            checked_path = base/path
+            if not checked_path.resolve().is_relative_to(base.resolve()):
+                raise ValueError(path)
+            burn.checked(checked_path, pin)
+        print(field, count, 'verified')
+
+
 if __name__ == '__main__':
+    if len(sys.argv) not in (3, 4):
+        sys.exit('ruin_fire_check.py KIT BAKE [PROJECT_FOR_PACKAGE_CHECK]')
     check(Path(sys.argv[1]), Path(sys.argv[2]))
+    if len(sys.argv) == 4:
+        check_packages(Path(sys.argv[2]), Path(sys.argv[3]))

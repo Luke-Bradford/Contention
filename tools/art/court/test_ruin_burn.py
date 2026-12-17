@@ -33,6 +33,16 @@ class BurntSections(unittest.TestCase):
         self.assertFalse(burn.apertures(np.logical_or.reduce([original, original, closed])))
         self.assertEqual(check.clearance(np.array(block(0, 0, 4, 3)), (1.15, 1.4)), 0)
 
+    def test_smoke_and_flame_inside_a_low_opening(self):
+        h = dict(xz_m=(1.15, 1.4), span_m=(1.1, 1.2))
+        centre, smoke, flame = check.roots(h)
+        self.assertEqual(centre, h['xz_m'])
+        self.assertAlmostEqual(smoke[1], 1.675)
+        self.assertAlmostEqual(flame[1], 1.125)
+        for point in (smoke, flame):
+            self.assertGreater(check.clearance(wall(), point), .32)
+        self.assertEqual(check.clearance(wall(), (1.15, 2.0)), 0)
+
     def test_edge_on_member_and_reverse_winding(self):
         thin = np.array(block(1, 0, 1, 3))
         self.assertAlmostEqual(check.clearance(thin, (1.2, 1.4)), .2)
