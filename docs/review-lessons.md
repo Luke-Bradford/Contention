@@ -252,3 +252,7 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      is rebuilt (#907, PR #1043).
 101. A doc-only PR skips the bot review, so before its first push an independent reader checks the spec against
      the code it describes; on #714 that read found five blocking errors (#714, PR #1038).
+102. For a new `ESoldierAnim`, check every switch and test clip name, fallback, rate, looping and blend
+     into and out of the pose (#916, PR #1044).
+103. When a temporary action changes a shared component flag, change it on entry and restore it only
+     if that action changed it. Check hidden actors and early exits (#916, PR #1044).

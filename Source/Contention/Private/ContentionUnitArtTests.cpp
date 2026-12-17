@@ -807,6 +807,11 @@ bool FContentionUnitArtCoverTest::RunTest(const FString&)
 	TestEqual(TEXT("push through an intact hedge"), ChooseSoldierAnim(In), ESoldierAnim::PushThrough);
 	TestFalse(TEXT("running parallel"), CrossingAt(*Grid, PanelCentre, FVector2f(0.1f, 0.f)).bPushThrough);
 	TestEqual(TEXT("older content fallback"), SoldierAnimFallback(ESoldierAnim::PushThrough), ESoldierAnim::CrouchWalk);
+	TestEqual(TEXT("brush clip name"), FString(SoldierAnimName(ESoldierAnim::PushThrough)), FString(TEXT("PushThrough")));
+	TestTrue(TEXT("keep pushing until clear"), SoldierAnimLoops(ESoldierAnim::PushThrough));
+	TestEqual(TEXT("blend into standing push"), SoldierAnimBlendSeconds(ESoldierAnim::Run, ESoldierAnim::PushThrough), 0.15f);
+	TestEqual(TEXT("return to walking"), SoldierAnimBlendSeconds(ESoldierAnim::PushThrough, ESoldierAnim::Walk), 0.15f);
+	TestEqual(TEXT("slow push tracks feet"), SoldierAnimRate(ESoldierAnim::PushThrough, 1.49f), 0.5f, 0.001f);
 	In.bPinned = true;
 	TestEqual(TEXT("pinned man stays down"), ChooseSoldierAnim(In), ESoldierAnim::Crawl);
 	In.bPinned = false;

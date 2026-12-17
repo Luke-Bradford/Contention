@@ -1618,16 +1618,6 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	V.CrossLiftCm = Wall.LiftCm + Crossing.Scale * ContentionUnitArt::VaultLiftCm * ContentionUnitArt::VaultWeight(Crossing.VaultPhase);
 	if (V.Body)
 	{
-		// At game zoom a skipped pose can move a knee through the coping.
-		// Only nearby climbers need a fresh pose on each rendered frame.
-		bool bNearClimb = false;
-		if (Wall.Phase >= 0.f)
-		{
-			const APlayerController* Player = GetWorld()->GetFirstPlayerController();
-			bNearClimb = Player && Player->PlayerCameraManager &&
-				FVector::DistSquared(V.Location, Player->PlayerCameraManager->GetCameraLocation()) < FMath::Square(8500.);
-		}
-		V.Body->bEnableUpdateRateOptimizations = !bNearClimb;
 		if (UContentionSoldierAnimInstance* Instance = Cast<UContentionSoldierAnimInstance>(V.Body->GetAnimInstance()))
 		{
 			Instance->SetCrossing(Crossing.VaultPhase, Crossing.Scale, Wall);
@@ -1690,6 +1680,26 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 
 	if (V.Body)
 	{
+		// At game zoom a skipped pose can move a knee through the coping.
+		// Only nearby climbers need a fresh pose on each rendered frame.
+		bool bNearClimb = false;
+		if (bShown && Wall.Phase >= 0.f)
+		{
+			const APlayerController* Player = GetWorld()->GetFirstPlayerController();
+			bNearClimb = Player && Player->PlayerCameraManager &&
+				FVector::DistSquared(Location, Player->PlayerCameraManager->GetCameraLocation()) < FMath::Square(8500.);
+		}
+		// Only restore throttling if this climb disabled it. Off-screen meshes still skip poses.
+		if (bNearClimb && V.Body->bEnableUpdateRateOptimizations)
+		{
+			V.Body->bEnableUpdateRateOptimizations = false;
+			V.bRestoreClimbRate = true;
+		}
+		else if (!bNearClimb && V.bRestoreClimbRate)
+		{
+			V.Body->bEnableUpdateRateOptimizations = true;
+			V.bRestoreClimbRate = false;
+		}
 		// Template mannequins and the MPFB soldiers face +Y, so turn them -90 degrees to face along the yaw. A ragdoll's
 		// body falls in world space from where he died: the component stays put under it.
 		if (!V.Ragdoll)
