@@ -496,7 +496,7 @@ Building damage, collapse and rubble (designed in §19, #267: built after S3); b
 `engineers.md` §6, §9, #326: damage points and an inside burst, no hole); repair and clearing rubble (engineers; state 5); door data in maps; clearing
 a building room by room (assault, grenades, flamethrowers); enemy squads inside the same building;
 spawning a scenario force inside a building (a `garrison` field on `forces`, design follow-up); the
-opponent AI using buildings (`opponent-ai.md` follow-up); vehicles parking inside or behind buildings
+opponent AI using buildings (designed: `opponent-ai.md` §5.7, #1051: a point's holder garrisons); vehicles parking inside or behind buildings
 for cover (hull-down); wooden vs masonry buildings (`kind` stays presentation); stairs, floors as
 separate rooms, roof positions; height LOS from building heights for soldiers outside.
 
