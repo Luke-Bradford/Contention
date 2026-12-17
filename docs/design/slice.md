@@ -1156,7 +1156,8 @@ ADC share of decided matches:
 | main | 373 / 227 / 0, 62.2 % | 366 / 234 / 0, 61.0 % | 349 / 251 / 0, 58.2 % | 1,088 / 712 / 0, 60.4 % | 19,000 | 54.0 / 55.8 |
 | **force 20 a rifle squad** | **303 / 297 / 0, 50.5 %** | 315 / 285 / 0, 52.5 % | 311 / 289 / 0, 51.8 % | **929 / 871 / 0, 51.6 %** | 18,640 | 55.3 / 60.4 |
 
-825 of the 1,800 winners change. Inside 44–52 % pooled (51.6 %) and on seeds 1–600 and 1,201–1,800; seeds 601–1,200 are outside, at 52.5 %. Also
+825 of the 1,800 winners change. Inside 44–52 % pooled (51.6 %) and on seeds 1–600 and 1,201–1,800;
+seeds 601–1,200 are outside, at 52.5 %. Also
 measured (`arcs.md` §9.1): force 19 (the middle MG team) a rifle squad, 53.1 % on 1–1,800 although 50.1 % on 1–600;
 forces 13 and 19 both, 42.9 %; force 13 alone, 53.5 % on 1–600; lever 1 of `arcs.md` §9 (EDP traverse to ADC's),
 61.2 % on 1–600. **Realism vs fun:** the force is the v2 count of line squads (six a side) with EDP still the side
