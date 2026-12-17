@@ -227,19 +227,6 @@ void AContentionHUD::DrawArcs(const AContentionPlayerController& PC, const ACont
 			DrawArcFan(View, Centre, FromBearingDeg(Shown), static_cast<float>(Arc->arcDeg),
 				ContentionArcs::EdgeRangeMetres(World, *Data, Q), Colour);
 		}
-		else if (const std::optional<simcore::SquadLay> Lay = World.squadLay(Q))
-		{
-			// H-6: a selected mortar's laid sector, whether or not the fire-mission cursor is up, so the player sees where a
-			// re-lay starts before choosing a target.
-			ContentionFireMission::FBand Band;
-			const uint32 Tube = ContentionFireMission::TubeOf(World, Q);
-			if (Tube != simcore::kNoSoldier && ContentionFireMission::BandOf(World, *Data, Q, Band))
-			{
-				const simcore::Vec2 At = World.soldierPosition(Tube);
-				DrawLaySector(View, FVector2f(At.x, At.y), FVector2f(Lay->bearing.x, Lay->bearing.y),
-					static_cast<float>(Lay->layHalfDeg), Band.MinM, Band.MaxM, Colour);
-			}
-		}
 		else if (S.members.size() == 1 && World.soldierAlive(S.members[0]))
 		{
 			// H-2: a vehicle with a bearing guard.
@@ -247,6 +234,20 @@ void AContentionHUD::DrawArcs(const AContentionPlayerController& PC, const ACont
 			{
 				const simcore::Vec2 P = World.soldierPosition(S.members[0]);
 				DrawGuardChevron(View, FVector2f(P.x, P.y), FVector2f(G->x, G->y), Colour);
+			}
+		}
+		// H-6: a selected mortar's laid sector, whether or not the fire-mission cursor is up, so the player sees where a re-lay
+		// starts before choosing a target. Its own test, not part of the chain above: a squad with a team arc and a lay would
+		// show both (squadLay is bounds-checked by the sim too).
+		if (const std::optional<simcore::SquadLay> Lay = World.squadLay(Q))
+		{
+			ContentionFireMission::FBand Band;
+			const uint32 Tube = ContentionFireMission::TubeOf(World, Q);
+			if (Tube != simcore::kNoSoldier && ContentionFireMission::BandOf(World, *Data, Q, Band))
+			{
+				const simcore::Vec2 At = World.soldierPosition(Tube);
+				DrawLaySector(View, FVector2f(At.x, At.y), FVector2f(Lay->bearing.x, Lay->bearing.y),
+					static_cast<float>(Lay->layHalfDeg), Band.MinM, Band.MaxM, Colour);
 			}
 		}
 	}

@@ -34,8 +34,12 @@ bool SpawnUnit(UContentionSimSubsystem& Subsystem, const char* UnitId, simcore::
 		return false;
 	}
 	Subsystem.Tick(0.1f); // the spawn runs on the next step
+	// The sim appends a spawned squad (World::spawnSquad, push_back). Exactly one new squad, of this unit type, or the index
+	// could name someone else's spawn.
+	const simcore::World& World = *Subsystem.GetSim();
 	OutSquad = static_cast<uint32>(Before);
-	return Subsystem.GetSim()->squads().size() > Before;
+	return World.squads().size() == Before + 1 && !World.squads()[Before].members.empty()
+		&& World.soldierUnitType(World.squads()[Before].members[0]) == Cmd.unitType;
 }
 } // namespace
 

@@ -58,9 +58,10 @@ CONTENTION_API bool InLaySector(FVector2f Tube, FVector2f To, FVector2f Lay, flo
 CONTENTION_API FString RelayText(float Seconds);
 CONTENTION_API FString FaceSetUpText(float Seconds);
 
-// H-6: the radii of the laid sector's tint rings, MinM first and MaxM last, each at least Ratio times the one before and
-// no more than MaxRings rings (the ratio grows to fit). A MinM below 1 m starts at 1 m. Empty for a band with no width,
-// non-finite ends, Ratio <= 1 or MaxRings < 1.
+// H-6: the radii of the laid sector's tint rings, MinM first and MaxM last, no more than MaxRings rings (the ratio grows to
+// fit). Every radius but the last is at least Ratio times the one before; the last is MaxM itself, so the outermost ring
+// may be thinner. A MinM below 1 m starts at 1 m. Empty for a band with no width, non-finite ends, Ratio <= 1 or
+// MaxRings < 1.
 CONTENTION_API TArray<float> BandRadii(float MinM, float MaxM, float Ratio, int32 MaxRings);
 // H-6: whether the cursor says RE-LAY: the click is in range (a refused, out-of-range click costs nothing) and some selected
 // mortar would re-lay for it (RelaySecondsAt set).
