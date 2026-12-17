@@ -3490,6 +3490,89 @@ class BuildingFireChecks(unittest.TestCase):
                       lines)
 
 
+class WeatherChecks(unittest.TestCase):
+    """validate.blast_dust_errors and scenario_weather_errors (#937, weather.md §2.3, §3, §5, §11 item 1)."""
+    BD = "combat_rules.json: blast_dust"
+    S = "maps/greybox_01/scenario_slice.json"
+
+    def setUp(self):
+        data = Path(__file__).resolve().parents[2] / "data"
+        self.doc = copy.deepcopy(json.loads((data / "combat_rules.json").read_text(encoding="utf-8")))
+        self.terrain = validate.load_schema("terrain.schema.json")["properties"]["class"]["enum"]
+        self.presets = set(self.doc["weather"]["presets"])
+        self.scenario = {"weather": {"start": "fog", "changes": [
+            {"at_s": 60, "to": "mist", "over_s": 240}, {"at_s": 300, "to": "haze", "over_s": 300}]}}
+
+    def dust(self):
+        return validate.blast_dust_errors(self.doc, self.terrain)
+
+    def wx(self, presets="shipped"):
+        return validate.scenario_weather_errors(self.scenario, self.S, self.presets if presets == "shipped"
+                                                else presets)
+
+    def test_shipped_blocks_are_clean(self):
+        self.assertEqual(self.dust(), [])
+        self.assertEqual(self.wx(), [])  # the example schedule: equal end and start is allowed
+
+    def test_no_blocks_no_checks(self):
+        del self.doc["blast_dust"]
+        self.assertEqual(self.dust(), [])
+        self.assertEqual(validate.scenario_weather_errors({}, self.S, set()), [])
+
+    def test_start_and_to_are_presets(self):                                # 1
+        self.scenario["weather"]["start"] = "fogg"
+        self.scenario["weather"]["changes"][1]["to"] = "sunny"
+        self.assertEqual(self.wx(), [
+            f"{self.S}: weather.start: 'fogg' is not a combat_rules.json weather.presets key",
+            f"{self.S}: weather.changes[1].to: 'sunny' is not a combat_rules.json weather.presets key"])
+
+    def test_weather_needs_the_rules_block(self):                           # 1
+        self.assertEqual(self.wx(presets=set()),
+                         [f"{self.S}: weather: combat_rules.json has no weather block to name presets from"])
+
+    def test_unusable_rules_checks_only_the_order(self):                    # 1 skipped, 2 still runs
+        self.scenario["weather"]["start"] = "fogg"
+        self.assertEqual(self.wx(presets=None), [])
+
+    def test_changes_do_not_overlap(self):                                  # 2
+        self.scenario["weather"]["changes"] = [{"at_s": 10, "to": "mist", "over_s": 30},
+                                               {"at_s": 30, "to": "haze", "over_s": 0}]
+        self.assertEqual(self.wx(), [f"{self.S}: weather.changes[1]: starts at 30 s, before changes[0] ends "
+                                     "(10 + 30 s)"])
+
+    def test_dust_weapon_is_indirect_he(self):                              # 3
+        self.doc["blast_dust"]["weapons"]["agl_40"] = {"radius_m": 4, "build_s": 1, "life_s": 8, "fade_s": 4}
+        self.doc["blast_dust"]["weapons"]["rifle_556"] = {"radius_m": 4, "build_s": 1, "life_s": 8, "fade_s": 4}
+        self.assertEqual(self.dust(), [
+            f"{self.BD}.weapons.agl_40: he.weapons delivery is 'direct', needs 'indirect' "
+            "(direct HE raises no dust cloud, weather.md §5)",
+            f"{self.BD}.weapons.rifle_556: not a he.weapons key"])
+
+    def test_direct_soft_is_not_indirect(self):                             # 3
+        self.doc["blast_dust"]["weapons"]["cannon_120"] = {"radius_m": 4, "build_s": 1, "life_s": 8, "fade_s": 4}
+        self.assertEqual(len(self.dust()), 1)
+
+    def test_radius_even_and_cloud_fits_its_life(self):                     # 4
+        self.doc["blast_dust"]["weapons"]["mortar_81"].update(radius_m=7, build_s=1, fade_s=12, life_s=12)
+        self.assertEqual(self.dust(), [
+            f"{self.BD}.weapons.mortar_81: radius_m 7 must be even (whole 2 m cells)",
+            f"{self.BD}.weapons.mortar_81: build_s 1 + fade_s 12 is over life_s 12"])
+
+    def test_no_dust_terrain_is_a_terrain_class(self):                      # 5
+        self.doc["blast_dust"]["no_dust_terrain"].append("swamp")
+        self.assertEqual(self.dust(), [f"{self.BD}.no_dust_terrain: 'swamp' is not a terrain.csv class"])
+
+    def test_main_checks_scenario_weather(self):
+        def edit(data: Path):
+            path = data / "maps" / "greybox_01" / "scenario_slice.json"
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            doc["weather"] = {"start": "fogg"}
+            path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+        code, lines = run_main_on_copy(edit)
+        self.assertEqual(code, 1)
+        self.assertIn(f"  - {self.S}: weather.start: 'fogg' is not a combat_rules.json weather.presets key", lines)
+
+
 class RepositoryData(unittest.TestCase):
     def test_repository_data_validates(self):
         self.assertEqual(validate.main(), 0)
