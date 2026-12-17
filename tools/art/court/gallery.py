@@ -49,16 +49,20 @@ def check_viewer(page):
 
 
 # Keep the dated diagnostic discoverable on every build of this collection.
-# 17 Dec 06:09 UTC, Teams40 frame 224, private Unreal Battle stage.
-SNAPSHOT = 'battle-fadc3db72f7fa1eb.png'
-SNAPSHOT_SHA256 = 'fadc3db72f7fa1eb2ae0686b4f1d968684fecc96de3436c7c54a933efb1e67cf'
-RETIRED = {'battle-b00b2099aa2d8ca0.png', 'battle-74ae15f58bd66d2f.png', 'battle-f6922c33d7ef0a41.png',
+# 17 Dec 08:34 UTC, Rush40 frame 119, private Unreal Battle stage.
+SNAPSHOT = 'battle-5fa6bb71db624e38.png'
+SNAPSHOT_SHA256 = '5fa6bb71db624e38bb9198822a00ba4512fdd4a9fde9989d327699a1af9d28bc'
+RETIRED = {'battle-fadc3db72f7fa1eb.png', 'playback/Teams40.mp4',
+           'battle-b00b2099aa2d8ca0.png', 'battle-74ae15f58bd66d2f.png', 'battle-f6922c33d7ef0a41.png',
            'playback/04_bounding.mp4', 'playback/04_hedge.mp4', 'playback/03_contact.mp4',
            'playback/06_casualty.mp4', 'playback/09_armour.mp4', 'playback/12_destruction.mp4'}
 PLAYBACK = (
     ('playback/Brush40.mp4', 'd4e3bf91d8062fc8df3333ef4e7d53494dffc53413097f00c31fd0dd01280dfc'),
     ('playback/Cross40.mp4', 'bd86a475d9c0af80c1fd19c69531a9ef43c5fcb6d83073571248870e26be9961'),
-    ('playback/Teams40.mp4', '584707cbc16b148290236f02feb005d0854075bcbf21eacc3c907fa42bcf630d'),
+    ('playback/Rush40.mp4', '2886183d560412267470962a61671d4191521c05197ffe0fb7d5fb15fcd59078'),
+    ('playback/Rush150.mp4', '56f47ca003b43958ecf3533e9be8c1e95675ed537d9db8b54385ff0dbaa81b16'),
+    ('playback/PackBase.webp', 'e4994e65ac12f2e5d41ddb7f171aca8b0bad7dcccc9ac8e008207462a387fe79'),
+    ('playback/PackFitted.webp', 'f91ba977d7de19d80606d8f52b125f9ee8bd6093cef67fc37853d339198c8d0e'),
     ('playback/Contact40.mp4', '458606ef6b1c9ff8d2269e3a80db4e7458b2ed81526a1269f7768b774673abe5'),
     ('playback/Contact150.mp4', 'b52365b04876f41fd927ad7bdd0e6458765b98012fc008261204a3c9600fe7cd'),
     ('playback/Break40.mp4', 'df462fdb2e066ff46ef0e7940ff8e08631217525186543462539fc28f62e504c'),
