@@ -1,11 +1,11 @@
 # A rifle team crosses the garden · #916
 
 **Brodek Vale, 17 December 2026. Private Battle on `144da88`.**
-Open `Saved/Art/index.html` and choose **Latest → Stride**. At **Running**,
-switch between **Original** and **Revised** on the same frame. The
-gunner trails three riflemen. Watch his lead foot, the
-angle of the packs and the two men in the middle. **Firefight** shows
-the same encounter at 40 and 150 m. The clips are silent with the HUD
+The Stride and Firefight studies are archived under
+`Saved/Court/GaitTest`. Compare Clear and After at frame 68. The gunner
+trails three riflemen. Watch his lead foot, the angle of the packs and
+the two men in the middle. Pace40 and Pace150 show the exchange at both
+game cameras. The clips are silent with the HUD
 off. Both heights and both sides of the comparison use the staging
 override `r.MotionBlurQuality 0`. Review in the shared game is still open.
 
