@@ -9,6 +9,7 @@
 #include "simcore/data.h"
 #include "simcore/map.h"
 #include "simcore/path.h"
+#include "simcore/scenario.h"
 #include "simcore/world.h"
 #include "test_helpers.h"
 
@@ -742,4 +743,70 @@ TEST_CASE("pathmove: a follower far behind its slot keeps the move going until i
     // The leader was there after ~5 s; the follower needed ~40 s to close 60 m, and the move waited for it.
     CHECK(t > 20 * 25);
     CHECK(length(w.soldierPosition(2) - dest) < 15);
+}
+
+TEST_CASE("pathmove: the Vale breach squad clears the house, takes the cut and reforms off the wall") {
+    const auto root = std::filesystem::path(CONTENTION_DATA_DIR) / "maps/brodek_vale";
+    const auto field = loadMapFile(root / "map.json", realData().terrain);
+    const auto scenario = loadScenarioFile(root / "scenario_valley.json", realData());
+    REQUIRE(field.ok());
+    REQUIRE(scenario.ok());
+    const auto& slice = *scenario.scenario;
+    const auto& map = *field.map;
+    World w(WorldConfig{.seed = 14,
+                        .data = &realData(),
+                        .grid = &map.grid,
+                        .victory = slice.victory ? &*slice.victory : nullptr,
+                        .sides = &slice.sides,
+                        .buildings = &map.buildings,
+                        .props = &map.props,
+                        .trees = &map.trees});
+    submitScenario(w, slice);
+    const auto type = realData().unitIndex("adc_combat_engineers");
+    REQUIRE(type);
+    for (Tick t = 0; t < 100; ++t)
+        w.step();
+    const auto squad = static_cast<std::uint32_t>(w.squads().size());
+    w.submit(Command{.tick = 100, .type = CommandType::SpawnSquad, .target = {493, 483}, .unitType = *type});
+    w.submit(Command{.tick = 167, .type = CommandType::Breach, .squad = squad, .target = {493, 497}});
+    w.submit(Command{.tick = 873,
+                     .type = CommandType::Move,
+                     .squad = squad,
+                     .target = {493, 517},
+                     .pace = MovePace::Fast});
+    w.step();
+    REQUIRE(w.squads().size() == squad + 1);
+    const auto members = w.squads()[squad].members;
+    REQUIRE(members.size() == 8);
+    std::vector<bool> crossed(members.size());
+    unsigned house = 0, hedge = 0;
+    Scalar closestSq = 100;
+    for (Tick t = 101; t < 1500; ++t) {
+        w.step();
+        for (std::size_t i = 0; i < members.size(); ++i) {
+            const Vec2 p = w.soldierPosition(members[i]);
+            if (t >= 873)
+                for (std::size_t j = 0; j < i; ++j)
+                    closestSq = std::min(closestSq, lengthSq(p - w.soldierPosition(members[j])));
+            // west_4 ends at odd metre coordinates inside passable cells.
+            if (p.x > 480 && p.x < 489 && p.y > 478 && p.y < 485) ++house;
+            const CellXY c = cellOf(p);
+            if (t >= 873 && c.y == 248) {
+                if (w.isBreachedCell(c))
+                    crossed[i] = true;
+                else
+                    ++hedge;
+            }
+        }
+    }
+    CHECK(closestSq >= Scalar(0.6) * Scalar(0.6));
+    CHECK(house == 0);
+    CHECK(hedge == 0);
+    CHECK(std::count(crossed.begin(), crossed.end(), true) == 8);
+    CHECK_FALSE(w.squads()[squad].moving);
+    for (auto m : members) {
+        const auto c = cellOf(w.soldierPosition(m));
+        CHECK(c.y > 248);
+        CHECK(w.grid()->featureAt(c.x, c.y) != Feature::Wall);
+    }
 }

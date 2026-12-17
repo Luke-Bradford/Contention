@@ -1473,3 +1473,38 @@ TEST_CASE("breach: a kill by the blast names the charge, not the placer's rifle"
     }
     CHECK(kills > 0);
 }
+
+TEST_CASE("breach: a wedge uses a vertical cut in both directions and spreads out beyond it") {
+    auto r = rig({.dress = [](GameplayGrid& g) {
+        for (std::uint32_t y = 0; y < g.height(); ++y)
+            g.setFeature(50, y, Feature::Wall);
+    }});
+    World& w = *r->world;
+    const auto s = engineers(w, {135, 101});
+    breach(w, s, {101, 101});
+    w.stepN(1400);
+    REQUIRE(w.breaches().size() == 1);
+    for (int sign : {-1, 1}) {
+        CAPTURE(sign);
+        const Vec2 end{101 + Scalar(sign) * 34, 101};
+        w.submit(order(CommandType::Move, s, end, w.tick(), MovePace::Fast));
+        unsigned misses = 0;
+        for (int t = 0; t < 900; ++t) {
+            w.step();
+            for (auto m : w.squads()[s].members) {
+                const CellXY cell = cellOf(w.soldierPosition(m));
+                if (cell.x == 50 && !w.isBreachedCell(cell)) ++misses;
+            }
+            if (!w.squads()[s].moving) break;
+        }
+        CHECK(misses == 0);
+        CHECK_FALSE(w.squads()[s].moving);
+        bool fannedOut = false;
+        for (auto m : w.squads()[s].members) {
+            const Vec2 p = w.soldierPosition(m);
+            CHECK((p.x - 101) * sign > 0);
+            if (p.y < 97 || p.y > 105) fannedOut = true;
+        }
+        CHECK(fannedOut);
+    }
+}
