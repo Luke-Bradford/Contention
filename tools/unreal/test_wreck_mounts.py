@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import unittest
 
@@ -43,6 +44,28 @@ class WreckMountsTest(unittest.TestCase):
         text = wreck_mounts.render({"b": (1, 2, 3), "a": (-1.5, 0, 2)})
         rows = [line for line in text.splitlines() if line.startswith("{")]
         self.assertEqual(rows, ['{TEXT("a"), FVector(-1.50, 0.00, 2.00)},', '{TEXT("b"), FVector(1.00, 2.00, 3.00)},'])
+
+
+class CommittedTableTest(unittest.TestCase):
+    """The table the game compiles in is the generator's output, untouched: parse it and render it again."""
+
+    ROW = re.compile(r'\{TEXT\("([a-z][a-z0-9_]*)"\), FVector\((-?\d+\.\d\d), (-?\d+\.\d\d), (-?\d+\.\d\d)\)\},')
+
+    def test_table_round_trips(self):
+        with open(wreck_mounts.OUT, encoding="utf-8") as f:
+            text = f.read()
+        table = {}
+        for line in text.splitlines():
+            if line.startswith("//"):
+                continue
+            m = self.ROW.fullmatch(line)
+            self.assertIsNotNone(m, f"not a table row: {line!r}")
+            self.assertNotIn(m.group(1), table, "a unit twice")
+            table[m.group(1)] = tuple(float(m.group(i)) for i in (2, 3, 4))
+        self.assertGreater(len(table), 0)
+        self.assertIn("adc_mbt", table)
+        self.assertTrue(all(z > 100.0 for _, _, z in table.values()), "every mount is on a roof, above 1 m")
+        self.assertEqual(wreck_mounts.render(table), text)
 
 
 if __name__ == "__main__":
