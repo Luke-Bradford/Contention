@@ -2,6 +2,7 @@
 #include "ContentionArcs.h"
 
 #include "Animation/AnimSequence.h"
+#include "Components/DecalComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Contention.h"
@@ -259,6 +260,12 @@ FAutoConsoleVariableRef RagdollVar(TEXT("Contention.Ragdoll"), GRagdoll,
 bool GWreckKit = true;
 FAutoConsoleVariableRef WreckKitVar(TEXT("Contention.WreckKit"), GWreckKit,
 	TEXT("1 (default): wrecks draw Codex's burnt models and a brew-up throws its turret (#907); 0: the older wreck hull."));
+
+// The ground scorch under kit wrecks (#1041); Contention.WreckScorch 0 hides it (battle wrecks at once, the look-dev lineup when
+// rebuilt), for before/after shots of one frame. Laid either way, so turning it back on shows every battle wreck's again.
+bool GWreckScorch = true;
+FAutoConsoleVariableRef WreckScorchVar(TEXT("Contention.WreckScorch"), GWreckScorch,
+	TEXT("1 (default): a ground scorch under each wreck drawn with Codex's kit (#1041); 0: hidden."));
 
 // A look-dev crowd (#818): Contention.LookDevCrowd stands this many soldiers in a grid, each playing a clip, for frame
 // time with hundreds of men on screen. Built on the next tick, in place of the lineup.
@@ -1819,6 +1826,10 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			SetVehicleLook(V, ContentionUnitArt::VehicleLook(false, Alive && Sim->soldierImmobilised(S)));
 		}
 		UpdateThrownTurret(V, Now);
+		if (V.Scorch && V.Scorch->IsVisible() != GWreckScorch)
+		{
+			V.Scorch->SetVisibility(GWreckScorch);
+		}
 		if (V.Turret)
 		{
 			const ContentionUnitArt::FWreckPose& W = V.Wreck;
@@ -1916,6 +1927,61 @@ void AContentionBattleView::UpdateThrownTurret(FSoldierView& V, float Now) const
 	V.bThrownLanded = P.bLanded;
 }
 
+void AContentionBattleView::LayWreckScorch(FSoldierView& V, const FVehicleArt& Art, uint32 Seed)
+{
+	using namespace ContentionUnitArt;
+	if (!bWreckScorchTried)
+	{
+		bWreckScorchTried = true;
+		WreckScorchMaterial = LoadObject<UMaterialInterface>(nullptr, WreckScorchMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (WreckScorchMaterial)
+		{
+			Loaded.Add(WreckScorchMaterial);
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("Battle view: no %s (run tools/unreal/build_vfx.py --scorch-only): kit wrecks have no ground scorch"),
+				WreckScorchMaterialPath);
+		}
+	}
+	// The footprint: the body without its turret where the kit has one (the burnt body's gun would stretch the burn forward),
+	// so a vehicle's scorch is the same size whether it brewed up or was knocked out.
+	const UStaticMesh* Footprint = Art.WreckTurretOff ? Art.WreckTurretOff : Art.WreckBurnt;
+	if (!WreckScorchMaterial || !Footprint)
+	{
+		return;
+	}
+	const FBoxSphereBounds Bounds = Footprint->GetBounds();
+	const FWreckScorch S = WreckScorch(Bounds.Origin, Bounds.BoxExtent, Seed);
+	// Owned by this actor and attached under V.Vehicle (yaw only), like the thrown turret: BuildLookDev destroys every component
+	// under a look-dev V.Vehicle before rebuilding; a battle view lives as long as the actor (CreateViews only adds).
+	UDecalComponent* D = NewObject<UDecalComponent>(this);
+	D->SetDecalMaterial(WreckScorchMaterial);
+	const FWreckScorchDecal Box = WreckScorchDecal(S); // pitched down, the burn's length along the hull
+	D->DecalSize = Box.Size;
+	D->SortOrder = 1 + WreckScorchesLaid++; // over the blast scorches (0); the later wreck's over the earlier one's
+	D->FadeScreenSize = 0.f; // the point is the read at 150 m: never faded out by distance
+	D->SetupAttachment(V.Vehicle);
+	D->SetRelativeLocationAndRotation(Box.Location, Box.Rotation);
+	D->SetVisibility(GWreckScorch);
+	D->RegisterComponent();
+	V.Scorch = D;
+	// The wreck and its pieces stand inside the box: the burn is on the ground, not projected down their sides.
+	for (UPrimitiveComponent* P : {static_cast<UPrimitiveComponent*>(V.Hull), Cast<UPrimitiveComponent>(V.Turret),
+			 static_cast<UPrimitiveComponent*>(V.Thrown)})
+	{
+		if (P)
+		{
+			P->SetReceivesDecals(false);
+		}
+	}
+	// The drawn ground under its centre against the box (it must lie inside it), for the log.
+	const FVector At = D->GetComponentLocation();
+	UE_LOG(LogContention, Display, TEXT("Battle view: wreck scorch under %s, %.1f x %.1f m, yaw %.0f, sort %d, ground %+.0f cm from the box's centre"),
+		*V.UnitId, S.HalfLongCm / 50.f, S.HalfWideCm / 50.f, S.YawDeg, D->SortOrder,
+		GroundAt(ContentionCoords::ToSim(At)) - static_cast<float>(At.Z));
+}
+
 void AContentionBattleView::Wreck(FSoldierView& V, uint32 Seed, float Now)
 {
 	V.Pose = EPose::Dead;
@@ -1946,6 +2012,12 @@ void AContentionBattleView::Wreck(FSoldierView& V, uint32 Seed, float Now)
 		const float Rise = GroundAt(ContentionCoords::ToSim(Landing)) - static_cast<float>(V.Vehicle->GetComponentLocation().Z);
 		V.ThrowDropCm = FMath::Max(0.f, V.ThrowDropCm - Rise);
 		UpdateThrownTurret(V, Now);
+	}
+	// The ground scorch (#1041), under a kit body only: the older Hull_Wreck carries its own residue quad.
+	const UStaticMesh* Body = Art ? Art->WreckBodyMesh(V.bBrewedUp) : nullptr;
+	if (Body && !V.Scorch && V.Hull->GetStaticMesh() == Body)
+	{
+		LayWreckScorch(V, *Art, Seed);
 	}
 	if (V.Turret)
 	{

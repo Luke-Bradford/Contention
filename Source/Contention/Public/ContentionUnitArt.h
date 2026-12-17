@@ -368,4 +368,40 @@ struct FThrownPose
 	bool bLanded = false;
 };
 CONTENTION_API FThrownPose ThrownTurretPose(const FTurretThrow& Throw, float AgeS, float DropCm);
+
+// The ground scorch under a kit wreck (#1041): Codex's wreck_scorch decal (Saved/Court/Combat/Kills, imported by
+// build_vfx.py as /Game/Fx/M_FxWreckScorch). Cosmetic and seeded like the throw; nothing in the sim reads it (rule 3).
+inline const TCHAR* const WreckScorchMaterialPath = TEXT("/Game/Fx/M_FxWreckScorch.M_FxWreckScorch");
+// The burn in the texture is longer than wide and centred: its alpha (> 0.05) spans this share of the texture down V (its
+// length) and across U (measured on wreck_scorch.png, 1024 px: rows 69-941, columns 144-881).
+inline constexpr float WreckScorchCoverLong = 0.85f;
+inline constexpr float WreckScorchCoverWide = 0.72f;
+// How far the burn reaches past the body's footprint on every side, before the seeded scale (cm). The texture's edge is soft (its
+// alpha is past 0.5 only within about nine tenths of the burn's extent), and in a grass field the tufts stand over it: at 1.2 m the visible
+// burn hardly cleared the hull in the battle's 40 m view (#1041); 2.5 m reads at 150 m.
+inline constexpr float WreckScorchMarginCm = 250.f;
+// The decal box's height: it reaches from DepthBelowCm under the vehicle's origin (on the ground) to DepthAboveCm over it,
+// enough for a slope under a vehicle, low enough that a man walking over the wreck's patch is painted at most to the knee.
+inline constexpr float WreckScorchDepthBelowCm = 150.f;
+inline constexpr float WreckScorchDepthAboveCm = 60.f;
+struct FWreckScorch
+{
+	FVector2D CentreCm = FVector2D::ZeroVector; // the decal's centre on the hull's frame (X forward, Y right), cm
+	float HalfLongCm = 0.f;                     // half the decal (texture V) along its yaw
+	float HalfWideCm = 0.f;                     // half the decal (texture U) across it
+	float YawDeg = 0.f;                         // off the hull's heading: a little either way, nose or tail first
+};
+// From the kit body's bounds in its own frame (cm; the kit faces +Y, KitToHull) and Seed. A non-positive or non-finite extent
+// counts as none: the scorch is then the margin alone.
+CONTENTION_API FWreckScorch WreckScorch(const FVector& BodyOriginKitCm, const FVector& BodyExtentKitCm, uint32 Seed);
+// The decal component that draws it, on the hull's frame (yaw only, origin on the ground). A decal projects along its X and maps
+// texture U along its Z and V along its Y (DeferredDecal.usf: DecalUVs = OSPosition.zy): pitched straight down and turned a
+// quarter, its Y (the burn's length, V) lies along the hull. Size is the half extents (DecalSize).
+struct FWreckScorchDecal
+{
+	FVector Location = FVector::ZeroVector;
+	FRotator Rotation = FRotator::ZeroRotator;
+	FVector Size = FVector::ZeroVector;
+};
+CONTENTION_API FWreckScorchDecal WreckScorchDecal(const FWreckScorch& Scorch);
 } // namespace ContentionUnitArt
