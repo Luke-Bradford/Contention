@@ -1162,7 +1162,9 @@ TEST_CASE("vpath snapshot: a save with manoeuvre state that cannot be is refused
     std::vector<std::uint8_t> blob = w.saveSnapshot();
     REQUIRE(blob.size() > 8);
     REQUIRE(blob[4] == kSnapshotVersion);
-    CHECK(kSnapshotVersion == 29);
+    CHECK(kSnapshotVersion == 30);
+    blob[4] = 29; // before the per-soldier climb state
+    CHECK_FALSE(World::loadSnapshot(blob, config).has_value());
     blob[4] = 12;
     CHECK_FALSE(World::loadSnapshot(blob, config).has_value());
 }
