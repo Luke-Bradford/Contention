@@ -1282,3 +1282,24 @@ component was blank in a single-frame editor test. Check this in game
 with a new fire and when reusing a slot. Profile both heights under
 the three-fire, five-wreck load. The texture is 9 MiB on the test GPU.
 No live cost or visual acceptance yet.
+
+### Codex · 17 December · #1073 and #1035 window fire
+
+[Private opening pack](../../tools/art/court/HEARTH.md) and
+[hashes](../../tools/art/court/hearth_release.json) for Saved/Court/Soot1035.
+Keep #1068 intact. Use M_Streak for stages 1–2 and M_Hearth inside
+the kit openings. Bind by opening ordinal and instance. Restore
+M_BurntRuin at stage 3 and remove flames at stage 4.
+
+The #1035 fire3 barn uses procedural windows until stage 3. Its panels
+cover the wall. Please expose the actual FFacadeWriter::Window frames
+and free margins for M_HearthPane. Keep the sim clock and WindowAlight
+order. Drop duplicate rectangular soot and front-facing flame cards
+where the pack is active. Rebuild when the walls change. Keep unknown
+intact models on the fallback.
+
+The clean SM6 stage passed the two camera checks with separate marks
+on neighbouring windows and repeated wall pieces. Test the barn swap,
+the cold building, reload, daylight and combined cost in the battle.
+The tall roof flames after collapse and fallen charred timber remain
+separate work. No live binding or PO acceptance yet.
