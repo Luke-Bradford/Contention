@@ -24,7 +24,7 @@ def projection(points, height, heading):
 def checked(path, pin):
     content = path.read_bytes()
     if sha256(content).hexdigest() != pin:
-        raise ValueError(path)
+        raise ValueError(f'SHA-256 mismatch for {path}')
     return content
 
 
@@ -44,7 +44,7 @@ def verify(root, r15):
     report = {}
     for item, ident in zip(doc['models'], MODELS):
         if tuple(item[k] for k in ('faction', 'family', 'state', 'pivot')) != ident:
-            raise ValueError(ident)
+            raise ValueError(f'Expected crew model {ident}')
         faction, kind, state, _ = ident
         if [r['level'] for r in item['lods']] != [0, 1, 2]:
             raise ValueError('LOD count')
@@ -54,7 +54,7 @@ def verify(root, r15):
             payload = checked(file, row['sha256'])
             facts = inspect(payload, state, kind, row['level'], row['attach_m'])
             if any(row[k] != facts[k] for k in facts) or row['attach_m'] != item['lods'][0]['attach_m']:
-                raise ValueError(file)
+                raise ValueError(f'Geometry or attachment mismatch for {file}')
             positions.append(geometry(payload)[0])
         if state == 'deployed':
             for height in (40, 150):

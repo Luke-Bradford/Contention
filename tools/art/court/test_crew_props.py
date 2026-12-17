@@ -6,7 +6,7 @@ import unittest
 
 import numpy as np
 
-from crew_check import projection
+from crew_check import checked, projection
 from crew_rules import geometry, inspect, MODELS
 
 
@@ -43,6 +43,10 @@ class CrewProps(unittest.TestCase):
         self.points = np.array([[-.35, 0, .32], [.71, 0, .33], [0, 0, .435],
                                 [.49, .2, 0], [.49, -.2, 0], [.11, .4, 0]])
         self.links = dict(muzzle=[.71, 0, .33])
+
+    def test_hash_message_names_file(self):
+        with self.assertRaisesRegex(ValueError, 'SHA-256 mismatch.*crew_kit.json'):
+            checked(Path(__file__).with_name('crew_kit.json'), '0'*64)
 
     def test_roster(self):
         self.assertEqual(len(set(MODELS)), 7)
