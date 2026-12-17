@@ -383,7 +383,8 @@ inline constexpr float DustClipS = 2.f;
 // The clip's tile is this many puff sizes (vfx.json surfaces.<s>.puff_m) across: the kick fills about 0.6 of its tile at
 // its widest, so a tile of 2.4 puffs gives dust some 1.4 puffs wide.
 inline constexpr float DustTileX = 2.4f;
-// The wind that leans a kick by 45 degrees (cm/s): a 3 m/s breeze leans it about 17 degrees downwind.
+// The lean's tangent is the wind (cm/s) over this, times 0.6-1 per kick (plus a small wobble): a 3 m/s breeze leans a kick
+// 10-17 degrees downwind.
 inline constexpr float DustLeanWindCmps = 1000.f;
 // One kick's draw, from the impact's cosmetic stream: no two hits the same size, length, side or lean.
 struct FDustKick
