@@ -28,8 +28,8 @@ def events():
 
 def add_clip(track, start, clip):
     """Keep mono or stereo tails inside the film, even on the last frame."""
-    if start < 0:
-        raise ValueError('Negative cue')
+    if not 0 <= start < len(track):
+        raise ValueError(f'Cue {start} outside {len(track)} samples')
     window = track[start:start+len(clip)]
     window += clip[:len(window)]
 
@@ -62,7 +62,7 @@ def mix(bank, height):
     sound += stereo(burn, -.085*pan)
     dry = sound.copy()
     for delay, level in ((3191, .19), (5790, .094), (9532, .067)):
-        sound[delay:] += dry[:-delay, ::-1]*level
+        add_clip(sound, delay, dry[:, ::-1]*level)
     if height == 150:
         for ch in range(2):
             sound[:, ch] = .65*np.convolve(sound[:, ch], np.ones(6)/6, mode='same')

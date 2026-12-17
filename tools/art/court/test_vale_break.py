@@ -119,11 +119,11 @@ class Breakup(unittest.TestCase):
             track = np.ones(shape)
             clip = np.arange(track.size).reshape(shape)+2
             add_clip(track, 3, clip)
-            add_clip(track, 5, clip)
             np.testing.assert_array_equal(track[:3], 1)
             np.testing.assert_array_equal(track[3], 1+clip[0])
-            with self.assertRaises(ValueError):
-                add_clip(track, -1, clip)
+            for invalid in (-1, len(track), len(track)+1):
+                with self.assertRaisesRegex(ValueError, "outside"):
+                    add_clip(track, invalid, clip)
 
     def test_sound_timing(self):
         hits = list(events())
