@@ -35,36 +35,33 @@ bool run(std::uint64_t seed) {
     unsigned phase = 0;
     for (Tick tick = 0; tick < 1200; ++tick) {
         // Same three order ticks as the #899 shot. No AI.
-        const bool spawning = tick == 99 || tick == 109;
+        const bool spawning = tick == 100 || tick == 110;
         const auto before = world.squads().size();
-        const auto side = static_cast<PlayerId>(tick == 109);
+        const auto side = static_cast<PlayerId>(tick == 110);
         const auto unit = side ? *mg : *rifles;
         if (spawning)
-            world.submit(Command{.tick = tick + 1,
+            world.submit(Command{.tick = tick,
                                  .player = side,
                                  .type = CommandType::SpawnSquad,
                                  .target = {300, side ? 420.f : 300.f},
                                  .unitType = unit});
-        if (tick == 166)
+        if (tick == 167)
             world.submit(
-                Command{.tick = 167, .type = CommandType::Move, .squad = squad, .target = {300, 380}});
+                Command{.tick = tick, .type = CommandType::Move, .squad = squad, .target = {300, 380}});
         world.step();
         if (world.tick() != tick + 1) return false;
         if (tick < 100) continue;
-        // The spawn command submitted above takes effect on the next step.
-        if (tick == 100 || tick == 110) {
+        // World::step applies commands for the current tick before advancing the clock.
+        if (spawning) {
             if (world.squads().size() != before + 1) return false;
             const auto& added = world.squads().back();
-            const bool enemy = tick == 110;
-            if (added.owner != static_cast<PlayerId>(enemy) || added.members.empty()) return false;
+            if (added.owner != side || added.members.empty()) return false;
             for (auto id : added.members)
-                if (id >= world.soldierCount() || world.soldierUnitType(id) != (enemy ? *mg : *rifles))
+                if (id >= world.soldierCount() || world.soldierUnitType(id) != unit)
                     return false;
-            if (!enemy) {
-                squad = static_cast<std::uint32_t>(before);
-                std::fprintf(stderr, "seed %u squad %u members %zu\n", unsigned(seed), squad,
-                             added.members.size());
-            }
+            std::fprintf(stderr, "seed %u step %u squads %zu -> %zu members %zu\n", unsigned(seed),
+                         unsigned(tick), before, world.squads().size(), added.members.size());
+            if (side == 0) squad = static_cast<std::uint32_t>(before);
         }
         if (squad >= world.squads().size()) return false;
         if (phase != world.squadBoundPhase(squad)) {
