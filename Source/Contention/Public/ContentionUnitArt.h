@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "simcore/grid.h"
 
+namespace simcore { struct DataTables; }
+
 // Where the unit models live (#360). tools/unreal/setup_units.py builds them under /Game/Units from the FBX files the
 // Blender scripts (tools/unreal/soldier_meshes.py, vehicle_meshes.py) write; the battle view loads them by these names
 // and falls back to the template mannequins and grey boxes when one is missing (a fresh clone has no Content/).
@@ -31,6 +33,7 @@ enum class ESoldierAnim : uint8
 	Dive,       // dropping to the ground when pinned (one-shot, ends in the prone pose) (#818)
 	TurnLeft,   // standing, stepping round on the spot (#818)
 	TurnRight,
+	PushThrough, // shoulder first through live brush, on the walk stride
 	Count
 };
 // The asset name part (A_<name>, SRC_<name>).
@@ -84,8 +87,7 @@ struct FSoldierAnimInput
 	// (World::soldierCoverRank): 2 heavy cover or hidden, 1 light cover, 0 none. A man behind cover goes down at once
 	// instead of standing a moment first; suppressed behind it he lies flat, otherwise he kneels over it (#1006).
 	uint32 CoverRank = 0;
-	// He is moving through a hedge, fence or wall cell (the sim's path crosses there): bent low, pushing through.
-	bool bCrossing = false;
+	bool bPushThrough = false; // moving across intact brush, clear in an opening
 	// The squad leader or a machine gunner: stays kneeling (aiming, directing), never lies down for cover (#908).
 	bool bKeepsKneeling = false;
 	// Crew weapon (arcs.md 5.2, #1030): his team's set-up state, and whether he is the man on the gun (the machine gunner of
@@ -174,14 +176,39 @@ CONTENTION_API float CoverDepthMetres(uint32 SoldierId);
 CONTENTION_API float CoverYawSpreadDeg(uint32 SoldierId);
 // How far (metres) past the cell edge he stands, so his body clears the hedge or wall.
 inline constexpr float CoverStandOffMetres = 0.55f;
-// Wall cells (not hedges) he climbs over while crossing: how high he is lifted at the middle of the cell (cm).
-inline constexpr float WallCrossLiftCm = 45.f;
+// Read the current world grid, including cleared gaps. Progress is measured from the entry side.
+struct FCrossing
+{
+	bool bPushThrough = false;
+	float VaultPhase = -1.f; // entry to landing, negative when no obstacle needs stepping over
+	float Scale = 1.f; // damaged obstacle height relative to a full wall
+};
+CONTENTION_API FCrossing CrossingAt(const simcore::GameplayGrid& Grid, const FVector2f& Point, const FVector2f& Step,
+	const simcore::DataTables* Data = nullptr);
+CONTENTION_API float VaultWeight(float Phase);
+inline constexpr float VaultLiftCm = 72.f;
+
+// A wall climb uses the simulation clock. Negative lift bends the knees on the ground.
+struct FWallPose
+{
+	float Phase = -1.f;
+	float OffsetCm = 0.f; // signed distance along the normal from the centre of the cap
+	float HeightCm = 0.f;
+	float LiftCm = 0.f;
+	float Support = 0.f;
+	float Turn = 0.f;
+	FVector2f Lead = FVector2f::ZeroVector;
+	FVector2f Rear = FVector2f::ZeroVector;
+};
+CONTENTION_API FWallPose WallPose(float Phase, float OffsetCm, float HeightCm, uint32 Soldier = 0);
 // The yaw a man on foot wants to face (Unreal degrees): his target's while he has one; else the way he steps while he moves
 // (Step is his move this tick, metres); else, halted, his squad's cover threat point Q when it has one (#824, formations.md
 // 13.5); else the yaw he has. Threat and Pos are sim metres; a threat on top of him (under 0.1 m) keeps CurrentYaw.
 CONTENTION_API float SoldierWantYaw(float CurrentYaw, TOptional<float> TargetYaw, bool bMoving, FVector2f Step, FVector2f Pos,
 	TOptional<FVector2f> Threat);
 // Play rate: walking, running and crawling clips follow his speed (so feet do not slide much), others 1.
+// Start fraction for a walking or running cycle. All other actions start at zero.
+CONTENTION_API float GaitStart(ESoldierAnim From, ESoldierAnim To, uint32 Soldier, float PreviousFraction);
 CONTENTION_API float SoldierAnimRate(ESoldierAnim Anim, float SpeedMps);
 // Seconds to cross-fade from one clip to the next: quick for fire and hits, longer to kneel, longest to drop prone; quick
 // into a dive (it starts from the pose he is in) and from it to the ground clips (it ends in their pose).
@@ -341,4 +368,40 @@ struct FThrownPose
 	bool bLanded = false;
 };
 CONTENTION_API FThrownPose ThrownTurretPose(const FTurretThrow& Throw, float AgeS, float DropCm);
+
+// The ground scorch under a kit wreck (#1041): Codex's wreck_scorch decal (Saved/Court/Combat/Kills, imported by
+// build_vfx.py as /Game/Fx/M_FxWreckScorch). Cosmetic and seeded like the throw; nothing in the sim reads it (rule 3).
+inline const TCHAR* const WreckScorchMaterialPath = TEXT("/Game/Fx/M_FxWreckScorch.M_FxWreckScorch");
+// The burn in the texture is longer than wide and centred: its alpha (> 0.05) spans this share of the texture down V (its
+// length) and across U (measured on wreck_scorch.png, 1024 px: rows 69-941, columns 144-881).
+inline constexpr float WreckScorchCoverLong = 0.85f;
+inline constexpr float WreckScorchCoverWide = 0.72f;
+// How far the burn reaches past the body's footprint on every side, before the seeded scale (cm). The texture's edge is soft (its
+// alpha is past 0.5 only within about nine tenths of the burn's extent), and in a grass field the tufts stand over it: at 1.2 m the visible
+// burn hardly cleared the hull in the battle's 40 m view (#1041); 2.5 m reads at 150 m.
+inline constexpr float WreckScorchMarginCm = 250.f;
+// The decal box's height: it reaches from DepthBelowCm under the vehicle's origin (on the ground) to DepthAboveCm over it,
+// enough for a slope under a vehicle, low enough that a man walking over the wreck's patch is painted at most to the knee.
+inline constexpr float WreckScorchDepthBelowCm = 150.f;
+inline constexpr float WreckScorchDepthAboveCm = 60.f;
+struct FWreckScorch
+{
+	FVector2D CentreCm = FVector2D::ZeroVector; // the decal's centre on the hull's frame (X forward, Y right), cm
+	float HalfLongCm = 0.f;                     // half the decal (texture V) along its yaw
+	float HalfWideCm = 0.f;                     // half the decal (texture U) across it
+	float YawDeg = 0.f;                         // off the hull's heading: a little either way, nose or tail first
+};
+// From the kit body's bounds in its own frame (cm; the kit faces +Y, KitToHull) and Seed. A non-positive or non-finite extent
+// counts as none: the scorch is then the margin alone.
+CONTENTION_API FWreckScorch WreckScorch(const FVector& BodyOriginKitCm, const FVector& BodyExtentKitCm, uint32 Seed);
+// The decal component that draws it, on the hull's frame (yaw only, origin on the ground). A decal projects along its X and maps
+// texture U along its Z and V along its Y (DeferredDecal.usf: DecalUVs = OSPosition.zy): pitched straight down and turned a
+// quarter, its Y (the burn's length, V) lies along the hull. Size is the half extents (DecalSize).
+struct FWreckScorchDecal
+{
+	FVector Location = FVector::ZeroVector;
+	FRotator Rotation = FRotator::ZeroRotator;
+	FVector Size = FVector::ZeroVector;
+};
+CONTENTION_API FWreckScorchDecal WreckScorchDecal(const FWreckScorch& Scorch);
 } // namespace ContentionUnitArt

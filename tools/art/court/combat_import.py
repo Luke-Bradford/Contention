@@ -18,8 +18,9 @@ TOOLS = ue.AssetToolsHelpers.get_asset_tools()
 
 
 def finish_material(mat, slot, created):
-    if slot == 'Loam' and not mat.get_editor_property('used_with_instanced_static_meshes'):
-        mat.set_editor_property('used_with_instanced_static_meshes', True)
+    usage = {'Loam': 'used_with_instanced_static_meshes', 'BurntSteel': 'used_with_nanite'}.get(slot)
+    if usage and not mat.get_editor_property(usage):
+        mat.set_editor_property(usage, True)
     elif not created:
         return mat
     MEL.recompile_material(mat)

@@ -49,10 +49,14 @@ def check_viewer(page):
 
 
 # Keep the dated diagnostic discoverable on every build of this collection.
-# 17 Dec 11:34 UTC, Gap150 before the cut, private Unreal Battle stage.
-SNAPSHOT = 'battle-ff966945e54d417f.png'
-SNAPSHOT_SHA256 = 'ff966945e54d417f4fb48badf91610f80bfdb81af0fd910b3b01ba28d039ff63'
-RETIRED = {'battle-01fcbb27ebfe42e0.png', 'battle-df9e78b4b50ba738.png',
+# 17 Dec 14:39 UTC, Plant40 frame 392, private Unreal Battle stage.
+SNAPSHOT = 'battle-f1fa9218d6bd6e59.png'
+SNAPSHOT_SHA256 = 'f1fa9218d6bd6e59633a7b516d9d1748f2c4650e528aff67dadf6d48ea8b0419'
+RETIRED = {'battle-ab2415083c88e1db.png', 'battle-df88fac6e3106050.png', 'playback/ClimbSide2.mp4',
+           'battle-e879ba572a560fa9.png', 'playback/Crossing40.mp4', 'playback/Crossing150.mp4',
+           'battle-ff966945e54d417f.png', 'playback/Pace40.mp4', 'playback/Pace150.mp4',
+           'playback/After.mp4', 'playback/Clear.mp4',
+           'battle-01fcbb27ebfe42e0.png', 'battle-df9e78b4b50ba738.png',
            'playback/Gap40.mp4', 'playback/Gap150.mp4',
            'battle-5fa6bb71db624e38.png', 'playback/Brush40.mp4', 'playback/Cross40.mp4',
            'playback/Rush40.mp4', 'playback/Rush150.mp4',
@@ -61,10 +65,9 @@ RETIRED = {'battle-01fcbb27ebfe42e0.png', 'battle-df9e78b4b50ba738.png',
            'playback/04_bounding.mp4', 'playback/04_hedge.mp4', 'playback/03_contact.mp4',
            'playback/06_casualty.mp4', 'playback/09_armour.mp4', 'playback/12_destruction.mp4'}
 PLAYBACK = (
-    ('playback/After.mp4', '0234dec400a8979ff916d494c161d7d1bd93249061ca3831ff802aa3e27f50ca'),
-    ('playback/Clear.mp4', 'd6fe420a86230d4e47fc74f7957b8822d86ef870e843e5ffbf1b3d1c8e0e7ec6'),
-    ('playback/Pace40.mp4', '9bf09ba8dd3a8ea3e988632e495ee8c6005dcc7c6b51b6b88d24976261bbbc0a'),
-    ('playback/Pace150.mp4', '55d86770113a9b18fb5765142234d81a477db417b8aba039e89cb355e5e4f366'),
+    ('playback/Plant40.mp4', 'cf9f2910621c82f6670d231a19a189ce3aaf5c415341863d98709b3b5cb1b0e4'),
+    ('playback/Plant150.mp4', 'cfc631f14b51fcabc36093d2df31c87b165950bd5d6de74619554db259d4e65c'),
+    ('playback/PlantRight.mp4', '48bccf307b4becd37fc5202d6396c249f4fc228e11b5dfae05e805f7e521723a'),
     ('playback/PackBase.webp', 'e4994e65ac12f2e5d41ddb7f171aca8b0bad7dcccc9ac8e008207462a387fe79'),
     ('playback/PackFitted.webp', 'f91ba977d7de19d80606d8f52b125f9ee8bd6093cef67fc37853d339198c8d0e'),
     ('playback/Contact40.mp4', '458606ef6b1c9ff8d2269e3a80db4e7458b2ed81526a1269f7768b774673abe5'),

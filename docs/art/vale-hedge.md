@@ -2,10 +2,10 @@
 
 **17 December 2026 · failed review.** The PO saw soldiers walk
 through the house, crouch in a blown gap and start through the wall
-at the end of the film. The private gallery now carries only the
-150 m landscape still from this run. Both failed films stay off the
-site. Use the recordings in `Saved/Court/ThornTest/Web` for regression
-checks. Extend both ends of the crossing in the next test.
+at the end of the film. The gallery has retired that still and both failed films.
+Keep the recordings in `Saved/Court/ThornTest/Web` for regression
+checks. For the longer replay see [the crossing](vale-crossing.md).
+All measurements below describe the original tests.
 
 Before judging motion, inspect the west house with its corners at
 (480,478) and (489,485). After the order at step 873, centres 121, 122
@@ -122,7 +122,7 @@ shared content unchanged.
    the same [kits](vale-rifle-contact.md) and [pose copies](vale-stride.md)
    for both sides of a comparison. No authored opening is added.
 
-## After the blast · pending Unreal integration
+## After the blast · original and revised debris
 
 The separate `Cut` folder has three 346-triangle patches for the
 ground where an entire cell has gone. Snapped stems rise less than
@@ -131,15 +131,15 @@ Branches fan out on both sides of the row. Loose leaves, chips and
 the remaining growth use the same vertex paint as the standing hedge.
 
 The [breach renderer](../../Source/Contention/Private/ContentionMapView.cpp)
-places ten sticks and five leaf clumps per hedge cell with `NewBlocks`.
+originally placed ten sticks and five leaf clumps per hedge cell with
+`NewBlocks`. The [longer replay](vale-obstacles.md) uses the optional
+cut pieces instead. If they are missing, the blocks remain the fallback.
 [Other hedge damage](../../Source/Contention/Private/ContentionMapViewScenery.cpp)
 has separate drawing logic and skips the duplicate debris after a
-breach. Both still use the existing shapes. Check the proposed patch
-in place of those blocks at both heights before adopting it. The
-private Blender inspection shows three distinct piles. At close range
-individual folded sprays still look angular.
+breach. The private Blender inspection shows three distinct piles.
+At close range individual folded sprays still look angular.
 
-## Private Battle results
+## Original private Battle results
 
 Both 1920 × 1080 films cover 420 consecutive frames at 30 fps with
 motion blur off. Both have one blast, two audio starts, no HUD and
