@@ -1,0 +1,21 @@
+{
+  "texture": "volley.png",
+  "sha256": "b02b7043f5de2074f66c125cf45207304cb14ad804e2513d32e33f46fb17981a",
+  "control_sha256": "4d0fc982f724f4d95d845917579d11176d6f571a82447b2642b0dc6a2321d399",
+  "grid": [
+    8,
+    8
+  ],
+  "tile": 128,
+  "frames_per_variant": 16,
+  "variants": 4,
+  "duration_s": 0.24,
+  "order": "row-major top left",
+  "pivot": [
+    0.5,
+    0.9609375
+  ],
+  "alpha": "straight",
+  "colour": "linear emissive",
+  "loop": false
+}

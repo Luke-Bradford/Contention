@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The first flash · Brodek Vale · Contention</title>
+<style>
+__STYLE__
+.row,.options{gap:8px}
+.options{margin:10px auto 0}
+.group{display:flex;gap:4px;flex-wrap:wrap}
+#clock{font-size:14px;color:var(--gold);font-variant-numeric:tabular-nums}
+header a,footer a{min-height:40px}
+@media(max-width:680px){.row h1{width:100%}.group{flex:auto}.group button{padding-inline:9px;flex:auto}}
+</style>
+</head>
+<body>
+<header><a href="index.html">Back to Latest</a><span>Brodek Vale · 16 Dec 2026 · Blender staging</span></header>
+<main>
+<div class="row"><h1>The first flash</h1>
+<div role="group" class="group" aria-label="Flash artwork">
+<button data-cut="earlier" aria-pressed="false">Earlier</button><button data-cut="revised" aria-pressed="true">Revised</button>
+</div>
+<div role="group" class="group" aria-label="Camera height">
+<button data-height="40" aria-pressed="true">40 m</button><button data-height="150" aria-pressed="false">150 m</button>
+</div></div>
+<div id="frame">
+<video controls playsinline preload="metadata" aria-label="Four vehicles on the church road" aria-describedby="about"></video>
+<div role="alert" id="failure" hidden>Couldn’t load this film. <a href="index.html">Back to Latest</a></div>
+</div>
+<div class="options">
+<div class="group" role="group" aria-label="Playback">
+<button id="replay">Play from start</button><button id="slow" aria-pressed="false">¼ speed</button>
+<button data-frame="19">Flash</button><button data-frame="32">Smoke</button>
+</div>
+<span id="clock"></span>
+</div>
+<p id="about">Switch between Earlier and Revised at the flash. Look for the flat edge above each vehicle. Both films use the same recoil, smoke and sound. This four-second test ends before any damage is shown.</p>
+</main>
+<footer><span>Stereo · Live battle check pending</span><a href="index.html">Back to Latest ↑</a></footer>
+<script>
+const volleyMedia=__MEDIA__;
+const v=document.querySelector('video'),slow=document.querySelector('#slow'),clock=document.querySelector('#clock');
+const hash=location.hash.match(/^#volley-(40|150)-(earlier|revised)$/);
+const fail=document.querySelector('#failure');
+let h=hash?hash[1]:'40',cut=hash?hash[2]:'revised',time=19.25/24;
+let rate=1,pending=true,resume=false;
+function sync(){
+ const now=pending?time:v.currentTime;
+ clock.textContent=h+' m · '+now.toFixed(2)+' / 4 s';
+ for(const a of document.querySelectorAll('a'))a.hash='volley-'+h+'-'+cut;
+}
+function play(){
+ v.play().catch(err=>{if(!['NotAllowedError','AbortError'].includes(err.name))fail.hidden=false;});
+}
+function load(){
+ pending=true;
+ fail.hidden=true;
+ const key=cut+h+'.mp4';
+ if(!volleyMedia[key])throw Error('Missing film');
+ v.pause();
+ v.src='../Court/Organic/Volley/review/'+key;
+ v.load();
+ for(const b of document.querySelectorAll('[data-height],[data-cut]')){
+  b.setAttribute('aria-pressed',String(b.dataset.height===h||b.dataset.cut===cut));
+ }
+ sync();
+}
+v.onloadedmetadata=()=>{
+ v.playbackRate=rate;
+ v.currentTime=time;
+ pending=false;
+ sync();
+ if(resume)play();
+};
+v.onplay=()=>{if(pending)resume=true;};
+v.ontimeupdate=sync;
+v.onseeked=sync;
+v.onerror=()=>{fail.hidden=false;};
+for(const btn of document.querySelectorAll('[data-height],[data-cut]'))btn.onclick=()=>{
+ if(btn.getAttribute('aria-pressed')==='true')return;
+ if(!pending){time=v.currentTime;resume=!v.paused;}
+ h=btn.dataset.height||h;
+ cut=btn.dataset.cut||cut;
+ load();
+};
+for(const btn of document.querySelectorAll('[data-frame]'))btn.onclick=()=>{
+ time=(Number(btn.dataset.frame)+.25)/24;
+ resume=false;v.pause();
+ if(!pending)v.currentTime=time;
+ sync();
+};
+slow.onclick=()=>{
+ rate=rate===1?.25:1;
+ v.playbackRate=rate;
+ slow.setAttribute('aria-pressed',String(rate===.25));
+};
+document.querySelector('#replay').onclick=()=>{
+ time=0;resume=true;
+ if(!pending){v.currentTime=0;play();}
+};
+window.addEventListener('pagehide',()=>{v.pause();resume=false;});
+load();
+</script>
+</body>
+</html>

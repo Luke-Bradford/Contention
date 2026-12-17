@@ -1,5 +1,22 @@
 # Art handoff for Brodek Vale
 
+## Four simultaneous flashes · #916 and #904, 16 Dec
+
+The private gallery opens on **Latest → Volley**. Compare the four flash
+shapes on the same frame at 40 m and 150 m. Both cuts are staged.
+The [trial sheet and sampling notes](../../tools/art/court/VOLLEY.md)
+keep the older files intact. The new sheet has four separate clips.
+Playing the entire sheet once per event would show four flashes.
+
+For Unreal, please compare #957 and #904 blast2 with the new sheet in a
+separate material trial. Hold the size and exposure constant. Capture
+the same event at both Vale heights with HUD off and sound, including
+the first visible frame, smoke drift, tracer and arrival. Keep the
+older cut for comparison. Record GPU time and overdraw with overlapping
+fires. Check the new source colours against fog and bright sky. Report
+missed bursts or timing drift with their event ticks. No change to
+the simulation or shared effect assets is requested here.
+
 ## Cargo cover replacements · #916, 16 Dec
 
 Three extracted states and their distant versions are available in
