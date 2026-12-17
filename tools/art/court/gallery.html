@@ -306,29 +306,29 @@ body:has(#battleFrame:not([hidden])) #categories a{display:none}
 <section id="battleFrame" aria-label="Battle snapshot" hidden>
  <div>
   <h1>Brodek Vale</h1>
-  <span id="shotDate">17 Dec 2026 · 11:34 UTC · Unreal staging · 150 m</span>
+  <span id="shotDate">17 Dec 2026 · 12:52 UTC · Unreal staging · 40 m</span>
  </div>
  <div class="choices">
   <nav id="gameClips" aria-label="Game footage"></nav>
   <button type="button" id="matchView" hidden></button>
  </div>
- <a id="gamePhoto" href="battle-ff966945e54d417f.png"><img width="1920" height="1080" alt="The new hedge beside the church road in Brodek Vale. Open the original 1920 × 1080 capture."></a>
+ <a id="gamePhoto" href="battle-e879ba572a560fa9.png"><img width="1920" height="1080" alt="The first engineer clears the churchyard wall as the rear pair leave the opening in Brodek Vale. Open the original 1920 × 1080 capture."></a>
  <section id="packPair" aria-label="Pack comparison" hidden>
   <figure><figcaption>Standard equipment</figcaption><div class="detail"><img data-still="playback/PackBase.webp" alt="Two kneeling soldiers with the same pack"></div></figure>
   <figure><figcaption>Extra equipment</figcaption><div class="detail"><img data-still="playback/PackFitted.webp" alt="The same pair with a dark dry bag above and a rolled blanket below"></div></figure>
  </section>
  <video id="gamePlayback" aria-label="Unreal battle test" tabindex="0" controls playsinline preload="none" hidden></video>
  <div class="notes">
-  <p id="shotCaption" aria-live="polite">Winter hedge study · Infantry failed review at the house, hedge and wall. No new gameplay demo yet.</p>
+  <p id="shotCaption" aria-live="polite">Eight engineers use the opening. The ground and churchyard wall still use the existing game materials.</p>
   <a id="stagedExchange" href="vale.html" hidden>Blender study</a>
  </div>
  <p id="switches" hidden>Pause at <span></span> <button type="button" id="resumeSquad" hidden>Resume</button></p>
 </section>
 <section id="premiere" aria-label="Latest review" hidden></section>
-<section id="changes" aria-label="Latest art changes" hidden>
+<section id="changes" aria-label="Earlier art comparisons" hidden>
  <div class="compare-grid">
   <div class="intro">
-   <div class="eyebrow">15 Dec 2026 · #935 <a id="snapshot" href="index.html?battle" hidden>Battle snapshot</a></div>
+   <div class="eyebrow">Comparison <a id="snapshot" href="index.html?battle" hidden>Battle snapshot</a></div>
    <h1>Brodek Vale</h1>
    <select id="location" aria-label="Select a view"></select>
    <div id="subjects" role="group" aria-label="Changes by view"></div>
@@ -464,7 +464,7 @@ window.artNow=({template,data,revision})=>{
   side=phase;
   if(image!==old){image.id='comparison';old.replaceWith(image)}
   image.hidden=caption.hidden=false;
-  caption.textContent=title+' · '+row.source+' · '+row.height+' m';
+  caption.textContent='15 Dec · '+title+' · '+row.source+' · '+row.height+' m';
   for(const key of ['before','after'])$('#'+key).setAttribute('aria-pressed',String(key===side));
   full.href=row[phase].png;full.removeAttribute('aria-disabled');
   full.title='Open '+title+' at 1920 × 1080';
@@ -826,17 +826,14 @@ window.artNow=({template,data,revision})=>{
   const clips=$('#gameClips'), playback=$('#gamePlayback'), photo=$('#gamePhoto');
   const date=$('#shotDate'), caption=$('#shotCaption'), heading=shot.querySelector('h1');
   const switches=$('#switches'), resume=$('#resumeSquad'), match=$('#matchView');
-  const stamp=date.textContent, description=caption.textContent;
+  const stamp=date.textContent;
+  let description=caption.textContent;
   const breakup='Breakup';
-  const stride='Stride', drill='Firefight', truck='Truck hit';
+  const crossing='Crossing', truck='Truck hit';
   const shots={
-   [drill]:[
-    ['Pace40','09:50',40,'View at 150 m','Earlier fire test · The cover movement here failed review.'],
-    ['Pace150','09:55',150,'View at 40 m','Same 14 seconds · Look for the flashes near the parked cars at the bottom of the road. Individual soldiers are hard to see.']
-   ],
-   [stride]:[
-    ['After','09:46',12,'Original','Revised · The gunner at the back starts on the opposite foot. The riflemen still share one stride. Motion blur off.'],
-    ['Clear','10:00',12,'Revised','Original · Same team, clock and camera. Watch the rear pair leave cover. Motion blur off.']
+   [crossing]:[
+    ['Crossing40','12:52',40,'View at 150 m','Eight use the opening. Seven clear the wall. At Halt, one man remains on the near side.'],
+    ['Crossing150','12:58',150,'View at 40 m','Same 20 seconds · Watch the ranks narrow through the opening and the gap that remains at the halt.']
    ],
    [truck]:[
     ['Contact40','06:12',40,'View at 150 m','Autocannon hit · The wreck exposes bent supports in one swap. The muzzle flash is misplaced.'],
@@ -848,8 +845,7 @@ window.artNow=({template,data,revision})=>{
    ]
   };
   const cues={
-   [stride]:[['Set off',37],['Running',68],['Halt',145]],
-   [drill]:[['Return fire',119],['Casualty',297],['Hedge',340],['Next team',378]],
+   [crossing]:[['Blast',68],['House',225],['Gap',367],['Wall',413],['Halt',576]],
    [truck]:[['First flash',68],['Hit',74],['Wreck',120]],
    [breakup]:[['Glass',31],['Door',46],['Fire',146],['Cold wreck',155]]
   };
@@ -857,8 +853,8 @@ window.artNow=({template,data,revision})=>{
   for(const key of Object.keys(shots))shots[key]=shots[key].filter(row=>reviews.includes(fileFor(row)));
   // Keep the staged comparison together. Its two angles share one clock.
   if(shots[breakup].length!==2)shots[breakup]=[];
-  if(shots[drill].length!==2)shots[drill]=[];
-  if(shots[stride].length!==2)shots[stride]=[];
+  if(shots[crossing].length!==2)shots[crossing]=[];
+  else description='Crossing · 20 s · '+description;
   const pair=$('#packPair'), details=Array.from(pair.querySelectorAll('img'));
   const hasPacks=details.every(img=>reviews.includes(img.dataset.still));
   function showPacks(open){
@@ -950,6 +946,7 @@ window.artNow=({template,data,revision})=>{
   const village=changes.findIndex(row=>row.source==='Unreal'&&row.key==='village'&&row.height===40);
   const bookmark=new URLSearchParams(location.search).has('battle');
   $('#snapshot').hidden=!live&&village<0;
+  if(live)$('#snapshot').textContent='Battle snapshot · '+stamp.split(' ').slice(0,2).join(' ');
   const fallback=!live&&bookmark&&village>=0;
   if(fallback)current=village;
   const initial=fallback?'Changes':location.hash&&tabs.includes(studies)?studies:tabs[0];
@@ -976,11 +973,11 @@ window.artNow=({template,data,revision})=>{
     stop();request++;panel.hidden=true;$('main').hidden=false;
    }
   },initial);
-  const direct=location.search==='?stride'?stride:location.search==='?firefight'?drill:location.search==='?breakup'?breakup:null;
+  const direct=location.search==='?crossing'?crossing:location.search==='?breakup'?breakup:null;
   if(!shot.hidden&&direct&&shots[direct].length){
    // A direct review link opens a paused frame and never starts sound.
    for(const button of clips.children)button.setAttribute('aria-pressed',String(button.textContent===direct));
-   showClip(direct,0,direct===stride?68/30:1/30,true);
+   showClip(direct,0,direct===crossing?367/30:1/30,true);
   }
  }else{
   $('#library').hidden=true;
