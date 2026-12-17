@@ -5,6 +5,20 @@
   "required": ["version", "doc", "los", "spotting", "posture", "cover", "man_target", "terrain", "features", "unit_classes", "suppression", "orders", "take_cover", "vehicle_damage", "he", "smoke", "garrison", "building_damage", "ai", "breach"],
   "additionalProperties": false,
   "$defs": {
+    "fireClass": {
+      "type": "object",
+      "description": "One building fire class (docs/design/building-fire.md 3, 5-8, 10). Seconds are ages from ignition; the validator keeps 0 < untenable_s < fall_s < burn_s.",
+      "required": ["ignite_points", "untenable_s", "fall_s", "burn_s", "burnt_state", "spread_m"],
+      "additionalProperties": false,
+      "properties": {
+        "ignite_points": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "Fire points (sum of the damage matrix's building column over HE impacts in the building) at or above which it catches."},
+        "untenable_s": {"type": "integer", "minimum": 1, "maximum": 3600, "description": "Age at which the garrison is driven out (stage 2)."},
+        "fall_s": {"type": "integer", "minimum": 1, "maximum": 3600, "description": "Age at which the roof falls in (stage 3): D rises to burnt_state, neighbours may catch."},
+        "burn_s": {"type": "integer", "minimum": 1, "maximum": 3600, "description": "Age at which the fire is out (stage 4); the fire cloud's life."},
+        "burnt_state": {"type": "integer", "minimum": 2, "maximum": 4, "description": "building_damage state the fall raises the building to: 2 structural, 3 partial collapse, 4 ruined."},
+        "spread_m": {"type": "number", "minimum": 0, "maximum": 50, "description": "A building of this class catches when a building within this gap (metres, polygon to polygon) falls; 0 = never by spread."}
+      }
+    },
     "smokeCarrier": {
       "type": "object",
       "required": ["source", "charges"],
@@ -760,6 +774,37 @@
           "description": "he.weapons id of an indirect weapon -> the dust cloud its HE burst raises. Unlisted weapons raise none.",
           "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
           "additionalProperties": {"$ref": "#/$defs/smokeCloud"}
+        }
+      }
+    },
+    "building_fire": {
+      "description": "Building fire (#714): fire points from HE impacts, ignition per fire class, four stages, the garrison driven out, the fall to a burnt damage state, one fire smoke cloud per burning building, spread to close neighbours. Rules, worked examples and tests: docs/design/building-fire.md. Optional: absent (or no constructions.json) = no building ever burns. Read by the sim from its sim issue (building-fire.md 17). Cross-value checks (validator, lead issue): per class 0 < untenable_s < fall_s < burn_s; fall_s - untenable_s >= garrison.max_capacity x garrison.door_interval_s; smoke.build_s + smoke.fade_s <= every class's burn_s; burnt_state is a building_damage.states index.",
+      "type": "object",
+      "required": ["doc", "classes", "smoke"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"type": "string"},
+        "classes": {
+          "type": "object",
+          "description": "Fire class (derived from the building's construction, building-fire.md 4) -> its numbers. Exactly these three; class none never burns and has no row.",
+          "required": ["shell", "upper", "whole"],
+          "additionalProperties": false,
+          "properties": {
+            "shell": {"$ref": "#/$defs/fireClass"},
+            "upper": {"$ref": "#/$defs/fireClass"},
+            "whole": {"$ref": "#/$defs/fireClass"}
+          }
+        },
+        "smoke": {
+          "type": "object",
+          "description": "The fire cloud (building-fire.md 9): radius ceil(max(w, h) / 4) + margin_m / 2 cells; grows over build_s, fades over its last fade_s; lives the class's burn_s.",
+          "required": ["margin_m", "build_s", "fade_s"],
+          "additionalProperties": false,
+          "properties": {
+            "margin_m": {"type": "integer", "minimum": 0, "maximum": 40, "multipleOf": 2, "description": "How far the cloud reaches beyond the building, metres; even (whole cells)."},
+            "build_s": {"type": "integer", "minimum": 1, "maximum": 600},
+            "fade_s": {"type": "integer", "minimum": 1, "maximum": 600}
+          }
         }
       }
     },
