@@ -40,7 +40,9 @@ param(
     [ValidateRange(0, 1000)][int]$EnemyY = 190,   # battle: the EDP line's y (ADC is at 140; a spawned hull faces north)
     [ValidateRange(0, 1000)][double]$BrewX = 378, [ValidateRange(0, 1000)][double]$BrewY = 140, [ValidateRange(51, 200)][double]$BrewAt = 60,
     [ValidateRange(0, 1000)][double]$KoX = 378, [ValidateRange(0, 1000)][double]$KoY = 190, [ValidateRange(51, 200)][double]$KoAt = 51,
-    [string[]]$Exec = @(),   # battle: console commands run at 1 s, e.g. "Contention.FxDust 0" for #1046's before shots
+    # battle and scorch: console commands run at 1 s, e.g. "Contention.FxDust 0" for #1046's before shots. The launcher's
+    # -ContentionAt list splits on ';' and its entries on '=', so a command is letters, digits, '_', '.', '-' and spaces only.
+    [ValidatePattern('^[A-Za-z][A-Za-z0-9_. \-]*\z')][string[]]$Exec = @(),
     [string]$Engine = "D:\UE\5.8"
 )
 $ErrorActionPreference = "Stop"
