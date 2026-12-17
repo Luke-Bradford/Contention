@@ -389,6 +389,13 @@ inline constexpr float DustLeanWindCmps = 1000.f;
 // The kick's colour: the surface colour lifted toward readability.pale_dust by this share of pale_dust.mix. The full mix, lit by
 // the sun, drew as pale grey smoke (#1046 r1); none, the bare soil colour, a faint smear on the grass (r2).
 inline constexpr float DustPaleMixX = 0.5f;
+// Codex's dust_burst atlas, linear mean colour over alpha > 0.5 (a pale cream, measured from dust_burst.png).
+inline const FLinearColor DustAtlasMean(0.793f, 0.694f, 0.517f);
+// The per-instance tint of a kick: the surface colour lifted by DustPaleMixX of pale_dust.mix, times Shade, divided by
+// DustAtlasMean, so the cream clip comes out the soil's colour on average. Each channel is clamped to 0..1, so the drawn base
+// colour (atlas x tint) never passes the atlas's own: a pale soil cannot blow the dust out. The shipped ground surfaces stay
+// well inside (largest channel about 0.56, a dirt track at shade 1.1).
+CONTENTION_API FLinearColor DustKickTint(const FLinearColor& SurfaceColour, float Shade, const FConfig& Config);
 // One kick's draw, from the impact's cosmetic stream: no two hits the same size, length, side or lean.
 struct FDustKick
 {

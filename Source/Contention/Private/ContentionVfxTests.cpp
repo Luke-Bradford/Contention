@@ -552,6 +552,35 @@ bool FContentionVfxDustKickTest::RunTest(const FString&)
 	const FDustKick KA = DustKick(A, PuffCm, Wind);
 	const FDustKick KB = DustKick(B, PuffCm, Wind);
 	TestTrue(TEXT("same impact, same kick"), KA.TileCm == KB.TileCm && KA.FlipX == KB.FlipX && KA.Axis == KB.Axis);
+
+	// The tint: every shipped surface a kick is drawn on (look soil, mud or dust) stays under 1 at the brightest shade, unclamped,
+	// so the clamp changes nothing in the game; a white soil is clamped to 1; a darker shade gives a darker tint.
+	FConfig C;
+	if (!LoadShipped(*this, C))
+	{
+		return false;
+	}
+	int32 Ground = 0;
+	for (const TPair<FString, FPuffLook>& Pair : C.Surfaces)
+	{
+		const FPuffLook& S = Pair.Value;
+		if (S.Look != TEXT("soil") && S.Look != TEXT("mud") && S.Look != TEXT("dust"))
+		{
+			continue;
+		}
+		++Ground;
+		const FLinearColor Raw = FMath::Lerp(S.Colour, C.PaleDust, C.PaleDustMix * DustPaleMixX) * 1.1f;
+		const float Max = FMath::Max3(Raw.R / DustAtlasMean.R, Raw.G / DustAtlasMean.G, Raw.B / DustAtlasMean.B);
+		TestTrue(FString::Printf(TEXT("%s: tint under 1 unclamped (%.3f)"), *Pair.Key, Max), Max < 1.f);
+		TestTrue(FString::Printf(TEXT("%s: the clamp changes nothing"), *Pair.Key),
+			DustKickTint(S.Colour, 1.1f, C).Equals(FLinearColor(Raw.R / DustAtlasMean.R, Raw.G / DustAtlasMean.G, Raw.B / DustAtlasMean.B), 1e-5f));
+		const FLinearColor Dark = DustKickTint(S.Colour, 0.85f, C);
+		const FLinearColor Light = DustKickTint(S.Colour, 1.1f, C);
+		TestTrue(FString::Printf(TEXT("%s: shade 0.85 darker than 1.1"), *Pair.Key), Dark.R < Light.R && Dark.G < Light.G && Dark.B < Light.B);
+	}
+	TestTrue(TEXT("the shipped data has ground surfaces"), Ground >= 3);
+	const FLinearColor White = DustKickTint(FLinearColor::White, 1.1f, C);
+	TestTrue(TEXT("white soil: clamped to 1"), White.R == 1.f && White.G == 1.f && White.B == 1.f);
 	return true;
 }
 
@@ -562,6 +591,8 @@ bool FContentionVfxFlipBooksTest::RunTest(const FString&)
 {
 	// #1046: the flipbooks are all or none (UContentionVfxComponent::Init), so a project that has Codex's flips but not the new
 	// dust_burst book (build_vfx.py --flip-only --only dust_burst) would draw every muzzle flash and puff with the old quads.
+	// Paths[0] (the rifle flash, one of the first books built) probes whether this project has flipbooks at all. A project with
+	// the older books but not the new dust_burst does not skip: it fails the "loads" check below, which is the point.
 	const TArray<FString> Paths = UContentionVfxComponent::FlipMaterialPaths();
 	if (!TestTrue(TEXT("flip table is not empty"), Paths.Num() > 0))
 	{

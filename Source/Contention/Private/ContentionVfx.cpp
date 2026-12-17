@@ -815,6 +815,13 @@ FLinearColor ColumnSoil(const FLinearColor& SurfaceColour, bool bBuilding, const
 	return bBuilding ? SurfaceColour * Config.BuildingColumnShade : ImpactDust(SurfaceColour, Config) * Config.ColumnShade;
 }
 
+FLinearColor DustKickTint(const FLinearColor& SurfaceColour, float Shade, const FConfig& Config)
+{
+	const FLinearColor Dust = FMath::Lerp(SurfaceColour, Config.PaleDust, Config.PaleDustMix * DustPaleMixX) * Shade;
+	return FLinearColor(FMath::Clamp(Dust.R / DustAtlasMean.R, 0.f, 1.f), FMath::Clamp(Dust.G / DustAtlasMean.G, 0.f, 1.f),
+		FMath::Clamp(Dust.B / DustAtlasMean.B, 0.f, 1.f));
+}
+
 FDustKick DustKick(FRandomStream& Random, float PuffCm, const FVector& WindCmps)
 {
 	FDustKick K;

@@ -236,9 +236,6 @@ constexpr float FlipPuffHoldX = 1.6f;
 // Codex's oil column averages 0.005: tinted white it was 14x darker than its puffs, one flat black shape whatever the sun did.
 constexpr float OilAtlasMean = 0.0048f;
 constexpr float GreyAtlasMean = 0.038f;
-// #1046: Codex's dust_burst atlas, linear mean colour over alpha > 0.5 (a pale cream). The kick's tint is the surface's colour
-// divided by this, so the clip comes out the colour of the soil it is thrown from; the material darkens its foot.
-const FLinearColor DustAtlasMean(0.793f, 0.694f, 0.517f);
 // #904, the tank gun's blast dust: this many domes (Codex's collapse_dust) round the hull, this far out, each tile this wide.
 // A 120 mm blast lifts dust some 15-20 m across round the vehicle; five 9 m domes 3.5 m out cover about that.
 constexpr int32 BlastDomes = 5;
@@ -742,11 +739,8 @@ void UContentionVfxComponent::ImpactPuff(const FString& Surface, float Scale, co
 	if (bFlip && bGround)
 	{
 		const FDustKick K = DustKick(R, Size, Wind);
-		// The soil's colour lifted by part of 4.1's pale-dust mix (DustPaleMixX). The tint cancels the atlas's cream; the material
-		// darkens the foot.
-		const FLinearColor Dust = FMath::Lerp(S.Colour, Config.PaleDust, Config.PaleDustMix * DustPaleMixX) * K.Shade;
-		const FLinearColor Tint(Dust.R / DustAtlasMean.R, Dust.G / DustAtlasMean.G, Dust.B / DustAtlasMean.B);
-		FParticle& P = AddFlip(EBook::DustBurst, At, K.Axis, Time, K.LifeS, K.TileCm, K.TileCm, Tint, Id);
+		// The soil's colour, lifted a little toward pale dust, over the atlas's cream (clamped); the material darkens the foot.
+		FParticle& P = AddFlip(EBook::DustBurst, At, K.Axis, Time, K.LifeS, K.TileCm, K.TileCm, DustKickTint(S.Colour, K.Shade, Config), Id);
 		P.FlipX = K.FlipX;
 		P.Vel = K.Drift;
 		P.bFastStart = true; // bursts out, then hangs and thins
