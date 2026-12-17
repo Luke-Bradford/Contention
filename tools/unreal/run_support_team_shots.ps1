@@ -12,7 +12,7 @@
 # ring and the SETTING UP / READY line (arcs.md 10 H-4) are drawn for it, and the fog is EDP's view.
 #
 # Usage (PowerShell tool, from the repo root; the editor lock first, see CLAUDE.md "Machines"):
-#   & tools/unreal/run_support_team_shots.ps1 -Out D:\Contention\work\1030\a [-Set probe|shots]
+#   & tools/unreal/run_support_team_shots.ps1 -Out D:\Contention\work\1030\a [-Set probe|shots|open]
 # -Set probe: the team followed at 90 m with a still every 20 s; the run's log has a "Crew:" line for each set-up state the
 #   team enters (moving, setting up, ready, packing) and a "Contact halt:" line for each careful halt, to time the shots
 #   from.
