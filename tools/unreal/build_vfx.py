@@ -349,15 +349,19 @@ def build_flipbooks(flip_dir):
 WRECK_SCORCH = "M_FxWreckScorch"   # the C++ contract: ContentionUnitArt::WreckScorchMaterialPath
 
 
-def build_wreck_scorch(kills_dir):
+def wreck_scorch_source(kills_dir):
+    """Codex's wreck_scorch.png in kills_dir (absolute: the editor resolves relative paths from its own folder), or None."""
+    src = os.path.abspath(os.path.join(kills_dir, "wreck_scorch.png"))
+    return src if os.path.isfile(src) else None
+
+
+def build_wreck_scorch(src):
     """The ground scorch under a kit wreck (#1041): a translucent deferred decal, base colour = Codex's texture, opacity = its
-    straight alpha, rough as dry soot. Never faded by the decal's lifetime: a wreck stays."""
+    straight alpha, rough as dry soot. Never faded by the decal's lifetime: a wreck stays. src is wreck_scorch_source's
+    path, checked before this deletes anything, so a checkout without the kill pack keeps the assets it has."""
     delete_if_exists(f"{ROOT}/{WRECK_SCORCH}")   # users first, as in main
     name = "T_FxWreckScorch"
     delete_if_exists(f"{ROOT}/Textures/{name}")
-    src = os.path.abspath(os.path.join(kills_dir, "wreck_scorch.png"))
-    if not os.path.isfile(src):
-        raise SystemExit(f"{src} missing: Codex's kill package (Saved/Court/Combat/Kills) is not in this checkout")
     call(f"{TEX_TS}.import_file", folder_path=f"{ROOT}/Textures", asset_name=name, source_file=src.replace("\\", "/"))
     # Never streamed: the scorch appears with the death, under the camera; a streamed first frame draws a low mip (setup_vfx.py
     # saw a blast scorch as a grey square). Clamped: the burn fades out inside the texture, its edges are clear.
@@ -649,12 +653,17 @@ def main():
     ap.add_argument("--kills-dir", default="Saved/Court/Combat/Kills/Textures")  # Codex's vehicle kill pack (#907, #1041)
     ap.add_argument("--scorch-only", action="store_true", help="build only the wreck scorch decal (#1041)")
     args = ap.parse_args()
+    # The scorch's source is checked before the editor is reached and anything deleted (#1041 review).
+    scorch_src = wreck_scorch_source(args.kills_dir)
+    if args.scorch_only and not scorch_src:
+        sys.exit(f"{os.path.abspath(args.kills_dir)} has no wreck_scorch.png (Codex's kill pack, Saved/Court/Combat/Kills): "
+                 "nothing deleted, nothing built")
     ue_mcp.connect()
     if args.flip_only:
         build_flipbooks(args.flip_dir)
         return
     if args.scorch_only:
-        build_wreck_scorch(args.kills_dir)
+        build_wreck_scorch(scorch_src)
         return
     # Codex's crater material (#906 staging, combat_import.py) lacks the instanced-mesh usage flag; the map view draws craters as
     # instances, so without it the game falls back to the default material (grey craters, r12 barrage). Set it here until the
@@ -684,7 +693,10 @@ def main():
         mats = build_materials(textures)
     if not args.skip_materials:
         build_flipbooks(args.flip_dir)
-        build_wreck_scorch(args.kills_dir)
+        if scorch_src:
+            build_wreck_scorch(scorch_src)
+        else:   # the rest of the effects do not need it: keep whatever scorch the project has and go on
+            print(f"wreck scorch: skipped, no wreck_scorch.png in {os.path.abspath(args.kills_dir)} (existing assets kept)")
     state, issues = build_system(mats)
     print(f"compile: {state.get('aggregateStatus')}, errors {state.get('bHasErrors')}, warnings {state.get('bHasWarnings')}")
     errors = 0
