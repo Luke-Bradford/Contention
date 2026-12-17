@@ -400,6 +400,11 @@ struct AiLevel {
     // the target point when the nearest spotted soldier in it is within breach_max_m of the squad's centroid
     // (0 = the AI never breaches).
     Scalar breachMaxM = 0;
+    // Garrisons (opponent-ai.md 5.7, #1061): the unit roles whose point holders go into a building (line
+    // roles only; empty = never), rule 6's share of the windows toward the threat that must be on the point
+    // (0..100), and the damage state from which a garrison leaves and a building is not chosen (1..4).
+    std::vector<UnitRole> garrisonRoles;
+    std::int32_t garrisonInCirclePct = 0, garrisonLeaveState = 0;
     std::array<Scalar, 2> assaultRatioCurve{}; // [at aggression 0, at aggression 1]
     std::array<Scalar, 2> threatCostCurve{};
     // arcs.md 8.5 (#1015): every Move to a Support team is careful. Not in the data: the rule always holds in

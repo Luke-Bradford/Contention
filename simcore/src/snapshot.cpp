@@ -319,9 +319,13 @@ std::uint64_t levelFingerprint(const AiLevel& l) {
                            l.rideWaitS,
                            l.breachMaxM})
         h.add(x);
-    for (const std::int32_t x : {l.homeGuardSquads, l.holdersPerPoint, l.reinforceSquads,
-                                 l.minSquadsEnemyPoint, l.secondWaveMinSquads, l.pressSpentMinMen})
+    for (const std::int32_t x :
+         {l.homeGuardSquads, l.holdersPerPoint, l.reinforceSquads, l.minSquadsEnemyPoint,
+          l.secondWaveMinSquads, l.pressSpentMinMen, l.garrisonInCirclePct, l.garrisonLeaveState})
         h.add(x);
+    h.add(static_cast<std::uint64_t>(l.garrisonRoles.size())); // opponent-ai.md 5.7 (#1061)
+    for (const UnitRole r : l.garrisonRoles)
+        h.add(static_cast<std::uint8_t>(r));
     if (!l.supportCareful) h.add(std::uint8_t(0xC5)); // #1015: as Commander::stateHash()
     return h.value();
 }
@@ -1589,6 +1593,12 @@ void Commander::save(SnapshotWriter& out) const {
         out.boolean(m.breachSent); // #449 (version 9)
         out.u32(m.sentCharges);
         out.u32(m.noBreachUntil);
+        out.u32(m.garrisonBuilding); // #1061 (version 32)
+        out.u32(m.garrisonPoint);
+        out.vec2(m.garrisonT);
+        out.boolean(m.garrisonEntered);
+        out.boolean(m.garrisonFaced);
+        out.u32(m.noGarrisonUntil);
     }
     out.count(points_.size());
     for (const PointMemo& p : points_) {
@@ -1637,6 +1647,7 @@ void Commander::save(SnapshotWriter& out) const {
         out.boolean(s.hasGoal);
         out.vec2(s.goal);
         out.boolean(s.resting);
+        out.u32(s.building); // #1061 (version 32)
     }
     out.boolean(intent_.plan.active);
     out.u32(intent_.plan.target);
@@ -1677,9 +1688,23 @@ std::optional<Commander> Commander::load(SnapshotReader& in, const AiLevel& leve
         m.breachSent = in.boolean();
         m.sentCharges = in.u32();
         m.noBreachUntil = in.u32();
+        // #1061 (version 32). The building and point indices are checked against the World where they are
+        // read (Commander::garrisonTactic clears a record that does not fit it).
+        m.garrisonBuilding = in.u32();
+        m.garrisonPoint = in.u32();
+        m.garrisonT = in.vec2();
+        m.garrisonEntered = in.boolean();
+        m.garrisonFaced = in.boolean();
+        m.noGarrisonUntil = in.u32();
     }
     for (const Memo& m : c.memo_) // a rider is one of the commander's own squads
         in.require(m.rider == kNoSquad || (m.rider < c.memo_.size() && c.memo_[m.rider].owned));
+    // #1061: a garrison record is whole (a building, the point it was sent for, on an owned squad) or empty
+    // (no point, not entered, not faced), as R4c sets and clears it.
+    for (const Memo& m : c.memo_)
+        in.require(m.garrisonBuilding != kNoBuilding
+                       ? m.owned && m.garrisonPoint != kNoPoint
+                       : m.garrisonPoint == kNoPoint && !m.garrisonEntered && !m.garrisonFaced);
     c.points_.assign(in.count(10), PointMemo{});
     for (PointMemo& p : c.points_) {
         p.seen = in.boolean();
@@ -1728,6 +1753,7 @@ std::optional<Commander> Commander::load(SnapshotReader& in, const AiLevel& leve
         s.hasGoal = in.boolean();
         s.goal = in.vec2();
         s.resting = in.boolean();
+        s.building = in.u32(); // #1061 (version 32)
     }
     c.intent_.plan.active = in.boolean();
     c.intent_.plan.target = in.u32();

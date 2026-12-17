@@ -544,6 +544,32 @@ struct CommanderTestAccess {
     // #929: the tick of the commander's last Face for facing (arcs.md 8.2).
     static void setLastReface(Commander& c, std::uint32_t squad, Tick v) { c.memo_[squad].lastReface = v; }
     static Tick lastReface(const Commander& c, std::uint32_t squad) { return c.memo_[squad].lastReface; }
+    // #1061 (opponent-ai.md 5.7): the garrison record of one squad, to change one field in a copy.
+    static void setGarrisonBuilding(Commander& c, std::uint32_t squad, std::uint32_t v) {
+        c.memo_[squad].garrisonBuilding = v;
+    }
+    static void setGarrisonPoint(Commander& c, std::uint32_t squad, std::uint32_t v) {
+        c.memo_[squad].garrisonPoint = v;
+    }
+    static void setGarrisonT(Commander& c, std::uint32_t squad, Vec2 v) { c.memo_[squad].garrisonT = v; }
+    static void setGarrisonEntered(Commander& c, std::uint32_t squad, bool v) {
+        c.memo_[squad].garrisonEntered = v;
+    }
+    static void setGarrisonFaced(Commander& c, std::uint32_t squad, bool v) {
+        c.memo_[squad].garrisonFaced = v;
+    }
+    // A contact as the think's contact pass would leave it (kept in squad order).
+    static void putContact(Commander& c, const AiContact& ct) {
+        auto it = std::lower_bound(c.contacts_.begin(), c.contacts_.end(), ct.squad,
+                                   [](const AiContact& a, std::uint32_t q) { return a.squad < q; });
+        if (it != c.contacts_.end() && it->squad == ct.squad)
+            *it = ct;
+        else
+            c.contacts_.insert(it, ct);
+    }
+    static void setNoGarrisonUntil(Commander& c, std::uint32_t squad, Tick v) {
+        c.memo_[squad].noGarrisonUntil = v;
+    }
 };
 
 } // namespace simcore

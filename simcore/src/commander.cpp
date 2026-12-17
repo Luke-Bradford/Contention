@@ -202,7 +202,8 @@ void Commander::think(World& world) {
                                   .phase = m.job == AiJob::Attack ? plan_.phase : AiPhase::None,
                                   .hasGoal = view_[s].hasGoal,
                                   .goal = view_[s].goal,
-                                  .resting = now_ < m.restUntil});
+                                  .resting = now_ < m.restUntil,
+                                  .building = m.garrisonBuilding});
     }
     intent_.plan = {.active = plan_.active,
                     .target = plan_.target,
@@ -1024,6 +1025,10 @@ void Commander::tactics(World& world, bool assaultStarted) {
     const World& w = world;
     const VictoryConfig* vc = w.victory();
     const CombatRules* rules = w.data() && w.data()->combat ? &*w.data()->combat : nullptr;
+    // 5.7 R4c step 0: a squad with no living member loses its garrison record before the loop, so rule 4 does
+    // not keep its building from another squad.
+    for (std::uint32_t s = 0; s < view_.size(); ++s)
+        if (memo_[s].owned && !view_[s].alive) memo_[s].clearGarrison();
     for (std::uint32_t s = 0; s < view_.size(); ++s) {
         Memo& m = memo_[s];
         const View& v = view_[s];
@@ -1051,13 +1056,15 @@ void Commander::tactics(World& world, bool assaultStarted) {
         // R2: pinned (mean suppression over living suppressible members).
         if (rules) {
             if (meanSuppression(w, s) >= rules->suppression.pinned.enter) {
-                // A group's squad inside a building also stays (delegation.md 4.2: never moved out).
+                // A squad with a member inside a building also stays: a group's (delegation.md 4.2: never
+                // moved out) and the opponent's garrison (5.7, #1061: it keeps its windows).
+                const bool inside = hasInside(sq);
                 const bool holdsPoint = ((m.job == AiJob::Guard || m.job == AiJob::Hold ||
                                           m.job == AiJob::Reinforce || m.job == AiJob::Spent) &&
                                          m.point != kNoPoint &&
                                          lengthSq(v.centroid - vc->points[m.point].centre) <=
                                              vc->points[m.point].radius * vc->points[m.point].radius) ||
-                                        (number_ != 0 && hasInside(sq));
+                                        inside;
                 // 6.2 smoke: toward T, with charges and the cooldown over (checked at the think tick).
                 Vec2 T{};
                 const bool canSmoke = threatPoint(w, s, T) && sq.smokeSource != SmokeSource::None &&
@@ -1066,8 +1073,11 @@ void Commander::tactics(World& world, bool assaultStarted) {
                     return v.centroid + normalise(T - v.centroid, Vec2{}) * level_.smokeThrowM;
                 };
                 if (holdsPoint) {
-                    // It stays (pinned men still hold the point), screened if it can be.
-                    if (canSmoke) submit(world, {.type = CommandType::Smoke, .target = smokeAt()}, s);
+                    // It stays (pinned men still hold the point), screened if it can be. 5.7: the opponent
+                    // sends a squad with a member inside no Smoke (the World refuses it there,
+                    // buildings.md 6.4); a group commander's is sent as before #1061.
+                    if (canSmoke && !(number_ == 0 && inside))
+                        submit(world, {.type = CommandType::Smoke, .target = smokeAt()}, s);
                 } else if (canSmoke && !m.smoked) {
                     // Smoke first; the next think falls back if the squad is still pinned.
                     submit(world, {.type = CommandType::Smoke, .target = smokeAt()}, s);
@@ -1122,6 +1132,10 @@ void Commander::tactics(World& world, bool assaultStarted) {
         // rest comes only from its dischargers (vehicles are not suppressible, so never broken or pinned),
         // and section 7 keeps R5 from sending it forward again until the rest is over.
         if ((!r3 || m.job == AiJob::Vehicle) && now_ < m.restUntil) continue;
+        // R4c (5.7, #1061): a holder garrisons the building on its point, stays in it, or leaves it (R5's
+        // Move). Opponent commander only: a group commander never sends Garrison (delegation.md 4.2 keeps a
+        // squad the player put inside where it is).
+        if (number_ == 0 && garrisonTactic(world, s)) continue;
         // R4b (engineers.md 11): an engineer squad of the attack breaches a held building on the target.
         // Opponent commander only, as the ride step: a group commander (delegation.md) runs a Take with the
         // same plan and phases, but the charges it would spend are the player's, who has not asked.
@@ -1234,6 +1248,218 @@ bool Commander::refaceTeam(World& world, std::uint32_t s) {
     if (!(length(to) > Scalar(1))) return false; // too close to turn toward (Face would be dropped)
     submit(world, {.type = CommandType::Face, .target = F}, s);
     m.lastReface = now_;
+    return true;
+}
+
+// 5.7: Guard or Hold on a point, and the squad's unit role is in garrison_roles. A generic squad (no unit
+// type) never is. Teams, vehicles and mortars never have Guard or Hold (5.1).
+bool Commander::isHolder(const World& w, std::uint32_t s) const {
+    const Memo& m = memo_[s];
+    if ((m.job != AiJob::Guard && m.job != AiJob::Hold) || m.point == kNoPoint) return false;
+    const VictoryConfig* vc = w.victory();
+    const DataTables* data = w.data();
+    const Squad& sq = w.squads()[s];
+    if (!vc || m.point >= vc->points.size() || !data || sq.members.empty()) return false;
+    const std::uint32_t type = w.soldierUnitType(sq.members.front());
+    if (type >= data->units.size()) return false;
+    const std::vector<UnitRole>& roles = level_.garrisonRoles;
+    return std::find(roles.begin(), roles.end(), data->units[type].role) != roles.end();
+}
+
+// 5.7's threat point T for point p (centre C), the first that exists: the pos of the fresh contact nearest C;
+// the pos of the remembered contact nearest C; the centre of the point owned by another player nearest C; the
+// centre of the neutral point other than p nearest C. Squared distance; ties to the lower squad index
+// (contacts are in squad order, a later one wins only when strictly nearer), then file order. Reads of 3.1
+// only.
+bool Commander::garrisonThreat(const World& w, std::uint32_t p, Vec2& out) const {
+    const VictoryConfig* vc = w.victory();
+    const Vec2 C = vc->points[p].centre;
+    for (const bool freshOnly : {true, false}) {
+        bool found = false;
+        Scalar bestSq = 0;
+        for (const AiContact& c : contacts_) {
+            if (freshOnly && now_ - c.seen > freshTicks_) continue;
+            const Scalar d = lengthSq(c.pos - C);
+            if (!found || d < bestSq) {
+                found = true;
+                bestSq = d;
+                out = c.pos;
+            }
+        }
+        if (found) return true;
+    }
+    for (const bool another : {true, false}) {
+        bool found = false;
+        Scalar bestSq = 0;
+        for (std::uint32_t q = 0; q < vc->points.size(); ++q) {
+            const auto owner = w.pointOwnerPlayer(q);
+            const bool fits = another ? (owner && *owner != player_) : (!owner && q != p);
+            if (!fits) continue;
+            const Scalar d = lengthSq(vc->points[q].centre - C);
+            if (!found || d < bestSq) {
+                found = true;
+                bestSq = d;
+                out = vc->points[q].centre;
+            }
+        }
+        if (found) return true;
+    }
+    return false;
+}
+
+// 5.7 rules 1-6 for holder `s` at point p against threat T, buildings in index order, and the choice among
+// those that qualify: the most facade cells whose centre is within the point's radius of its centre (ties:
+// the lower index). Reads only the static building table, buildingCapacity, buildingFloors, buildingState,
+// buildingFireStage, buildingFallenHalf, P's own squads and enemy soldiers spotted by P now (3.1).
+std::uint32_t Commander::chooseGarrison(const World& w, std::uint32_t s, std::uint32_t p, Vec2 T) const {
+    const VictoryPointConfig& pc = w.victory()->points[p];
+    const Scalar r2 = pc.radius * pc.radius;
+    const auto inCircle = [&](CellXY c) {
+        return lengthSq(GameplayGrid::cellCentre(std::uint32_t(c.x), std::uint32_t(c.y)) - pc.centre) <= r2;
+    };
+    const std::uint32_t n = view_[s].living;
+    // Rule 6's need: max(1, ceil(n x pct / 100)), in integers.
+    const std::int64_t need =
+        std::max<std::int64_t>(1, (std::int64_t(n) * level_.garrisonInCirclePct + 99) / 100);
+    const std::uint32_t nb = w.buildingCount();
+    // Rule 4: one squad of P per building, by our record (set when the Garrison is sent, so two squads in one
+    // think never pick the same one) or by the World's garrison state (a squad on its way, inside or
+    // leaving). A squad with no living member takes nothing: step 0 cleared its record, and the World keeps
+    // the last garrison state of a squad that died inside (its dead hold no slot, so the World lets another
+    // squad in).
+    std::vector<std::uint8_t> taken(nb, 0);
+    for (std::uint32_t j = 0; j < memo_.size(); ++j)
+        if (j != s && memo_[j].owned && memo_[j].garrisonBuilding < nb) taken[memo_[j].garrisonBuilding] = 1;
+    for (std::uint32_t j = 0; j < w.squads().size(); ++j) {
+        const Squad& o = w.squads()[j];
+        if (j != s && o.owner == player_ && view_[j].alive && o.garrisonState != GarrisonState::None &&
+            o.garrisonBuilding < nb)
+            taken[o.garrisonBuilding] = 1;
+    }
+    // Rule 5: a living enemy soldier spotted by P now on a cell of b (a man on a building cell is inside it).
+    for (std::uint32_t j = 0; j < w.soldierCount(); ++j) {
+        if (w.soldierOwner(j) == player_ || !w.soldierAlive(j) || !w.spottedBy(player_, j)) continue;
+        if (const auto b = w.buildingAt(cellOf(w.soldierPosition(j)))) taken[*b] = 1;
+    }
+    const CellXY tc = cellOf(T);
+    const auto distSq = [&](CellXY c) {
+        const std::int64_t dx = std::int64_t(c.x) - tc.x, dy = std::int64_t(c.y) - tc.y;
+        return dx * dx + dy * dy;
+    };
+    struct Slot {
+        CellXY cell;
+        std::int32_t floor = 0;
+    };
+    std::vector<Slot> slots;
+    std::uint32_t best = kNoBuilding;
+    std::int64_t bestFacade = 0;
+    for (std::uint32_t b = 0; b < nb; ++b) {
+        const BuildingInfo& info = w.buildingInfo(b);
+        if (info.doors.empty() || w.buildingCapacity(b) < std::int32_t(n)) continue;            // 1
+        if (w.buildingState(b) >= level_.garrisonLeaveState) continue;                          // 2
+        if (const std::int32_t fire = w.buildingFireStage(b); fire != 0 && fire != 4) continue; // 3
+        if (taken[b]) continue;                                                                 // 4, 5
+        // The choice's measure. With no facade cell in the circle no slot is in it either (k = 0 < need).
+        const auto facadeIn = std::int64_t(std::count_if(info.facade.begin(), info.facade.end(), inCircle));
+        if (facadeIn == 0) continue;
+        // 6: b's slots as World::buildSlotOrder builds them (current floors; not on a facade cell in the half
+        // that fell, unless that leaves none), sorted as buildings.md 6.2 against T's cell; the first n.
+        const std::int32_t floors = w.buildingFloors(b);
+        const std::uint8_t fallen = w.buildingFallenHalf(b);
+        slots.clear();
+        for (std::size_t k = 0; k < info.facade.size(); ++k) {
+            if (fallen != 0 && k < info.facadeHalf.size() && info.facadeHalf[k] == fallen) continue;
+            for (std::int32_t f = 0; f < floors; ++f)
+                slots.push_back({info.facade[k], f});
+        }
+        if (slots.empty() && fallen != 0)
+            for (const CellXY c : info.facade)
+                for (std::int32_t f = 0; f < floors; ++f)
+                    slots.push_back({c, f});
+        std::sort(slots.begin(), slots.end(), [&](const Slot& a, const Slot& z) {
+            const std::int64_t da = distSq(a.cell), dz = distSq(z.cell);
+            if (da != dz) return da < dz;
+            if (a.floor != z.floor) return a.floor > z.floor;
+            if (a.cell.y != z.cell.y) return a.cell.y < z.cell.y;
+            return a.cell.x < z.cell.x;
+        });
+        const std::size_t first = std::min<std::size_t>(n, slots.size());
+        const auto k = std::int64_t(std::count_if(slots.begin(), slots.begin() + std::ptrdiff_t(first),
+                                                  [&](const Slot& x) { return inCircle(x.cell); }));
+        if (k < need) continue;
+        if (best == kNoBuilding || facadeIn > bestFacade) {
+            best = b;
+            bestFacade = facadeIn;
+        }
+    }
+    return best;
+}
+
+// 5.7, R4c, for squad `s` of the opponent commander (it ran R1-R4: alive, not broken, falling back, pinned or
+// resting). The record is our Garrison's building (garrisonBuilding). In order:
+// 1. Bookkeeping, with a record: our last command has not run yet -> nothing more (R5 silent). Else the
+//    World's state for that building: Entering, Garrisoned or Exiting -> garrisonEntered; none (or another
+//    building) -> if it never entered and is still a holder of garrisonPoint, the Garrison was refused or
+//    the World dropped the approach: no new one for regroup_s; then the record is cleared.
+// 2. With a record still: Exiting -> nothing (the World's exit runs). No longer a holder of the recorded
+//    point, or b at garrison_leave_state or worse -> leave: R5 sends its Move to the job's goal (the World
+//    turns it into the exit). Else stay (R5 silent), with the entry's one Face at garrisonT at the first
+//    think it is Entering or Garrisoned.
+// 3. No record and not in a building: a holder past noGarrisonUntil with a qualifying building -> Garrison at
+//    the centre of the building's first cell, pace normal; the record set, hasLastMove cleared.
+bool Commander::garrisonTactic(World& world, std::uint32_t s) {
+    const World& w = world;
+    Memo& m = memo_[s];
+    const Squad& sq = w.squads()[s];
+    const VictoryConfig* vc = w.victory();
+    // A record that does not fit this World (a save loaded against other buildings or points) is no record.
+    if (m.garrisonBuilding != kNoBuilding &&
+        (m.garrisonBuilding >= w.buildingCount() || !vc || m.garrisonPoint >= vc->points.size()))
+        m.clearGarrison();
+    const bool holder = isHolder(w, s);
+    if (m.garrisonBuilding != kNoBuilding) { // 1
+        if (m.lastCmdTick != kNever && m.lastCmdTick >= now_) return true;
+        const bool ours =
+            sq.garrisonState != GarrisonState::None && sq.garrisonBuilding == m.garrisonBuilding;
+        if (ours && sq.garrisonState != GarrisonState::Approaching) m.garrisonEntered = true;
+        if (!ours) {
+            if (!m.garrisonEntered && holder && m.point == m.garrisonPoint)
+                m.noGarrisonUntil = now_ + regroupTicks_;
+            m.clearGarrison();
+        }
+    }
+    if (m.garrisonBuilding != kNoBuilding) { // 2
+        if (sq.garrisonState == GarrisonState::Exiting) return true;
+        const bool leave = !holder || m.point != m.garrisonPoint ||
+                           w.buildingState(m.garrisonBuilding) >= level_.garrisonLeaveState;
+        // Leave: R5's Move goes out this think. hasLastMove is still false from the send (4.3): R5, the only
+        // other place that sets it for a squad that can garrison, does not run while the record stands.
+        if (leave) return false;
+        if (!m.garrisonFaced &&
+            (sq.garrisonState == GarrisonState::Entering || sq.garrisonState == GarrisonState::Garrisoned)) {
+            submit(world, {.type = CommandType::Face, .target = m.garrisonT}, s);
+            m.garrisonFaced = true;
+        }
+        return true;
+    }
+    // 3
+    if (!holder || now_ < m.noGarrisonUntil || sq.garrisonState != GarrisonState::None) return false;
+    Vec2 T{};
+    if (!garrisonThreat(w, m.point, T)) return false;
+    const std::uint32_t b = chooseGarrison(w, s, m.point, T);
+    if (b == kNoBuilding) return false;
+    const CellXY c = w.buildingInfo(b).cells.front();
+    submit(world,
+           {.type = CommandType::Garrison,
+            .target = GameplayGrid::cellCentre(std::uint32_t(c.x), std::uint32_t(c.y)),
+            .pace = MovePace::Normal},
+           s);
+    m.garrisonBuilding = b;
+    m.garrisonPoint = m.point;
+    m.garrisonT = T;
+    m.garrisonEntered = false;
+    m.garrisonFaced = false;
+    m.hasLastMove = false; // 4.3: the Garrison, not our Move, now places the squad
     return true;
 }
 
@@ -1494,8 +1720,12 @@ std::uint64_t Commander::stateHash() const {
         h.add(x);
     for (const std::int32_t x :
          {level_.homeGuardSquads, level_.holdersPerPoint, level_.reinforceSquads, level_.minSquadsEnemyPoint,
-          level_.secondWaveMinSquads, level_.pressSpentMinMen})
+          level_.secondWaveMinSquads, level_.pressSpentMinMen, level_.garrisonInCirclePct,
+          level_.garrisonLeaveState})
         h.add(x);
+    h.add(static_cast<std::uint64_t>(level_.garrisonRoles.size())); // 5.7 (#1061)
+    for (const UnitRole r : level_.garrisonRoles)
+        h.add(static_cast<std::uint8_t>(r));
     if (!level_.supportCareful) h.add(std::uint8_t(0xC5)); // #1015: only a test pin turns the rule off
     for (int k = 0; k < 4; ++k)
         h.add(rng_.state()[k]);
@@ -1522,6 +1752,13 @@ std::uint64_t Commander::stateHash() const {
         h.add(static_cast<std::uint8_t>(m.breachSent)); // engineers.md 11 (#449)
         h.add(m.sentCharges);
         h.add(m.noBreachUntil);
+        h.add(m.garrisonBuilding); // 5.7 (#1061)
+        h.add(m.garrisonPoint);
+        h.add(m.garrisonT.x);
+        h.add(m.garrisonT.y);
+        h.add(static_cast<std::uint8_t>(m.garrisonEntered));
+        h.add(static_cast<std::uint8_t>(m.garrisonFaced));
+        h.add(m.noGarrisonUntil);
     }
     h.add(static_cast<std::uint64_t>(points_.size()));
     for (const auto& p : points_) {
