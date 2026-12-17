@@ -203,6 +203,10 @@ TAutoConsoleVariable<int32> CVarFxFlip(TEXT("Contention.FxFlip"), 1,
 // #1046: 1 = a round on open ground kicks up Codex's dust_burst clip (DustKick); 0 = the old puff_dirt ball (before/after shots).
 TAutoConsoleVariable<int32> CVarFxDust(TEXT("Contention.FxDust"), 1,
 	TEXT("1: rounds on soil, mud and dirt tracks kick up the dust_burst clip (#1046); 0: the old puff_dirt clip."));
+// #1062: 1 = a rocket's or missile's trail is overlapping puffs stretched along its line, widening and wind-sheared; 0 = the
+// #819 streak of round puffs 4 m apart (before/after shots). Read when a puff is laid: puffs already hanging keep their look.
+TAutoConsoleVariable<int32> CVarFxTrail(TEXT("Contention.FxTrail"), 1,
+	TEXT("1: rocket and missile trails are one wind-sheared line (#1062); 0: the #819 streak of round puffs."));
 
 // Codex's follow-up flipbooks (Saved/Court/Combat/Followup/followup.json), in EBook order: material, clip length (s), sort priority.
 struct FBookArt
@@ -945,6 +949,27 @@ bool UContentionVfxComponent::Linger(const FVector& At, float Time, float LifeS,
 	return true;
 }
 
+bool UContentionVfxComponent::LayTrail(const FVector& At, const FVector& Dir, float Time, float SpacingCm, FRandomStream& R)
+{
+	if (LingerLive >= LingerCap)
+	{
+		return false;
+	}
+	++LingerLive; // counted again from the live list every frame (Render)
+	const FTrailPuff T = TrailPuff(R, SpacingCm, WindCmps());
+	FParticle& P = Add(EKind::Puff, At, Time, T.LifeS, T.Width0Cm, T.Width1Cm, StreakSmoke * T.Shade, 0);
+	P.Vel = T.Drift;
+	P.Alpha0 = T.Alpha;
+	P.FadeIn = FMath::Min(0.15f, LingerFadeInS / P.Life);
+	P.Cell = static_cast<uint8>(R.RandRange(0, 3));
+	P.Roll = R.FRandRange(0.f, 360.f); // seen end on only
+	P.Read = Config.ReadSecondary;
+	P.bLinger = true;
+	P.ExtraCm = T.ExtraCm;
+	P.Along = Dir.RotateAngleAxis(T.YawDeg, FVector::UpVector).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+	return true;
+}
+
 void UContentionVfxComponent::Backblast(const FVector& At, const FVector& Dir, float Time, uint32 Seed)
 {
 	// The motor lights in the tube: a flash out of the back, a cone of dust and grit blown along the ground behind, and the
@@ -1416,13 +1441,25 @@ void UContentionVfxComponent::TrailMissiles(float Now)
 		{
 			continue;
 		}
-		const float Step = StreakSpacingCm(Along) / Along;
+		// #1062: the trail's puffs overlap along the line (one per spacing, each centred on the stretch just flown); 0: the
+		// #819 streak's round puffs.
+		const bool bTrail = CVarFxTrail.GetValueOnGameThread() != 0;
+		const float Spacing = bTrail ? TrailSpacingCm(Along) : StreakSpacingCm(Along);
+		const float Step = Spacing / Along;
+		const FVector Dir = (T.To - T.From) / Along;
 		for (float At = T.TrailA + Step; At <= A; At += Step)
 		{
 			FRandomStream R(static_cast<int32>(HashCombine(HashCombine(T.ImpactTick, T.Shooter * 31u + T.Target),
 				static_cast<uint32>(At * 65536.f))));
-			Linger(FMath::Lerp(T.From, T.To, At), Now, StreakLingerS, StreakPuffCm, StreakPuffCm * StreakGrowX, StreakSmoke, 0.5f, 10.f,
-				Config.ReadSecondary, R);
+			if (bTrail)
+			{
+				LayTrail(FMath::Lerp(T.From, T.To, At - 0.5f * Step), Dir, Now, Spacing, R);
+			}
+			else
+			{
+				Linger(FMath::Lerp(T.From, T.To, At), Now, StreakLingerS, StreakPuffCm, StreakPuffCm * StreakGrowX, StreakSmoke, 0.5f,
+					10.f, Config.ReadSecondary, R);
+			}
 			T.TrailA = At;
 		}
 	}
@@ -1601,11 +1638,22 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			{
 				AddTracer(From, End, Born, Arrive, Spec.LengthM * CmPerMetre, Spec.WidthCm, Colour * TracerGlow, Id);
 				Tracers.Last().bMotor = HasMotor(Class.Name); // #819: an unguided rocket's motor glow
-				if (Spec.bTrail)
+				const float Path = static_cast<float>(FVector::Dist(From, End));
+				if (Spec.bTrail && CVarFxTrail.GetValueOnGameThread() != 0 && Path > 1.f)
+				{
+					// #1062: the trail, one overlapping puff per stretch of the path, each laid as the head leaves its stretch.
+					const int32 K = TrailPuffCount(Path);
+					const FVector Line = (End - From) / Path;
+					for (int32 J = 0; J < K; ++J)
+					{
+						LayTrail(FMath::Lerp(From, End, (J + 0.5f) / K), Line, FMath::Lerp(Born, Arrive, (J + 1.f) / K), Path / K, R);
+					}
+				}
+				else if (Spec.bTrail)
 				{
 					// A grey smoke streak left along the path it flew, each puff laid as the head passes, hanging and widening
 					// for StreakLingerS (3.3, #819).
-					const int32 K = StreakIntervals(static_cast<float>(FVector::Dist(From, End)));
+					const int32 K = StreakIntervals(Path);
 					for (int32 J = 0; J <= K; ++J) // K + 1 puffs, both ends included: at most StreakMaxPuffs
 					{
 						const float A = static_cast<float>(J) / K;
@@ -2477,8 +2525,24 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 			PushFlip(P.Book, P.Pos, P.Axis, Size, P.Colour, P.Alpha0 * In, P.bFastStart ? FastStartAge(T) : T, P.FlipX);
 			continue;
 		}
-		const FVector Draw = P.Kind == EKind::Puff ? P.Pos + FVector(0, 0, Size * PuffLift) : P.Pos;
-		const FTransform Xf = Billboard(Draw, Size, P.Roll + P.Spin * (Now - P.Born));
+		const bool bLine = P.Kind == EKind::Puff && P.ExtraCm > 0.f;
+		const FVector Draw = P.Kind == EKind::Puff && !bLine ? P.Pos + FVector(0, 0, Size * PuffLift) : P.Pos;
+		FTransform Xf;
+		if (bLine)
+		{
+			// #1062: a trail puff, stretched along its line as the eye sees it (end on, it is round), its extra length enlarged
+			// with its width at distance.
+			const float Sx = static_cast<float>(FVector::DotProduct(P.Along, CameraView.Right));
+			const float Sy = static_cast<float>(FVector::DotProduct(P.Along, CameraView.Up));
+			const float Side = FMath::Min(1.f, FMath::Sqrt(Sx * Sx + Sy * Sy));
+			Xf = Billboard(Draw, Size, Side > 0.05f ? FMath::RadiansToDegrees(FMath::Atan2(Sy, Sx)) : P.Roll);
+			const float Long = Size + P.ExtraCm * (Size / FMath::Max(1.f, Real)) * Side;
+			Xf.SetScale3D(FVector(Long / 100.f, Size / 100.f, 1.f));
+		}
+		else
+		{
+			Xf = Billboard(Draw, Size, P.Roll + P.Spin * (Now - P.Born));
+		}
 		if (P.Kind == EKind::Puff)
 		{
 			const float In = P.FadeIn > 0.f ? FMath::Min(1.f, T / P.FadeIn) : 1.f;

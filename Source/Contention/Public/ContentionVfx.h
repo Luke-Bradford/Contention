@@ -355,6 +355,40 @@ CONTENTION_API int32 StreakIntervals(float AlongCm);
 // Whether a weapon class launches with a backblast and flies with a glowing motor (rocket, missile).
 CONTENTION_API bool HasMotor(const FString& ClassName);
 
+// --- #1062: a rocket's or missile's smoke trail ---
+// The #819 streak (round 1.5 m puffs 4 m apart) read from above as a dotted line of cotton balls. The trail is a few
+// overlapping puffs each stretched along the flight line: thin where it is laid, widening and thinning out as it hangs,
+// no two the same, each carried off by the presentation wind at its own speed so the line bends and breaks up with age.
+// Contention.FxTrail 0 draws the #819 streak again (before/after shots).
+inline constexpr float TrailWidthCm = 70.f;      // a trail puff's width when laid (the motor's exhaust, about 0.5-0.9 m)
+inline constexpr float TrailGrowX = 5.f;         // it widens to about this times as it hangs
+inline constexpr float TrailLingerS = 10.f;      // about this long, thinning all the while, then gone
+inline constexpr float TrailSpacingMinCm = 150.f; // between puff centres, widened so a flight lays at most TrailMaxPuffs
+inline constexpr int32 TrailMaxPuffs = 120;
+// A puff's length along the line over the spacing (at least): each stretch of the line lies under two or three puffs, so it
+// is one unbroken line when laid (1.6 showed the puffs' ends as separate pieces at 40 m, #1062 r1).
+inline constexpr float TrailOverlapX = 2.4f;
+// The spacing between trail puffs over a flight of AlongCm: TrailSpacingMinCm, widened so a flight lays at most TrailMaxPuffs.
+// Non-positive or NaN lengths give the minimum.
+CONTENTION_API float TrailSpacingCm(float AlongCm);
+// An unguided rocket's trail, laid at once from muzzle to end: the number of puffs, one per interval, at least 1 and at most
+// TrailMaxPuffs. Non-positive or NaN lengths give 1.
+CONTENTION_API int32 TrailPuffCount(float AlongCm);
+// One trail puff's draw, from the flight's cosmetic stream.
+struct FTrailPuff
+{
+	float Width0Cm = TrailWidthCm; // across the line when laid
+	float Width1Cm = TrailWidthCm; // when it has gone
+	float ExtraCm = 0.f;           // its length along the line beyond its width (seen side on)
+	float LifeS = TrailLingerS;
+	float Alpha = 0.4f;            // opacity when laid: some puffs thinner than others, so the line is not even
+	float Shade = 1.f;             // brightness around the trail's grey
+	float YawDeg = 0.f;            // the puff turned off the flight line about the vertical: the line wavers a little
+	FVector Drift = FVector::ZeroVector; // cm/s: carried off by the wind (each puff at its own share of it) and rising
+};
+// SpacingCm: the trail's puff spacing (TrailSpacingCm). WindCmps: the presentation wind (brew_up.wind_*).
+CONTENTION_API FTrailPuff TrailPuff(FRandomStream& Random, float SpacingCm, const FVector& WindCmps);
+
 // --- 5.2: camera shake ---
 // A = shake * max(0, 1 - D / radius)^2 * H(h), with H 1 at or below shake_full_below_m and 0 at or above
 // shake_none_above_m, linear between.
