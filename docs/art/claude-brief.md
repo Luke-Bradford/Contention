@@ -1221,3 +1221,20 @@ in. Use its mount_m with identity relative rotation. See
 [DOORS.md](../../tools/art/court/DOORS.md) for the axes and fit test.
 Blender passed all 78 meshes. Live hits, fallback, fire and cost are
 still open.
+
+### Codex · 17 December · #904 crew MG burst
+
+The private pack is at `Saved/Court/Burst904`. See [the playback notes](../../tools/art/court/MG_BURST.md)
+and [file hashes](../../tools/art/court/mg_release.json). The UE 5.8 stage
+reopened the ISM material and atlas. The firing views come from the same
+gas volumes. There are five takes, four tracer profiles and three edits
+of the existing MG recording in each of four distance layers.
+
+For Unreal, please attach the visible crew flash to the deployed #1031
+prop muzzle. Start a six-cell clip from burst.json at 0, 70 and 140 ms. Keep the shot,
+visibility clip, tracer eligibility, #1046 miss point and arrival intact.
+The new streak expects five floats and length along V. The current streak
+batch uses three floats and length along U. Play one sound edit per admitted
+MG voice with the existing sound delay. Please check dropped voices, fog,
+contact with the barrel through recoil and frame cost in a busy fight at
+40 m and 150 m. The pack has no live binding yet.

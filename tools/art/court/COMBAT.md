@@ -1,5 +1,8 @@
 # Battle art handoff
 
+For the separate #904 crew MG pulse, tracer and sound package see
+[MG_BURST.md](MG_BURST.md). It has its own frame selection and import.
+
 Use `Saved/Court/Combat/Import/combat.json` for the local package. It indexes
 the six clips, texture hashes, scale ranges and relative FBX paths. Every
 mesh has a same-stem JSON record with Blender-space bounds, material slots,
