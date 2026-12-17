@@ -162,9 +162,20 @@ def check_samples(poses):
         raise ValueError("Missing release")
 
 
-def verify(folder):
-    record = json.loads((HERE / "mobility_kit.json").read_bytes())
-    if record != json.loads((folder / "mobility_kit.json").read_bytes()):
+def verify(folder, *, variant="mobility"):
+    if variant not in ("mobility", "aftermath"):
+        raise ValueError("Unknown debris take")
+    if variant == "aftermath":
+        from aftermath_clock import LANDINGS
+
+        landings = list(LANDINGS)
+    else:
+        # Original #980 group order. Its first strip lands first. In the
+        # aftermath take the hanging end reaches the ground a frame later.
+        landings = [96, 97]
+    manifest = variant + "_kit.json"
+    record = json.loads((HERE / manifest).read_bytes())
+    if record != json.loads((folder / manifest).read_bytes()):
         raise ValueError("Kit version changed")
     if (
         record["source"] != SOURCE
@@ -172,7 +183,7 @@ def verify(folder):
         or record["start"] != CONTACT
         or record["end"] != SETTLE
         or record["presentation_only"] is not True
-        or record["contact_frames"] != [96, 97]
+        or record["contact_frames"] != landings
     ):
         raise ValueError("Wrong clock or source")
     if set(record["pieces"]) != {"anchor", "strip", "anchor_far", "strip_far"}:
@@ -186,7 +197,7 @@ def verify(folder):
             links * triangles,
         ):
             raise ValueError("Wrong counts for " + key)
-        name = "SM_adc_mbt_mobility_" + key
+        name = "SM_adc_mbt_" + variant + "_" + key
         for suffix, tag in ((".fbx", "mesh"), (".json", "sidecar")):
             p = folder / (name + suffix)
             if digest(p) != info[tag]:

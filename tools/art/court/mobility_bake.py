@@ -113,7 +113,9 @@ def report(rest, paths, grade):
         )
 
 
-def export(ob, rest, paths, dest):
+def export(ob, rest, paths, dest, *, variant="mobility"):
+    if variant not in ("mobility", "aftermath"):
+        raise ValueError("Unknown debris take")
     from mathutils import Matrix
     from armour_bake import ROT
     from armour_far import get_rgb
@@ -195,7 +197,7 @@ def export(ob, rest, paths, dest):
                     paint.data[i].color = (*col, 1)
             mesh.transform(ROT)
             mesh.update()
-            piece = bpy.data.objects.new("SM_adc_mbt_mobility_" + part, mesh)
+            piece = bpy.data.objects.new("SM_adc_mbt_" + variant + "_" + part, mesh)
             bpy.context.scene.collection.objects.link(piece)
             rec = write_fbx(piece, dest, unit="adc_mbt", part=part)
             sections[part] = dict(
@@ -212,7 +214,7 @@ def export(ob, rest, paths, dest):
     for key, (xyz, rgb) in checks.items():
         bpy.ops.wm.read_factory_settings(use_empty=True)
         bpy.ops.wm.fbx_import(
-            filepath=str(dest / ("SM_adc_mbt_mobility_" + key + ".fbx")),
+            filepath=str(dest / ("SM_adc_mbt_" + variant + "_" + key + ".fbx")),
             import_colors="LINEAR",
             use_anim=False,
         )
@@ -231,7 +233,7 @@ def export(ob, rest, paths, dest):
             raise ValueError(key)
         print(key, len(data.loop_triangles), flush=True)
     save_json(
-        dest / "mobility_kit.json",
+        dest / (variant + "_kit.json"),
         dict(
             source=SOURCE,
             fps=FPS,

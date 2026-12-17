@@ -1,5 +1,31 @@
 # Art handoff for Brodek Vale
 
+## Stopped vehicle comparison · #916, 16 Dec
+
+The [aftermath study](../../tools/art/court/AFTERMATH.md) has a separate
+optional kit for the stopped survivor. Keep the existing mobility study
+and the full exchange available as controls. The new geometry and motion
+are in `Saved/Court/Organic/Aftermath/Kit`. The 512 px linear RGB mask in
+`Aftermath/Contact` separates drag, chipped surface and carbon. The hashes
+are in `aftermath_kit.json` and `aftermath_mask.json` next to the study.
+The baked poses fit this patch of ground. Do not assume the same grade
+or the same exposed side elsewhere.
+
+Please compare intact, immobilised and burnt examples from both sides
+of the street. Use actual known outcomes, hold the camera after the cloud
+clears and revisit after culling. Keep the damage and its ground contact
+in the same place across the near and far views. At 150 m the vehicle
+can hide the tread. Check that a player can distinguish a voluntary stop
+without markers. Record misses, debris clipping, floating strips and any
+audio that plays twice on return. Keep hidden events hidden.
+
+Please measure the extra CPU and GPU time, draws, visible debris,
+overdraw and retained memory against the current exchange during contact,
+at rest and on camera return, at both heights under the combined street
+load. Test the reduced mesh at rest and compare with the same fight
+with the new pass disabled. Keep sight, cover, movement and damage in
+the sim. The staging poses and ground marks are cosmetic.
+
 ## Combined street comparison · #916, 16 Dec
 
 Use [the church junction](../../tools/art/court/VALE_TAKE.md) as the current

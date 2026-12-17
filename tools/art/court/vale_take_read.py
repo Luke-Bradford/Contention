@@ -23,9 +23,14 @@ def hashes(folder, names):
 
 if __name__ == "__main__":
     root = Path(sys.argv[1]).resolve(strict=True)
-    record = Path(__file__).with_name("vale_take.json")
+    if sys.argv[2:] not in ([], ["aftermath"]):
+        raise ValueError("Unexpected record")
+    after = sys.argv[2:] == ["aftermath"]
+    record = Path(__file__).with_name(
+        "aftermath_review.json" if after else "vale_take.json"
+    )
     if not record.is_file() or record.is_symlink():
-        raise ValueError("Missing or linked vale_take.json next to the readback script")
+        raise ValueError("Missing or linked record next to the readback script")
     pins = json.loads(record.read_bytes())
     current = hashes(root / "review", pins["media"])
     if {p.name for p in (root / "review").iterdir()} != set(pins["media"]):
@@ -34,7 +39,9 @@ if __name__ == "__main__":
         json.dumps(
             [
                 current,
-                hashes(root.parent / "Junction/review", pins["earlier"]),
+                {}
+                if after
+                else hashes(root.parent / "Junction/review", pins["earlier"]),
             ]
         )
     )

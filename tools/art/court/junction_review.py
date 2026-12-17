@@ -235,7 +235,7 @@ def local_change(pixels, frame, point, h):
     return round(float(abs(box[1] - box[0]).max()))
 
 
-def inspect(path, ff, pcm):
+def decode_movie(path, ff, pcm, frames):
     probe = Path(ff).with_name("ffprobe" + Path(ff).suffix)
     video, sound = json.loads(
         subprocess.check_output(
@@ -246,11 +246,11 @@ def inspect(path, ff, pcm):
         video["codec_name"] != "h264"
         or (video["width"], video["height"]) != SIZE
         or video["avg_frame_rate"] != f"{FPS}/1"
-        or int(video["nb_frames"]) != COUNT
+        or int(video["nb_frames"]) != frames
         or sound["codec_name"] != "aac"
         or sound["channels"] != 2
         or int(sound["sample_rate"]) != RATE
-        or any(abs(float(s["duration"]) - COUNT / FPS) > 0.002 for s in (video, sound))
+        or any(abs(float(s["duration"]) - frames / FPS) > 0.002 for s in (video, sound))
     ):
         raise ValueError("Wrong film format " + str(path))
     decode = [ff, "-v", "error", "-xerror", "-nostdin", "-i", path]
@@ -268,7 +268,17 @@ def inspect(path, ff, pcm):
             "-",
         ]
     )
-    pixels = np.frombuffer(raw, np.uint8).reshape(COUNT, 180, 320).astype("f")
+    pixels = np.frombuffer(raw, np.uint8).reshape(frames, 180, 320).astype("f")
+    raw = subprocess.check_output([*decode, "-map", "0:a", "-f", "s16le", "-"])
+    track = np.frombuffer(raw, "<i2").reshape(-1, 2)[: len(pcm)]
+    corr = [float(np.corrcoef(a, b)[0, 1]) for a, b in zip(track.T, pcm.T, strict=True)]
+    if not all(r > 0.94 for r in corr):
+        raise ValueError("Stereo drift " + str(path))
+    return pixels, corr
+
+
+def inspect(path, ff, pcm):
+    pixels, corr = decode_movie(path, ff, pcm, COUNT)
     events = trace()
     h = int(path.stem)
     arrivals = [local_change(pixels, e["contact"], e["to_m"], h) for e in events]
@@ -279,11 +289,6 @@ def inspect(path, ff, pcm):
         or np.mean(abs(pixels[0] - pixels[-1])) < 0.18
     ):
         raise ValueError(f"Motion cue missing {flashes} {arrivals}")
-    raw = subprocess.check_output([*decode, "-map", "0:a", "-f", "s16le", "-"])
-    track = np.frombuffer(raw, "<i2").reshape(-1, 2)[: len(pcm)]
-    corr = [float(np.corrcoef(a, b)[0, 1]) for a, b in zip(track.T, pcm.T, strict=True)]
-    if not all(r > 0.94 for r in corr):
-        raise ValueError("Stereo drift " + str(path))
     print(
         path.name,
         "source",

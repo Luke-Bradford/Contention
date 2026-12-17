@@ -36,7 +36,7 @@ def hardware(bus, release, cuts):
             )
 
 
-def bed(organic, cuts, street):
+def bed(organic, cuts, street, *, variant="mobility"):
     from grit_audio import landings
     from grit_kit import points, check
     from slate_audio import landings as tiles
@@ -47,7 +47,9 @@ def bed(organic, cuts, street):
     for cue in ("road", "verge"):
         rows = points(organic / "Grit", cue)
         place(bus, STREET, landings(rows, cue, N))
-    release = verify(organic / "Mobility/Kit")["contact_frames"]
+    release = verify(organic / variant.title() / "Kit", variant=variant)[
+        "contact_frames"
+    ]
     hardware(bus, release, cuts)
     # The original take contains one roof collapse. No second contact.
     motion = json.loads((street / "slate_motion.json").read_bytes())
@@ -83,17 +85,35 @@ def overlay(pcm, bus, h):
     return np.rint(pcm + wet * scale).astype("<i2")
 
 
-def render(organic, work, vehicles, street):
+def retime(previous, current):
+    from aftermath_clock import MIX_IN, MIX_OUT
+
+    # Mixing normalises the surface bus. Restrict any gain change to the
+    # two new arrivals, including the far camera's symmetric 21-tap filter.
+    samples = np.arange(N) * FPS / RATE
+    fade = np.clip(np.minimum(samples - MIX_IN, MIX_OUT - samples), 0, 1)
+    return np.rint(previous * (1 - fade[:, None]) + current * fade[:, None]).astype(
+        "<i2"
+    )
+
+
+def render(organic, work, vehicles, street, *, variant="mobility"):
     validate()
     data, cab, cuts = sources(organic, work, vehicles, street)
-    layer = bed(organic, cuts, street)
+    layer = bed(organic, cuts, street, variant=variant)
     for h in VIEWS:
         base = mix(data, cab, cuts, h)
         previous = audio(organic / "Junction" / f"{h}.wav")
         if not np.array_equal(base, previous):
             raise ValueError("Different timing guide")
         new = overlay(base, layer, h)
-        path = organic / "ValeTake" / f"{h}.wav"
+        if variant == "aftermath":
+            new = retime(audio(organic / "ValeTake" / f"{h}.wav"), new)
+        path = (
+            organic
+            / ("ValeTake" if variant == "mobility" else "Aftermath")
+            / f"{h}.wav"
+        )
         write(path, new)
         if not np.array_equal(new, audio(path)):
             raise ValueError("Audio readback")
