@@ -306,20 +306,20 @@ body:has(#battleFrame:not([hidden])) #categories a{display:none}
 <section id="battleFrame" aria-label="Battle snapshot" hidden>
  <div>
   <h1>Brodek Vale</h1>
-  <span id="shotDate">17 Dec 2026 · 08:34 UTC · Unreal staging · 40 m</span>
+  <span id="shotDate">17 Dec 2026 · 09:50 UTC · Unreal staging · 40 m</span>
  </div>
  <div class="choices">
   <nav id="gameClips" aria-label="Game footage"></nav>
   <button type="button" id="matchView" hidden></button>
  </div>
- <a id="gamePhoto" href="battle-5fa6bb71db624e38.png"><img width="1920" height="1080" alt="A rifle squad exchanges fire by the parked cars in Brodek Vale. Open the original 1920 × 1080 capture."></a>
+ <a id="gamePhoto" href="battle-01fcbb27ebfe42e0.png"><img width="1920" height="1080" alt="A rifle squad exchanges fire by the parked cars in Brodek Vale. Open the original 1920 × 1080 capture."></a>
  <section id="packPair" aria-label="Pack comparison" hidden>
   <figure><figcaption>Standard equipment</figcaption><div class="detail"><img data-still="playback/PackBase.webp" alt="Two kneeling soldiers with the same pack"></div></figure>
   <figure><figcaption>Extra equipment</figcaption><div class="detail"><img data-still="playback/PackFitted.webp" alt="The same pair with a dark dry bag above and a rolled blanket below"></div></figure>
  </section>
  <video id="gamePlayback" aria-label="Unreal battle test" tabindex="0" controls playsinline preload="none" hidden></video>
  <div class="notes">
-  <p id="shotCaption" aria-live="polite">Play Firefight to follow the team by the parked cars. Watch the other team cross the hedge as the first one fires.</p>
+  <p id="shotCaption" aria-live="polite">Open Stride to compare the run past the gate. Firefight shows the same rush at 40 and 150 m. Motion blur is off in this test.</p>
   <a id="stagedExchange" href="vale.html" hidden>Blender study</a>
  </div>
  <p id="switches" hidden>Pause at <span></span> <button type="button" id="resumeSquad" hidden>Resume</button></p>
@@ -828,15 +828,15 @@ window.artNow=({template,data,revision})=>{
   const switches=$('#switches'), resume=$('#resumeSquad'), match=$('#matchView');
   const stamp=date.textContent, description=caption.textContent;
   const breakup='Breakup';
-  const hedge='Hedge', drill='Firefight', truck='Truck hit';
+  const stride='Stride', drill='Firefight', truck='Truck hit';
   const shots={
    [drill]:[
-    ['Rush40','08:33',40,'View at 150 m','Two rifle squads · The parked cars are on the right. Watch the soldiers on the left pass through the hedge without disturbing it.'],
-    ['Rush150','08:38',150,'View at 40 m','Same 14 seconds · Look for the flashes near the parked cars at the bottom of the road. Individual soldiers are hard to see.']
+    ['Pace40','09:50',40,'View at 150 m','Two rifle squads · The parked cars are on the right. Watch the soldiers on the left pass through the hedge without disturbing it.'],
+    ['Pace150','09:55',150,'View at 40 m','Same 14 seconds · Look for the flashes near the parked cars at the bottom of the road. Individual soldiers are hard to see.']
    ],
-   [hedge]:[
-    ['Brush40','06:03',40,'Original hedge','New hedge · Four of the nine paths cross the wire beside the field. The branches stay still.'],
-    ['Cross40','05:56',40,'New hedge','Original hedge · Same squad, orders and camera. The solid foliage hides the crossing.']
+   [stride]:[
+    ['After','09:46',12,'Original','Revised · The gunner at the back starts on the opposite foot. The riflemen still share one stride. Motion blur off.'],
+    ['Clear','10:00',12,'Revised','Original · Same team, clock and camera. Watch the rear pair leave cover. Motion blur off.']
    ],
    [truck]:[
     ['Contact40','06:12',40,'View at 150 m','Autocannon hit · The wreck exposes bent supports in one swap. The muzzle flash is misplaced.'],
@@ -848,7 +848,7 @@ window.artNow=({template,data,revision})=>{
    ]
   };
   const cues={
-   [hedge]:[['At the wire',23],['Rear pair',145]],
+   [stride]:[['Set off',37],['Running',68],['Halt',145]],
    [drill]:[['Return fire',119],['Casualty',297],['Hedge',340],['Next team',378]],
    [truck]:[['First flash',68],['Hit',74],['Wreck',120]],
    [breakup]:[['Glass',31],['Door',46],['Fire',146],['Cold wreck',155]]
@@ -858,6 +858,7 @@ window.artNow=({template,data,revision})=>{
   // Keep the staged comparison together. Its two angles share one clock.
   if(shots[breakup].length!==2)shots[breakup]=[];
   if(shots[drill].length!==2)shots[drill]=[];
+  if(shots[stride].length!==2)shots[stride]=[];
   const pair=$('#packPair'), details=Array.from(pair.querySelectorAll('img'));
   const hasPacks=details.every(img=>reviews.includes(img.dataset.still));
   function showPacks(open){
@@ -905,7 +906,7 @@ window.artNow=({template,data,revision})=>{
    if(name==='Snapshot'){stopClip();return}
    const rows=shots[name],row=rows[index],file=fileFor(row);
    pair.hidden=true;photo.hidden=true;playback.hidden=false;switches.hidden=true;
-   heading.textContent=name===hedge?'Brodek Crossroads':'Brodek Vale';
+   heading.textContent='Brodek Vale';
    const medium=name===breakup?'Blender study':'Unreal staging';
    const sound=name===breakup?'Staged sound':'Silent';
    date.textContent='17 Dec 2026 · '+row[1]+' UTC · '+medium+' · '+row[2]+' m · '+sound;
@@ -975,11 +976,11 @@ window.artNow=({template,data,revision})=>{
     stop();request++;panel.hidden=true;$('main').hidden=false;
    }
   },initial);
-  const direct=location.search==='?firefight'?drill:location.search==='?breakup'?breakup:null;
+  const direct=location.search==='?stride'?stride:location.search==='?firefight'?drill:location.search==='?breakup'?breakup:null;
   if(!shot.hidden&&direct&&shots[direct].length){
    // A direct review link opens a paused frame and never starts sound.
    for(const button of clips.children)button.setAttribute('aria-pressed',String(button.textContent===direct));
-   showClip(direct,0,1/30,true);
+   showClip(direct,0,direct===stride?68/30:1/30,true);
   }
  }else{
   $('#library').hidden=true;

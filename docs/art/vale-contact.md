@@ -1,7 +1,9 @@
 # Battle contact tests, 17 December · #916
 
-Open **Latest → Hedge** or **Truck hit** in the private
-`Saved/Art/index.html`. The earlier Teams film is now archived in
+Open **Latest → Truck hit** in the private `Saved/Art/index.html`.
+The Crossroads hedge films have moved off the current page. Keep the
+two originals in `Saved/Court/Contact916/Brush40` and `Cross40` for
+the foliage check. The earlier Teams film is archived in
 `Saved/Court/Contact916/Teams40`. [The newer Vale exchange](vale-rifle-contact.md)
 occupies its place. All films in the following test are
 1920 × 1080 at 30 fps with icons and sound off. Each starts at frame
