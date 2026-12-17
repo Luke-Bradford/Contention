@@ -8,6 +8,8 @@ import wave
 
 import numpy as np
 
+from mg_output import release
+
 RATE = 44100
 GAP_MS = 70
 LAYERS = ('close', 'mid', 'far', 'distant')
@@ -77,7 +79,11 @@ def run(source, output):
     digest = hashlib.sha256(b''.join(hashlib.sha256(v).digest() for v in files.values())).hexdigest()
     if digest != INPUTS:
         raise ValueError('MG audio inputs changed')
-    output.mkdir(parents=True, exist_ok=False)
+    with release(output) as stage:
+        write_edits(files, stage, digest)
+
+
+def write_edits(files, output, digest):
     rows = {}
     for layer in LAYERS:
         tracks = [read(files[layer, i]) for i in range(2)]

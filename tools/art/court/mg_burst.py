@@ -3,11 +3,11 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sys
-import tempfile
 
 import numpy as np
 
 from combat_atlas import N, X, Y, png, smooth
+from mg_output import release
 
 
 FILE = 'mg_burst.png'
@@ -126,11 +126,7 @@ def layout():
                 clips=clips, streaks=layers)
 
 
-def render(out):
-    if out.exists():
-        raise FileExistsError(out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    doc = layout()
+def bake(doc):
     sheet = np.zeros((8*N, 8*N, 4), 'u1')
 
     def put(cell, tile):
@@ -146,13 +142,15 @@ def render(out):
                 put(clip['start']+frame, project(density, axis, frame))
     for key, record in doc['streaks'].items():
         put(record['cell'], streak(key))
-    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
-        stage = Path(tmp)/'ready'
-        stage.mkdir()
-        png(stage/FILE, sheet)
+    return sheet
+
+
+def render(out):
+    with release(out) as stage:
+        doc = layout()
+        png(stage/FILE, bake(doc))
         doc['sha256'] = sha256((stage/FILE).read_bytes()).hexdigest()
         (stage/'burst.json').write_text(json.dumps(doc, indent=2)+'\n', encoding='utf8')
-        stage.rename(out)
     print(doc['sha256'], out/FILE)
 
 

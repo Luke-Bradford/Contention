@@ -32,6 +32,17 @@ class Burst(unittest.TestCase):
                 mg.render(Path(tmp))
             build.assert_not_called()
 
+    def test_keep_concurrently_published_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)/'release'
+            with self.assertRaises(FileExistsError):
+                with mg.release(out) as stage:
+                    (stage/'burst.json').write_bytes(b'ours')
+                    with mg.release(out) as other:
+                        (other/'burst.json').write_bytes(b'first')
+            self.assertEqual((out/'burst.json').read_bytes(), b'first')
+            self.assertEqual(list(Path(tmp).iterdir()), [out])
+
     def test_paired_views_and_fade(self):
         field = mg.eddies(mg.SEEDS[0])
         pulse = mg.gas(0, 0, field)
@@ -86,6 +97,28 @@ class Burst(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'inputs changed'):
                 sound.run(root, root/'edits')
             self.assertFalse((root/'edits').exists())
+
+    def test_second_cut_failure_discards_the_first_wav(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)/'edits'
+            samples = np.zeros(sound.sample(820))
+            for mark in (6, 76, 146):
+                samples[sound.sample(mark):sound.sample(mark+4)] = .5
+            source = Path(tmp)/'src'
+            for layer in sound.LAYERS:
+                path = source/layer/'single'
+                path.mkdir(parents=True)
+                for i in range(2):
+                    (path/f'mg_{layer}_{i}.wav').write_bytes(b'input')
+            digest = sound.hashlib.sha256(sound.hashlib.sha256(b'input').digest()*8).hexdigest()
+            read = sound.read
+            with (patch.object(sound, 'INPUTS', digest),
+                  patch.object(sound, 'read', side_effect=lambda b: samples if b == b'input' else read(b)),
+                  patch.object(sound, 'mix', side_effect=[samples, ValueError('cut 2')]) as edits):
+                with self.assertRaisesRegex(ValueError, 'cut 2'):
+                    sound.run(source, out)
+            self.assertEqual(edits.call_count, 2)
+            self.assertEqual(list(Path(tmp).iterdir()), [source])
 
 
 if __name__ == '__main__':
