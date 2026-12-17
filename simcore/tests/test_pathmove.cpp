@@ -982,6 +982,30 @@ TEST_CASE("pathmove: wall climb plants, lifts straight across and lands on both 
     }
 }
 
+TEST_CASE("pathmove: a soldier killed halfway over a wall stops there and loses the climb clock") {
+    auto grid = GameplayGrid::create(64, 64);
+    REQUIRE(grid);
+    for (unsigned x = 0; x < 64; ++x)
+        grid->setFeature(x, 20, Feature::Wall);
+    grid->rebuildCosts(realData().terrain);
+    World w(WorldConfig{.data = &realData(), .grid = &*grid});
+    w.submit(spawnGeneric({25, 31}, 1));
+    w.submit(move(0, {25, 51}));
+    for (unsigned k = 0; k < 400; ++k) {
+        w.step();
+        const auto& climb = w.soldierClimb(0);
+        if (!climb.active() || climb.elapsed < climb.duration / 2) continue;
+        const auto at = w.soldierPosition(0);
+        WorldTestAccess::kill(w, 0);
+        w.step();
+        CHECK_FALSE(w.soldierClimb(0).active());
+        w.stepN(60);
+        CHECK(w.soldierPosition(0) == at);
+        return;
+    }
+    FAIL("soldier never reached the top of the wall");
+}
+
 TEST_CASE("pathmove: no wall climb at a clear cut, beside the line or after a stop") {
     auto grid = GameplayGrid::create(64, 64);
     REQUIRE(grid);
