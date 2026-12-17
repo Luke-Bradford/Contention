@@ -148,7 +148,9 @@ python -B -m unittest discover -s tools/art/court -p test_ruin_burn.py
 
 For UE 5.8 use a private project containing a copy of the existing
 Environment/Ruins directory. Set `CONTENTION_RUIN_FIRE` to the absolute
-bake directory. Run [ruin_fire_import.py](ruin_fire_import.py) by Python
+bake directory and `CONTENTION_RUIN_KIT` to the run-14 directory containing
+manifest.json. The bounds check allows 2 mm of import rounding.
+Run [ruin_fire_import.py](ruin_fire_import.py) by Python
 commandlet in a clean stage, then reopen it in a D3D12 commandlet with
 `-AllowCommandletRendering` and `CONTENTION_RUIN_FIRE_VERIFY=1`. Respect the
 shared editor lock and the 60-second gap. The checked release is pinned.

@@ -19,6 +19,21 @@ def wall():
 
 
 class BurntSections(unittest.TestCase):
+    def test_open_edge_is_not_a_window_and_cannot_wrap_to_the_far_side(self):
+        mask = np.ones((120, 120), dtype=bool)
+        mask[25:75, :30] = False
+        mask[25:75, 90:] = False
+        mask[25:75, 45:75] = False
+        for turns in range(4):
+            opening, = burn.apertures(np.rot90(mask, turns))
+            self.assertTrue(all(1.1 < v < 1.9 for v in opening['xz_m']))
+
+    def test_one_metre_wall_pads_both_ends_of_a_wider_tile(self):
+        wall_mask = np.ones((2*burn.PIXELS, burn.PIXELS), dtype=bool)
+        wall_mask[burn.PIXELS:, :burn.PIXELS//2] = False
+        points = np.array([-.25, 0., .49, .51, .99, 1., 4.25])
+        np.testing.assert_array_equal(burn.crest_height(wall_mask, points), [1, 1, 1, 2, 2, 2, 2])
+
     def test_real_lintel_and_open_sky(self):
         mask = burn.projected(wall(), 4)
         opening, = burn.apertures(mask)

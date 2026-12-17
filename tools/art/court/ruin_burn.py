@@ -64,6 +64,7 @@ def apertures(solid):
         clear &= np.flip(np.logical_or.accumulate(np.flip(solid, axis), axis=axis), axis)
     # Peel off irregular edges before component tracing. Discard narrow cracks.
     inside = np.asarray(Image.fromarray(clear.astype('u1')).filter(ImageFilter.MinFilter(7))).copy()
+    height, width = inside.shape
     holes = []
     for y, x in np.argwhere(inside):
         if not inside[y, x]:
@@ -72,7 +73,7 @@ def apertures(solid):
         area = [(int(y), int(x))]
         for j, i in area:
             for yy, xx in ((j-1, i), (j+1, i), (j, i-1), (j, i+1)):
-                if inside[yy, xx]:
+                if 0 <= yy < height and 0 <= xx < width and inside[yy, xx]:
                     inside[yy, xx] = 0
                     area.append((yy, xx))
         if len(area) < .045*PIXELS**2:
@@ -145,6 +146,14 @@ def grain(n):
     return np.stack((.5+.25*cloud, .5+.31*grit, fracture), axis=-1)
 
 
+def crest_height(wall, x):
+    """Extend the nearest crest into the atlas padding for filtering at both ends of a wall."""
+    last = (len(wall)-np.argmax(wall[::-1], axis=0))/PIXELS
+    # All pieces share a 4.5 m tile. Padding beyond the piece is never another wall.
+    column = np.clip(np.floor(x*PIXELS).astype(int), 0, wall.shape[1]-1)
+    return last[column]
+
+
 def deposit(a, holes, masks):
     """Local X and Z in metres. Positive texture V points up the building."""
     rng = np.random.default_rng(int(sha256(a['id'].encode()).hexdigest()[:8], 16))
@@ -173,9 +182,7 @@ def deposit(a, holes, masks):
         soot = np.maximum(soot, np.maximum(sides*(.40+.40*smooth(-.5, .1, up)), fingers))
         hot = np.maximum(hot, np.exp(-np.maximum(0., rim)/.55))
     # Heat and exposed aggregate on the ragged crest, away from any guessed window grid.
-    wall = masks[0]
-    last = (len(wall)-np.argmax(wall[::-1], axis=0))/PIXELS
-    roof = last[np.clip((x*PIXELS).astype(int), 0, len(last)-1)]
+    roof = crest_height(masks[0], x)
     hot = np.maximum(hot, .83*(1-smooth(.06, .85, roof-z+.11*drift+.05*curls)))
     flakes = smooth(.54, 1.19, .77*hot+.34*curls+.22*turbulence+.12*drift)
     return np.stack((soot*(.91+.16*turbulence), hot, flakes), axis=-1)

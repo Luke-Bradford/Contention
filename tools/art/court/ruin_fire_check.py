@@ -107,8 +107,8 @@ def check(root, out):
             continue
         if row['tile'] != keys.index(a['id'])+1:
             raise ValueError(a['id'])
-        y, x = (n*burn.TILE for n in divmod(row['tile'], burn.GRID))
-        tile = red.crop((x, y, x+burn.TILE, y+burn.TILE))
+        top, left = (n*burn.TILE for n in divmod(row['tile'], burn.GRID))
+        tile = red.crop((left, top, left+burn.TILE, top+burn.TILE))
         if bool(tile.getbbox()) != bool(row['openings']):
             raise ValueError('Unexpected soot on blank piece or empty mask')
         for level in a['LODs']:

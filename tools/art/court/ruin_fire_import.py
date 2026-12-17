@@ -16,6 +16,7 @@ TOOLS = ue.AssetToolsHelpers.get_asset_tools()
 PROP = ue.MaterialProperty
 KIND = ue.MaterialSamplerType
 INDEX = '10986c43b030b16b67e794b4896fcd1a46fabb2f7105182528284e5070fb7944'
+BOUNDS_TOLERANCE_CM = .2  # Allow 2 mm for import and bounds rounding.
 CODE = """
 // Chamber surfaces retain their original tangent normal, AO and vertex shading.
 float2 cell = floor(saturate(UV) * 3.999);
@@ -160,8 +161,10 @@ def material(name, family, dust, maps):
 
 def check_kit(doc):
     """Check the placement axes and material slots of the installed run-14 kit."""
-    kit = Path(os.environ.get('CONTENTION_RUIN_KIT', 'D:/Contention/work/assets-r14-ruins-b'))
-    raw = (kit/'manifest.json').read_bytes()
+    kit = os.environ.get('CONTENTION_RUIN_KIT')
+    if not kit or not (Path(kit)/'manifest.json').is_file():
+        raise ValueError(f'Set CONTENTION_RUIN_KIT to the run-14 directory with manifest.json, got {kit!r}')
+    raw = (Path(kit)/'manifest.json').read_bytes()
     if sha256(raw).hexdigest() != doc['r14_manifest']:
         raise ValueError('Unexpected kit')
     walls = 0
@@ -183,10 +186,11 @@ def check_kit(doc):
             lo, hi = bounds.min, bounds.max
             r = row['LODs'][0]
             a, b = r['bounds_min_m'], r['bounds_max_m']
-            expected = (a[0], -b[1], a[2], b[0], -a[1], b[2])
-            got = (lo.x, lo.y, lo.z, hi.x, hi.y, hi.z)
-            if key not in doc['pieces'] or max(abs(x-100*y) for x, y in zip(got, expected)) > .2:
-                raise ValueError(f'Unexpected dimensions {key} {got} {expected}')
+            expected_cm = tuple(100*v for v in (a[0], -b[1], a[2], b[0], -a[1], b[2]))
+            got_cm = (lo.x, lo.y, lo.z, hi.x, hi.y, hi.z)
+            error_cm = max(abs(x-y) for x, y in zip(got_cm, expected_cm))
+            if key not in doc['pieces'] or error_cm > BOUNDS_TOLERANCE_CM:
+                raise ValueError(f'Unexpected dimensions in cm {key} {got_cm} {expected_cm}')
             walls += 1
     ue.log(f'ASH1035 checked {len(pieces)} kit meshes, {walls} wall and breach bounds')
 
