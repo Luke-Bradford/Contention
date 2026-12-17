@@ -10,6 +10,8 @@ are still to build (§12); vehicle dischargers fire on a close AT threat only, n
 order set), `combat.md` §2 (spotting), §4 (suppression), §6 (smoke), `indirect-fire.md` (mortars),
 `formations.md` §10–11 (paths, taking cover). AI vs AI balance on map 01, measured: §14 (#231).
 The player hands groups of their own squads to this commander with a Take or Hold task: `delegation.md` (#268).
+A rifle squad holding a point garrisons the building on it and leaves when it is untenable: §5.7, measured §14.9
+(#1051; research `docs/research/50-ai-garrison.md`).
 A commander behind or ahead on points sends a second wave (§5.6, #337; build #347); from 10:00, at 1–1 with a
 point still neutral, both do (stalemate, §5.6, #348; build #361).*
 
@@ -71,6 +73,7 @@ the same every time. Realism comes from the order set and the combat rules it us
 | point list (centre, radius, starting owner, name), each point's `owner` and meter `m`, tickets, ticks left, outcome | public: both bars and the point rings are always on the HUD (`hud.md` §8.4, §9) |
 | **contested** flag of a point: `presentA > 0 and presentB > 0` | the HUD's deliberate leak (`hud.md` §8.4). Only this boolean, never the counts |
 | the map's size; `units.csv`, `weapons.csv` and `combat_rules.json` numbers | public rules |
+| the map's buildings (`buildingInfo`: cells, facade, doors, halves, floors) and each one's `buildingState`, `buildingCapacity`, `buildingFloors`, `buildingFallenHalf`, `buildingFireStage`; for its own squads `garrisonState` / `garrisonBuilding` (R4b, §5.7) | the player sees every building on the map, and a house burn or fall in; not who is inside an enemy one |
 
 ### 3.2 Contacts (its own memory, like the HUD's ghosts)
 At each think, for each enemy squad E with at least one living member spotted by P (in squad order):
@@ -353,6 +356,113 @@ commanders release unthreatened holders and press with rested remnants toward th
 (§13) is the proof of the rule; a later refresh only needs a seed that sits 1–1 with a point neutral at
 tick 12,000.
 
+### 5.7 Garrisons: a holder uses the building on its point (#1051)
+*Designed, not built (sim issue in §12). Research, measurements and sources: `docs/research/50-ai-garrison.md`;
+the reach test's oracle: `docs/research/50-ai-garrison-oracle.py`.*
+
+The squad a commander leaves on a point (`Guard` or `Hold`) goes into a building on that point when one is in
+reach and looks toward the enemy, and comes out when the building can no longer be held or the job changes.
+Everything it does is the player's `Garrison` order and the existing door, slot and exit rules (`buildings.md`
+§4–10, `building-fire.md` §7); nothing here changes the `World`. **Realism:** a squad holding a village or a
+farm in the open beside empty houses does not look like real troops; doctrine puts a squad in a building with
+fields of fire over the ground it holds (research 21 §1, 50 §1). **Fun first:** one squad per point, a building
+on the point and facing the enemy, so the player can see where the garrison is and has a reason to bring HE, a
+tank, engineers or fire; no clearing, no moving between buildings, no choice of floors.
+
+**Holder.** A squad of P with job `Guard(H)` or `Hold(Q)` whose unit `role` is in `garrison_roles` (`["rifle"]`).
+Not engineers or recon teams (§14.9: engineers holding the farm in a house moved the slice 7 points; recon is the
+group's eye, §5.5), not teams (MG and AT teams are `Support`, never holders under §5.1), not vehicles or mortars.
+Its point is P' (H or Q), with centre C and radius r. A generic squad (no unit type) is never a holder here.
+Opponent commander only (`number_` 0, as R4b and the ride step): a group commander (`delegation.md`) never sends
+`Garrison`; a squad the player put in a building and handed over stays there as before (`delegation.md` §4.2).
+
+**The threat point T** for P' at a think, the first that exists: the `pos` of the fresh contact nearest C; the
+`pos` of the remembered contact nearest C; the centre of the point owned by another player nearest C; the
+centre of the neutral point other than P' nearest C (squared distance; ties: lower squad index, then file
+order). None of these → no building qualifies. Only reads of §3.1.
+
+**A building b qualifies** for holder s at P' when all hold (b in index order; reads: the static building table,
+`buildingCapacity`, `buildingFloors`, `buildingState`, `buildingFireStage`, all public: the player sees a house
+burn or fall in):
+1. b has a door cell and `buildingCapacity(b)` (its current state's) ≥ n, the living members of s;
+2. `buildingState(b)` < `garrison_leave_state` (3: not partly collapsed or ruined);
+3. `buildingFireStage(b)` is 0 or 4 (not on fire; the World refuses a burning building anyway,
+   `building-fire.md` §7);
+4. no other squad of P has b as its recorded garrison building (`garrisonBuilding`, set the moment R4c sends
+   the `Garrison`, so two squads in one think never pick the same b, though the first `Garrison` has not run)
+   or as its `World` garrison building (`squads()[j].garrisonBuilding` with state not `None`, a squad the
+   player put there and handed over): one squad per building;
+5. no living enemy soldier spotted by P now stands on a cell of b (a man on a building cell is inside it);
+6. **reach and facing:** Tc = the cell of T. Sort b's slots (facade cell × floor, floors 0 to
+   `buildingFloors(b)` − 1, its current state's; without the facade cells in the half that fell,
+   `buildingFallenHalf(b)` against `BuildingInfo::facadeHalf`, and all of them if that leaves none: the slots
+   `World::buildSlotOrder` builds) by the slot order of `buildings.md` §6.2 against Tc (squared cell distance to Tc,
+   upper floor first, then y, then x) and take the first n. k = how many of them have their cell centre within
+   r of C (`(x − Cx)² + (y − Cy)² ≤ r²` in `Scalar`, as `scenarios.md` §3.1 rule 5). b qualifies when
+   `k ≥ max(1, ceil(n × garrison_in_circle_pct / 100))` (50: 4 of 8, 5 of 9).
+
+Rule 6 is the World's own window choice (`buildings.md` §6.2) predicted for a garrison facing T: the men will
+sit at the windows toward the enemy, and those windows must be on the point, or the garrison would not count
+there (`scenarios.md` §3.1) and the point would be lost with a full house beside it. It picks the buildings
+**behind** the point or beside it, whose fronts look across the point at the enemy, and refuses the ones
+between the point and the enemy (research 50 §2). **The choice:** of the qualifying buildings, the one with the
+most facade cells whose centre is within r of C (ties: lower index). Rule 6 says the garrison faces the enemy
+from the point now; the choice takes the house that stays on the point when the fire comes from somewhere else
+and the World re-seats the men toward it (`buildings.md` §6.3): choosing by k instead left EDP's garrison with
+no man in the circle for 24.5 % of its time inside, this choice for 10.0 % (research 50 §4).
+
+**R4c, the garrison step** (§6: after R4, before R4b and R5; opponent commander only). Per squad, first that
+applies:
+0. **Before the squad loop**, each think: a squad with no living member loses its record (R1–R5 skip it).
+1. **Bookkeeping.** The squad has a garrison of ours on record (`garrisonBuilding` set) and our last command to
+   it has not run yet (`lastCmdTick ≥ now`): nothing more; R5 sends nothing. If its state is `Entering`,
+   `Garrisoned` or `Exiting`, set `garrisonEntered`. If its state is `None`: if it was never entered and the
+   squad is still a holder of `garrisonPoint`, the `Garrison` was refused (at the command step or the door,
+   `buildings.md` §4, §5.2) or the World dropped the approach (a fall-back; b caught fire or fell in):
+   `noGarrisonUntil = now + regroup_s` (30 s), so a refused squad is not re-sent every think (b itself is
+   then usually refused by rules 2–5 anyway). A squad our own leave `Move` took off the approach is no longer
+   a holder of that point and gets no wait. Either way the record is cleared and the step goes on.
+2. **Inside or on the way** (state `Approaching`, `Entering`, `Garrisoned` or `Exiting`, with a record):
+   - `Exiting`: nothing; R5 sends nothing (the exit runs; its stored order is the World's).
+   - **Leave** when the squad is no longer a holder of the recorded point (a `Hold` whose point was lost, §5.1 rule 1;
+     released by §5.6; spent; any other job), or `buildingState(b)` ≥ `garrison_leave_state`: R4c sends nothing,
+     clears `hasLastMove` (§4.3), and R5 sends its `Move` to the job's goal this think. The World turns that Move into
+     the exit, by the door nearest the goal (`buildings.md` §10.1), with the Move stored. A squad whose job has no
+     goal (an `Attack` with no plan, a `Spent` with no point of ours) stays in until it gets one. A `Guard` keeps
+     `Guard(H)` whoever owns H (§5.1), so a garrison on a home point stays in while the enemy takes the ground around
+     it: its men still count there (`scenarios.md` §3.1) and contest the point.
+   - Else **stay**: R5 sends nothing (no Move, which would empty the house). **Once per entry**, at the first
+     think the squad is `Entering` or `Garrisoned` and `garrisonFaced` is false: `Face` at `garrisonT` (the
+     threat point of the think that chose b), and set `garrisonFaced`. (A flag of its own: §6.4's `faced`
+     keeps its meaning and is not touched.) The World sets the garrison's Q to T and
+     seats the men at the windows rule 6 counted (`buildings.md` §6.3, §6.4); after that it re-seats them toward
+     whoever shoots, as for any garrison. Without the `Face` the World guesses Q from the enemy's start zone or
+     the approach heading (`formations.md` §11.3 rules 3–4), which in the slice left the garrison with no man in
+     the circle for 6.1 % (ADC) and 10.0 % (EDP) of its time inside; with it 2.1 % and 5.3 % (research 50 §4).
+3. **Not inside, no record:** a holder, not `now < noGarrisonUntil`, with at least one qualifying building: `Garrison`
+   at the centre of the chosen building's first cell (row order, `BuildingInfo::cells[0]`), pace `normal`; record
+   `garrisonBuilding` = b, `garrisonPoint` = P', `garrisonT` = T, `garrisonEntered` and `garrisonFaced` false; clear
+   `hasLastMove`. R5 sends nothing this think. Else R5 as before (the Move to C).
+
+**What it does not do (fire, breaking, the enemy).** Fire: at stage 1 the garrison stays (blind in the smoke,
+safe from aimed fire, `building-fire.md` §7); at stage 2 the World drives it out by the back door with a stored
+`Stop` (no command), and at the next think R4c's bookkeeping clears the record; b is no longer a candidate
+while it burns, so the squad takes the next qualifying building or R5 walks it to C. A garrison that breaks runs
+out with the fall-back (`buildings.md` §9; R1), and after R1's rest R4c may send it in again. **One side per
+building** (`buildings.md` §5.2), so an enemy is never inside with it. Ammunition is not modelled. While any
+member is inside, R2 counts the squad as holding its point (it stays; §6.2) and the commander sends it no
+`Smoke` (the World refuses smoke inside, `buildings.md` §6.4; not sending it keeps the command stream clean).
+
+**Attackers.** The group never garrisons in its assault (its squads are not holders); the squad that captures a
+point and becomes its holder (§5.1 rule 3) may then go into a building there, like any holder. Against a
+garrison the attacker already has its tools: engineers breach a held house in the assault (R4b, `engineers.md`
+§11), every rifleman throws grenades into windows (`destruction-v2.md` §7.2), mortars and tank guns fire HE at
+what they see, and HE lights timber (`building-fire.md` §5). With both sides garrisoning, AI vs AI now uses all
+of them.
+
+**The read API** (§9): `intent().squads[i]` gains `building` (the recorded garrison building, `kNoBuilding`
+none); the debug label adds `IN <building id>` after the job while the squad has a member inside.
+
 ## 6. Tactics: per squad, each think
 In squad index order; the first rule that applies decides, except that R3 may add one command to R5's.
 
@@ -362,18 +472,22 @@ In squad index order; the first rule that applies decides, except that R3 may ad
 | R2 | mean suppression ≥ `suppression.states.pinned.enter` (60), not broken | §6.2 |
 | R3 | `Support` AT team, or `Vehicle` | §6.3 (Engage / hold fire), then R5 |
 | R4 | `now < restUntil` | nothing: it holds and takes cover where it stopped |
+| R4c | a holder, or a squad with a garrison of ours on record (opponent commander only, #1051) | §5.7: `Garrison`, stay inside (R5 sends nothing), or leave (R5's `Move`) |
 | R5 | the squad has a goal | `Move` per §4.3, then once per arrival `Face` (§6.4) |
 
 ### 6.1 Commands per think
 At most two per squad: `Engage` or `SetFireMode` (R3) plus `Move` or `Face` (R5); or `Smoke` plus nothing
-(§6.2). In the order listed.
+(§6.2); or one `Garrison` or one `Face` from R4c (§5.7), with R5 sending nothing. In the order listed.
 
 ### 6.2 Pinned squads (R2)
 `T` = the threat point, first that applies: the `lastThreat` of the living member with the highest
 suppression that has one (ties: lower index); the `pos` of the nearest fresh contact to the centroid;
 none.
 - **On its point:** a `Guard`, `Hold`, `Reinforce` or `Spent` squad whose centroid is inside its point's
-  circle **stays** (pinned men still hold the point, `scenarios.md` §3.1). With smoke (S2, after #195):
+  circle **stays** (pinned men still hold the point, `scenarios.md` §3.1). So does a squad of the opponent
+  commander with a member inside a building (`Entering`, `Garrisoned`, `Exiting`; §5.7, #1051): a pinned
+  garrison keeps its windows, and the commander sends it no `Smoke` (refused inside, `buildings.md` §6.4).
+  Otherwise, with smoke (S2, after #195):
   `Smoke` at `centroid + normalise(T − centroid) × smoke_throw_m` (20 m) if T exists, it has charges and
   `tick ≥ smokeReadyTick`.
 - **Everyone else:** with smoke available as above (S2), `Smoke` first; at the next think, if still
@@ -427,6 +541,7 @@ one look per arrival is predictable and readable.
 | Return fire | not in M1: the AI has no ambush or scouting job yet |
 | Face | once per arrival (§6.4) |
 | Fall back | pinned squads not holding a point (§6.2) |
+| Garrison | a holder with a building on its point that faces the enemy (§5.7, #1051) |
 | Smoke | pinned squads, S2 (§6.2); vehicle dischargers, S2 (§7) |
 | Fire mission | mortars, S2 (§7) |
 
@@ -523,6 +638,9 @@ which is the point. Measure it with T-AI-12 before merging.
 | `second_wave_min_squads` | 1 | behind, ahead or at stalemate (§5.6), the smallest group that may go for an enemy-owned point. 1: the side behind often has one fresh squad left, and a raid by it is the counter-attack (§14.6: with 2, quiet endings rise from 28 to 42 in 100) |
 | `press_spent_min_men` | 2 | ahead or at stalemate (§5.6), a rested spent line squad with at least this many men rejoins the group; 0 = never. 2, a pair, not a lone man: 1 and 2 measure the same (§14.6) |
 | `stalemate_after_s` | 600.0 | from this match time on, even standing with a point still neutral is stalemate (§5.6); 0 = never. 600 s (10:00): the slice's opening race is over, and 480 s tilts the split and brings quiet endings back while 720 s measures the same as 600 (§14.7) |
+| `garrison_roles` | `["rifle"]` | §5.7: unit roles whose holders garrison; each one a line role (`rifle`, `recon`, `engineer`); `[]` = never. Rifle only: with engineers too (they hold the slice farm in 30 of 34 cases on 30 seeds, ADC's combat engineers in the farmhouse) the slice moved from 49.2 to 56.6 % ADC; rifle only measures 49.6 % with the first choice rule and 48.3 % as designed (§14.9). Engineers keep their charges for the assault; recon is the group's eye (§5.5) |
+| `garrison_in_circle_pct` | 50 | §5.7 rule 6: at least this share of the n windows the garrison would take toward the threat must be on the point (and at least one). 50: 4 of an 8-man squad, so half the squad stands on the point however the fire moves it. On map 01 (§14.9): 0 changes 28 slice winners of 1,800 (48.5 % ADC); 100 changes 127 (47.9 %), sends ADC's farm holder to the farmhouse instead of the barn (fire drive-outs 100 → 23) but leaves EDP's village garrison with no man on the point for 8.5 % of its time inside instead of 5.3 % |
+| `garrison_leave_state` | 3 | §5.7: a garrison leaves, and a building is not chosen, from this damage state (`buildings.md` §19.1: 3 `partial_collapse`, half the capacity; its men took a 0.2 collapse kill roll on reaching it and would take 0.5 at the ruin); 4 = only a ruin, which evicts by itself. Inert on the slice (§14.9: no held or chosen building reached state 3 in 1,800 games); 3 is a realism call: half the house is down, half the men fit, and staying risks the 0.5 roll at the ruin |
 
 **Note on `vehicle_standoff_m`:** 150 m is inside the unguided `at_rocket` range (300 m) but outside the
 village's buildings and streets, where an AT team can reach a tank unseen. It keeps the tank from driving
@@ -545,7 +663,8 @@ the AI's commands, not its settings. `Commander::stateHash()` includes the level
   `Commander::intent()` → per squad {job, point index or none, phase, goal, has goal}, plan {target,
   phase, S, `u'`, first-arrival tick}, contacts {squad, pos, men, vehicle, seen}, and `standing` (even,
   behind, ahead, stalemate; §5.6). The label adds `BEHIND`, `AHEAD` or `STALEMATE` after the plan's phase
-  while not even.
+  while not even. With §5.7 (#1051) each squad also carries `building` (its garrison building of record, or
+  none) and the label adds `IN <building id>` (`HOLD Village IN village_church`) while a member is inside.
 - **Who is AI:** in `-ContentionBattle` with a scenario that has `victory`, every side other than the
   local player's is AI by default; `-ContentionNoAI` turns it off (sandbox); `-ContentionAI=0,1` makes
   both sides AI (spectate an AI-vs-AI match). `-ContentionAILevel=NAME` picks a level.
@@ -553,8 +672,10 @@ the AI's commands, not its settings. `Commander::stateHash()` includes the level
 ## 10. Not in M1
 Terrain analysis and influence maps (safest approach, choosing hedges and walls to stand behind: cover at
 halts already does the last few metres); more than one attack group; recon and scout jobs; return-fire
-ambushes; buildings; reinforcements and resources; using tickets and the clock (the AI reads the point
-count, §5.6, but not the ticket bars or the time left: at 1–1 with fewer tickets it does not attack);
+ambushes; buildings beyond §5.7's one garrison per held point (clearing room by room, moving between
+buildings, choosing floors by threat, garrisons by group commanders or teams); reinforcements and resources;
+using tickets and the clock (the AI reads the point count, §5.6, but not the ticket bars or the time left: at
+1–1 with fewer tickets it does not attack);
 difficulty levels other than `normal`; personalities. Each is data or one more job later.
 
 ## 11. Worked example: map 01, AI as EDP (player 1), passive ADC
@@ -605,6 +726,16 @@ farm; village neutral.
   (measured on the scratch build: it does, §14.7). Reference hashes: the slice run moves (seed 1 is at
   stalemate between the village's neutralisation at 15,895 and its capture at 16,495; same outcome); the AI vs
   AI run does not (demo seed 1 ends at 9,270, before 10:00); no `World` change, no other run uses `--ai`.
+- **Sim `role:sim` (#1051's build issue, filed with the design PR): garrisons** (§5.7). Reads `garrison_roles`,
+  `garrison_in_circle_pct` and `garrison_leave_state` (in `Commander::stateHash()` with the other level numbers;
+  loader: roles must be line roles, pct 0..100, leave state 1..4); the R4c step; per squad `garrisonBuilding`,
+  `garrisonPoint`, `garrisonT`, `garrisonEntered`, `garrisonFaced` and `noGarrisonUntil` in the commander's memo, hash
+  and save (new fields; §6.4's `faced` is unchanged); no `Smoke` for a squad with a member inside (§6.2);
+  `intent().squads[i].building`. Tests T-AI-17 to T-AI-22 and T-AI-ENG-3 v2; T-AI-12 is unchanged (its world has no
+  buildings). Moves the AI vs AI and slice reference hashes (`docs/determinism-runs.md`; in the demo ADC's farm guard
+  enters the farmhouse at tick 3,240); delegate and the 9,000-tick passive demo run stay (measured on the prototype,
+  research 50 §4); no `World` change, so no other reference hash moves. The debug label (§9) is a one-line Unreal
+  follow-up, Post-slice.
 - **#209 U1 `role:unreal`:** run commanders in the sim subsystem (§2 order), the switches and the debug overlay
   of §9. After S1.
 - **#206 lead `role:lead`:** validator cross-check `ai.default_level` names an entry of `ai.levels` (the schema
@@ -832,6 +963,93 @@ flank draws and compares to 1 cm. Exact goals (a point's centre, a slot with off
   `normal`, runs at **12,040**: T-AI-14's guide values, straight S = (100, 200), flank +0.7 S ≈ (214.7,
   236.2), flank −0.7 S ≈ (1, 236.2) (clamped). Isolation: `stalemate_after_s` = 0: squad 2's only `Move`
   before tick 14,000 is the one at tick 40.
+
+**Garrisons (§5.7, #1051).** "B at (x0, y0)–(x1, y1)" is one map building, `kind` `house`, `height_m` 7, polygon
+the axis-aligned rectangle with those corners, its cells set to `Feature::Building` and the grid's costs rebuilt
+(T-AI-ENG-1's rig), with combat rules and constructions as shipped. Every such B has 60 cells (x 50..59 and 6
+rows), 28 facade cells, 2 floors, capacity 20 (`buildings.md` §1). Slot positions and the k of rule 6 come from
+`docs/research/50-ai-garrison-oracle.py`.
+- **T-AI-17 (a holder garrisons a building behind its point, not one in front or out of reach):** open grid; points
+  **H** (110, 120) r 20 owner player 1, **E** (110, 400) r 20 owner player 0. Squads: 0 a generic 1-soldier squad
+  (player 0) at (480, 20), stationary (368 m or more from H and every cell of B: never seen); 1 an `edp_rifle_squad`
+  (player 1; 8 men, role `rifle`) at (150, 120). No contact all run, so T = E's centre (the nearest point owned by
+  another player), Tc = (55, 200).
+  (a) **B at (100, 92)–(120, 104)**, behind H. The first 8 slots against Tc are on B's facade row facing E (cell row
+  51, cells x 53..57, centres (107..115, 103), 17.0–17.7 m from H): k = 8 ≥ 4. Tick 20: squad 1 is `Guard(H)` and gets
+  `Garrison` with target exactly (101, 93) (B's first cell (50, 46)), pace normal, running at tick 40; no `Move`.
+  `GarrisonEntered` (squad 1, B) by tick 1,200 (the door nearest its centroid is on B's east side, about 35 m away:
+  about 16 s at 2.2 m/s, then 8 men at 0.5 s). At the first think at which squad 1 is `Entering` or `Garrisoned`, a
+  `Face` at exactly (110, 400) (the recorded T). At tick 1,200 its 8 men hold exactly the oracle's first 8 slots:
+  cells (55, 51), (54, 51), (56, 51) on floors 1 and 0, and (53, 51), (57, 51) on floor 1, all within 20 m of H. From
+  tick 40 to 4,000 squad 1 gets no command besides the `Garrison` and the `Face`, and `intent()` shows job `Guard`,
+  `building` 0.
+  (b) **B at (100, 136)–(120, 148)**, between H and E: the first 8 slots are on its row facing E (cell row 73, centres
+  y 147), 27.0–27.5 m from H, k = 0. Squad 1 gets a `Move` to exactly (110, 120) at tick 40 and no `Garrison` before
+  tick 4,000.
+  (c) **B at (100, 200)–(120, 212)**, out of reach (91 m): as (b).
+  (d) (a) with squad 1 an `edp_engineers` squad (role `engineer`, not in `garrison_roles`): as (b).
+  (e) (a) with `garrison_roles` `[]`: as (b).
+- **T-AI-18 (driven out by fire at stage 2, back into the burnt shell when the fire is out):** T-AI-17 (a). At tick
+  2,000 (the squad is `Garrisoned`) the test adds 60 fire points to B (`WorldTestAccess::addFirePoints`, between
+  steps): class `shell` (as T-FIRE-5's `house`), t_i = 2,000, stage 2 at 2,600, stage 4 at 11,600. Expect: squad 1
+  gets no command from tick 2,000 until it is out; on tick 2,600 the World starts its exit (stored `Stop`,
+  `building-fire.md` §7) and `GarrisonExited` (squad 1, B) follows by tick 2,700; at the first think after that, a
+  `Move` to exactly (110, 120) (no building qualifies: B is on fire), and no `Garrison` from then until think 11,620.
+  B's stage 4 comes on tick 11,600: the burnt shell is state 2 (class `shell`'s `burnt_state`), one floor,
+  `buildingCapacity(0)` 60 × 4 × 1 / 24 = 10 with the shipped `m2_per_soldier` (T-FIRE-5 uses its own fixture's 40),
+  rule 2 passes (2 < 3), and rule 6 on one floor takes row 51's cells x 51..58 (all within 18.4 m of H, k = 8). So at
+  think 11,620 squad 1 gets `Garrison` with target exactly (101, 93) again (no wait: it had entered). **Realism:** a
+  burnt-out stone shell is still a strongpoint. Isolation: without the fire points, squad 1 gets no command after
+  T-AI-17 (a)'s `Garrison` and `Face` up to tick 12,000.
+- **T-AI-19 (leaves when its point no longer needs it):** T-AI-14 isolation 2 (points N, E1, E2; squads 0, 1, 2; squad
+  2 the 1,000,000 hp threat at (100, 505)) plus **B at (90, 370)–(110, 382)**, south of N. k as in T-AI-14 (b) is the
+  first think with N owned by player 1: squad 1 becomes `Hold(N)` (squad 2 is a fresh contact 105 m from N), T = squad
+  2's contact position, and the first 8 slots against its cell are B's north facade (y 381; 19.0–19.7 m from N): rule
+  6's count is 8 of 8. Squad 1 gets `Garrison` at think k with target exactly (91, 371) (cell (45, 185)) and is
+  `Garrisoned` by k + 1,200, and gets no `Move` while squad 2 lives. At tick k + 2,000 the test kills squad 2's
+  soldier. Let t be the first think with `t − seen > 200` (`fresh_s`), `seen` the contact's last update: standing
+  behind (1 against 2) and no fresh contact near N, so §5.6 rule 1 releases squad 1 (`Attack`); at t a `Move` to the
+  plan's stage point for E2, computed as in T-AI-14 (b) from G = squad 1's centroid at t (its men's slot cells; the
+  test recomputes S from the measured G), pace normal, and `GarrisonExited` (squad 1, B) by t + 200. No `Garrison`
+  from k + 2,000 to tick 12,000 (squad 1 is no longer a holder). Without the leave rule the squad, still on record,
+  would take R4c's stay branch and get nothing. Isolation: without the kill, squad 1 gets no command after its
+  `Garrison` and its `Face` (at the contact's position recorded at k) up to tick 12,000.
+- **T-AI-20 (leaves a partly collapsed building):** T-AI-17 (a). At tick 2,000 the test adds `ceil(0.7 ×
+  buildingStructure(0))` = 168 damage points to B (`WorldTestAccess::addBuildingDamage(w, 0, 168, firer,
+  weapon("mortar_81"))`, hook P, `firer` = squad 0's soldier, no face; which half falls changes nothing below): state
+  3 on tick 2,000. Its collapse roll (0.2 a man, the rig's seed) may kill some of squad 1; the expectations below hold
+  for any survivors (the PR states how many with its seed). Expect at think 2,020 a `Move` for squad 1 to exactly
+  (110, 120), its exit (`GarrisonExited` by tick 2,200) and no `Garrison` before tick 4,000 (B fails rule 2; no other
+  building). Isolation: with `garrison_leave_state` 4, squad 1 gets no command after T-AI-17 (a)'s `Garrison` and
+  `Face` up to tick 4,000.
+  (b) **Rule 2 when choosing:** T-AI-17 (a), but the test adds 96 points (40 % of 240: state 2 `structural`, one
+  floor, capacity 10, no collapse kill) the same way before the first step. With `garrison_leave_state` 2:
+  squad 1 gets a `Move` to exactly (110, 120) at think 20 and no `Garrison` up to tick 4,000. Isolation: with
+  the shipped 3, a `Garrison` with target exactly (101, 93) at think 20 (one floor: k = 8, as T-AI-18).
+- **T-AI-21 (the choice: the building with most windows on the point, not the lowest index):** T-AI-17 (a) plus
+  a second building **B2 at (100, 124)–(120, 136)** (index 1; first cell (50, 62)), 4 m past H's centre toward E.
+  Both qualify (rule 6: k = 8 for each, B2's first slots on its row 67 within 15.8 m of H). Facade cells within
+  20 m of H: B 10 (its row 51 only), B2 all 28. Expect at think 20 a `Garrison` with target exactly (101, 125)
+  (B2), then the same entry, `Face` and stay as T-AI-17 (a), with `building` 1. Isolation: without B2, T-AI-17 (a).
+- **T-AI-22 (one squad per building, also within one think):** open grid; points **H1** (95, 120) and **H2**
+  (125, 120), r 25, both owner player 1 (H1 first in the file); **E** (110, 400) r 20 owner player 0; B as in
+  T-AI-17 (a) and no other building. Squads: 0 as T-AI-17; 1 and 2 `edp_rifle_squad` (player 1) at (95, 150) and
+  (125, 150), so squad 1 is `Guard(H1)` and squad 2 `Guard(H2)` (§5.1 rule 2: nearest, 30 m against 42.4 m).
+  T = E's centre for both; rule 6 gives k = 7 at H1 (cell x 57's centre is 26.2 m from H1) and 8 at H2, so B
+  qualifies for both. Expect at think 20 a `Garrison` to exactly (101, 93) for squad 1 and a `Move` to exactly
+  (125, 120) for squad 2 (rule 4 by squad 1's record: its `Garrison` runs only at tick 40), and no `Garrison`
+  for squad 2 up to tick 4,000 (rule 4 by the World's state once squad 1 is on its way). Isolation: without
+  squad 1, squad 2 is the only line squad and becomes `Guard(H1)` (H1 first in the file); B qualifies there
+  (k = 7), so squad 2 gets the `Garrison` to (101, 93) at think 20.
+- **Not unit-tested on purpose:** rule 5 (a spotted enemy inside b) and the refusal wait (`noGarrisonUntil`)
+  need an enemy garrison the holder can or cannot see; T-AI-ENG-3 v2 checks them as invariants on the slice.
+- **T-AI-ENG-3 v2 (AI vs AI on the slice, seeds 1–20; replaces v1's "no Breach", whose premise is gone):** `--scenario
+  slice --ai 0,1`. At every think of each commander: every `Garrison` it sends is for a squad of role `rifle` whose
+  job at that think is `Guard` or `Hold`, to a building with no living enemy soldier spotted by it on a cell of b
+  (rule 5); no two of its squads have the same `building` other than `kNoBuilding` in `intent()`; two `Garrison`s to
+  one squad after a refusal (the squad never entered) are at least 600 ticks apart (`regroup_s`). Over the 20 seeds,
+  at least 3 have a `GarrisonEntered` for a commander squad (prototype: 13 seeds; ADC in 4, 12, 13, 20; EDP in 2, 8,
+  9, 11, 15–19). The PR reports the seeds and each side's entries.
 
 ## 14. Balance on map 01 (#231)
 Measured with seeds 1–20 (data and ablation: `docs/research/22-ai-vs-ai-balance.md`).
@@ -1135,3 +1353,28 @@ and `testFormations()`, the shapes before #821) **stay, as the test's ruled set-
   600-seed sets (#873). The demo's 35 % floor is a behaviour bound on its frozen rules, not a balance bound. A
   change that moves T-AI-12 is a commander change and goes to the design lane as before; a change that moves the
   shipped balance shows on the slice (T-SLICE soaks in each sim PR).
+
+### 14.9 Garrisons on the slice (#1051)
+Measured on a prototype of §5.7 (scratch copy of main `65fe546`, the commander patched, the World untouched),
+`--scenario slice --ai 0,1`, seeds 1–1,800 each; full table, method and the worked example in research 50 §3–4.
+- **Balance:** main 49.2 % ADC of decided games; with §5.7 **48.3 %** (395 winners changed: 189 to ADC, 206 to
+  EDP), inside the 44–52 % band of `slice.md` §9.10. Median end 15.8 → 15.9 min.
+- **Garrisons:** ADC in 355 games (625 entries, mostly the farm barn and the farmhouse, village_house_5 and the
+  church), EDP in 755 (1,171 entries, mostly village_house_5, the shop and the church); median 38 s inside, mean
+  71 s (ADC) and 137 s (EDP). They end by breaking (521), the second-wave release (638), spending (231), fire
+  (**100 drive-outs**, 97 of them ADC's farm barn) or the match's end (297); none left because its point was
+  lost. The garrison has no man in the point's circle for 2.1 % (ADC) and 5.3 % (EDP) of its time inside.
+- **Wins:** a side wins 75–77 % of the games in which it garrisons (main on the same seeds 70–72 %): holders exist
+  when a side holds points, and the house adds about 4–5 points to that.
+- **What moved it and what did not:** engineers as holders moved the slice to 56.6 % (ADC's combat engineers hold the
+  farm in most games and would take a house there), so `garrison_roles` is rifle only. The choice by facade cells in
+  the circle and the `Face` toward T move the balance by less than 1.5 points (49.6 → 48.3 %) but cut EDP's time with
+  no man on the point from a quarter to 5 %. `garrison_in_circle_pct` 0: 48.5 % (28 winners differ from the design);
+  100: 47.9 % (127 differ; ADC's farm holder takes the farmhouse instead of the barn, fire drive-outs 100 → 23, but
+  EDP's no-man time rises to 8.5 %), so 50 stays. `garrison_leave_state` 4: the same 1,800 games, move for move (equal
+  final hashes): no held or chosen building reached state 3, so 3 stays on realism grounds.
+- **Fun first:** the farm barn burns from one tank round, so ADC's farm garrisons are often driven out by fire
+  (100 drive-outs): the player sees what a fire does to a held house. A taste call for the PO if it reads as too
+  much: the barn is the farm's best house on the point (28 of 34 facade cells), and a higher `ignite_points` for
+  class `upper` would change every barn, not only the AI's.
+- **The prototype is not the build:** the sim PR re-measures on 1,800 seeds and reports against the same band.
