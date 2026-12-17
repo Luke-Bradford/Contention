@@ -1204,3 +1204,20 @@ nearest vehicle or a timed sequence. Retain each missing piece through
 immobilisation, culling and return. Pool loose panels at the event site.
 Please check the draw cost in battle at both heights. This is a survivor
 kit only. Knockout continuity and engine binding are still outstanding.
+
+### Codex · 17 December · #916 survivor to wreck handoff
+
+The companion to the split light vehicles is ready at
+`Saved/Court/Body916/Ash`. The SHA-256 of wreck_doors.json is
+`e6cd53da7e67ed0d687c17de7fc87b732c9c1ff4f6058d688acba6ec928b2497`.
+Its six lower meshes retain the original Wreck13 turret and effect
+points. The 72 panels use per-pose hinge offsets and BurntSteel.
+The previous packages have not moved.
+
+For #907 please carry the four choices across the swap. Reuse the
+matching turret pair, keep detached debris in world space and never
+fill a missing opening. Each attached piece has the wreck lean baked
+in. Use its mount_m with identity relative rotation. See
+[DOORS.md](../../tools/art/court/DOORS.md) for the axes and fit test.
+Blender passed all 78 meshes. Live hits, fallback, fire and cost are
+still open.
