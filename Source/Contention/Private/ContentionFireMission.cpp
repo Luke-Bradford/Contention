@@ -124,6 +124,13 @@ bool InBand(const FBand& Band, float DistanceM)
 	return DistanceM >= Band.MinM && DistanceM <= Band.MaxM; // NaN fails both
 }
 
+float SetUpSecondsOf(const simcore::World& World, uint32 Squad)
+{
+	uint32 Weapon = 0;
+	const simcore::HeWeaponRule* He = IndirectRuleOf(World, Squad, Weapon);
+	return He ? static_cast<float>(He->setupS) : 0.f;
+}
+
 bool BandOf(const simcore::World& World, const simcore::DataTables& Data, uint32 Squad, FBand& Out)
 {
 	uint32 Weapon = 0;

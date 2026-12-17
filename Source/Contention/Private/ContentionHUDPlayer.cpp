@@ -9,6 +9,7 @@
 
 #include "CanvasItem.h"
 #include "Contention.h"
+#include "ContentionArcs.h"
 #include "ContentionBattleView.h"
 #include "ContentionBreach.h"
 #include "ContentionCameraPawn.h"
@@ -145,6 +146,9 @@ struct AContentionHUD::FSquadView
 	// Smoke on the move (drills.md 5, 10 H-7, #840): the option is on; the squad has a grenade to throw.
 	bool bScreenOn = false;
 	bool bGrenades = false;
+	// Firing arcs (arcs.md 10 H-4, #930): a listed team's set-up ring (unset = none: unlisted or moving) and the panel's state line.
+	TOptional<float> SetUpRing;
+	FString SetUpLine;
 };
 
 namespace
@@ -365,6 +369,14 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 			const simcore::HeWeaponRule* He = World.heRule(World.soldierWeapon(S.leader));
 			V.MissionText = ContentionSmoke::MissionLabel(true, S.missionShell, S.hasRanging, S.rangedCount,
 				He ? static_cast<uint32>(FMath::Max(0, He->adjustRounds)) : 0u, S.roundsLeft);
+		}
+		if (Data)
+		{
+			const simcore::SquadSetUp SetUp = World.squadSetUp(Q);
+			const simcore::UnitArc Arc = World.unitArc(V.UnitType);
+			const int32 TicksLeft = SetUp.endsAt > Now ? static_cast<int32>(SetUp.endsAt - Now) : 0;
+			V.SetUpRing = ContentionArcs::RingFill(SetUp.state, TicksLeft, static_cast<float>(Arc.setupS), static_cast<float>(Arc.teardownS));
+			V.SetUpLine = ContentionArcs::StateLine(SetUp.state, TicksLeft);
 		}
 		V.Order.bBroken = S.broken;
 		V.Order.bMoving = S.moving;
@@ -1021,6 +1033,16 @@ void AContentionHUD::DrawIcons(const TArray<FSquadView>& Squads)
 		{
 			const float O = Px(2.f);
 			DrawBox(FBox2D(Rect.Min - O, Rect.Max + O), SelectionGreen, Px(2.f));
+		}
+		if (Q.SetUpRing.IsSet())
+		{
+			DrawSetUpRing(Rect, Q.SetUpRing.GetValue(), Colour);
+		}
+		if (ReaimFlashUntil.IsValidIndex(static_cast<int32>(Q.Index)) && GetWorld()->GetRealTimeSeconds() < ReaimFlashUntil[Q.Index]
+			&& FMath::Frac(GetWorld()->GetRealTimeSeconds() * 6.f) < 0.5f)
+		{
+			const float O = Px(5.f); // H-5: the icon flashes once the team turns to face its shooter
+			DrawBox(FBox2D(Rect.Min - O, Rect.Max + O), White, Px(2.f));
 		}
 		if (Q.bUnderFire)
 		{
@@ -1689,6 +1711,10 @@ void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)
 		if (Q.InCover > 0)
 		{
 			Parts.Add(FString::Printf(TEXT("%d in cover"), Q.InCover)); // formations.md 11.7
+		}
+		if (!Q.SetUpLine.IsEmpty())
+		{
+			Parts.Add(Q.SetUpLine); // arcs.md 10 H-4: SETTING UP 2 s / PACKING / READY
 		}
 	}
 	DrawTextPx(FString::Join(Parts, TEXT(" · ")), Left + StateWidth + Px(ColumnGapPixels), Y, HudSettings->TextPixels,
