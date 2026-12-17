@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "ContentionAppearance.h"
+#include "ContentionBuildingFire.h"
 #include "ContentionBuildingHud.h"
 #include "ContentionFog.h"
 #include "ContentionOverlay.h"
@@ -99,6 +100,9 @@ public:
 	// Garrison news (buildings.md 13) stepped since the last call, in order: an own squad all inside, an own squad out after
 	// breaking. One reader: the HUD's feed.
 	TArray<ContentionBuildingHud::FGarrisonNews> ConsumeGarrisonNews();
+	// Building fire news (building-fire.md 12, #1035) stepped since the last call, in order: a building that caught (with whether
+	// own men were inside), a building that became untenable (with the own squads it drove out). One reader: the HUD's feed.
+	TArray<ContentionBuildingFire::FFireNews> ConsumeFireNews();
 	// The toast feed's own news (#140, hud.md 9.2, ContentionToasts.h) stepped since the last call, in order: own squads
 	// under fire, broken, rallied, lost; enemy vehicles spotted; enemy squads destroyed in sight. One reader: the HUD.
 	TArray<ContentionToasts::FNews> ConsumeToastNews();
@@ -157,6 +161,9 @@ private:
 	// PrevPositions says where each man stood. A collapse kill is a Kill of an own man with no Hit on him in the same
 	// step, standing in the building that fell.
 	void TakeCollapseNews(const TArray<uint8>& OwnGarrisonBefore);
+	// After a step: queue the fire news of the step's BuildingFire events (ContentionBuildingFire::FireNewsOfStep). HeldBefore: the
+	// own squads that held a building (entering or in) before the step.
+	void TakeFireNews(const TArray<uint8>& OwnGarrisonBefore, const TArray<ContentionBuildingFire::FHeld>& HeldBefore);
 	// After a step: the toast feed's own news (ContentionToasts::FNewsTracker), logged and queued for the HUD.
 	void TakeToastNews(simcore::PlayerId Local, simcore::Tick Stepped);
 	void NoteBrokenExits(simcore::PlayerId Local);
@@ -180,6 +187,7 @@ private:
 	TArray<simcore::CombatEvent> PendingMatchEvents;
 	TArray<ContentionBuildingHud::FCollapseNews> PendingCollapseNews;
 	TArray<ContentionBuildingHud::FGarrisonNews> PendingGarrisonNews;
+	TArray<ContentionBuildingFire::FFireNews> PendingFireNews;
 	TArray<ContentionToasts::FNews> PendingToastNews;
 	ContentionToasts::FNewsTracker ToastNews;
 	TArray<ContentionToasts::FNews> StepNews; // scratch for one step

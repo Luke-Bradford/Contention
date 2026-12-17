@@ -1,5 +1,6 @@
 #include "ContentionSections.h"
 
+#include "ContentionBuildingFire.h"
 #include "Misc/Crc.h"
 #include "simcore/building.h"
 
@@ -110,15 +111,16 @@ bool ReadBuilding(const simcore::World& World, uint32 B, FBuildingSections& Out)
 		R.U = V.u;
 		Out.Sections.Add(SectionKey(B, R.CellX, R.CellY, R.Storey), R);
 	}
+	const int32 FireStage = World.buildingFireStage(B);
 	for (const simcore::CellXY& C : World.buildingInfo(B).cells)
 	{
-		const int32 S = World.roofState(B, C);
-		if (S > 0)
+		const ERoofState S = DrawnRoof(RoofStateOf(World.roofState(B, C)), FireStage);
+		if (S != ERoofState::Intact)
 		{
 			FRoofRec R;
 			R.CellX = static_cast<int32>(C.x);
 			R.CellY = static_cast<int32>(C.y);
-			R.State = RoofStateOf(S);
+			R.State = S;
 			Out.Roofs.Add(RoofKey(B, R.CellX, R.CellY), R);
 		}
 	}
@@ -135,7 +137,10 @@ bool KeyFits(const simcore::CombatEvent& E)
 bool FLedger::Accept(const simcore::CombatEvent& E)
 {
 	using simcore::CombatEventType;
-	const bool bDown = E.type == CombatEventType::BuildingDamaged && E.buildingState >= 3;
+	// A building whose state reached 3 or more, or whose fire reached stage 3 (building-fire.md 8: from then every roof cell is drawn
+	// gone, and a fire that falls on a building already past its burnt state moves no state and no revision): read it whole.
+	const bool bDown = (E.type == CombatEventType::BuildingDamaged && E.buildingState >= 3)
+		|| (E.type == CombatEventType::BuildingFire && ContentionBuildingFire::RoofGone(E.fireStage));
 	if (!bDown && !IsSectionEvent(E.type))
 	{
 		return false;
@@ -248,6 +253,11 @@ void FLedger::Reset()
 	NewestTick = 0;
 	Accepted = 0;
 	Duplicates = 0;
+}
+
+ERoofState DrawnRoof(ERoofState Sim, int32 FireStage)
+{
+	return ContentionBuildingFire::RoofGone(FireStage) ? ERoofState::Open : Sim;
 }
 
 FOpening OpeningFor(ESectionState State, int32 Storey, uint8 U)

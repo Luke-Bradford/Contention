@@ -1,0 +1,208 @@
+#include "ContentionBuildingFire.h"
+#include "ContentionBuildingHud.h"
+#include "ContentionSections.h"
+#include "Misc/AutomationTest.h"
+#include "simcore/world.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+// Run: UnrealEditor-Cmd.exe <worktree>\Contention.uproject -ExecCmds="Automation RunTests Contention.BuildingFire;Quit" -unattended
+// -nullrhi -nosplash -log
+// Building fire as the player sees it (#1035, docs/design/building-fire.md 8 and 12): the levels per stage, the window anchors,
+// the cloud's centre cell, the roof contract, the HUD's words, countdown and cursor, and the toasts of one step.
+
+using namespace ContentionBuildingFire;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionBuildingFireLevelsTest, "Contention.BuildingFire.Levels",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionBuildingFireLevelsTest::RunTest(const FString&)
+{
+	const FLook Look;
+	// Not ignited: nothing. Out of range: nothing.
+	const FLevels None = LevelsAt(StageNone, 5.f, Look);
+	TestTrue(TEXT("stage 0 draws nothing"), None.WindowSmoke == 0.f && None.WindowFlame == 0.f && None.Column == 0.f && None.Smoulder == 0.f);
+	TestTrue(TEXT("stage 5 draws nothing"), LevelsAt(5, 5.f, Look).Column == 0.f);
+	// 1 burning: smoke from the roof and the windows at once, the first flames grow in a share of the windows.
+	const FLevels Lit = LevelsAt(StageBurning, 0.f, Look);
+	TestTrue(TEXT("1: smoke from roof and windows at once"), Lit.WindowSmoke > 0.f && Lit.RoofSmoke > 0.f);
+	TestEqual(TEXT("1: no window alight at the first tick"), Lit.FlameShare, 0.f);
+	const FLevels Grown = LevelsAt(StageBurning, Look.FirstFlamesS, Look);
+	TestTrue(TEXT("1: the first flames are a share of the windows"), Grown.FlameShare > 0.f && Grown.FlameShare < 1.f);
+	TestEqual(TEXT("1: no roof flame"), Grown.RoofFlame, 0.f);
+	// 2 untenable: flames at every window.
+	const FLevels Untenable = LevelsAt(StageUntenable, 0.f, Look);
+	TestEqual(TEXT("2: every window alight"), Untenable.FlameShare, 1.f);
+	TestEqual(TEXT("2: no roof flame yet"), Untenable.RoofFlame, 0.f);
+	// 3 fallen: flames through the roof, no smoke through a roof that is gone.
+	const FLevels Fallen = LevelsAt(StageFallen, 0.f, Look);
+	TestTrue(TEXT("3: flames through the roof"), Fallen.RoofFlame > 0.f);
+	TestEqual(TEXT("3: no roof smoke"), Fallen.RoofSmoke, 0.f);
+	TestTrue(TEXT("3: the strongest light"), Fallen.Light >= Untenable.Light && Untenable.Light >= Grown.Light);
+	// 4 out: smouldering, no flame, gone after SmoulderS.
+	const FLevels Out = LevelsAt(StageOut, 0.f, Look);
+	TestTrue(TEXT("4: smoulder, no flame, no column, no light"),
+		Out.Smoulder == 1.f && Out.WindowFlame == 0.f && Out.RoofFlame == 0.f && Out.Column == 0.f && Out.Light == 0.f);
+	TestTrue(TEXT("4: the smoulder dies away"), LevelsAt(StageOut, Look.SmoulderS * 0.5f, Look).Smoulder < 1.f);
+	TestEqual(TEXT("4: and is gone"), LevelsAt(StageOut, Look.SmoulderS, Look).Smoulder, 0.f);
+	// When each stage begins: the class's ages (building_fire.upper: 10, 120, 600).
+	TestEqual(TEXT("stage 1 at 0"), StageStartS(StageBurning, 10, 120, 600), 0.f);
+	TestEqual(TEXT("stage 2 at untenable_s"), StageStartS(StageUntenable, 10, 120, 600), 10.f);
+	TestEqual(TEXT("stage 3 at fall_s"), StageStartS(StageFallen, 10, 120, 600), 120.f);
+	TestEqual(TEXT("stage 4 at burn_s"), StageStartS(StageOut, 10, 120, 600), 600.f);
+	TestTrue(TEXT("on fire: 1 to 3"), !OnFire(0) && OnFire(1) && OnFire(2) && OnFire(3) && !OnFire(4));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionBuildingFireWindowsTest, "Contention.BuildingFire.Windows",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionBuildingFireWindowsTest::RunTest(const FString&)
+{
+	// A 12 x 6 m footprint, counter-clockwise (x east, y north): 4 + 2 + 4 + 2 windows at 3 m.
+	const TArray<FVector2f> Ccw = {{0.f, 0.f}, {12.f, 0.f}, {12.f, 6.f}, {0.f, 6.f}};
+	const TArray<FWindow> W = WindowPoints(Ccw, 3.f, 0.5f);
+	TestEqual(TEXT("12 windows"), W.Num(), 12);
+	if (W.Num() == 12)
+	{
+		TestTrue(TEXT("the first on the south face, half a step in, outside the wall"), W[0].AtM.Equals(FVector2f(1.5f, -0.5f), 1e-4f));
+		TestTrue(TEXT("its normal points south (out)"), W[0].Normal.Equals(FVector2f(0.f, -1.f), 1e-4f));
+		TestTrue(TEXT("the east face's point east"), W[4].Normal.Equals(FVector2f(1.f, 0.f), 1e-4f) && W[4].Face == 1);
+	}
+	// The same footprint clockwise: the same points, still outside.
+	const TArray<FVector2f> Cw = {{0.f, 0.f}, {0.f, 6.f}, {12.f, 6.f}, {12.f, 0.f}};
+	const TArray<FWindow> W2 = WindowPoints(Cw, 3.f, 0.5f);
+	bool bAllOutside = W2.Num() == 12;
+	for (const FWindow& X : W2)
+	{
+		bAllOutside &= X.AtM.X < 0.f || X.AtM.X > 12.f || X.AtM.Y < 0.f || X.AtM.Y > 6.f;
+	}
+	TestTrue(TEXT("either winding: every anchor outside the walls"), bAllOutside);
+	// A short edge of half a step or more gets one; a shorter one none; a bad footprint none.
+	const TArray<FVector2f> Small = {{0.f, 0.f}, {1.6f, 0.f}, {0.f, 1.2f}};
+	const TArray<FVector2f> Line = {{0.f, 0.f}, {5.f, 0.f}};
+	TestEqual(TEXT("edges of 1.6 and 2 m: one each; 1.2 m: none"), WindowPoints(Small, 3.f, 0.f).Num(), 2);
+	TestEqual(TEXT("two points: none"), WindowPoints(Line, 3.f, 0.f).Num(), 0);
+	TestEqual(TEXT("no spacing: none"), WindowPoints(Ccw, 0.f, 0.f).Num(), 0);
+
+	// The windows alight: none at 0, all at 1, and the set only grows with the share.
+	bool bGrows = true;
+	int32 AtHalf = 0;
+	for (int32 I = 0; I < 200; ++I)
+	{
+		bGrows &= !WindowAlight(7, I, 0.f) && WindowAlight(7, I, 1.f) && (!WindowAlight(7, I, 0.3f) || WindowAlight(7, I, 0.6f));
+		AtHalf += WindowAlight(7, I, 0.5f) ? 1 : 0;
+	}
+	TestTrue(TEXT("none at 0, all at 1, the set only grows"), bGrows);
+	TestTrue(TEXT("about half at 0.5"), AtHalf > 70 && AtHalf < 130);
+
+	// building-fire.md 9: the cloud's centre cell is floor((xmin + xmax) / 4), floor((ymin + ymax) / 4).
+	const TArray<FVector2f> House = {{480.f, 458.f}, {496.f, 458.f}, {496.f, 476.f}, {480.f, 476.f}};
+	const TArray<FVector2f> Tiny = {{1.f, 1.f}, {4.f, 1.f}, {4.f, 4.f}};
+	TestEqual(TEXT("cloud centre cell"), CloudCentreCell(House), FIntPoint(244, 233));
+	TestEqual(TEXT("rounded down"), CloudCentreCell(Tiny), FIntPoint(1, 1));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionBuildingFireRoofTest, "Contention.BuildingFire.RoofContract",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionBuildingFireRoofTest::RunTest(const FString&)
+{
+	using namespace ContentionSections;
+	// building-fire.md 8: from stage 3 every roof cell is drawn open, whatever roofState says; before, the sim's state.
+	TestTrue(TEXT("stages 0-2 keep the roof"), !RoofGone(0) && !RoofGone(1) && !RoofGone(2));
+	TestTrue(TEXT("stages 3-4: gone"), RoofGone(3) && RoofGone(4));
+	TestTrue(TEXT("an intact cell of a fallen fire is open"), DrawnRoof(ERoofState::Intact, StageFallen) == ERoofState::Open);
+	TestTrue(TEXT("a holed one too (a later hit does not close it)"), DrawnRoof(ERoofState::Holed, StageOut) == ERoofState::Open);
+	TestTrue(TEXT("before the fall the sim's state"), DrawnRoof(ERoofState::Holed, StageUntenable) == ERoofState::Holed);
+	// The fall reaches the view as a whole read: a BuildingFire at stage 3 rebuilds the building (once), stages 1 and 2 do not.
+	FLedger Ledger;
+	simcore::CombatEvent Fire;
+	Fire.type = simcore::CombatEventType::BuildingFire;
+	Fire.building = 4;
+	Fire.fireStage = StageUntenable;
+	Fire.tick = 200;
+	Fire.seq = 1;
+	TestFalse(TEXT("stage 2 is not the view's"), Ledger.Accept(Fire));
+	Fire.fireStage = StageFallen;
+	Fire.seq = 2;
+	TestTrue(TEXT("stage 3 is taken"), Ledger.Accept(Fire));
+	TestFalse(TEXT("its replay is not"), Ledger.Accept(Fire));
+	const FLedger::FFrame Frame = Ledger.TakeDirty();
+	TestTrue(TEXT("one whole read of that building"), Frame.Rebuild.Num() == 1 && Frame.Rebuild[0] == 4);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionBuildingFireHudTest, "Contention.BuildingFire.Hud",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionBuildingFireHudTest::RunTest(const FString&)
+{
+	// The badge's flame on a building on fire; the countdown only on an own garrison's building in stage 1.
+	TestTrue(TEXT("flame in stages 1-3"), ShowsFlame(1) && ShowsFlame(2) && ShowsFlame(3) && !ShowsFlame(0) && !ShowsFlame(4));
+	TestTrue(TEXT("countdown: stage 1 with own men in"), ShowsCountdown(1, 4));
+	TestFalse(TEXT("not without own men"), ShowsCountdown(1, 0));
+	TestFalse(TEXT("not once untenable"), ShowsCountdown(2, 4));
+	// Seconds to stage 2 from the sim's tick: t_i 100, untenable_s 30 at 20 ticks a second, rounded up, never below 0.
+	TestEqual(TEXT("at ignition: 30 s"), SecondsToUntenable(100, 100, 30, 20), 30);
+	TestEqual(TEXT("a tick later: still 30 s (rounded up)"), SecondsToUntenable(101, 100, 30, 20), 30);
+	TestEqual(TEXT("the last tick before: 1 s"), SecondsToUntenable(699, 100, 30, 20), 1);
+	TestEqual(TEXT("at stage 2: 0"), SecondsToUntenable(700, 100, 30, 20), 0);
+	TestEqual(TEXT("past it: 0"), SecondsToUntenable(900, 100, 30, 20), 0);
+	TestEqual(TEXT("countdown text"), CountdownText(20), FString(TEXT("OUT IN 20 s")));
+	// Toasts and the debug overlay.
+	TestEqual(TEXT("on fire toast"), OnFireText(TEXT("village_house_1")), FString(TEXT("village_house_1 is on fire")));
+	TestEqual(TEXT("driven out toast"), DrivenOutText(TEXT("Rifle Squad 2")), FString(TEXT("Rifle Squad 2 driven out by fire")));
+	TestEqual(TEXT("debug: F / ignite_points and the stage"), DebugText(12, 20, 0), FString(TEXT("F 12/20 fire 0")));
+	TestTrue(TEXT("debug: nothing for a building that cannot burn"), DebugText(0, 0, 0).IsEmpty());
+	// The Garrison cursor over a building on fire reads ON FIRE in red; a ruin still has no cursor.
+	const TOptional<ContentionBuildingHud::FEnterCursor> C = ContentionBuildingHud::EnterCursor(1, 14, 0, 9, true);
+	if (TestTrue(TEXT("a cursor over the burning house"), C.IsSet()))
+	{
+		TestEqual(TEXT("ON FIRE"), C->Text, OnFireCursorText());
+		TestTrue(TEXT("in red"), C->bFull);
+	}
+	TestFalse(TEXT("no cursor over a burning ruin"), ContentionBuildingHud::EnterCursor(4, 0, 0, 9, true).IsSet());
+	const TOptional<ContentionBuildingHud::FEnterCursor> Cold = ContentionBuildingHud::EnterCursor(2, 14, 0, 9, false);
+	TestTrue(TEXT("a burnt-out house takes men again"), Cold.IsSet() && Cold->Text == TEXT("14 room"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionBuildingFireNewsTest, "Contention.BuildingFire.News",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionBuildingFireNewsTest::RunTest(const FString&)
+{
+	// Own men in building 3 before the step; own squads 5 (in 3), 2 (in 3) and 7 (in 6) held buildings.
+	const TArray<uint8> OwnBefore = {0, 0, 0, 1, 0, 0, 0};
+	const TArray<FHeld> Held = {{5, 3}, {2, 3}, {7, 6}};
+	// The sim's drive-out started the exits of squads 2 and 5 (squad 7's building did not reach stage 2).
+	const auto Leaving = [](uint32 Squad, uint32 Building) { return Building == 3 && (Squad == 2 || Squad == 5); };
+	TArray<TPair<uint32, int32>> Events;
+	Events.Add({6u, 1});
+	Events.Add({3u, 2});
+	Events.Add({1u, 3});
+	Events.Add({2u, 4});
+	const TArray<FFireNews> News = FireNewsOfStep(Events, OwnBefore, Held, Leaving);
+	if (!TestEqual(TEXT("stages 1 and 2 only"), News.Num(), 2))
+	{
+		return false;
+	}
+	TestTrue(TEXT("building 6 caught, no own men in it"), News[0].Building == 6 && News[0].Stage == 1 && !News[0].bOwnInside
+		&& News[0].DrivenOut.IsEmpty());
+	TestTrue(TEXT("building 3 untenable with own men in"), News[1].Building == 3 && News[1].Stage == 2 && News[1].bOwnInside);
+	TestTrue(TEXT("squads 2 and 5 driven out, ascending"), News[1].DrivenOut == TArray<uint32>({2, 5}));
+	// A squad that held the building but is not leaving (already gone, or not the drive-out's) is not news.
+	TArray<TPair<uint32, int32>> Untenable;
+	Untenable.Add({3u, 2});
+	const TArray<FFireNews> None = FireNewsOfStep(Untenable, OwnBefore, Held, [](uint32, uint32) { return false; });
+	TestTrue(TEXT("nobody leaving: no squad named"), None.Num() == 1 && None[0].DrivenOut.IsEmpty());
+	TArray<TPair<uint32, int32>> Far;
+	Far.Add({40u, 1});
+	const TArray<FFireNews> FarNews = FireNewsOfStep(Far, OwnBefore, Held, Leaving);
+	TestTrue(TEXT("a building index past the flags is not own"), FarNews.Num() == 1 && !FarNews[0].bOwnInside);
+	return true;
+}
+
+#endif

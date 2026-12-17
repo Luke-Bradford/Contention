@@ -786,8 +786,8 @@ void AContentionPlayerController::UpdateHoverAndCursor()
 					const int32 Own = InsideOwner && static_cast<int32>(*InsideOwner) == Settings->LocalPlayer
 						? static_cast<int32>(World.buildingOccupants(*B))
 						: 0; // enemy men inside are not shown (fog of war): the room counts only our own
-					EnterHover = ContentionBuildingHud::EnterCursor(
-						World.buildingState(*B), World.buildingCapacity(*B), Own, SelectedInfantryLiving());
+					EnterHover = ContentionBuildingHud::EnterCursor(World.buildingState(*B), World.buildingCapacity(*B), Own,
+						SelectedInfantryLiving(), World.buildingOnFire(*B)); // on fire: "ON FIRE" in red (building-fire.md 12)
 				}
 				if (EnterHover)
 				{

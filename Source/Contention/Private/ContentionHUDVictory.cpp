@@ -13,11 +13,13 @@
 #include "CanvasTypes.h"
 #include "ContentionBreach.h"
 #include "ContentionCoords.h"
+#include "ContentionBuildingFire.h"
 #include "ContentionBuildingHud.h"
 #include "ContentionArcs.h"
 #include "ContentionHUD.h"
 #include "ContentionHudSettings.h"
 #include "ContentionMapMesh.h"
+#include "ContentionMapView.h"
 #include "ContentionOrderSettings.h"
 #include "ContentionSimSubsystem.h"
 #include "ContentionToasts.h"
@@ -188,6 +190,7 @@ void AContentionHUD::TakeMatchEvents(UContentionSimSubsystem& Sim)
 	}
 	TakeCollapseNews(Sim, Now);
 	TakeGarrisonNews(Sim, Now);
+	TakeFireNews(Sim, Now);
 	TakeToastNews(Sim, Now);
 	const simcore::VictoryConfig* V = World.victory();
 	if (!V)
@@ -258,6 +261,41 @@ void AContentionHUD::TakeGarrisonNews(UContentionSimSubsystem& Sim, float Now)
 		const FString Squad = Names.IsValidIndex(static_cast<int32>(News.Squad)) ? Names[News.Squad].Name : FString(TEXT("Squad"));
 		PushToast(News.bEntered ? GarrisonEnteredText(Squad, Kind) : GarrisonLeftText(Squad, Kind),
 			News.bEntered ? White : Lin(HudSettings->SuppressedColour), Now, BuildingCentre(*Sim.GetSim(), News.Building));
+	}
+}
+
+void AContentionHUD::TakeFireNews(UContentionSimSubsystem& Sim, float Now)
+{
+	const simcore::LoadedMap* Map = Sim.GetMap();
+	const AContentionMapView* MapView = Sim.GetMapView();
+	for (const ContentionBuildingFire::FFireNews& News : Sim.ConsumeFireNews())
+	{
+		if (!Map || News.Building >= Map->buildings.size())
+		{
+			continue;
+		}
+		const FString Name = UTF8_TO_TCHAR(Map->buildings[News.Building].id.c_str());
+		const TOptional<FVector2f> Jump = BuildingCentre(*Sim.GetSim(), News.Building);
+		if (News.Stage == ContentionBuildingFire::StageBurning)
+		{
+			// In view: the building's centre is on the screen now (fire is seen by both sides, like smoke).
+			bool bInView = false;
+			if (Jump && Canvas && MapView)
+			{
+				const FVector At = ContentionCoords::ToWorld(Jump->X, Jump->Y, MapView->DrawnGroundM(Jump->X, Jump->Y) * ContentionCoords::CmPerMetre);
+				const FVector S = Project(At, false);
+				bInView = S.Z > 0.f && S.X >= 0.f && S.Y >= 0.f && S.X <= Canvas->ClipX && S.Y <= Canvas->ClipY;
+			}
+			if (News.bOwnInside || bInView)
+			{
+				PushToast(ContentionBuildingFire::OnFireText(Name), Lin(HudSettings->SuppressedColour), Now, Jump);
+			}
+		}
+		for (const uint32 Squad : News.DrivenOut)
+		{
+			const FString Who = Names.IsValidIndex(static_cast<int32>(Squad)) ? Names[Squad].Name : FString(TEXT("Squad"));
+			PushToast(ContentionBuildingFire::DrivenOutText(Who), Lin(HudSettings->EngageColour), Now, Jump);
+		}
 	}
 }
 

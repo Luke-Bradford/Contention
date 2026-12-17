@@ -62,8 +62,12 @@ struct FBuildingSections
 	bool operator==(const FBuildingSections& O) const; // the pieces, state and storeys (not the revision)
 };
 
-// 11.3: the building's state as the read API reports it right now, every section and roof cell. Empty (and false) when the sim
-// has no sections (the destruction_v2 block is absent) or b is out of range.
+// building-fire.md 8, the roof contract: from fire stage 3 every roof cell of the building is drawn open, whatever roofState says
+// (later roof hits still emit RoofDamaged, for the marks only).
+ERoofState DrawnRoof(ERoofState Sim, int32 FireStage);
+
+// 11.3: the building's state as the read API reports it right now, every section and roof cell (each roof cell as DrawnRoof draws
+// it). Empty (and false) when the sim has no sections (the destruction_v2 block is absent) or b is out of range.
 bool ReadBuilding(const simcore::World& World, uint32 B, FBuildingSections& Out);
 
 // Follows the sim's events of a run. Feed Accept every event of every step in order; each frame call TakeDirty once.
@@ -84,9 +88,10 @@ public:
 		TArray<uint32> Rebuild;     // buildings to rebuild whole from ReadBuilding (a floor or a state change, or a stale revision)
 	};
 
-	// False when the event was already seen (same tick and seq), is not a destruction v2 event (or BuildingDamaged below state 3), or does
-	// not fit the key (building or cell past 16 bits). BuildingDamaged at state 3 or more is deduped like the rest and only asks for a whole
-	// read; the dedupe runs before anything else changes. The state of a piece only rises.
+	// False when the event was already seen (same tick and seq), is not a destruction v2 event (or BuildingDamaged below state 3, or
+	// BuildingFire below stage 3), or does not fit the key (building or cell past 16 bits). BuildingDamaged at state 3 or more and
+	// BuildingFire at stage 3 or more are deduped like the rest and only ask for a whole read; the dedupe runs before anything else
+	// changes. The state of a piece only rises.
 	bool Accept(const simcore::CombatEvent& E);
 	// The coalesced changes since the last call; clears them. A building in Rebuild is not in Pieces (its rebuild covers them).
 	FFrame TakeDirty();

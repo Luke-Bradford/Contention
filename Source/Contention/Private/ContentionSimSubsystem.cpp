@@ -220,6 +220,7 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	PendingMatchEvents.Reset();
 	PendingCollapseNews.Reset();
 	PendingGarrisonNews.Reset();
+	PendingFireNews.Reset();
 	PendingToastNews.Reset();
 	ToastNews.Reset();
 	OrderDrops.Reset();
@@ -342,6 +343,17 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 				}
 			}
 		}
+		// building-fire.md 12: the own squads holding a building before the step, for the "driven out by fire" toast.
+		TArray<ContentionBuildingFire::FHeld> HeldBefore;
+		for (uint32 Q = 0; Q < Sim->squads().size(); ++Q)
+		{
+			const simcore::Squad& S = Sim->squads()[Q];
+			if (S.owner == Local && S.garrisonBuilding != simcore::kNoBuilding
+				&& (S.garrisonState == simcore::GarrisonState::Entering || S.garrisonState == simcore::GarrisonState::Garrisoned))
+			{
+				HeldBefore.Add({Q, S.garrisonBuilding});
+			}
+		}
 		// opponent-ai.md 2: the player's orders are in (SubmitOrder), then each commander in ascending player id, then the step.
 		for (simcore::Commander& Commander : Commanders)
 		{
@@ -361,6 +373,7 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 			PendingShooterSeen.Add(E.shooter < Sim->soldierCount() && Fog.SeenDuringStep(*Sim, Local, E.shooter));
 		}
 		TakeCollapseNews(OwnGarrisonBefore);
+		TakeFireNews(OwnGarrisonBefore, HeldBefore);
 		const simcore::Tick Stepped = Sim->tick() - 1; // the events belong to the tick just run
 		TakeToastNews(Local, Stepped);
 		// A bound phase change is not an event: the run's log says when a squad starts and ends bounding (capture timing).
@@ -482,6 +495,12 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 				}
 				break;
 			}
+			// Building fire (building-fire.md 11, #1035): logged so a capture can time its shots on the stages; the HUD's toasts
+			// come from TakeFireNews, the drawing from the sim's reads.
+			case simcore::CombatEventType::BuildingFire:
+				UE_LOG(LogContention, Display, TEXT("Fire: building %u stage %d%s (tick %u)"), E.building, E.fireStage,
+					E.fireStage == 1 ? *FString::Printf(TEXT(", cause %d"), E.fireCause) : TEXT(""), Stepped);
+				break;
 			case simcore::CombatEventType::ContactHalt:
 				// A squad on a careful move stopped by a sighting (orders.md 3); the #1030 captures time a support team's halt from it.
 				UE_LOG(LogContention, Display, TEXT("Contact halt: squad %u (tick %u)"), E.squad, Stepped);
@@ -645,6 +664,42 @@ void UContentionSimSubsystem::PruneBrokenExits()
 			It.RemoveCurrent();
 		}
 	}
+}
+
+void UContentionSimSubsystem::TakeFireNews(const TArray<uint8>& OwnGarrisonBefore, const TArray<ContentionBuildingFire::FHeld>& HeldBefore)
+{
+	TArray<TPair<uint32, int32>> Fires;
+	for (const simcore::CombatEvent& E : Sim->events())
+	{
+		if (E.type == simcore::CombatEventType::BuildingFire)
+		{
+			Fires.Add({E.building, E.fireStage});
+		}
+	}
+	if (Fires.IsEmpty())
+	{
+		return;
+	}
+	const std::vector<simcore::Squad>& Squads = Sim->squads();
+	const auto IsLeaving = [&Squads](uint32 Squad, uint32 Building) {
+		return Squad < Squads.size() && Squads[Squad].garrisonBuilding == Building
+			&& Squads[Squad].garrisonState == simcore::GarrisonState::Exiting;
+	};
+	for (ContentionBuildingFire::FFireNews& News : ContentionBuildingFire::FireNewsOfStep(Fires, OwnGarrisonBefore, HeldBefore, IsLeaving))
+	{
+		if (PendingFireNews.Num() >= MaxPendingMatchEvents)
+		{
+			PendingFireNews.RemoveAt(0); // bounded like the match events
+		}
+		PendingFireNews.Add(MoveTemp(News));
+	}
+}
+
+TArray<ContentionBuildingFire::FFireNews> UContentionSimSubsystem::ConsumeFireNews()
+{
+	TArray<ContentionBuildingFire::FFireNews> Out = MoveTemp(PendingFireNews);
+	PendingFireNews.Reset();
+	return Out;
 }
 
 TArray<ContentionBuildingHud::FGarrisonNews> UContentionSimSubsystem::ConsumeGarrisonNews()

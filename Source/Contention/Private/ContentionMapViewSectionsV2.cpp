@@ -368,8 +368,11 @@ void AContentionMapView::SyncSections()
 		}
 		if (P.bRoof)
 		{
+			// building-fire.md 8: a roof hit on a building whose fire has fallen (stage 3+) leaves the cell drawn gone.
+			FRoofRec Roof = P.Roof;
+			Roof.State = DrawnRoof(Roof.State, Sim->buildingFireStage(P.Building));
 			FRoofDraw D;
-			if (FillRoofDraw(P.Building, P.Roof, D))
+			if (FillRoofDraw(P.Building, Roof, D))
 			{
 				DrawRoofCell(D);
 			}
