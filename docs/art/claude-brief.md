@@ -1,5 +1,23 @@
 # Art handoff for Brodek Vale
 
+## Combined street comparison · #916, 16 Dec
+
+Use [the church junction](../../tools/art/court/VALE_TAKE.md) as the current
+art reference for the live exchange requested below. The camera and event
+clock match the original. The earlier comparison is still available in
+the player. Keep the original interfaces and hashes. No new runtime package.
+
+Please include the tread and the first roof drop in the same battle capture
+as the street effects, cab fire and stereo. Match the visible recipient,
+material, location, timing and current geometry to the authoritative replay.
+At 150 m the loose metal is easy to miss. Return after the fire and try to
+read the survivors without markers. Check the door against the pavement,
+the bank under the walk, ground marks under moving vehicles and whether
+the cloud hides the next contact. Capture culling, camera motion and both
+lighting cases. Keep the larger street test below open through the first
+busy frame and the combined load. Include late, dropped or duplicated
+sounds and any visible effects from hidden events in the report.
+
 ## Smoke over the road for #907 and #916 · 16 Dec
 
 **Latest → Watch burnout → Fire** in the private `Saved/Art/index.html`

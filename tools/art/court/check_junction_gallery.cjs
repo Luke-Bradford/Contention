@@ -14,7 +14,7 @@ const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).
   page.on('pageerror',e=>errors.push(e.message))
   page.on('requestfailed',r=>{if(!r.failure()?.errorText?.includes('ABORTED'))errors.push(r.url())})
   page.on('request',r=>{if(['media','image'].includes(r.resourceType()))requests.push(r.url())})
-  const link=page.getByRole('link',{name:'Watch Junction under fire',exact:true})
+  const link=page.getByRole('link',{name:/^Watch (?:the exchange|Junction under fire)$/})
   const click=(group,value)=>page.click('#'+group+' [data-value="'+value+'"]')
   const ready=(h,t,paused=true)=>page.waitForFunction(([h,t,paused])=>{
    const v=document.querySelector('video')
@@ -38,11 +38,20 @@ const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).
   assert.ok(reviews.includes('junction.html'))
   const outcomes=reviews.includes('mobility.html')
   assert.equal(await page.locator('#premiere a[href="mobility.html"]').count(),Number(outcomes))
-  const cover=outcomes?'/Mobility/review/impact.webp':'/Junction/review/sun40-fire.webp'
-  assert.ok(requests[0].endsWith(cover))
+  const cover=await page.locator('#premiere img').evaluate(i=>i.currentSrc)
+  assert.equal(requests[0],cover)
+  const openControl=async()=>{
+   await link.click()
+   await ready(40,0)
+   if(reviews.includes('vale.html')){
+    await page.click('[data-mode="old"]')
+    await page.waitForFunction(()=>document.querySelector('video').currentSrc.endsWith('/Junction/review/40.mp4'))
+    await page.click('#archive')
+    await ready(40,0)
+   }
+  }
   for(const w of widths)await size(w)
-  await link.click()
-  await ready(40,0)
+  await openControl()
   assert.ok(requests.every(x=>x.endsWith('/40.mp4')||x.endsWith(cover)))
   for(const w of widths)await size(w)
   await page.click('summary')
@@ -84,8 +93,7 @@ const home=pathToFileURL(path.resolve(process.argv[2]||'Saved/Art/index.html')).
   assert.ok(await page.locator('#problem').isHidden())
   await page.click('footer a')
   await link.waitFor()
-  await link.click()
-  await ready(40,0)
+  await openControl()
   await page.click('header a')
   await link.waitFor()
   assert.equal(page.url(),home)

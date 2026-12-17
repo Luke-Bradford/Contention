@@ -1,7 +1,9 @@
 # Junction under fire · Brodek Vale · 16 Dec 2026
 
-Open the private `Saved/Art/index.html` and choose **Latest → Watch Junction
-under fire**. When the junction is the lead feature its button says **Watch film**.
+Open the private `Saved/Art/index.html` and choose **Latest → Watch the
+exchange → Earlier → Original timing notes and stills**. This is the
+earlier control for [the revised film](VALE_TAKE.md). With only the
+original release installed, choose **Junction under fire**.
 The first screen fetches a single 40 m still. The player requests the selected
 film and keeps its time when switching heights. **Compare stills** pairs four
 moments in low sun and overcast. The after view jumps to a cold wreck. The
