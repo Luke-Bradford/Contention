@@ -185,6 +185,7 @@ private:
 	TArray<ContentionToasts::FNews> StepNews; // scratch for one step
 	TArray<FOrderDrop> OrderDrops;
 	TArray<uint8> LoggedBoundPhase; // per squad, the last bound phase written to the log (drills.md 10 H-4)
+	TArray<uint8> LoggedSetUp; // per squad, the last crew set-up state (simcore::SetUpState) written to the log (#1030)
 	TSet<uint32> BrokenExits; // own squads seen leaving a building while broken, until their GarrisonExited
 	FString BattleMap;      // what StartBattle last started, for RestartBattle
 	FString BattleScenario;

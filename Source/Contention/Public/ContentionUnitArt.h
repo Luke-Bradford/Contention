@@ -47,6 +47,16 @@ enum class ESoldierPace : uint8
 	Careful, // half speed, hard to see: he moves bent low
 };
 
+// Where his squad's crew weapon is in its set-up cycle (arcs.md 5.2; the sim's World::squadSetUp, #1030), as the clips read
+// it. None: not a listed team (MG or AT team), or a team on the move.
+enum class ECrewSetUp : uint8
+{
+	None,
+	SettingUp, // halted, the weapon going into action (setup_s)
+	Ready,     // set up: the weapon may fire
+	Packing,   // ordered on, the weapon coming out of action (teardown_s) before the team moves
+};
+
 // What a soldier is doing, read from the sim each frame by the battle view (presentation only, CLAUDE.md rule 3).
 struct FSoldierAnimInput
 {
@@ -78,6 +88,11 @@ struct FSoldierAnimInput
 	bool bCrossing = false;
 	// The squad leader or a machine gunner: stays kneeling (aiming, directing), never lies down for cover (#908).
 	bool bKeepsKneeling = false;
+	// Crew weapon (arcs.md 5.2, #1030): his team's set-up state, and whether he is the man on the gun (the machine gunner of
+	// an MG team). A team that sets up goes down at once; in the open its gunner lies behind the gun, and gets back on a knee
+	// while it packs up.
+	ECrewSetUp SetUp = ECrewSetUp::None;
+	bool bCrewGunner = false;
 };
 inline constexpr float MovingMps = 0.3f;     // slower than this counts as still (interpolation noise)
 // A wounded man crawls at drills.casualty.crawl_mps (0.3 m/s, drills.md 6), right at MovingMps: he counts as moving above
@@ -111,8 +126,10 @@ inline constexpr float FlinchGapSeconds = 2.5f; // near misses make a man flinch
 // to a contact -> prone, diving there first from a standing clip (drills.md 10);
 // pinned -> prone (crawl if moving), dropping there first (Dive) from a standing clip; moving -> run
 // on a fast pace, crouch-walk on a careful one or suppressed, else walk or run by speed; still -> stand (stepping round
-// while he turns), then kneel (at once when suppressed); firing and hits use the stance's own fire / hit clip (a moving
-// man keeps walking).
+// while he turns), then kneel (at once when suppressed); a team's crew weapon setting up or set up (#1030) -> kneel at
+// once (a man the halt sends on to cover: once he is there), its gunner lying behind the gun in the open (dropping there
+// first from a standing clip); packing up -> kneel; firing and hits use the stance's own fire / hit clip (a moving man
+// keeps walking).
 CONTENTION_API ESoldierAnim ChooseSoldierAnim(const FSoldierAnimInput& In);
 // Features a man is never drawn standing in (#908): the picture puts him against them, on the far side from the threat.
 CONTENTION_API bool IsSolidFeature(simcore::Feature F);

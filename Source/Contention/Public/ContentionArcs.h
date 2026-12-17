@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ContentionUnitArt.h"
 #include "CoreMinimal.h"
 #include "simcore/world.h"
 
@@ -51,6 +52,10 @@ CONTENTION_API TOptional<float> RingFill(simcore::SetUpState State, int32 TicksL
 // The selection panel's state line (H-4): "SETTING UP 2 s" (whole seconds, rounded up), "PACKING", "READY"; empty for a unit
 // that is moving or not directed.
 CONTENTION_API FString StateLine(simcore::SetUpState State, int32 TicksLeft);
+// The state's name for the run log (#1030): "none", "moving", "packing", "setting up", "ready".
+CONTENTION_API const TCHAR* SetUpStateName(simcore::SetUpState State);
+// The set-up state as the soldier clips read it (#1030): Moving and None are both None (the clips' own move rules apply).
+CONTENTION_API ContentionUnitArt::ECrewSetUp CrewSetUpOf(simcore::SetUpState State);
 
 // A bearing is inside a mortar's laid sector (H-6): the 5.1 test with the sector's half width doubled.
 CONTENTION_API bool InLaySector(FVector2f Tube, FVector2f To, FVector2f Lay, float LayHalfDeg);

@@ -295,6 +295,23 @@ ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
 		}
 		return In.bHit ? ESoldierAnim::ProneHit : In.bFiring ? ESoldierAnim::ProneFire : ESoldierAnim::Prone;
 	}
+	if (In.SetUp != ECrewSetUp::None && !In.bWalkingToCover)
+	{
+		// A crew weapon going into action (arcs.md 5.2, #1030): from the halt the team goes down at once (no standing moment),
+		// so the set-up reads as something happening. In the open the gunner lies behind his gun, which rests on its bipod;
+		// behind cover he kneels over it like any gunner (#1006). Packing up, he is back on one knee, ready to move off. A man
+		// the halt sends on to a cover cell (formations.md 11) goes down only when he gets there: dropping first would have
+		// him dive, stand up and walk, and dive again.
+		if (In.bCrewGunner && In.SetUp != ECrewSetUp::Packing && In.CoverRank == 0)
+		{
+			if (bStanding)
+			{
+				return ESoldierAnim::Dive;
+			}
+			return In.bHit ? ESoldierAnim::ProneHit : In.bFiring ? ESoldierAnim::ProneFire : ESoldierAnim::Prone;
+		}
+		return In.bHit ? ESoldierAnim::KneelHit : In.bFiring ? ESoldierAnim::KneelFire : ESoldierAnim::Kneel;
+	}
 	if (In.StillSeconds < KneelAfterSeconds && !In.bSuppressed && !In.bBoundDown && In.CoverRank == 0)
 	{
 		if (In.bHit || In.bFiring)
