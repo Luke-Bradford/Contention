@@ -769,6 +769,44 @@ int32 StreakIntervals(float AlongCm)
 	return FMath::Clamp(FMath::CeilToInt(AlongCm / StreakSpacingCm(AlongCm)), StreakMinIntervals, StreakMaxPuffs - 1);
 }
 
+float TrailSpacingCm(float AlongCm)
+{
+	if (!(AlongCm > 0.f))
+	{
+		return TrailSpacingMinCm;
+	}
+	return FMath::Max(TrailSpacingMinCm, AlongCm / static_cast<float>(TrailMaxPuffs));
+}
+
+int32 TrailPuffCount(float AlongCm)
+{
+	if (!(AlongCm > 0.f))
+	{
+		return 1;
+	}
+	return FMath::Clamp(FMath::CeilToInt(AlongCm / TrailSpacingCm(AlongCm)), 1, TrailMaxPuffs);
+}
+
+FTrailPuff TrailPuff(FRandomStream& Random, float SpacingCm, const FVector& WindCmps)
+{
+	FTrailPuff P;
+	P.Width0Cm = TrailWidthCm * Random.FRandRange(0.8f, 1.25f);
+	P.Width1Cm = P.Width0Cm * TrailGrowX * Random.FRandRange(0.75f, 1.3f);
+	// Long enough to overlap both neighbours when laid (the length is width + extra).
+	const float Length = FMath::Max(SpacingCm, 1.f) * TrailOverlapX * Random.FRandRange(1.f, 1.25f);
+	P.ExtraCm = FMath::Max(0.f, Length - P.Width0Cm);
+	P.LifeS = TrailLingerS * Random.FRandRange(0.8f, 1.2f);
+	P.Alpha = Random.FRandRange(0.22f, 0.4f); // two or three overlap: the line is denser than one puff
+	P.Shade = Random.FRandRange(0.85f, 1.1f);
+	P.YawDeg = Random.FRandRange(-6.f, 6.f);
+	// Each puff takes its own share of the breeze: the trail drifts downwind as a whole and shears apart as it ages (0.45-1
+	// broke it into separate pieces within 2 s, #1062 r1).
+	const FVector Wind(WindCmps.X, WindCmps.Y, 0.f);
+	P.Drift = Wind * Random.FRandRange(0.7f, 1.f)
+		+ FVector(Random.FRandRange(-10.f, 10.f), Random.FRandRange(-10.f, 10.f), Random.FRandRange(5.f, 25.f));
+	return P;
+}
+
 bool HasMotor(const FString& ClassName)
 {
 	return ClassName == TEXT("rocket") || ClassName == TEXT("missile");
