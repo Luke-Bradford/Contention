@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "simcore/data.h"
+#include "simcore/grid.h"
+#include "simcore/los.h"
 #include "simcore/map.h"
 #include "simcore/path.h"
 #include "simcore/scenario.h"
@@ -753,6 +755,14 @@ TEST_CASE("pathmove: the Vale breach squad clears the house, takes the cut and r
     REQUIRE(scenario.ok());
     const auto& slice = *scenario.scenario;
     const auto& map = *field.map;
+    // Fail loudly if either of the landmarks below moves in a map regeneration.
+    const auto houseIt = std::find_if(map.buildings.begin(), map.buildings.end(),
+                                      [](const MapBuilding& b) { return b.id == "west_4"; });
+    REQUIRE(houseIt != map.buildings.end());
+    const std::vector<MapPoint> outline{{480, 478}, {489, 478}, {489, 485}, {480, 485}};
+    REQUIRE(houseIt->polygon == outline);
+    REQUIRE(map.grid.featureAt(246, 248) == Feature::Hedge);
+    REQUIRE(map.grid.featureAt(246, 254) == Feature::Wall);
     World w(WorldConfig{.seed = 14,
                         .data = &realData(),
                         .grid = &map.grid,
@@ -779,7 +789,7 @@ TEST_CASE("pathmove: the Vale breach squad clears the house, takes the cut and r
     const auto members = w.squads()[squad].members;
     REQUIRE(members.size() == 8);
     std::vector<bool> crossed(members.size());
-    unsigned house = 0, hedge = 0;
+    unsigned house = 0, hedge = 0, near = 0;
     Scalar closestSq = 100;
     for (Tick t = 101; t < 1500; ++t) {
         w.step();
@@ -788,6 +798,7 @@ TEST_CASE("pathmove: the Vale breach squad clears the house, takes the cut and r
             if (t >= 873)
                 for (std::size_t j = 0; j < i; ++j)
                     closestSq = std::min(closestSq, lengthSq(p - w.soldierPosition(members[j])));
+            if (p.x > 480 && p.x < 490 && p.y > 478 && p.y < 486) ++near;
             // west_4 ends at odd metre coordinates inside passable cells.
             if (p.x > 480 && p.x < 489 && p.y > 478 && p.y < 485) ++house;
             const CellXY c = cellOf(p);
@@ -799,6 +810,7 @@ TEST_CASE("pathmove: the Vale breach squad clears the house, takes the cut and r
             }
         }
     }
+    CHECK(near > 0);
     CHECK(closestSq >= Scalar(0.6) * Scalar(0.6));
     CHECK(house == 0);
     CHECK(hedge == 0);
@@ -808,5 +820,36 @@ TEST_CASE("pathmove: the Vale breach squad clears the house, takes the cut and r
         const auto c = cellOf(w.soldierPosition(m));
         CHECK(c.y > 248);
         CHECK(w.grid()->featureAt(c.x, c.y) != Feature::Wall);
+    }
+}
+
+TEST_CASE("pathmove: a passable cell with an odd-metre facade has a safe destination") {
+    const std::vector<MapBuilding> buildings{
+        {.id = "odd", .kind = "house", .heightM = 6, .polygon = {{20, 20}, {29, 20}, {29, 29}, {20, 29}}}};
+    auto grid = GameplayGrid::create(32, 32);
+    REQUIRE(grid);
+    for (auto c : polygonCells(buildings[0].polygon, 32))
+        grid->setFeature(c.x, c.y, Feature::Building);
+    grid->rebuildCosts(blockRules());
+    World w(WorldConfig{.grid = &*grid, .buildings = &buildings, .formations = &testFormations()});
+    w.submit(spawnGeneric({37, 25}, 3));
+    w.step();
+    REQUIRE(w.soldierCount() == 3);
+    SUBCASE("the leader can arrive in that cell outside the face") {
+        w.submit(move(0, {28.5f, 25}, w.tick()));
+        w.stepN(300);
+        CHECK_FALSE(w.squads()[0].moving);
+        CHECK(w.soldierPosition(0).x > 29);
+        CHECK(cellOf(w.soldierPosition(0)) == CellXY{14, 12});
+    }
+    SUBCASE("two followers converging on one patch do not both wait") {
+        const Vec2 goal{29.6f, 25};
+        WorldTestAccess::place(w, 1, {29.6f, 24.68f});
+        WorldTestAccess::place(w, 2, {29.6f, 25.32f});
+        WorldTestAccess::setGoal(w, 1, goal);
+        WorldTestAccess::setGoal(w, 2, goal);
+        w.stepN(10);
+        CHECK(lengthSq(w.soldierPosition(1) - goal) < Scalar(0.25) * Scalar(0.25));
+        CHECK(w.soldierPosition(2).y >= 25.32f);
     }
 }

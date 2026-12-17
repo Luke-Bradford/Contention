@@ -1142,8 +1142,6 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         row.resize(posX_.size(), kNeverTick);
 }
 
-// Auto is a wedge until the sim can see terrain (column on roads, wedge in the open: follow-up issue).
-//
 namespace {
 // Map polygons are rasterised by cell centre. An odd-metre facade can extend a metre into a
 // passable neighbour. Keep a body's centre clear of the actual face there without changing
@@ -1156,10 +1154,11 @@ struct Clearance {
     Vec2 out{};
 };
 
-Clearance footRoom(const World& world, Vec2 p) {
+Clearance footRoom(const World& world, const BuildingTable& buildings, Vec2 p) {
     Clearance result;
     if (world.buildingCount() == 0) return result;
     const CellXY c = cellOf(p);
+    if (!buildings.nearFacade(c)) return result;
     std::uint32_t last = kNoBuilding;
     for (int y = c.y - 1; y <= c.y + 1; ++y)
         for (int x = c.x - 1; x <= c.x + 1; ++x) {
@@ -1193,8 +1192,8 @@ Clearance footRoom(const World& world, Vec2 p) {
 }
 
 // Use the same adjustment for the order preview, final destination and intermediate grid centres.
-Vec2 outsideFacade(const World& world, Vec2 goal) {
-    const auto clearance = footRoom(world, goal);
+Vec2 outsideFacade(const World& world, const BuildingTable& buildings, Vec2 goal) {
+    const auto clearance = footRoom(world, buildings, goal);
     if (clearance.room >= kFootRoom) return goal;
     const Vec2 p = goal + clearance.out * (kFootRoom - clearance.room);
     return cellOf(p) == cellOf(goal) ? p : goal;
@@ -1204,27 +1203,33 @@ Vec2 outsideFacade(const World& world, Vec2 goal) {
 // straight engineered cut, then release each man independently once his body clears the far
 // lip. No reservation or new save state. A differently oriented gap or a blocked approach
 // leaves the normal path and breadcrumb rules in charge.
-Vec2 throughCut(const World& world, const Squad& squad, Vec2 from, Vec2 slot, Vec2 offset) {
+struct RouteCut {
+    Vec2 forward, centre;
+    Scalar lo, hi;
+};
+
+constexpr Scalar kCutLip = kCellSizeM / 2 + kFootRoom;
+constexpr Scalar kCutApproach = 12 * kCellSizeM;
+
+// One bounded waypoint window per squad, shared by all followers. The scratch list
+// lives only for the formation step and is populated in blast order.
+void routeCuts(const World& world, const Squad& squad, Vec2 predicted, std::vector<RouteCut>& cuts) {
+    cuts.clear();
+    if (squad.path.empty() || world.breaches().empty()) return;
     const auto& grid = *world.grid();
     const bool north = std::abs(squad.heading.y) >= std::abs(squad.heading.x);
     const Vec2 forward =
         north ? Vec2{0, squad.heading.y > 0 ? 1.f : -1.f} : Vec2{squad.heading.x > 0 ? 1.f : -1.f, 0};
     const Vec2 across{forward.y, -forward.x};
-    constexpr Scalar lip = kCellSizeM / 2 + kFootRoom;
-    Scalar nearest = std::numeric_limits<Scalar>::max();
-    Vec2 result = slot;
+    const std::size_t next = std::min<std::size_t>(squad.pathNext, squad.path.size() - 1);
+    const std::size_t first = next > kBreadcrumbReach ? next - kBreadcrumbReach : 0;
+    const std::size_t last = std::min(next + kBreadcrumbReach, squad.path.size() - 1);
     for (const auto& gap : world.breaches()) {
         if (gap.cells.empty()) continue;
         const auto centre = GameplayGrid::cellCentre(gap.aim.x, gap.aim.y);
-        const Scalar distance = dot(centre - from, forward);
-        const Scalar beyond = dot(slot - centre, forward);
-        // Restrict the work to a local approach. Do not draw a follower back across a
-        // cut, or pull a rear rank through if its final slot is on the near side.
-        constexpr Scalar approach = 12 * kCellSizeM;
-        if (distance < -lip || distance >= nearest || distance > approach ||
-            (beyond <= lip && lengthSq(squad.destination - (slot - offset)) < kCellSizeM * kCellSizeM) ||
-            std::abs(dot(slot - offset - centre, across)) > approach ||
-            dot(squad.destination - centre, forward) <= lip)
+        if (std::abs(dot(predicted - centre, across)) > kCutApproach ||
+            std::abs(dot(predicted - centre, forward)) > kCutApproach ||
+            dot(squad.destination - centre, forward) <= kCutLip)
             continue;
         Scalar lo = 0, hi = 0;
         bool straight = true;
@@ -1240,8 +1245,9 @@ Vec2 throughCut(const World& world, const Squad& squad, Vec2 from, Vec2 slot, Ve
         if (!straight || hi - lo != Scalar(gap.cells.size() - 1) * kCellSizeM) continue;
         // Only use a cut on the leader's route. The first leg may begin in the cut.
         bool usesCut = false;
-        Vec2 a = squad.path.front();
-        for (const Vec2 b : squad.path) {
+        Vec2 a = squad.path[first];
+        for (std::size_t k = first; k <= last; ++k) {
+            const Vec2 b = squad.path[k];
             const auto da = dot(a - centre, forward), db = dot(b - centre, forward);
             if (da <= 0 && db >= 0) {
                 const auto p = da == db ? b : a + (b - a) * (-da / (db - da));
@@ -1253,16 +1259,30 @@ Vec2 throughCut(const World& world, const Squad& squad, Vec2 from, Vec2 slot, Ve
             }
             a = b;
         }
-        if (!usesCut) continue;
+        if (usesCut) cuts.push_back({forward, centre, lo, hi});
+    }
+}
+
+Vec2 throughCut(const GameplayGrid& grid, std::span<const RouteCut> cuts, Vec2 from, Vec2 slot, Vec2 offset,
+                bool finalRank) {
+    Scalar nearest = std::numeric_limits<Scalar>::max();
+    Vec2 result = slot;
+    for (const auto& [forward, centre, lo, hi] : cuts) {
+        const Vec2 across{forward.y, -forward.x};
+        const Scalar distance = dot(centre - from, forward);
+        const Scalar beyond = dot(slot - centre, forward);
+        if (distance < -kCutLip || distance >= nearest || distance > kCutApproach ||
+            (beyond <= kCutLip && finalRank))
+            continue;
         const Scalar half = (hi - lo + kCellSizeM) / 2 - 2 * kFootRoom;
         const Scalar lane = (lo + hi) / 2 + std::clamp(dot(offset, across) / 2, -half, half);
         const Vec2 mouth = centre + across * lane;
         // Men who got ahead during the withdrawal wait for their rank instead of
         // doubling back into the house. Feed each rank into the lane before it crosses.
         const Scalar side = std::abs(dot(from - mouth, across));
-        const bool lineUp = distance > lip + Scalar(0.5) || (distance >= lip && side > kFootRoom);
-        const Scalar travel =
-            lineUp ? std::min(-lip, beyond) : std::max(lip + Scalar(0.5), std::min(beyond, kCellSizeM));
+        const bool lineUp = distance > kCutLip + Scalar(0.5) || (distance >= kCutLip && side > kFootRoom);
+        const Scalar travel = lineUp ? std::min(-kCutLip, beyond)
+                                     : std::max(kCutLip + Scalar(0.5), std::min(beyond, kCellSizeM));
         const Vec2 aim =
             travel < -distance ? from : (travel < -3 * kCellSizeM ? slot : mouth + forward * travel);
         if (!walkClear(grid, cellOf(from), cellOf(aim), Mobility::Foot)) continue;
@@ -1277,7 +1297,25 @@ Vec2 throughCut(const World& world, const Squad& squad, Vec2 from, Vec2 slot, Ve
 Vec2 besideLine(const GameplayGrid& grid, Vec2 slot, Vec2 destination) {
     const auto c = cellOf(slot);
     const Feature f = featureOfCell(&grid, c);
-    if (f != Feature::Wall && f != Feature::Fence && f != Feature::Hedge) return slot;
+    const auto line = [](Feature v) {
+        return v == Feature::Wall || v == Feature::Fence || v == Feature::Hedge;
+    };
+    if (!line(f)) {
+        if (f != Feature::None || !grid.inBounds(c.x, c.y)) return slot;
+        // Arrival has a tolerance. A goal just outside a panel can otherwise leave
+        // the follower's actual position on its inside edge.
+        const Vec2 centre = GameplayGrid::cellCentre(c.x, c.y);
+        constexpr Scalar inset = kCellSizeM / 2 - kFootRoom;
+        if (slot.x < centre.x - inset && line(featureOfCell(&grid, {c.x - 1, c.y})))
+            slot.x = centre.x - inset;
+        if (slot.x > centre.x + inset && line(featureOfCell(&grid, {c.x + 1, c.y})))
+            slot.x = centre.x + inset;
+        if (slot.y < centre.y - inset && line(featureOfCell(&grid, {c.x, c.y - 1})))
+            slot.y = centre.y - inset;
+        if (slot.y > centre.y + inset && line(featureOfCell(&grid, {c.x, c.y + 1})))
+            slot.y = centre.y + inset;
+        return slot;
+    }
     Vec2 best = slot;
     Scalar score = std::numeric_limits<Scalar>::max();
     for (const CellXY d : {CellXY{0, -1}, CellXY{-1, 0}, CellXY{1, 0}, CellXY{0, 1}}) {
@@ -1297,6 +1335,7 @@ Vec2 besideLine(const GameplayGrid& grid, Vec2 slot, Vec2 destination) {
 }
 } // namespace
 
+// Auto still resolves to a wedge. Only the local approach to an opening narrows it.
 // Without a grid the leader walks straight at the destination. With one (#143) the move asks the A* queue
 // for a path on the leader's mobility layer (rules agreed with the lead, to be folded into docs/design):
 // - The destination is clamped into the map (edge cell centres). If its cell is impassable for the
@@ -1354,7 +1393,7 @@ void World::orderMove(std::uint32_t squadIndex, Vec2 target, Formation formation
         goal = *snapped;
         s.destination = GameplayGrid::cellCentre(std::uint32_t(goal.x), std::uint32_t(goal.y));
     }
-    if (mobility == Mobility::Foot) s.destination = outsideFacade(*this, s.destination);
+    if (mobility == Mobility::Foot) s.destination = outsideFacade(*this, buildings_, s.destination);
     if (!grid.inBounds(start.x, start.y)) return failMove(squadIndex);
     holdGoals(squadIndex);
     s.pathTicket = paths_->submit({.start = {std::uint32_t(start.x), std::uint32_t(start.y)},
@@ -1502,7 +1541,7 @@ void World::takePaths() {
                 s.path = pathWaypoints(done.result.cells, s.destination);
                 if (s.leader != kNoSoldier && mobilityOf(s.leader) == Mobility::Foot)
                     for (auto& p : s.path)
-                        p = outsideFacade(*this, p);
+                        p = outsideFacade(*this, buildings_, p);
                 s.pathNext = 0;
             } else {
                 failMove(si);
@@ -1534,7 +1573,7 @@ Vec2 World::followerGoal(const Squad& s, std::uint32_t m, Vec2 slotGoal) const {
     if (const CellXY slotCell = cellOf(slotGoal); !enterable(slotCell, mobility))
         if (const auto snapped = snapGoal(slotCell, mobility, at))
             slotGoal = GameplayGrid::cellCentre(std::uint32_t(snapped->x), std::uint32_t(snapped->y));
-    if (mobility == Mobility::Foot) slotGoal = outsideFacade(*this, slotGoal);
+    if (mobility == Mobility::Foot) slotGoal = outsideFacade(*this, buildings_, slotGoal);
     if (walkClear(grid, at, cellOf(slotGoal), mobility)) return slotGoal;
     const std::size_t last = std::min<std::size_t>(s.pathNext, s.path.size() - 1);
     const std::size_t first = last >= kBreadcrumbReach ? last - kBreadcrumbReach : 0;
@@ -1552,10 +1591,10 @@ Vec2 World::blockedStep(std::uint32_t i, Vec2 from, Vec2 to) const {
     const auto ok = [&](Vec2 p) {
         const CellXY b = cellOf(p);
         if (m == Mobility::Foot && buildings_.count() > 0) {
-            const auto clearance = footRoom(*this, p);
+            const auto clearance = footRoom(*this, buildings_, p);
             const Scalar room = clearance.room;
             // A spawn or an exit already inside the margin must still be able to walk out.
-            if (room < kFootRoom && room < footRoom(*this, from).room) return false;
+            if (room < kFootRoom && room < footRoom(*this, buildings_, from).room) return false;
             // Adjacent slots can snap onto the same patch beside a facade. A follower
             // yields there in the normal, deterministic movement order. Never bar an exit.
             const auto& squad = squads_[squadOf_[i]];
@@ -1567,7 +1606,13 @@ Vec2 World::blockedStep(std::uint32_t i, Vec2 from, Vec2 to) const {
                         continue;
                     const auto at = soldierPosition(other);
                     const Scalar sq = lengthSq(at - p);
-                    if (sq < 4 * kFootRoom * kFootRoom && sq < lengthSq(at - from)) return false;
+                    if (sq >= 4 * kFootRoom * kFootRoom || sq >= lengthSq(at - from)) continue;
+                    // For two converging followers the lower index has priority. A man
+                    // already standing on his goal always keeps his space.
+                    if (i < other && other != squad.leader && !atGoal(other) &&
+                        dot(soldierGoal(other) - at, from - at) > 0)
+                        continue;
+                    return false;
                 }
         }
         if (b == a) return true;
@@ -1887,7 +1932,7 @@ std::vector<HaltPlan> World::planHalts(std::span<const HaltPlanRequest> requests
                 if (!snapped) continue;
                 dest = GameplayGrid::cellCentre(std::uint32_t(snapped->x), std::uint32_t(snapped->y));
             }
-            if (mobility == Mobility::Foot) dest = outsideFacade(*this, dest);
+            if (mobility == Mobility::Foot) dest = outsideFacade(*this, buildings_, dest);
             if (!grid.inBounds(start.x, start.y)) continue;
         }
         plan.destination = dest;
@@ -1925,7 +1970,7 @@ std::vector<HaltPlan> World::planHalts(std::span<const HaltPlanRequest> requests
                 if (const CellXY cell = cellOf(goal); !enterable(cell, mobility))
                     if (const auto snapped = snapGoal(cell, mobility, cellOf(soldierPosition(m))))
                         goal = GameplayGrid::cellCentre(std::uint32_t(snapped->x), std::uint32_t(snapped->y));
-                if (mobility == Mobility::Foot) goal = outsideFacade(*this, goal);
+                if (mobility == Mobility::Foot) goal = outsideFacade(*this, buildings_, goal);
             }
             slots.emplace_back(m, goal);
         }
@@ -1997,6 +2042,7 @@ HaltPlan World::planHalt(std::uint32_t squad, Vec2 destination, Vec2 heading, Fo
 // Dead members drop out of the slot order, so the formation closes up. Once the leader is at the
 // destination, the slots are the halt positions.
 void World::updateFormations() {
+    std::vector<RouteCut> cuts;
     std::fill(speedFactor_.begin(), speedFactor_.end(), Scalar(1));
     for (std::uint32_t si = 0; si < squads_.size(); ++si) {
         Squad& s = squads_[si];
@@ -2086,6 +2132,8 @@ void World::updateFormations() {
             // slots, and the move ends once they are there.
             s.heading =
                 turnToward(s.heading, s.finalHeading, formationTurnStep_[formationIndex(s.formation)]);
+        routeCuts(*this, s, predicted, cuts);
+        const bool finalRank = lengthSq(s.destination - predicted) < kCellSizeM * kCellSizeM;
         // formations.md 3.3 (#106): a line or wedge follower keeps his side: the living right-side followers
         // take slots 1, 3, 5, ..., the left-side ones 2, 4, 6, ..., each in slot order. A column is one
         // file: every follower takes the next slot.
@@ -2105,7 +2153,8 @@ void World::updateFormations() {
             Vec2 slot = predicted + offset;
             if (!s.path.empty() && mobilityOf(m) == Mobility::Foot) {
                 if (remaining <= config_.arriveRadius) slot = besideLine(*config_.grid, slot, s.destination);
-                if (!breaches_.empty()) slot = throughCut(*this, s, soldierPosition(m), slot, offset);
+                if (!cuts.empty())
+                    slot = throughCut(*config_.grid, cuts, soldierPosition(m), slot, offset, finalRank);
             }
             const Vec2 goal = followerGoal(s, m, slot);
             goalX_[m] = goal.x;

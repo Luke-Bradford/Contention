@@ -129,6 +129,7 @@ BuildingTable BuildingTable::build(const std::vector<MapBuilding>& buildings, co
     t.height_ = grid.height();
     if (buildings.empty()) return t;
     t.index_.assign(std::size_t(t.width_) * t.height_, kNoBuilding);
+    t.fringe_.assign(t.index_.size(), false);
     const auto slot = [&](CellXY c) -> std::uint32_t& {
         return t.index_[std::size_t(c.y) * t.width_ + std::size_t(c.x)];
     };
@@ -183,6 +184,14 @@ BuildingTable BuildingTable::build(const std::vector<MapBuilding>& buildings, co
                   [](CellXY a, CellXY c) { return a.y != c.y ? a.y < c.y : a.x < c.x; });
         info.doors.erase(std::unique(info.doors.begin(), info.doors.end()), info.doors.end());
         buildFaces(info, buildings[b].polygon);
+        // Static broad phase only. Remove ruined buildings in the live query.
+        for (const CellXY c : info.facade) {
+            if (grid.passable(c.x, c.y, Mobility::Foot)) continue;
+            for (int y = c.y - 1; y <= c.y + 1; ++y)
+                for (int x = c.x - 1; x <= c.x + 1; ++x)
+                    if (grid.inBounds(x, y))
+                        t.fringe_[std::size_t(y) * t.width_ + std::size_t(x)] = true;
+        }
     }
     return t;
 }
