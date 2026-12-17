@@ -1,5 +1,55 @@
 # Art handoff for Brodek Vale
 
+## Next combat review for #916
+
+Please coordinate the [playable review](combat-roadmap.md#playable-review-proposal-for-5)
+with #5. The PO wants one current game snapshot and a demo every day or two.
+Compare full and dependency-based packages, report sizes with symbols
+separate, and keep the last working demo until its replacement passes.
+
+The PO flagged men passing through apparently solid vegetation and
+a squad that looks uncoordinated. Please replay the #932 crossings with
+path, feature cells and rendered hedge extent together. Identify real gaps,
+permitted brush crossings and any routes through solid barriers. Check
+individual starts, foot contact, turns and spacing through a narrow opening.
+Keep changes to passability and group timing with the sim and design lanes.
+
+Please capture one continuous [infantry and HUD review](combat-roadmap.md#infantry-and-hud-review)
+on Vale. The #1007 wall still cannot show aiming, recoil, reload timing
+or movement. Include the same replay with the HUD on and off. Please
+confirm which animation events exist before asking for new clips. Flag
+any missing simulation events to the lead.
+
+Please follow the [combat roadmap](combat-roadmap.md) for #904 and #907.
+Unreal to repeat the #957 volley with the smoke and firing dust together,
+then capture one continuous engagement at the Vale churchyard junction at
+40 m and 150 m. Include sound, the event trace, the quiet aftermath and
+a separate frame profile. Start the trace before the first impact. The
+[earlier windows](combat-roadmap.md#what-the-15-december-load-tests-missed)
+missed the burst frame. Include the first hitch if any, Niagara counts
+and GPU cost for the same replay with effects on and off.
+
+For the four flashes in #997 keep the trace running at least through
+the four-second take. The staged [smoke coverage](combat-roadmap.md#how-long-to-profile-a-volley)
+peaks nearly a second after the light. Check the #957 control before
+experimenting with the four-clip sheet. Preserve the earlier package.
+
+Open the private **Latest → Truck wreck** comparison to check the final
+cab shape. **Volley** and **Truck fire** keep their own camera controls.
+The gallery now uses the selected source files from #936 through #971.
+The old #757 benchmark tools stay on their original branch. They need
+a separate cleanup and editor import check if brought over later.
+
+Before testing wreck attachments, please confirm
+a successful vehicle import and re-import after #968 / #969. Art will
+check contact, light and damage against the same events at both heights
+before expanding the asset set.
+
+Lead to scope the three open questions in the roadmap with design, sim
+and Unreal. Can we follow a hit on a moving model, retain its scars after
+a camera change and distinguish cosmetic fire from ongoing damage?
+Keep the existing art paths and hashes for this test.
+
 ## Burnt truck continuity · #916 and #907, 16 Dec
 
 Open **Latest → Truck wreck** for the two staged angles. The [hand-off
