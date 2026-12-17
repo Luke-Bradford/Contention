@@ -1240,9 +1240,10 @@ std::optional<RouteCut> wallGateAt(const GameplayGrid& grid, CellXY c, Vec2 forw
 // Sample only the nearby part of the leader's route, once per moving squad.
 // Require two wall ends and one to three clear cells between them. An open
 // flank or a path over an intact panel must not pull men into a different gap.
-void wallGates(const GameplayGrid& grid, const Squad& squad, Vec2 predicted, std::size_t first,
-               std::size_t last, std::vector<RouteCut>& cuts) {
-    if (squad.members.size() < 2) return;
+void wallGates(const World& world, const Squad& squad, Vec2 predicted, std::size_t first, std::size_t last,
+               std::vector<RouteCut>& cuts) {
+    if (squad.members.size() < 2 || !world.grid()) return;
+    const auto& grid = *world.grid();
     for (std::size_t k = first; k < last; ++k) {
         const auto a = squad.path[k], b = squad.path[k + 1];
         const auto delta = b - a;
@@ -1269,7 +1270,10 @@ void wallGates(const GameplayGrid& grid, const Squad& squad, Vec2 predicted, std
                     !grid.passable(c.x, c.y, Mobility::Foot))
                     continue;
                 const auto gate = wallGateAt(grid, c, forward);
-                if (gate && std::none_of(cuts.begin(), cuts.end(), [&](const RouteCut& cut) {
+                // An engineered elbow can resemble a straight opening in
+                // this row. Leave all blast shapes to the full record below.
+                if (gate && !world.isBreachedCell(c) &&
+                    std::none_of(cuts.begin(), cuts.end(), [&](const RouteCut& cut) {
                         return cut.forward == forward && cut.centre == gate->centre;
                     }))
                     cuts.push_back(*gate);
@@ -1291,7 +1295,7 @@ void routeCuts(const World& world, const Squad& squad, Vec2 predicted, std::vect
     const std::size_t next = std::min<std::size_t>(squad.pathNext, squad.path.size() - 1);
     const std::size_t first = next > kBreadcrumbReach ? next - kBreadcrumbReach : 0;
     const std::size_t last = std::min(next + kBreadcrumbReach, squad.path.size() - 1);
-    wallGates(grid, squad, predicted, first, last, cuts);
+    wallGates(world, squad, predicted, first, last, cuts);
     for (const auto& gap : world.breaches()) {
         if (gap.cells.empty()) continue;
         const auto centre = GameplayGrid::cellCentre(gap.aim.x, gap.aim.y);
