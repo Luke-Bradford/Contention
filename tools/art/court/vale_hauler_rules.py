@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 BRIAR_NAMES = [f'SM_hedge_{i}' for i in range(7)]
+CUT_NAMES = [f'SM_hedge_cut_{i}' for i in range(3)]
 UNIT = 'edp_logistics'
 HULL = 'SM_edp_logistics_Hull'
 PARTS = {'sound': HULL, 'immobilised': HULL + '_Damaged', 'wreck': HULL + '_Wreck'}
@@ -91,12 +92,16 @@ def checked_kit(folder, check_record):
     return jobs
 
 
-def private_project(project, script, include_briar=False):
-    """The stage is an isolated worktree in Saved/Court, with a physical Units directory."""
+def stage_root(project, script):
     root = Path(project).resolve(strict=True)
     if (root != Path(script).resolve(strict=True).parents[3] or
             root.parent.name != 'Court' or root.parent.parent.name != 'Saved'):
         raise ValueError('Only the private Court staging worktree can run this import')
+    return root
+
+
+def private_project(project, script, include_briar=False):
+    root = stage_root(project, script)
     check_targets(root/'Content'/'Units'/'Vehicles', (*PARTS.values(), 'M_ValeHauler'))
     if include_briar:
         check_targets(root/'Content/Environment/Dressing/Meshes', [*BRIAR_NAMES, 'M_ValeBriar'])
@@ -113,9 +118,19 @@ def check_targets(target, names):
 
 
 def checked_briar(folder, check_record):
+    return checked_hedges(folder, check_record, 'vale_briar.json')
+
+
+def checked_thorn(folder, check_record):
+    full = checked_hedges(folder, check_record, 'vale_thorn.json')
+    cut = checked_hedges(folder/'Cut', check_record, 'vale_thorn_cut.json', CUT_NAMES)
+    return full + cut
+
+
+def checked_hedges(folder, check_record, manifest, names=BRIAR_NAMES):
     rows = json.loads((folder/'hedges.json').read_bytes())
-    if (rows != json.loads(Path(__file__).with_name('vale_briar.json').read_bytes()) or
-            [row['name'] for row in rows] != BRIAR_NAMES):
+    if (rows != json.loads(Path(__file__).with_name(manifest).read_bytes()) or
+            [row['name'] for row in rows] != names):
         raise ValueError('Wrong hedge release')
     jobs = []
     for row in rows:
