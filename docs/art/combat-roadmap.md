@@ -34,9 +34,13 @@ The live combat review remains open.
 **17 December, Crossroads.** The #930 Hold Wall test (run f, seed 1,
 AI off, 20 s) shows a blue arc above a three-person weapons team.
 The panel reports all three in cover. One figure almost disappears into
-the hedge shadow. The other two look exposed on the grass. Check each
-position against the threat direction and the cover calculation before
-deciding whether the display or the rule is at fault.
+the hedge shadow. The other two look exposed on the grass.
+[The HUD](../../Source/Contention/Private/ContentionHUDPlayer.cpp)
+counts rank 2. The [simulation](../../simcore/src/world.cpp) awards
+it for heavy cover or a blocked sight line to the squad's cover threat.
+[T-COV-7](../design/formations.md) deliberately counts a man hidden by
+a hedge five cells away. Check the threat point and which rule applies
+to each man here. A count alone cannot establish protection from fire.
 
 **14 December, Crossroads.** The #899 squad crossing predates the
 16 December cover changes. The camera tracks squad 28. At

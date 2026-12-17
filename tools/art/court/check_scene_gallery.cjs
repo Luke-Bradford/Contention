@@ -348,19 +348,25 @@ function readRelease(){
      assert.match(await snapshot.locator('#shotDate').innerText(),/14 Dec 2026/)
      assert.equal(await switches.isVisible(),file==='04_hedge')
      if(file==='04_hedge'){
-      for(const time of [3.1,6.2]){
+      const pauseAt=async time=>{
        await switches.getByRole('button',{name:time+' s'}).click()
        await snapshot.waitForFunction(t=>{
         const v=document.querySelector('#gamePlayback')
         return v.paused&&!v.seeking&&Math.abs(v.currentTime-t)<.01
        },time)
       }
+      await pauseAt(3.1)
+      await pauseAt(6.2)
       assert.ok(await snapshot.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
       await choices.selectOption('')
       assert.equal(await switches.isVisible(),false)
       assert.equal(await snapshot.locator('#gamePlayback').getAttribute('src'),null)
       assert.equal(await snapshot.locator('#gamePhoto').getAttribute('href'),still)
       assert.match(await snapshot.locator('#shotCaption').innerText(),/three in cover/)
+      await choices.selectOption(path)
+      await switches.waitFor({state:'visible'})
+      await pauseAt(3.1)
+      assert.match(await snapshot.locator('#shotCaption').innerText(),/Squad crossing/)
      }
     }
     if(take)assert.equal(await snapshot.locator('#stagedExchange').getAttribute('href'),'vale.html')

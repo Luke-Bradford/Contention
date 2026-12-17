@@ -9,7 +9,12 @@ separate, and keep the last working demo until its replacement passes.
 
 The [Crossroads review](combat-roadmap.md#infantry-and-hud-review) has two
 reproducible cases. In #930 run f at 20 s, check why the panel shows
-three in cover while two look exposed. In the earlier #899 crossing,
+three in cover while two look exposed. Separate heavy cover from a
+blocked sight line in the trace. Both count towards the panel total
+today. If the two are being screened, try separate wording for concealment
+and protection on the selected squad, without another icon over each man.
+
+In the earlier #899 crossing,
 keep both teams in frame through the switches at ticks 291 and 353.
 Compare each soldier's rush or hold state to their feet, weapon and
 posture. Repeat with markers off and the same commands on current code.
