@@ -227,6 +227,9 @@ bool FContentionFireMissionBattleTest::RunTest(const FString&)
 
 	TestTrue(TEXT("order 2"), MakeOrder(World, Mortar, P2, Cmd) && Subsystem->SubmitOrder(Cmd, 1) != 0);
 	Subsystem->Tick(0.25f);
+	// P2 lies outside the laid sector (+-15 deg, arcs.md 6): the section re-lays first, and only then fires blind.
+	TestEqual(TEXT("P2 is outside the lay: re-lay"), MissionLabel(LabelInput(World, Mortar)), FString(TEXT("Setting up")));
+	RunSeconds(*Subsystem, 12.f);
 	const FString Blind = MissionLabel(LabelInput(World, Mortar));
 	TestTrue(*FString::Printf(TEXT("P2 is not observed: \"%s\""), *Blind), Blind.StartsWith(TEXT("Firing blind ")) && Blind.EndsWith(TEXT(" left")));
 
