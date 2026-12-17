@@ -93,7 +93,7 @@ private:
 	void DrawOrderPreview(const class AContentionPlayerController& PC, const class AContentionBattleView& View);
 	void DrawDragBox();
 	// Firing arcs (arcs.md 10, #930, ContentionHUDArcs.cpp): the selected teams' fans (H-3), vehicles' guard chevrons (H-2),
-	// a mortar's laid sector under the fire-mission cursor (H-6), the Face cursor's fan (H-8) and the drag ghost's (H-7).
+	// a selected mortar's laid sector (H-6), the Face cursor's fan (H-8) and the drag ghost's (H-7).
 	// All bearings are the sim's reads. DrawArcCursorText: RE-LAY n s (H-6) and SET UP n s (H-8) by the cursor.
 	void DrawArcs(const class AContentionPlayerController& PC, const class AContentionBattleView& View,
 		const UContentionSimSubsystem& Sim);
@@ -103,6 +103,9 @@ private:
 	void DrawArcFan(const class AContentionBattleView& View, FVector2f Centre, FVector2f Bearing, float ArcDeg, float RangeM,
 		const FLinearColor& Colour);
 	void DrawGuardChevron(const class AContentionBattleView& View, FVector2f At, FVector2f Bearing, const FLinearColor& Colour);
+	// H-6: a mortar's laid sector seen from its tube: tinted between MinM and MaxM, edges dashed from the tube to MaxM.
+	void DrawLaySector(const class AContentionBattleView& View, FVector2f Tube, FVector2f Lay, float HalfDeg, float MinM,
+		float MaxM, const FLinearColor& Colour);
 	void DrawDashedGroundRay(const class AContentionBattleView& View, FVector2f From, FVector2f Dir, float LengthM,
 		const FLinearColor& Colour, float Thickness);
 	FLinearColor SideColour(uint32 OwnerPlayer) const;

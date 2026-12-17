@@ -18,6 +18,13 @@ inline constexpr float FanFillAlpha = 0.15f;
 inline constexpr float GuardAlpha = 0.5f;
 // H-5: the icon flash after an ArcReaim, seconds.
 inline constexpr float ReaimFlashSeconds = 1.0f;
+// H-6: a selected mortar's laid sector is tinted between its min and max range, a little fainter than a fan (it can fill
+// the screen; 8 % was lost on the field textures at 150 m).
+inline constexpr float LayFillAlpha = 0.14f;
+// The tint is drawn in rings that grow by at least this ratio, at most LayBandMaxRings of them (a 200 m to 8 km band is
+// about 17 rings), so near rings stay small enough to follow the ground and far ones stay few.
+inline constexpr float LayBandRatio = 1.25f;
+inline constexpr int32 LayBandMaxRings = 24;
 
 // A sim-plane vector turned by Degrees (counter-clockwise looking at the map from above, x east and y north).
 CONTENTION_API FVector2f Turned(FVector2f V, float Degrees);
@@ -51,7 +58,15 @@ CONTENTION_API bool InLaySector(FVector2f Tube, FVector2f To, FVector2f Lay, flo
 CONTENTION_API FString RelayText(float Seconds);
 CONTENTION_API FString FaceSetUpText(float Seconds);
 
-// H-6: the longest re-lay a click at P would cost: the set-up seconds of the selected mortar squads whose laid sector does
+// H-6: the radii of the laid sector's tint rings, MinM first and MaxM last, each at least Ratio times the one before and
+// no more than MaxRings rings (the ratio grows to fit). A MinM below 1 m starts at 1 m. Empty for a band with no width,
+// non-finite ends, Ratio <= 1 or MaxRings < 1.
+CONTENTION_API TArray<float> BandRadii(float MinM, float MaxM, float Ratio, int32 MaxRings);
+// H-6: whether the cursor says RE-LAY: the click is in range (a refused, out-of-range click costs nothing) and some selected
+// mortar would re-lay for it (RelaySecondsAt set).
+CONTENTION_API bool ShowsRelay(bool bInRange, const TOptional<float>& RelaySeconds);
+
+// H-6: the longest re-lay a click at P would cost:the set-up seconds of the selected mortar squads whose laid sector does
 // not hold P, or unset when none of them would re-lay (or none is a laid mortar). Reads the sim's lay, never decides.
 CONTENTION_API TOptional<float> RelaySecondsAt(const simcore::World& World, TConstArrayView<uint32> Selection, simcore::Vec2 P);
 // H-8: the set-up seconds a Face at P would cost the selected listed teams (the longest), or unset when there are none.

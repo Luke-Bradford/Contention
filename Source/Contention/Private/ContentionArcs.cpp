@@ -111,6 +111,30 @@ FString FaceSetUpText(float Seconds)
 	return FString::Printf(TEXT("SET UP %d s"), FMath::CeilToInt(Seconds));
 }
 
+TArray<float> BandRadii(float MinM, float MaxM, float Ratio, int32 MaxRings)
+{
+	TArray<float> Out;
+	const float Lo = FMath::Max(MinM, 1.f);
+	if (!FMath::IsFinite(MinM) || !FMath::IsFinite(MaxM) || !(MaxM > Lo) || !(Ratio > 1.f) || MaxRings < 1)
+	{
+		return Out;
+	}
+	// The ratio that reaches MaxM in exactly MaxRings rings; a larger one never needs more.
+	const float Step = FMath::Max(Ratio, FMath::Pow(MaxM / Lo, 1.f / static_cast<float>(MaxRings)));
+	Out.Add(Lo);
+	for (float R = Lo * Step; Out.Num() < MaxRings && R < MaxM; R *= Step)
+	{
+		Out.Add(R);
+	}
+	Out.Add(MaxM);
+	return Out;
+}
+
+bool ShowsRelay(bool bInRange, const TOptional<float>& RelaySeconds)
+{
+	return bInRange && RelaySeconds.IsSet();
+}
+
 TOptional<float> RelaySecondsAt(const simcore::World& World, TConstArrayView<uint32> Selection, simcore::Vec2 P)
 {
 	TOptional<float> Out;

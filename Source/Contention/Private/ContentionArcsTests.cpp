@@ -1,5 +1,11 @@
 #include "ContentionArcs.h"
+#include "ContentionSimSubsystem.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/StrongObjectPtr.h"
+#include "simcore/command.h"
+#include "simcore/world.h"
+
+#include <limits>
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -7,6 +13,31 @@
 // -nullrhi -nosplash -log
 
 using namespace ContentionArcs;
+
+namespace
+{
+bool SpawnUnit(UContentionSimSubsystem& Subsystem, const char* UnitId, simcore::PlayerId Player, float X, float Y, uint32& OutSquad)
+{
+	const simcore::DataTables& Data = *Subsystem.GetData();
+	simcore::Command Cmd;
+	Cmd.type = simcore::CommandType::SpawnSquad;
+	Cmd.player = Player;
+	Cmd.unitType = simcore::kNoUnitType;
+	for (uint32 U = 0; U < Data.units.size(); ++U)
+	{
+		Cmd.unitType = Data.units[U].id == UnitId ? U : Cmd.unitType;
+	}
+	Cmd.target = {X, Y};
+	const size_t Before = Subsystem.GetSim()->squads().size();
+	if (Cmd.unitType == simcore::kNoUnitType || Subsystem.SubmitOrder(Cmd, 1) == 0)
+	{
+		return false;
+	}
+	Subsystem.Tick(0.1f); // the spawn runs on the next step
+	OutSquad = static_cast<uint32>(Before);
+	return Subsystem.GetSim()->squads().size() > Before;
+}
+} // namespace
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionArcsGeometryTest, "Contention.Arcs.Geometry",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -82,6 +113,92 @@ bool FContentionArcsRingTest::RunTest(const FString&)
 	TestTrue(TEXT("unlisted says nothing"), StateLine(SetUpState::None, 0).IsEmpty());
 	TestEqual(TEXT("re-lay words"), RelayText(15.f), FString(TEXT("RE-LAY 15 s")));
 	TestEqual(TEXT("face words"), FaceSetUpText(3.f), FString(TEXT("SET UP 3 s")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionArcsLayBandTest, "Contention.Arcs.LayBand",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionArcsLayBandTest::RunTest(const FString&)
+{
+	// The guided 120 mm band, 200 m to 8 km: MinM first, MaxM last, each ring at least 1.25 times the last but the final one,
+	// at most 24 rings.
+	const TArray<float> R = BandRadii(200.f, 8000.f, 1.25f, 24);
+	TestTrue(TEXT("at least the two ends"), R.Num() >= 2);
+	TestTrue(TEXT("no more than 24 rings"), R.Num() <= 25);
+	if (R.Num() >= 2)
+	{
+		TestEqual(TEXT("starts at the min range"), R[0], 200.f);
+		TestEqual(TEXT("ends at the max range"), R.Last(), 8000.f);
+		for (int32 I = 1; I + 1 < R.Num(); ++I)
+		{
+			TestTrue(TEXT("grows by the ratio"), R[I] >= R[I - 1] * 1.25f - 1e-3f);
+		}
+		TestTrue(TEXT("strictly outward"), R.Last() > R[R.Num() - 2]);
+	}
+	// Few rings allowed: the ratio grows to fit and the last ring still lands on the max.
+	const TArray<float> Few = BandRadii(200.f, 8000.f, 1.25f, 4);
+	TestEqual(TEXT("4 rings: 5 radii"), Few.Num(), 5);
+	if (Few.Num() == 5)
+	{
+		TestEqual(TEXT("4 rings end at the max range"), Few.Last(), 8000.f);
+		TestTrue(TEXT("40x in 4 steps: about 2.51x each"), FMath::IsNearlyEqual(Few[1], 200.f * FMath::Pow(40.f, 0.25f), 0.1f));
+	}
+	const TArray<float> FromZero = BandRadii(0.f, 100.f, 1.25f, 24);
+	TestTrue(TEXT("no min range starts at 1 m"), FromZero.Num() >= 2 && FromZero[0] == 1.f);
+	TestEqual(TEXT("no width: nothing"), BandRadii(300.f, 300.f, 1.25f, 24).Num(), 0);
+	TestEqual(TEXT("inside out: nothing"), BandRadii(300.f, 200.f, 1.25f, 24).Num(), 0);
+	TestEqual(TEXT("ratio 1: nothing"), BandRadii(200.f, 8000.f, 1.f, 24).Num(), 0);
+	TestEqual(TEXT("no rings: nothing"), BandRadii(200.f, 8000.f, 1.25f, 0).Num(), 0);
+	TestEqual(TEXT("not finite: nothing"), BandRadii(200.f, std::numeric_limits<float>::infinity(), 1.25f, 24).Num(), 0);
+
+	// RE-LAY shows only for a click the tubes would take (in range) that some tube would re-lay for.
+	TestTrue(TEXT("in range, outside the lay: RE-LAY"), ShowsRelay(true, TOptional<float>(15.f)));
+	TestFalse(TEXT("out of range: the red cursor says it, not RE-LAY"), ShowsRelay(false, TOptional<float>(15.f)));
+	TestFalse(TEXT("inside the lay: no RE-LAY"), ShowsRelay(true, TOptional<float>()));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionArcsReaimNewsTest, "Contention.Arcs.ReaimNews",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// H-5 needs the sim's ArcReaim to reach the HUD: the subsystem must put it on the match-event queue the HUD reads (it did
+// not in #1012, so the icon never flashed). Staged as tools/unreal/run_arc_closing_shots.ps1 -Part cover stages it (map 01,
+// scenario hold_wall): an MG team set up facing north (its spawn heading) south of hedge_e_1w, an enemy rifle squad 200 m
+// to its east that shoots it, nothing in its arc.
+bool FContentionArcsReaimNewsTest::RunTest(const FString&)
+{
+	TStrongObjectPtr<UContentionSimSubsystem> Subsystem(NewObject<UContentionSimSubsystem>());
+	if (!TestTrue(TEXT("map 01 hold_wall starts"), Subsystem->StartBattle(TEXT("greybox_01"), TEXT("hold_wall"))))
+	{
+		return false;
+	}
+	Subsystem->Tick(0.25f); // the scenario's forces are spawn commands: they land on the first steps
+	uint32 Team = 0;
+	uint32 Rifles = 0;
+	if (!TestTrue(TEXT("the MG team spawns"), SpawnUnit(*Subsystem, "adc_mg_team", 0, 745.f, 462.f, Team)))
+	{
+		return false;
+	}
+	for (int32 I = 0; I < 20; ++I) // 5 s: past its 3 s set-up
+	{
+		Subsystem->Tick(0.25f);
+	}
+	Subsystem->ConsumeMatchEvents();
+	if (!TestTrue(TEXT("the rifle squad spawns"), SpawnUnit(*Subsystem, "edp_rifle_squad", 1, 945.f, 450.f, Rifles)))
+	{
+		return false;
+	}
+	bool bNews = false;
+	for (int32 I = 0; I < 120 && !bNews; ++I) // up to 30 s
+	{
+		Subsystem->Tick(0.25f);
+		for (const simcore::CombatEvent& E : Subsystem->ConsumeMatchEvents())
+		{
+			bNews = bNews || (E.type == simcore::CombatEventType::ArcReaim && E.squad == Team);
+		}
+	}
+	TestTrue(TEXT("the team's ArcReaim reached the HUD's queue"), bNews);
 	return true;
 }
 
