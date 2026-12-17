@@ -1150,6 +1150,24 @@ bool AContentionPlayerController::GetPointerPixel(float& OutX, float& OutY) cons
 	return GetMousePosition(OutX, OutY);
 }
 
+void AContentionPlayerController::ArmFace()
+{
+	PressButton(ContentionHud::EOrderButton::Face);
+}
+
+bool AContentionPlayerController::GetPointerGround(FVector2f& OutMetres) const
+{
+	float X = 0.f;
+	float Y = 0.f;
+	FVector Ground;
+	if (!GetPointerPixel(X, Y) || !PixelToGround(FVector2D(X, Y), Ground))
+	{
+		return false;
+	}
+	OutMetres = ContentionCoords::ToSim(Ground);
+	return true;
+}
+
 bool AContentionPlayerController::OrderGarrison(FVector2f TargetMetres, ContentionHud::EPace Pace)
 {
 	SetSelection(Selection);
@@ -2457,6 +2475,15 @@ FAutoConsoleCommandWithWorld BreachArmCommand(TEXT("Contention.BreachArm"),
 		if (AContentionPlayerController* PC = FindController(World))
 		{
 			PC->ToggleBreach();
+		}
+	}));
+
+FAutoConsoleCommandWithWorld FaceArmCommand(TEXT("Contention.FaceArm"),
+	TEXT("Contention.FaceArm: what the order bar's FACE button does: arm a face for the next left click (the cursor shows the fan)."),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World) {
+		if (AContentionPlayerController* PC = FindController(World))
+		{
+			PC->ArmFace();
 		}
 	}));
 

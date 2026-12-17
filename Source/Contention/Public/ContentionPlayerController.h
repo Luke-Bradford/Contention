@@ -73,6 +73,8 @@ public:
 	// Where the pointer is: the mouse, or the pixel Contention.CursorAt set for an unattended capture (no mouse on the
 	// server). False with neither.
 	bool GetPointerPixel(float& OutX, float& OutY) const;
+	// The ground point (sim metres) under the pointer, false if it is off the window or over no ground (#930: the Face cursor's fan).
+	bool GetPointerGround(FVector2f& OutMetres) const;
 	void SetVirtualPointer(TOptional<FVector2D> Pixel) { VirtualPointer = Pixel; }
 
 	// A left click at Pixel as the mouse gives it: on the player HUD (cards, buttons, icons) it acts there, else it
@@ -156,6 +158,8 @@ public:
 	bool OrderFallBack();
 	// The order bar's FACE button arms a face point: the next left click on ground sends it, Esc disarms.
 	bool IsFaceArmed() const { return bFaceArmed; }
+	// What the order bar's FACE button does (the console's Contention.FaceArm, #930): arm a face for the next left click.
+	void ArmFace();
 	// Engage (orders.md 4.3): the selection shoots EnemySquad first. The sim accepts it for a squad it cannot see yet and
 	// applies it once spotted (a ghost). False (nothing sent) without a battle or selection, or for a non-enemy squad.
 	bool OrderEngage(uint32 EnemySquad);
