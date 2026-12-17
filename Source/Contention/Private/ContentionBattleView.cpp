@@ -1831,6 +1831,7 @@ void AContentionBattleView::SetVehicleLook(FSoldierView& V, ContentionUnitArt::E
 	}
 	V.Look = Look;
 	V.Hull->SetStaticMesh(Hull);
+	// The hull's own rotation is otherwise always zero (MakeVehicle; the heading is on V.Vehicle): only the kit turns it.
 	V.Hull->SetRelativeRotation(FRotator(0.f, Kit ? ContentionUnitArt::WreckKitYawDeg : 0.f, 0.f));
 	if (Look == EVehicleLook::Wreck)
 	{
@@ -1882,6 +1883,8 @@ void AContentionBattleView::Wreck(FSoldierView& V, uint32 Seed, float Now)
 	const FVehicleArt* Art = V.Hull ? VehicleArts.Find(V.UnitId) : nullptr;
 	if (Art && Art->WreckTurret && !V.Thrown && V.Hull->GetStaticMesh() == Art->WreckTurretOff)
 	{
+		// Owned by this actor and attached under V.Vehicle like the hull and turret: a battle view lives as long as the actor
+		// (CreateViews only adds), and BuildLookDev destroys every component under a look-dev V.Vehicle before rebuilding.
 		UStaticMeshComponent* Thrown = NewObject<UStaticMeshComponent>(this);
 		Thrown->SetStaticMesh(Art->WreckTurret);
 		Thrown->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -2045,12 +2048,17 @@ void AContentionBattleView::DrawEvents(float Now)
 	}
 	DestructionFx->Present(Events, Now); // the cosmetic layer of destruction (#616): dust, debris, chips, sections, fire, shake
 	// A vehicle's death fate (#907 step 2): a brew-up throws its turret when its death plays (UpdateSoldier, after this).
+	// The sim pushes VehicleDamaged in the step that zeroes the hp (World::applyDamage); the subsystem steps between view
+	// ticks and buffers every event, and Tick consumes them all here before any UpdateSoldier reads the death. So the fate
+	// is always known before Wreck runs: the ensure is that order's guard.
 	for (const simcore::CombatEvent& E : Events)
 	{
 		if (E.type == simcore::CombatEventType::VehicleDamaged && E.outcome == simcore::VehicleOutcome::BrewedUp
 			&& Views.IsValidIndex(static_cast<int32>(E.target)))
 		{
-			Views[E.target].bBrewedUp = true;
+			FSoldierView& V = Views[E.target];
+			ensureMsgf(V.Pose != EPose::Dead, TEXT("vehicle %u wrecked before its brew-up arrived"), E.target);
+			V.bBrewedUp = true;
 		}
 	}
 	// Buildings reaching a damage state (#297): the dust over the footprint where AContentionMapView swaps the model.

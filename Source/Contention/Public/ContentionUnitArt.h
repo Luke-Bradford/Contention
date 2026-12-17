@@ -317,9 +317,10 @@ CONTENTION_API TOptional<FVector> WreckTurretMount(const FString& UnitId);
 // older Hull_Wreck stays).
 CONTENTION_API TOptional<EWreckPiece> WreckBody(bool bBrewedUp, bool bHasBurnt, bool bHasTurretOff, bool bHasDetached);
 
-// A brewed-up vehicle's turret thrown by the cook-off (#907 step 2): cosmetic and seeded, so a replay throws it the same
-// way. A ballistic arc (no physics engine: nothing depends on collision, and the same seed lands it on the same spot),
-// spinning from the mount's rotation to a resting one it reaches exactly as it lands.
+// A brewed-up vehicle's turret thrown by the cook-off (#907 step 2): cosmetic and seeded, so a replay on the same build
+// throws it the same way (its heading goes through FMath::Sin/Cos, which may differ in the last bits between platforms;
+// nothing in the sim reads it, rule 3). A ballistic arc (no physics engine: nothing depends on collision, and the landing
+// spot is known at launch), spinning from the mount's rotation to a resting one it reaches exactly as it lands.
 struct FTurretThrow
 {
 	FVector VelocityCmps = FVector::ZeroVector; // at launch, in the hull's frame (X forward, Z up)

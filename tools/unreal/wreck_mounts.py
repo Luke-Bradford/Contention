@@ -9,8 +9,9 @@ them sockets on the meshes (asset_import.py, Fire / Smoke / Hatch_N).
 
   python tools/unreal/wreck_mounts.py [<Vehicles sidecar folder>]
 
-Default folder: $CONTENTION_COMBAT/Vehicles, else D:/Repos/Contention/Saved/Court/Combat/Import/Vehicles. Re-run after
-Codex re-exports the kit, and commit the table.
+Default folder: $CONTENTION_COMBAT/Vehicles, else Saved/Court/Combat/Import/Vehicles in this checkout (a worktree has no
+sidecars: pass the art checkout's folder or set CONTENTION_COMBAT). Re-run after Codex re-exports the kit, and commit
+the table.
 """
 import json
 import math
@@ -18,9 +19,10 @@ import os
 import re
 import sys
 
-DEFAULT = os.path.join(os.environ.get("CONTENTION_COMBAT", "D:/Repos/Contention/Saved/Court/Combat/Import"), "Vehicles")
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Source", "Contention", "Private",
-                   "ContentionWreckMounts.inl")
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+DEFAULT = os.path.join(os.environ.get("CONTENTION_COMBAT", os.path.join(ROOT, "Saved", "Court", "Combat", "Import")),
+                       "Vehicles")
+OUT = os.path.join(ROOT, "Source", "Contention", "Private", "ContentionWreckMounts.inl")
 UNIT = re.compile(r"[a-z][a-z0-9_]{0,63}")
 AGREE_M = 0.001   # the body's separation_m and the turret's mount_m must name the same point
 
