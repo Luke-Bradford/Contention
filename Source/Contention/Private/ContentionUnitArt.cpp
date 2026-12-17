@@ -429,16 +429,34 @@ ContentionUnitArt::FCrossing ContentionUnitArt::CrossingAt(const simcore::Gamepl
 	return {false, Across > 0.f ? Fraction : 1.f - Fraction, Scale};
 }
 
-ContentionUnitArt::FWallPose ContentionUnitArt::WallPose(float Phase, float OffsetCm, float HeightCm)
+ContentionUnitArt::FWallPose ContentionUnitArt::WallPose(float Phase, float OffsetCm, float HeightCm, uint32 Soldier)
 {
 	if (Phase < 0.f || Phase > 1.f || HeightCm <= 0.f) return {};
-	const float Plant = FMath::SmoothStep(0.f, 0.14f, Phase);
-	const float Up = FMath::SmoothStep(0.14f, 0.45f, Phase);
-	const float Drop = FMath::SmoothStep(0.58f, 0.87f, Phase);
-	const float Recover = FMath::SmoothStep(0.87f, 1.f, Phase);
-	// Dip into the plant, let the arms take weight, clear the cap, then absorb the landing.
-	const float Lift = -22.f * (Plant - Up) + 0.41f * HeightCm * (Up - Drop) - 29.f * (Drop - Recover);
-	return {Phase, OffsetCm, HeightCm, Lift};
+	const auto Ease = [Phase](float A, float B) { return FMath::SmoothStep(A, B, Phase); };
+	// The clock, bearing and landing belong to the sim. Vary how early a man
+	// hooks his leg and how far he turns his load, without changing those.
+	const float Bias = static_cast<float>((Soldier * 2654435761u) >> 24) / 255.f - 0.5f;
+	const float Plant = Ease(0.f, 0.14f);
+	const float Up = Ease(0.18f, 0.42f);
+	const float Drop = Ease(0.61f, 0.86f);
+	const float Recover = Ease(0.86f, 1.f);
+	FWallPose Out{Phase, OffsetCm, HeightCm};
+	// Receive the load on the palm before the push. Settle one hip on
+	// the cap as the leading leg goes down the far side.
+	Out.LiftCm = -20.f * (Plant - Up) + 0.43f * HeightCm * (Up - Drop)
+		- 6.f * (Ease(0.42f, 0.54f) - Ease(0.61f, 0.72f)) - 30.f * (Drop - Recover);
+	Out.Support = Ease(0.f, 0.16f) - Ease(0.61f, 0.80f);
+	Out.Turn = (1.14f + 0.38f * Bias) * (Ease(0.13f, 0.46f) - Ease(0.57f, 0.84f));
+	// Offsets in cm from the wall centre, heights from the ground. Keep
+	// the push foot down as the other knee rises. Only one boot passes
+	// over the centre at a time. The front foot reaches down first.
+	const float Early = Bias * 0.055f;
+	const float High = HeightCm + 18.f;
+	Out.Lead = FVector2f(-63.f + 53.f * Ease(0.255f, 0.405f) + 98.f * Ease(0.42f + Early, 0.64f),
+		10.f + (High - 10.f) * (Ease(0.13f, 0.32f) - Ease(0.56f + Early, 0.82f)));
+	Out.Rear = FVector2f(-83.f + 32.f * Ease(0.30f, 0.48f) + 121.f * Ease(0.52f, 0.75f),
+		10.f + (High - 10.f) * (Ease(0.30f, 0.47f) - Ease(0.72f, 0.93f)));
+	return Out;
 }
 
 float ContentionUnitArt::VaultWeight(float Phase)

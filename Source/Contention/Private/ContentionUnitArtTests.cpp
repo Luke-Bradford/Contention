@@ -724,6 +724,28 @@ bool FContentionUnitArtCoverTest::RunTest(const FString&)
 	TestTrue(TEXT("taller wall takes more lift"), WallPose(0.5f, 0.f, 120.f).LiftCm > WallPose(0.5f, 0.f, 90.f).LiftCm);
 	TestTrue(TEXT("absorb landing"), WallPose(0.87f, 78.f, 120.f).LiftCm < 0.f);
 	TestEqual(TEXT("stride resumes on ground"), WallPose(1.f, 78.f, 120.f).LiftCm, 0.f);
+	for (uint32 Man : {120u, 121u, 126u})
+	{
+		const auto Push = WallPose(0.29f, -72.f, 120.f, Man);
+		TestEqual(TEXT("palm supports the push"), Push.Support, 1.f);
+		TestEqual(TEXT("rear boot still down"), Push.Rear.Y, 10.f);
+		TestTrue(TEXT("lead knee already lifting"), Push.Lead.Y > 100.f);
+		const auto Across = WallPose(0.56f, 14.f, 120.f, Man);
+		TestTrue(TEXT("leg either side of the cap"), Across.Lead.X > 30.f && Across.Rear.X < -30.f);
+		TestTrue(TEXT("hip takes weight before hand release"), Across.Support == 1.f && Across.Turn > 0.9f);
+		const auto Down = WallPose(0.83f, 78.f, 120.f, Man);
+		TestTrue(TEXT("one foot lands before the other"), Down.Lead.Y == 10.f && Down.Rear.Y > 30.f);
+		for (int32 Tick = 0; Tick <= 100; ++Tick)
+		{
+			const auto Pose = WallPose(Tick / 100.f, 0.f, 120.f, Man);
+			// Churchyard coping extends 35 cm either side of the wall centre.
+			for (const auto Boot : {Pose.Lead, Pose.Rear})
+			{
+				if (FMath::Abs(Boot.X) <= 35.f) TestTrue(TEXT("ankle target clears coping"), Boot.Y >= 130.f);
+			}
+		}
+	}
+	TestTrue(TEXT("individual turn"), WallPose(0.5f, 0.f, 120.f, 120).Turn != WallPose(0.5f, 0.f, 120.f, 121).Turn);
 	const auto Start = [](uint32 Soldier) { return GaitStart(ESoldierAnim::Idle, ESoldierAnim::Run, Soldier, 0.f); };
 	TestTrue(TEXT("same-role runners separate"), Start(122) != Start(124) && Start(124) != Start(126));
 	TestTrue(TEXT("phase within the first stride"), Start(122) >= 0.f && Start(122) < 1.f / 3.f);

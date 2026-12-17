@@ -195,8 +195,12 @@ struct FWallPose
 	float OffsetCm = 0.f; // signed distance along the normal from the centre of the cap
 	float HeightCm = 0.f;
 	float LiftCm = 0.f;
+	float Support = 0.f;
+	float Turn = 0.f;
+	FVector2f Lead = FVector2f::ZeroVector;
+	FVector2f Rear = FVector2f::ZeroVector;
 };
-CONTENTION_API FWallPose WallPose(float Phase, float OffsetCm, float HeightCm);
+CONTENTION_API FWallPose WallPose(float Phase, float OffsetCm, float HeightCm, uint32 Soldier = 0);
 // The yaw a man on foot wants to face (Unreal degrees): his target's while he has one; else the way he steps while he moves
 // (Step is his move this tick, metres); else, halted, his squad's cover threat point Q when it has one (#824, formations.md
 // 13.5); else the yaw he has. Threat and Pos are sim metres; a threat on top of him (under 0.1 m) keeps CurrentYaw.

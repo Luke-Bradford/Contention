@@ -1485,7 +1485,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			const float Phase = (static_cast<float>(Climb.elapsed) - 1.f + Alpha) / Climb.duration;
 			const FVector2f Centre((Cx + 0.5f) * CellM, (Cy + 0.5f) * CellM);
 			const float Height = Subsystem->GetData()->featureHeightM[static_cast<size_t>(simcore::Feature::Wall)];
-			Wall = ContentionUnitArt::WallPose(Phase, FVector2f::DotProduct(Drawn - Centre, Normal) * CmPerMetre, Height * CmPerMetre);
+			Wall = ContentionUnitArt::WallPose(Phase, FVector2f::DotProduct(Drawn - Centre, Normal) * CmPerMetre, Height * CmPerMetre, S);
 		}
 		else if (DrawnSpeed > ContentionUnitArt::MovingMps)
 		{

@@ -215,41 +215,43 @@ void ClimbWall(FCompactPose& Pose, const ContentionUnitArt::FWallPose& Wall)
 {
 	const float T = Wall.Phase;
 	const auto Ease = [T](float Start, float End) { return FMath::SmoothStep(Start, End, T); };
-	const float Body = Ease(0.f, 0.24f) - Ease(0.65f, 1.f);
-	const float Swing = Ease(0.19f, 0.45f) - Ease(0.54f, 0.84f);
+	const float Over = Ease(0.17f, 0.40f) - Ease(0.59f, 0.79f);
+	const float Sweep = Ease(0.30f, 0.49f) - Ease(0.56f, 0.81f);
+	const float Load = Ease(0.f, 0.19f) - Ease(0.66f, 1.f);
+	// Turn the right hip over first. Keep the chest over the bracing arm
+	// instead of straightening the spine as the pelvis passes the cap.
+	const auto Pelvis = Bone(Pose, TEXT("pelvis"));
 	const auto Spine = Bone(Pose, TEXT("spine_01"));
-	if (Spine.GetInt() != INDEX_NONE)
+	if (Pelvis.GetInt() != INDEX_NONE && Spine.GetInt() != INDEX_NONE)
 	{
-		const float Lean = 0.68f * Body + 0.42f * Swing + 0.48f * (Ease(0.65f, 0.84f) - Ease(0.84f, 1.f));
-		RotateBone(Pose, Spine, FQuat(FVector::UpVector, 0.79 * Swing) *
-			FQuat(FVector::RightVector, 0.49 * Swing) * FQuat(FVector::ForwardVector, -Lean));
+		RotateBone(Pose, Pelvis, FQuat(FVector::UpVector, -Wall.Turn));
+		const float Lean = 0.83f * Load + 0.61f * Over + 0.55f * (Ease(0.66f, 0.85f) - Ease(0.85f, 1.f));
+		RotateBone(Pose, Spine, FQuat(FVector::UpVector, -0.90 * Wall.Turn) *
+			FQuat(FVector::RightVector, 0.15 * Over) * FQuat(FVector::ForwardVector, -Lean) *
+			FQuat(FVector::UpVector, Wall.Turn));
+		const auto Neck = Bone(Pose, TEXT("neck_01"));
+		if (Neck.GetInt() != INDEX_NONE) RotateBone(Pose, Neck, FQuat(FVector::ForwardVector, 0.30 * Load));
 	}
-	const float Contact = Ease(0.f, 0.13f) - Ease(0.90f, 1.f);
-	const float High = Wall.HeightCm + 14.f;
+	const float Contact = Ease(0.f, 0.12f) - Ease(0.92f, 1.f);
 	const float Lift = Wall.LiftCm;
 	const float D = Wall.OffsetCm;
-	// Right boot goes onto the coping, bears weight, and reaches down the far side.
-	const float LeadY = -64.f + 52.f * Ease(0.17f, 0.39f) + 98.f * Ease(0.48f, 0.75f);
-	const float LeadZ = 10.f + (High - 10.f) * (Ease(0.12f, 0.36f) - Ease(0.71f, 0.86f));
-	PlaceLimb(Pose, Bone(Pose, TEXT("foot_r")), FVector(-18. - 11. * Swing, LeadY - D, LeadZ - Lift),
-		FVector(-0.65, 1., 0.), Contact);
-	// Left boot pushes off later. It must clear the near edge before following the hips.
-	const float RearY = -94.f + 157.f * Ease(0.29f, 0.78f);
-	const float RearZ = 10.f + (High + 1.f) * (Ease(0.23f, 0.43f) - Ease(0.70f, 0.91f));
-	PlaceLimb(Pose, Bone(Pose, TEXT("foot_l")), FVector(17. - 9. * Swing, RearY - D, RearZ - Lift),
-		FVector(0.85, 1., 0.), Contact);
-	// Bring the rifle in beside the chest and keep the muzzle clear of the coping.
+	const auto Lead = Bone(Pose, TEXT("foot_r"));
+	const auto Rear = Bone(Pose, TEXT("foot_l"));
+	PlaceLimb(Pose, Lead, FVector(-17. - 57. * Sweep, Wall.Lead.X - D, Wall.Lead.Y - Lift),
+		FVector(-0.55, 1., 0.75 * Over), Contact);
+	PlaceLimb(Pose, Rear, FVector(17. - 69. * Sweep, Wall.Rear.X - D, Wall.Rear.Y - Lift),
+		FVector(0.5 - 1.4 * Over, 1. - 1.7 * Sweep, 0.95 * Over), Contact);
+	// The grip comes back against the ribs. Cant the barrel down beside
+	// the wall while the support hand is away from the fore-end.
 	const auto Grip = Bone(Pose, TEXT("hand_r"));
 	if (Grip.GetInt() != INDEX_NONE)
 	{
-		const float Fold = Ease(0.f, 0.16f) - Ease(0.83f, 1.f);
-		PlaceLimb(Pose, Grip, FVector(-29., 27., 124. - 14. * Swing), FVector(-1., -0.2, 0.), Fold);
-		RotateBone(Pose, Grip, FQuat(FVector::ForwardVector, 0.43 * Fold) * FQuat(FVector::UpVector, -0.82 * Swing));
+		const float Fold = Ease(0.f, 0.16f) - Ease(0.80f, 1.f);
+		PlaceLimb(Pose, Grip, FVector(-26. + 33. * Over, 12. + 26. * Over, 115. + 4. * Over), FVector(-1., -0.45, 0.), Fold);
+		RotateBone(Pose, Grip, FQuat(FVector::UpVector, 0.90 * Fold) * FQuat(FVector::ForwardVector, -0.42 * Fold + 0.36 * Over));
 	}
-	// The right hand retains the weapon. Take the left hand off the fore-end
-	// during the plant, brace on the near half, release before the drop.
-	PlaceLimb(Pose, Bone(Pose, TEXT("hand_l")), FVector(31., -13.f - D, Wall.HeightCm + 5.f - Lift),
-		FVector(1., -0.45, 0.20), Ease(0.f, 0.19f) - Ease(0.53f, 0.75f));
+	PlaceLimb(Pose, Bone(Pose, TEXT("hand_l")), FVector(48., -10.f - D, Wall.HeightCm + 5.f - Lift),
+		FVector(1., -0.5, 0.35), Wall.Support);
 }
 
 void Vault(FCompactPose& Pose, float Phase, float Scale)
