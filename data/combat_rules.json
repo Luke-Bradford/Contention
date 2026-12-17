@@ -215,7 +215,10 @@
         "ride_max_m": 150.0,
         "ride_min_m": 200.0,
         "ride_wait_s": 90.0,
-        "breach_max_m": 150.0
+        "breach_max_m": 150.0,
+        "garrison_roles": ["rifle"],
+        "garrison_in_circle_pct": 50,
+        "garrison_leave_state": 3
       }
     }
   },
