@@ -21,7 +21,7 @@ from junction_clock import (
 from vale_take_clock import state
 
 
-def camera(rec, h):
+def camera(rec, h, *, centre=CENTRE, angle=ANGLE):
     if (
         h not in VIEWS
         or rec["height"] != h
@@ -30,7 +30,7 @@ def camera(rec, h):
         raise ValueError("Lens or camera")
     matrix = np.array(rec["matrix"], dtype=float)
     eye = np.array(rec["eye"])
-    expected = np.array(CENTRE) + [BACK[h] * np.cos(ANGLE), BACK[h] * np.sin(ANGLE), h]
+    expected = np.array(centre) + [BACK[h] * np.cos(angle), BACK[h] * np.sin(angle), h]
     if (
         matrix.shape != (4, 4)
         or eye.shape != (3,)
@@ -47,12 +47,12 @@ def camera(rec, h):
     return eye, axes, sun
 
 
-def locate(rec, h):
+def locate(rec, h, *, centre=CENTRE, angle=ANGLE):
     import grit_view as g
 
     class Moving(g.View):
         def __init__(self):
-            self.eye, axes, self.sun = camera(rec, h)
+            self.eye, axes, self.sun = camera(rec, h, centre=centre, angle=angle)
             self.right, self.up, self.back = axes.T
             self.height = h
             self.focal = rec["lens"] * SIZE[0] / 36
@@ -63,7 +63,7 @@ def locate(rec, h):
                 anchors, self.points, atol=0.001, rtol=0
             ):
                 raise ValueError("Wrong ground anchors")
-            for e in events:
+            for e in events if angle == ANGLE and centre == CENTRE else []:
                 for pt in ("from_m", "to_m"):
                     x, y, _ = self.project(np.array(e[pt]))
                     if max(abs(np.array((x, y)) / 4 - screen(e[pt], h))) > 0.501:
