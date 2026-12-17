@@ -257,3 +257,12 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 103. When a temporary action changes a shared component flag, change it on entry and restore it only
      if that action changed it. Check hidden actors and early exits. Trace every destruction and replacement
      of the component and clear its restore flag with it (#916, PR #1044).
+104. A build script that rebuilds several assets checks that every source file exists before its first delete, so
+     a missing input cannot leave a half-deleted set (#1041, PR #1049; #1046, PR #1055).
+105. Grep added `NewObject<` results and `LoadObject<` members held in non-`UPROPERTY` raw pointers and name what
+     keeps each alive (#1041, PR #1049).
+106. A script that joins caller-supplied strings into a delimited list validates or escapes the delimiter
+     characters (#1046, PR #1055).
+107. A test or spec never borrows a capacity or other derived number from another test's fixture; derive it again
+     from shipped data (#1051, PR #1060).
+108. A breakdown list in a doc or PR body sums to the total it states, or has an "other" entry (#1051, PR #1060).
