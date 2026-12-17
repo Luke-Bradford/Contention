@@ -24,6 +24,7 @@ PANE = (22733, 22745)
 DOOR = (14697, 14878, 9647, 9638, 15034, 15009)
 MIRROR = (15239, 14566, 14564)
 CANVAS = 9663
+CAB = 11667
 WHEELS = (0, 1574, 3148, 4724, 6300, 7850)
 SIZES = {'pane': 2, 'mirror': 68, 'tilt': 2331, 'door': 309, 'wheels': 19416}
 
@@ -64,11 +65,11 @@ def partition(xyz, faces):
                   pane=np.isin(np.arange(len(faces)), PANE))
     for key, mask in groups.items():
         if mask.sum() != SIZES[key]:
-            raise ValueError('Unexpected '+key+' surface')
+            raise ValueError(f'Vale hauler topology changed for {key}: {mask.sum()} faces, expected {SIZES[key]}')
     # These full-length quads are replaced by a liner and two returns below.
-    groups['liner'] = ((shell == 11667) & (t[:, :, 0].min(1) > .93)
+    groups['liner'] = ((shell == CAB) & (t[:, :, 0].min(1) > .93)
                        & (np.ptp(t[:, :, 1], axis=1) > 1.6) & (t[:, :, 2].max(1) < 2.25))
-    if (groups['liner'].sum() != 34 or not np.all(shell[list(PANE)] == 11667)
+    if (groups['liner'].sum() != 34 or not np.all(shell[list(PANE)] == CAB)
             or np.any(np.sum(list(groups.values()), 0) > 1)):
         raise ValueError('Changed cab topology')
     groups['body'] = ~np.any(list(groups.values()), 0)

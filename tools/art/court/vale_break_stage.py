@@ -206,6 +206,7 @@ def scene(court, folder, height):
         for key in MOVING:
             if key not in objs:
                 continue
+            # The cold cut at LAST keeps the last settled pose of each loose part.
             row = motion['xyz_wxyz'][key][min(frame, LAST-1)]
             objs[key].matrix_world = TRUCK @ Matrix.Translation(row[:3]) @ Quaternion(row[3:]).to_matrix().to_4x4()
             fit(objs[key], ground)

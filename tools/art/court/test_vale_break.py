@@ -7,7 +7,7 @@ import unittest
 import numpy as np
 
 import vale_break as kit
-from vale_break_film import BEDS, COUNT, CUTS, RATE, events, mix
+from vale_break_film import BEDS, COUNT, CUTS, RATE, add_clip, events, mix
 
 
 class Breakup(unittest.TestCase):
@@ -114,6 +114,17 @@ class Breakup(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'tracks'):
             kit.check_motion(run, self.parts)
 
+    def test_sound_tails(self):
+        for shape in ((4,), (4, 2)):
+            track = np.ones(shape)
+            clip = np.arange(track.size).reshape(shape)+2
+            add_clip(track, 3, clip)
+            add_clip(track, 5, clip)
+            np.testing.assert_array_equal(track[:3], 1)
+            np.testing.assert_array_equal(track[3], 1+clip[0])
+            with self.assertRaises(ValueError):
+                add_clip(track, -1, clip)
+
     def test_sound_timing(self):
         hits = list(events())
         self.assertEqual([row[2] for row in hits if row[0] == 'reports'], [20, 25, 32])
@@ -133,3 +144,7 @@ class Breakup(unittest.TestCase):
         self.assertGreater(near[32000, 1], near[32000, 0])
         self.assertGreater(np.abs(near).max(), np.abs(far).max())
         self.assertFalse(np.any(near[-RATE//2:]))
+        bank['802/wav/'+CUTS['reports'][0]] = np.full(6*RATE, .5)
+        longer = mix(bank, 40)
+        self.assertEqual(longer.shape, near.shape)
+        self.assertGreater(longer[-RATE//4, 1], 0)

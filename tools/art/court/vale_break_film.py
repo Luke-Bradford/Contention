@@ -26,29 +26,38 @@ def events():
     yield 'road', 0, LAND['door']+3, .18, .02
 
 
+def add_clip(track, start, clip):
+    """Keep mono or stereo tails inside the film, even on the last frame."""
+    if start < 0:
+        raise ValueError('Negative cue')
+    window = track[start:start+len(clip)]
+    window += clip[:len(window)]
+
+
 def mix(bank, height):
     if height not in SIZE:
         raise ValueError('Camera height')
     n = COUNT*RATE//FPS
     t = np.arange(n)/RATE
     pan = 1. if height == 40 else .32
-    sound = stereo(bank[BEDS['air']][:n]*.102, 0)
+    sound = np.zeros((n, 2))
+    add_clip(sound, 0, stereo(bank[BEDS['air']][:n]*.102, 0))
     for group, index, frame, level, side in events():
         clip = bank['802/wav/'+CUTS[group][index]]
         offset = frame*RATE//FPS
-        sound[offset:offset+len(clip)] += stereo(clip*level, pan*side)
+        add_clip(sound, offset, stereo(clip*level, pan*side))
     rng = np.random.default_rng(916)
     # Short high transients at fracture and at the actual glass landings.
     for frame in [CUE['glass']]*9+[v for k, v in LAND.items() if k.startswith('chip')]:
         start = frame*RATE//FPS+rng.integers(0, 670)
         times = np.arange(4800)/RATE
         ring = np.sin(2*np.pi*times*rng.uniform(2380, 9410))*np.exp(-rng.uniform(32, 124)*times)
-        sound[start:start+len(ring)] += stereo(.028*ring, pan*rng.uniform(-.1, .18))
+        add_clip(sound, start, stereo(.028*ring, pan*rng.uniform(-.1, .18)))
     raw = rng.standard_normal(n)
     burn = .54*np.convolve(raw, np.ones(150)/150, mode='same')
     burn += .055*np.convolve(raw, np.ones(10)/10, mode='same')
     for start in rng.integers(2*RATE, 5*RATE, 134):
-        burn[start:start+950] += rng.uniform(.027, .18)*rng.standard_normal(950)*np.exp(-np.arange(950)/145)
+        add_clip(burn, start, rng.uniform(.027, .18)*rng.standard_normal(950)*np.exp(-np.arange(950)/145))
     burn *= np.interp(t, [0, 2, 2.62, 4.88, 5], [0., 0., .35, 1., 0.])
     sound += stereo(burn, -.085*pan)
     dry = sound.copy()
@@ -80,7 +89,8 @@ def encode(frames, height, wav, target, ff):
                f"[2:v]trim=end_frame={FPS},format=rgb24[cold];"
                "[hold][move][cold]concat=n=3:v=1:a=0[film]")
     rate = str(FPS)
-    args = [str(ff/'ffmpeg.exe'), '-v', 'error', '-n',
+    suffix = '.exe' if sys.platform == 'win32' else ''
+    args = [str(ff/('ffmpeg'+suffix)), '-v', 'error', '-n',
             '-loop', '1', '-framerate', rate, '-i', str(files[0]),
             '-f', 'image2pipe', '-framerate', rate, '-c:v', 'png', '-i', 'pipe:0',
             '-loop', '1', '-framerate', rate, '-i', str(files[LAST]), '-i', str(wav),
@@ -93,7 +103,7 @@ def encode(frames, height, wav, target, ff):
         process.stdin.close()
         if process.wait(timeout=180):
             raise ValueError('Encoder failed')
-    info = json.loads(subprocess.check_output([str(ff/'ffprobe.exe'), '-v', 'error', '-count_frames',
+    info = json.loads(subprocess.check_output([str(ff/('ffprobe'+suffix)), '-v', 'error', '-count_frames',
                                                '-show_streams', '-of', 'json', str(target)]))
     video, audio = info['streams']
     if ((video['width'], video['height']) != (1920, 1080) or video['r_frame_rate'] != rate+'/1'
