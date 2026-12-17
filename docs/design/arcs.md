@@ -332,8 +332,10 @@ effects.
 | team `setup_s` and `teardown_s` 0 | 60.8 % | lever 3 (`edp_at_team` 10 s) gave 62.2 %, sim lane |
 | arcs 360 **and** set-up and teardown 0: only §5.2's "no fire on the move" left | **61.3 %** | the cause |
 
-Arc width, set-up, packing, re-aim and the AI re-face cost a point between them (re-aim and the AI re-face were
-not ablated alone: under one of each a match, below); the turrets cost both sides about
+Arc width, set-up, packing, re-aim and the AI re-face cost a point between them. The AI re-face was switched off
+once, in a scratch copy and on the force-19 roster below: 50.3 % against that roster's 50.1 %, with 407 of the 600
+seeds playing differently and 64 winners changed, so it is no lever. Re-aim was not ablated alone (under one a match,
+below). The turrets cost both sides about
 the same (Ardent kills a match 14.5 → 12.2, Kordan 10.8 → 8.6) and move the share by no more than noise. What is
 left with every team number neutral is the rule that **a directed weapon does not fire while its squad is moving**.
 
