@@ -358,11 +358,34 @@ function readRelease(){
       await pauseAt(3.1)
       await pauseAt(6.2)
       assert.ok(await snapshot.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      const player=snapshot.locator('#gamePlayback')
+      const resumed=async time=>{
+       await snapshot.waitForFunction(t=>{
+        const v=document.querySelector('#gamePlayback')
+        return v.controls&&!v.paused&&v.currentTime>t&&document.querySelector('#resumeSquad').hidden
+       },time)
+      }
       await switches.getByRole('button',{name:'Resume'}).click()
+      await resumed(6.2)
+      await pauseAt(3.1)
+      await player.press('Space')
+      await resumed(3.1)
+      await pauseAt(6.2)
+      await player.evaluate(v=>v.play())
+      await resumed(6.2)
+      await pauseAt(3.1)
+      // preload=none normally defers loading until play. Force a metadata reload while paused.
+      await player.evaluate(v=>{
+       v.preload='metadata'
+       v.load()
+      })
       await snapshot.waitForFunction(()=>{
        const v=document.querySelector('#gamePlayback')
-       return v.controls&&!v.paused&&v.currentTime>6.2
+       return v.controls&&v.readyState>=1&&v.currentTime===0&&document.querySelector('#resumeSquad').hidden
       })
+      await switches.waitFor({state:'visible'})
+      await player.evaluate(v=>{v.preload='none'})
+      await pauseAt(6.2)
       await choices.selectOption('')
       assert.equal(await switches.isVisible(),false)
       assert.equal(await snapshot.locator('#gamePlayback').getAttribute('src'),null)
