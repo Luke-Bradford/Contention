@@ -352,12 +352,17 @@ function readRelease(){
        await switches.getByRole('button',{name:time+' s'}).click()
        await snapshot.waitForFunction(t=>{
         const v=document.querySelector('#gamePlayback')
-        return v.paused&&!v.seeking&&Math.abs(v.currentTime-t)<.01
+        return v.paused&&!v.controls&&!v.seeking&&Math.abs(v.currentTime-t)<.01
        },time)
       }
       await pauseAt(3.1)
       await pauseAt(6.2)
       assert.ok(await snapshot.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      await switches.getByRole('button',{name:'Resume'}).click()
+      await snapshot.waitForFunction(()=>{
+       const v=document.querySelector('#gamePlayback')
+       return v.controls&&!v.paused&&v.currentTime>6.2
+      })
       await choices.selectOption('')
       assert.equal(await switches.isVisible(),false)
       assert.equal(await snapshot.locator('#gamePlayback').getAttribute('src'),null)
@@ -367,6 +372,8 @@ function readRelease(){
       await switches.waitFor({state:'visible'})
       await pauseAt(3.1)
       assert.match(await snapshot.locator('#shotCaption').innerText(),/Squad crossing/)
+     }else{
+      assert.equal(await snapshot.locator('#gamePlayback').evaluate(v=>v.controls),true)
      }
     }
     if(take)assert.equal(await snapshot.locator('#stagedExchange').getAttribute('href'),'vale.html')

@@ -311,7 +311,7 @@ body:has(#battleFrame:not([hidden])) #categories a{display:none}
  <a id="gamePhoto" href="battle-f6922c33d7ef0a41.png"><img width="1920" height="1080" alt="Three soldiers and their firing arc beside the Crossroads hedge. Open the original 1920 × 1080 capture."></a>
  <video id="gamePlayback" aria-label="Earlier Unreal gameplay" controls playsinline preload="none" hidden></video>
  <p id="shotCaption" aria-live="polite">Hold Wall · #930 firing arc test. The panel counts three in cover. It includes soldiers hidden from the expected threat. Only one looks close to the hedge.</p>
- <p id="switches" hidden>Pause at a team change <button type="button" data-frame="93">3.1 s</button> <button type="button" data-frame="186">6.2 s</button></p>
+ <p id="switches" hidden>Team changes <button type="button" data-frame="93">3.1 s</button> <button type="button" data-frame="186">6.2 s</button> <button type="button" id="resumeSquad" hidden>Resume</button></p>
 </section>
 <section id="premiere" aria-label="Latest review" hidden></section>
 <section id="changes" aria-label="Latest art changes" hidden>
@@ -818,9 +818,22 @@ window.artNow=({template,data,revision})=>{
   playback.onloadedmetadata=()=>{
    switches.hidden=clips.value!==crossing||!playback.currentSrc.endsWith('/'+crossing);
   };
-  for(const cue of switches.querySelectorAll('button')){
+  const resume=$('#resumeSquad');
+  function restoreControls(){
+   resume.hidden=true;
+   playback.controls=true;
+  }
+  resume.onclick=()=>{
+   restoreControls();
+   playback.focus();
+   playback.play().catch(()=>{}); // Native controls remain available.
+  };
+  for(const cue of switches.querySelectorAll('[data-frame]')){
    cue.onclick=()=>{
     playback.pause();
+    // On narrow screens the native pause overlay hides the rear team.
+    playback.controls=false;
+    resume.hidden=false;
     playback.currentTime=Number(cue.dataset.frame)/30;
    };
   }
@@ -831,6 +844,7 @@ window.artNow=({template,data,revision})=>{
   }
   clips.hidden=clips.options.length<2;
   function stopClip(){
+   restoreControls();
    switches.hidden=true;
    if(playback.hasAttribute('src')){
     playback.pause();playback.removeAttribute('src');playback.load();
@@ -840,11 +854,12 @@ window.artNow=({template,data,revision})=>{
   }
   clips.onchange=()=>{
    const file=clips.value;
-   switches.hidden=true;
    if(!file||!reviews.includes(file)){
     stopClip();
     return;
    }
+   restoreControls();
+   switches.hidden=true;
    photo.hidden=true;playback.hidden=false;
    date.textContent='14 Dec 2026 · Unreal · Earlier gameplay';
    caption.textContent=file===crossing?
