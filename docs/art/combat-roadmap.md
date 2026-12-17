@@ -50,7 +50,10 @@ Seed 11 shows how the drill works under fire. Five move at step 290.
 Four take over at 381. Two rear men converge to 24 cm separation as
 the squad reforms. The first three runners also share a stride in
 frame 165. The two film cues mark logged changes of role, which can
-precede visible changes in stance.
+precede visible changes in stance. After #1018 use seed 6 for the
+team changes. On that revision the original seeds instead show
+two men passing within 7 cm near the destination at about 52 s.
+This comes from the simulation trace and still needs filming.
 
 1. Retain the measured routes and compare the **drawn** bodies to the
    wire and vegetation. Include a gap and a breach. Remove decoration

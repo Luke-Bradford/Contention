@@ -62,8 +62,28 @@ puts three wires 1.05 m toward an adjacent field at 0.5, 0.85 and 1.15 m
 above ground. For columns 146–153 on row 150, `StableHash("fence 150 12", 293) % 100`
 is 3. Only columns 150–153 have an adjacent field, on the south. At
 y = 299.95 m the paths of 121, 123, 125 and 127 cross near x = 302.60,
-305.00, 304.97 and 305.19 m. These are simulation positions, before any
+305.01, 304.97 and 305.19 m. These are simulation positions, before any
 drawn offset. Check the rendered bodies and wire together in the engine.
+
+### After the roster change
+
+These are **simulation checks only** on `6dad95c`. Squad 28 now
+contains 125–133. Neither seed 1 nor 11 changes team in this run.
+At seed 1 four paths still cross the southern wire, now 126, 128,
+130 and 132. Soldier 125 starts in the hedge. Both seeds show a
+different overlap later on near (300.8,375.1), as the squad reaches
+the end of the move. Living soldiers 129 and 133 pass within 7 cm
+of each other. At seed 1 their centres are under 0.5 m apart on steps
+1032–1041 with a minimum at 1036. At seed 11 the interval is
+1043–1052 with a minimum at 1048. Look at the drawn bodies as well.
+The 24 cm case above is specific to the earlier capture.
+
+For a current rush and hold replay use seed 6. At step 310 the moving
+members are 125, 126, 128, 130 and 132. At 401 the other four move.
+The rush ends at 451. Keep both teams in view through 23 s. Track
+the arrival separately around 52 s in seeds 1 and 11. The tick 1200
+hashes are `99e72c3c802b9c5d` (1), `aaa4c6a201421c24` (11) and
+`994f197d2369c2bc` (6). Step numbers in the CSV are zero-based.
 
 ## Vale · truck and gun
 

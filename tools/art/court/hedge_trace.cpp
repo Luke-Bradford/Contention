@@ -47,7 +47,7 @@ bool run(std::uint64_t seed) {
                 Command{.tick = 167, .type = CommandType::Move, .squad = squad, .target = {300, 380}});
         world.step();
         if (world.tick() != tick + 1) return false;
-        if (tick < 100 || tick >= 600) continue;
+        if (tick < 100) continue;
         if (world.squads().size() <= squad || world.squads()[squad].members.size() != 9) return false;
         if (phase != world.squadBoundPhase(squad)) {
             phase = world.squadBoundPhase(squad);
@@ -73,5 +73,6 @@ bool run(std::uint64_t seed) {
 
 int main() {
     std::puts("seed,step,id,x,y,hedge,field_south,phase,rushing,alive");
-    return run(1) && run(11) ? 0 : 1;
+    // First two seeds correspond to the films. The last exercises the drill after #1018.
+    return run(1) && run(11) && run(6) ? 0 : 1;
 }

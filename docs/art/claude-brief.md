@@ -20,11 +20,13 @@ Both tests ran on the private art stage at `3158b9b`. Keep #916 open.
   drawn feet and shoulders against the feature and wire extents.
   Use local brush contact for a hedge and a separate wall crossing.
   Keep the current path and the breach footprint.
-* **Lead and sim, formation.** Recheck the seed 11 convergence on current
-  data. Positions of 124 and 128 are under 0.5 m apart for 88 consecutive
-  steps. Check separation on the second rush and when reforming. Squad
-  and soldier indices here refer to the captured build. #1018 changed
-  the scenario roster. Match by squad and member on a newer build.
+* **Lead and sim, formation.** The 88 steps of tight spacing between
+  124 and 128 in the earlier build did not repeat after #1018. In the
+  trace on `6dad95c`, 129 and 133 pass within 7 cm near (300.8,375.1)
+  at steps 1036 and 1048 for seeds 1 and 11 respectively. Check the
+  last few metres of the move for slot conflicts. On that revision use
+  seed 6 to film both rushes and seed 1 for the wire at members 126,
+  128, 130 and 132. The earlier films use the previous roster.
 * **Unreal, animation.** The first runners are in step at frame 165.
   New sequences start at zero in `ContentionSoldierAnimInstance.cpp`.
   Try stable per-man offsets for locomotion loops only and compare foot
