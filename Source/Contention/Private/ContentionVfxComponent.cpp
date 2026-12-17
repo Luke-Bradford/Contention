@@ -1847,8 +1847,13 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			continue;
 		}
 		const float* Delay = OutDeathDelay.Find(E.target);
-		AddWreck(Ground(Pos(E.target), BurningRoofCm), Now + (Delay ? *Delay : 0.f), bBrewUp,
+		FBurning& B = AddWreck(Ground(Pos(E.target), BurningRoofCm), Now + (Delay ? *Delay : 0.f), bBrewUp,
 			HashCombine(Step, static_cast<uint32>(I) + BurningSalt));
+		ContentionUnitArt::FWreckAnchors Anchors;
+		if (BattleView->WreckAnchors(E.target, bBrewUp, Anchors))
+		{
+			Anchor(B, Anchors); // the fire, smoke and jets where Codex's burnt model puts them
+		}
 		++(bBrewUp ? NumBrewUps : NumKnockouts);
 	}
 }
@@ -1866,7 +1871,15 @@ UContentionVfxComponent::FBurning& UContentionVfxComponent::AddWreck(const FVect
 	// at-once fire in WreckLevels).
 	const bool bCatches = B.Random.FRand() < Look.KoFireChance;
 	B.FireFromS = bBrewUp ? 0.f : bCatches ? FMath::Max(0.1f, B.Random.FRandRange(Look.KoFireFromS, Look.KoFireToS)) : -1.f;
+	B.SmokeAt = Roof;
 	return B;
+}
+
+void UContentionVfxComponent::Anchor(FBurning& B, const ContentionUnitArt::FWreckAnchors& A) const
+{
+	B.At = A.Fire;
+	B.SmokeAt = A.Smoke;
+	B.Hatches = A.Hatches;
 }
 
 FVector UContentionVfxComponent::WindCmps() const
@@ -1899,7 +1912,10 @@ void UContentionVfxComponent::EmitBurning(float Now)
 			const int32 First = B.EmittedTo == 0.f && Look.JetsPerS > 0.f ? 1 : 0; // the first goes with the blast
 			for (int32 K = B.EmittedTo < Look.CookoffS ? First + BrewUpDue(B.EmittedTo, To, Look.JetsPerS, 1.f) : 0; K > 0; --K)
 			{
-				const FVector Hatch(R.FRandRange(-120.f, 120.f), R.FRandRange(-120.f, 120.f), R.FRandRange(0.f, 40.f));
+				// Out of one of the model's hatches (#907 step 2), else anywhere over the roof.
+				const FVector Hatch = B.Hatches.Num() > 0
+					? B.Hatches[R.RandRange(0, B.Hatches.Num() - 1)] - B.At + FVector(0, 0, R.FRandRange(0.f, 15.f))
+					: FVector(R.FRandRange(-120.f, 120.f), R.FRandRange(-120.f, 120.f), R.FRandRange(0.f, 40.f));
 				const FVector Axis(R.FRandRange(-0.35f, 0.35f), R.FRandRange(-0.35f, 0.35f), 1.f);
 				const float Size = Look.JetM * CmPerMetre * R.FRandRange(0.7f, 1.15f);
 				FParticle& J = AddFlip(EBook::CookoffJet, B.At + Hatch, Axis, Now, BookArt[static_cast<int32>(EBook::CookoffJet)].ClipS,
@@ -1929,7 +1945,7 @@ void UContentionVfxComponent::EmitBurning(float Now)
 			const float Size = Look.SmokeM * CmPerMetre * R.FRandRange(0.8f, 1.2f) * (bBlack ? 1.f : 0.7f);
 			const float Lift = bBlack && bFlips ? Look.OilClipM * CmPerMetre * 0.6f : 40.f; // from the top of the clip's column
 			const FLinearColor Colour = bBlack ? Look.SmokeColour : Look.GreySmokeColour;
-			FParticle& P = Add(EKind::Puff, B.At + FVector(R.FRandRange(-60.f, 60.f), R.FRandRange(-60.f, 60.f), Lift), Now,
+			FParticle& P = Add(EKind::Puff, (bBlack ? B.At : B.SmokeAt) + FVector(R.FRandRange(-60.f, 60.f), R.FRandRange(-60.f, 60.f), Lift), Now,
 				Look.SmokeLifeS * R.FRandRange(0.8f, 1.2f), Size, Size * Look.SmokeGrow, Colour, 0);
 			P.Vel = Wind + FVector(R.FRandRange(-60.f, 60.f), R.FRandRange(-60.f, 60.f), Look.SmokeRiseMps * CmPerMetre * (bBlack ? 1.f : 0.5f));
 			P.Alpha0 = bBlack ? 0.55f : 0.45f; // 0.8 over near-black made one flat black blob (w1)
@@ -2144,6 +2160,11 @@ void UContentionVfxComponent::DebugWreck(FVector2f At, bool bBrewUp, float Catch
 	if (!bBrewUp)
 	{
 		B.FireFromS = CatchAfterS < 0.f ? -1.f : FMath::Max(0.1f, CatchAfterS);
+	}
+	ContentionUnitArt::FWreckAnchors Anchors;
+	if (BattleView->WreckAnchorsNear(At, Anchors))
+	{
+		Anchor(B, Anchors); // on a drawn wreck (the look-dev lineup's): its model's fire, smoke and hatches (#907 step 2)
 	}
 }
 
@@ -2433,7 +2454,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 			if (L.Grey > 0.f)
 			{
 				const float Grey = Look.GreyClipM * CmPerMetre * FMath::Lerp(0.6f, 1.f, L.Grey) * FMath::Max(1.f, Read * 0.5f + 0.5f);
-				PushFlip(EBook::GreySmoke, W.At, Lean, Grey, Look.GreySmokeColour * (1.f / GreyAtlasMean), 0.85f * L.Grey,
+				PushFlip(EBook::GreySmoke, W.SmokeAt, Lean, Grey, Look.GreySmokeColour * (1.f / GreyAtlasMean), 0.85f * L.Grey,
 					LoopAge(Age, BookArt[static_cast<int32>(EBook::GreySmoke)].ClipS, W.Phase + 0.3f));
 			}
 		}

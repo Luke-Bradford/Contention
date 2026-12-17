@@ -94,6 +94,12 @@ public:
 	float DrawnLiftCm(uint32 Soldier) const;
 	// The drawn ground's height under a point (sim metres), world cm. For markers placed where nobody stands (ghosts).
 	float GroundAt(FVector2f Metres) const;
+	// Where vehicle Soldier's wreck burns, smokes and cooks off (world cm, #907 step 2): its kit body's Fire, Smoke and Hatch_N
+	// sockets for that fate, on the vehicle as drawn now. False without a kit body or sockets (the effects then use the roof).
+	bool WreckAnchors(uint32 Soldier, bool bBrewedUp, ContentionUnitArt::FWreckAnchors& Out) const;
+	// Look-dev (Contention.FxWreck): the anchors of a wreck already drawn within 3 m of a sim point, the look-dev lineup's
+	// included, for its own fate. False with none there.
+	bool WreckAnchorsNear(FVector2f Metres, ContentionUnitArt::FWreckAnchors& Out) const;
 	// The own breaching charges as props, and their countdowns for the HUD (#450).
 	const UContentionBreachComponent* GetBreach() const { return Breach; }
 	// The camera shake HE blasts cause now (combat-vfx.md 5.2), 0 when none. The RTS camera applies it.
@@ -142,6 +148,14 @@ private:
 		UStaticMesh* HullImmobilised = nullptr;
 		UStaticMesh* TurretImmobilised = nullptr;
 		UStaticMesh* HullWreck = nullptr;
+		// Codex's wreck kit (#907 step 2, ContentionUnitArt::EWreckPiece), each null where the kit has none: drawn in place of
+		// HullWreck when present. TurretMount: the detached turret's centre on the turret_off body (kit frame, cm).
+		UStaticMesh* WreckBurnt = nullptr;
+		UStaticMesh* WreckTurretOff = nullptr;
+		UStaticMesh* WreckTurret = nullptr;
+		FVector TurretMount = FVector::ZeroVector;
+		// The kit body a wreck of this vehicle draws for a fate; null: none (HullWreck is drawn).
+		UStaticMesh* WreckBodyMesh(bool bBrewedUp) const;
 	};
 
 	struct FSoldierView
@@ -169,6 +183,16 @@ private:
 		float GunPitch = 0.f;                   // vehicles: degrees, up positive
 		FVector2f LastDrawn = FVector2f::ZeroVector; // vehicles: last frame's drawn position (sim metres)
 		ContentionUnitArt::FWreckPose Wreck;    // vehicles: how the turret sits once destroyed
+		// Vehicles (#907 step 2): the sim's death fate was brewed_up (its VehicleDamaged event); the turret the cook-off threw
+		// (the kit's detached piece, under Vehicle), its throw, when, from where (hull frame, cm) and how far below that it
+		// comes to rest.
+		bool bBrewedUp = false;
+		UStaticMeshComponent* Thrown = nullptr;
+		ContentionUnitArt::FTurretThrow Throw;
+		float ThrownAt = 0.f;
+		FVector ThrownFrom = FVector::ZeroVector;
+		float ThrowDropCm = 0.f;
+		bool bThrownLanded = false;
 		UMaterialInstanceDynamic* SideTint = nullptr; // model soldiers: the side-tint overlay while alive (#380)
 		FString LookId;                         // model soldiers: the look he wears (#862, FSoldierLook::Id); empty: none
 		UStaticMeshComponent* Kit = nullptr;    // model soldiers: his carried kit model (#862), if it has one
@@ -294,8 +318,13 @@ private:
 	UMaterialInstanceDynamic* SideTintFor(int32 Side);
 	void ApplySideTint(FSoldierView& V) const;
 	// A destroyed vehicle (#379): the model burnt out (M_Vehicle Burnt), its turret knocked askew and gun drooped
-	// (WreckPose by Seed); a placeholder goes black.
-	void Wreck(FSoldierView& V, uint32 Seed) const;
+	// (WreckPose by Seed); a placeholder goes black. With Codex's wreck kit (#907 step 2) the burnt exterior instead, and a
+	// brew-up's turret thrown from Now (TurretThrow by Seed).
+	void Wreck(FSoldierView& V, uint32 Seed, float Now);
+	// The thrown turret's flight (#907 step 2): placed for Now until it lands, then left lying.
+	void UpdateThrownTurret(FSoldierView& V, float Now) const;
+	// WreckAnchors for one view, drawn now.
+	bool AnchorsOf(const FSoldierView& V, bool bBrewedUp, ContentionUnitArt::FWreckAnchors& Out) const;
 
 	UMaterialInstanceDynamic* SideTints[2] = {};
 	bool bSideTintTried = false;

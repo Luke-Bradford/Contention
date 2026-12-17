@@ -145,6 +145,97 @@ ContentionUnitArt::FWreckPose ContentionUnitArt::WreckPose(uint32 Seed)
 	return P;
 }
 
+FString ContentionUnitArt::WreckKitPath(const FString& UnitId, EWreckPiece Piece)
+{
+	const FString U = AssetId(UnitId);
+	const TCHAR* Suffix = Piece == EWreckPiece::TurretOff ? TEXT("turret_off") : Piece == EWreckPiece::Detached ? TEXT("detached") : TEXT("burnt");
+	return U.IsEmpty() ? FString() : ObjectPath(TEXT("/Game/Bench/Court/Combat/Vehicles"), FString::Printf(TEXT("SM_%s_%s"), *U, Suffix));
+}
+
+FName ContentionUnitArt::WreckHatchSocket(int32 Index)
+{
+	return FName(*FString::Printf(TEXT("Hatch_%d"), Index));
+}
+
+TOptional<FVector> ContentionUnitArt::WreckTurretMount(const FString& UnitId)
+{
+	struct FMount
+	{
+		const TCHAR* Unit;
+		FVector At;
+	};
+	static const FMount Mounts[] = {
+#include "ContentionWreckMounts.inl"
+	};
+	const FString U = AssetId(UnitId);
+	for (const FMount& M : Mounts)
+	{
+		if (U == M.Unit)
+		{
+			return M.At;
+		}
+	}
+	return {};
+}
+
+TOptional<ContentionUnitArt::EWreckPiece> ContentionUnitArt::WreckBody(bool bBrewedUp, bool bHasBurnt, bool bHasTurretOff, bool bHasDetached)
+{
+	if (bBrewedUp && bHasTurretOff && bHasDetached)
+	{
+		return EWreckPiece::TurretOff;
+	}
+	return bHasBurnt ? TOptional<EWreckPiece>(EWreckPiece::Burnt) : TOptional<EWreckPiece>();
+}
+
+ContentionUnitArt::FTurretThrow ContentionUnitArt::TurretThrow(uint32 Seed)
+{
+	// The same kind of small hash as WreckPose (other salts, so a wreck's pose and its throw do not move together).
+	auto Unit = [Seed](uint32 Salt)
+	{
+		uint32 H = Seed * 0x9E3779B1u + Salt * 0x85EBCA77u;
+		H ^= H >> 15;
+		H *= 0x2C1B3C6Du;
+		H ^= H >> 12;
+		return static_cast<float>(H & 0xFFFF) / 65535.f;
+	};
+	FTurretThrow T;
+	// Up 9-15 m/s (a 4-11 m high arc), out 1.5-5.5 m/s any way: it lands 4-17 m off, 2-3 s later.
+	const float Heading = FMath::DegreesToRadians(360.f * Unit(11));
+	const float Out = FMath::Lerp(150.f, 550.f, Unit(12));
+	T.VelocityCmps = FVector(FMath::Cos(Heading) * Out, FMath::Sin(Heading) * Out, FMath::Lerp(900.f, 1500.f, Unit(13)));
+	// It comes down on its side or its roof a quarter of the time, else roughly right way up.
+	const bool bOver = Unit(14) < 0.25f;
+	T.Rest = FRotator(FMath::Lerp(-12.f, 12.f, Unit(15)), FMath::Lerp(-180.f, 180.f, Unit(16)),
+		(bOver ? 180.f : 0.f) + FMath::Lerp(-12.f, 12.f, Unit(17)));
+	T.Turns = FMath::Clamp(static_cast<int32>(Unit(18) * 5.f), 0, 4) - 2; // -2..2
+	return T;
+}
+
+float ContentionUnitArt::TurretFlightS(float UpCmps, float DropCm)
+{
+	// z(t) = Up t - g t^2 / 2 = -Drop: the later root.
+	const float Drop = FMath::Max(0.f, DropCm);
+	return (UpCmps + FMath::Sqrt(FMath::Max(0.f, UpCmps * UpCmps + 2.f * GravityCmps2 * Drop))) / GravityCmps2;
+}
+
+ContentionUnitArt::FThrownPose ContentionUnitArt::ThrownTurretPose(const FTurretThrow& Throw, float AgeS, float DropCm)
+{
+	FThrownPose P;
+	if (!(AgeS > 0.f)) // NaN too: on the mount
+	{
+		return P;
+	}
+	const float Flight = TurretFlightS(Throw.VelocityCmps.Z, DropCm);
+	const float T = FMath::Min(AgeS, Flight);
+	P.bLanded = AgeS >= Flight;
+	P.OffsetCm = FVector(Throw.VelocityCmps.X * T, Throw.VelocityCmps.Y * T,
+		P.bLanded ? -FMath::Max(0.f, DropCm) : Throw.VelocityCmps.Z * T - 0.5f * GravityCmps2 * T * T);
+	// Spins evenly from the mount's rotation to the resting one, which it reaches as it lands (no snap).
+	const float F = Flight > 0.f ? T / Flight : 1.f;
+	P.Rotation = FRotator(Throw.Rest.Pitch * F, (Throw.Rest.Yaw + 360.f * Throw.Turns) * F, Throw.Rest.Roll * F);
+	return P;
+}
+
 namespace
 {
 using ContentionUnitArt::ESoldierAnim;
