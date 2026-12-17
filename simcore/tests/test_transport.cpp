@@ -450,7 +450,12 @@ TEST_CASE("T-TRN-4: aboard is out of the fight: never spotted, shot, hit, suppre
             WorldTestAccess::kill(*w, hull(*w, carrier)); // nothing else for the MG to shoot at
             order(*w, CommandType::Move, squad, 0, {100, 300});
         }
-        const std::uint32_t mg = spawn(*w, 1, "edp_mg_team", {200, 200});
+        // The MG team faces the squad's start (south-west): it fires only inside its 90-degree arc and once
+        // set up (3 s, tick 62), and the squad is in sight only for the first seconds (arcs.md 5, #929).
+        const std::uint32_t mg = spawn(*w, 1, "edp_mg_team", {200, 200}, {-0.70710678f, -0.70710678f});
+        for (const auto m :
+             w->squads()[mg].members) // the squad's rifles would kill the team in its 3 s of set-up
+            WorldTestAccess::setHp(*w, m, Scalar(1e6));
         w->submit({.tick = w->tick(), .player = 1, .type = CommandType::SetFireMode, .squad = mg});
         const std::uint32_t tube = spawn(*w, 1, "edp_mortar_team", {700, 700});
         order(*w, CommandType::SetFireMode, tube, 1);

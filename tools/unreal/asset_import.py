@@ -86,11 +86,12 @@ def import_mesh(fbx_path, folder, record=None, name=None, nanite=True, vertex_co
 
 def _set_attach_sockets(mesh, rec):
     """Fire, Smoke and Hatch_N sockets from the record's attach_m (#907), where the game starts a wreck's fire and cook-off; none
-    when it has none. Any old ones are removed first, as for the footprint."""
-    for socket in list(mesh.get_editor_property("sockets") or []):
-        name = str(socket.get_editor_property("socket_name"))
-        if name in ("Fire", "Smoke") or name.startswith("Hatch_"):
-            mesh.remove_socket(socket)
+    when it has none. Any old ones are removed first, as for the footprint: by name, because a mesh's socket list is protected from
+    Python ("Property 'Sockets' ... is protected and cannot be read", #968)."""
+    for socket_name in rules.ATTACH_SOCKET_NAMES:
+        old = mesh.find_socket(socket_name)
+        if old:
+            mesh.remove_socket(old)
     for socket_name, (x, y, z) in rules.attach_sockets_cm(rec):
         socket = unreal.StaticMeshSocket(outer=mesh)
         socket.set_editor_property("socket_name", socket_name)

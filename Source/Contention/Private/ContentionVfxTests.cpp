@@ -1,4 +1,5 @@
 #include "ContentionFog.h"
+#include "ContentionMapMesh.h"
 #include "ContentionVfx.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
@@ -469,6 +470,15 @@ bool FContentionVfxWreckTest::RunTest(const FString&)
 	TestEqual(TEXT("loop phase wraps"), LoopAge(1.f, 2.f, 0.75f), 0.25f, 1e-5f);
 	TestEqual(TEXT("loop of no length"), LoopAge(1.f, 0.f, 0.f), 0.f);
 	TestEqual(TEXT("loop NaN"), LoopAge(NAN, 2.f, 0.f), 0.f);
+
+	// #904: a blast's clip runs fast at first: ends fixed, ahead of linear in between, clamped, NaN at the start.
+	TestEqual(TEXT("fast start: begins at 0"), FastStartAge(0.f), 0.f);
+	TestEqual(TEXT("fast start: ends at 1"), FastStartAge(1.f), 1.f);
+	TestEqual(TEXT("fast start: three quarters through at half time"), FastStartAge(0.5f), 0.75f, 1e-6f);
+	TestTrue(TEXT("fast start: ahead of linear early"), FastStartAge(0.1f) > 0.1f);
+	TestEqual(TEXT("fast start: before birth"), FastStartAge(-1.f), 0.f);
+	TestEqual(TEXT("fast start: past the end"), FastStartAge(2.f), 1.f);
+	TestEqual(TEXT("fast start: NaN"), FastStartAge(NAN), 0.f);
 	return true;
 }
 
@@ -544,6 +554,18 @@ bool FContentionVfxBrewUpTest::RunTest(const FString&)
 	TestEqual(TEXT("wind_mps capped"), Config.BrewUp.WindMps, 30.f);
 	TestEqual(TEXT("wind_to_deg not finite: default"), Config.BrewUp.WindToDeg, FBrewUp().WindToDeg);
 	TestTrue(TEXT("the wreck still ends"), FMath::IsFinite(WreckEndS(0.f, Config.BrewUp)));
+
+	// #904: the grey smoke's colour, read like smoke_colour; one that is not a colour keeps the default.
+	FLinearColor Hex;
+	TestTrue(TEXT("the test colour parses"), ContentionMapMesh::ParseHexColour(TEXT("#606060"), Hex));
+	TestTrue(TEXT("grey_smoke_colour parses"),
+		ParseConfig(TEXT("{\"weapon_classes\": {}, \"weapons\": {}, \"hits\": {\"brew_up\": {\"grey_smoke_colour\": \"#606060\"}}}"),
+			Config, Error));
+	TestEqual(TEXT("grey_smoke_colour read"), Config.BrewUp.GreySmokeColour, Hex);
+	TestTrue(TEXT("a bad grey_smoke_colour parses"),
+		ParseConfig(TEXT("{\"weapon_classes\": {}, \"weapons\": {}, \"hits\": {\"brew_up\": {\"grey_smoke_colour\": \"grey\"}}}"),
+			Config, Error));
+	TestEqual(TEXT("a bad grey_smoke_colour keeps the default"), Config.BrewUp.GreySmokeColour, FBrewUp().GreySmokeColour);
 	return true;
 }
 

@@ -1,0 +1,226 @@
+{
+  "map_sha256": "b6d8f2dc63e19fdd6da7d4d717f287bd39e5ea2daf61c78a3561018eb9f425b4",
+  "plots": {
+    "west_0": {
+      "source": "village_cottage",
+      "centre_m": [
+        508.5,
+        339.5
+      ],
+      "footprint_m": [
+        9,
+        7
+      ],
+      "mesh": "SM_village_cottage_west_0",
+      "sha256": "2096ba28f4705eb3927d5e416a5277f28e32b24a0b07be4b669101dbf540e4d1",
+      "record": "b892e83beb52b60d75cc85c94359d3e2392613490b1365871f813d2cc863f93d",
+      "weather": "T_Vale_west_0.png",
+      "texture": "2659d33138f87ecd17a6d1d258ff75b87f2ce1bb3c313e4806c9afe0db89d896",
+      "triangles": 36412
+    },
+    "west_4": {
+      "source": "village_cottage",
+      "centre_m": [
+        484.5,
+        481.5
+      ],
+      "footprint_m": [
+        9,
+        7
+      ],
+      "mesh": "SM_village_cottage_west_4",
+      "sha256": "6f74451ce6803ab7a60d34d6ac7c4a4ba8a532d6d5fbc6664f4056d19a7b271f",
+      "record": "8f84862bf538a9c33db3b723ddefc3f00ac2c1f10100a20acf56cb735c97b3cf",
+      "weather": "T_Vale_west_4.png",
+      "texture": "4d2c63ba5a37b0b8f5612d826507512bc9661350b68d97cb0fd1fd26365fd16a",
+      "triangles": 36700
+    },
+    "west_8": {
+      "source": "village_cottage",
+      "centre_m": [
+        468.5,
+        655.5
+      ],
+      "footprint_m": [
+        9,
+        7
+      ],
+      "mesh": "SM_village_cottage_west_8",
+      "sha256": "ea91c915e281a727d2290500a27c68f802e33ed139474a32ac84853a72b3cd2d",
+      "record": "d58c83cb843eee8cf00f1cfbf117a2127f7b864808f2f681e2e17d1dfbda8b64",
+      "weather": "T_Vale_west_8.png",
+      "texture": "0585d85b2a330877eac76dc0f6766c1e6ff6648640a3da6fc64ce0eef28a815c",
+      "triangles": 36408
+    },
+    "north_fold_home": {
+      "source": "village_cottage",
+      "centre_m": [
+        452.5,
+        897.5
+      ],
+      "footprint_m": [
+        9,
+        7
+      ],
+      "mesh": "SM_village_cottage_north_fold_home",
+      "sha256": "0d2f6b0223d87e7bbeff4cd534e1b1b3003c9903afac40e8752e4c90c34c3c02",
+      "record": "c94308845aa0c95a3052d23d2890dda09142de43ad1f1c6584574dee7fbc08e7",
+      "weather": "T_Vale_north_fold_home.png",
+      "texture": "161b530db60b0bb12adffc7afb3866194613b4f93a8b138d08ecb2e68d09d080",
+      "triangles": 36660
+    },
+    "west_1_store": {
+      "source": "village_barn",
+      "centre_m": [
+        474.0,
+        382.0
+      ],
+      "footprint_m": [
+        12,
+        8
+      ],
+      "mesh": "SM_village_barn_west_1_store",
+      "sha256": "98c87b9e11ae529ab75c5dc467c44d99749658d02c0e0d8d49821492acab063a",
+      "record": "3ec196176f5054f51d4031133eb139136da403b5edefd68cacdb7d86ba1892b4",
+      "weather": "T_Vale_west_1_store.png",
+      "texture": "ef0131324f6525bab7f11a27e4f7f5e5f483846c6abf939de1392c0672b03f7b",
+      "triangles": 26352
+    },
+    "west_2_store": {
+      "source": "village_barn",
+      "centre_m": [
+        466.0,
+        420.0
+      ],
+      "footprint_m": [
+        12,
+        8
+      ],
+      "mesh": "SM_village_barn_west_2_store",
+      "sha256": "dc17aca52b7313320ef7b50f976111acee4705bd75f3686055f96b56f49dc7a8",
+      "record": "0bc998f37f045d2b699796796917f06cbbe190f80d9115b99256e85c237a637a",
+      "weather": "T_Vale_west_2_store.png",
+      "texture": "d6c2d5f61b23256528c05d1bce179139293b95680967d889df4b745066025bc2",
+      "triangles": 25968
+    },
+    "west_6_store": {
+      "source": "village_barn",
+      "centre_m": [
+        456.0,
+        580.0
+      ],
+      "footprint_m": [
+        12,
+        8
+      ],
+      "mesh": "SM_village_barn_west_6_store",
+      "sha256": "b4fabb726fe2d7eac22745a85e0832dea4dc98692ec2ddacb178eb567aeaaee8",
+      "record": "df0e7b5ed63d3b08a1a82a6ae3acff571d8da6ac34fbc1979d24443a853f5cc1",
+      "weather": "T_Vale_west_6_store.png",
+      "texture": "0dabe3acb848db7bf9b71a3106cfab054630f3d12c52a5e9579b5390208fd352",
+      "triangles": 26268
+    },
+    "east_1_store": {
+      "source": "village_barn",
+      "centre_m": [
+        570.0,
+        384.0
+      ],
+      "footprint_m": [
+        12,
+        8
+      ],
+      "mesh": "SM_village_barn_east_1_store",
+      "sha256": "90f15e2c15a2c127a73b457ade65bb80c689c9608e3772ecfe9dc7bc27a31863",
+      "record": "34b27460e8ceb75bfeb9b687c37562bf08c0f7fcac3d28befffedb6bb16199eb",
+      "weather": "T_Vale_east_1_store.png",
+      "texture": "a69a425f3b293291c6eed4ca46c553da839f97f6e524b035260589582f4cfb9c",
+      "triangles": 25968
+    },
+    "east_5_store": {
+      "source": "village_barn",
+      "centre_m": [
+        558.0,
+        540.0
+      ],
+      "footprint_m": [
+        12,
+        8
+      ],
+      "mesh": "SM_village_barn_east_5_store",
+      "sha256": "4a71c3403ee1628aa9a69914bbe7b885d3d20ec2a86bda6cacc0b2183b54524c",
+      "record": "8acf306c381e5cbf2245e120fe556f6a8c79103b6f99f84c69b0c16868f2e2b9",
+      "weather": "T_Vale_east_5_store.png",
+      "texture": "19c51210abcd57f556fe86ba8f7ae2b9ab3ae650936c056aa3aef1e55f18ee16",
+      "triangles": 26316
+    },
+    "east_7_store": {
+      "source": "village_barn",
+      "centre_m": [
+        538.0,
+        642.0
+      ],
+      "footprint_m": [
+        12,
+        8
+      ],
+      "mesh": "SM_village_barn_east_7_store",
+      "sha256": "7be75afb2ca1a7bdaaab2f8a8541029fe6baca4df519b9282c92dd45edb2e253",
+      "record": "71bb85f39d6036231386f28a0d62633a9ccd0c7d55d0ea9e52361404fb2f004d",
+      "weather": "T_Vale_east_7_store.png",
+      "texture": "dad6af3c9750c128320b145d4519a55303a57d51d0f6e39b85223465436f3935",
+      "triangles": 25968
+    },
+    "dairy_shed": {
+      "source": "village_barn",
+      "centre_m": [
+        510.0,
+        788.0
+      ],
+      "footprint_m": [
+        12,
+        8
+      ],
+      "mesh": "SM_village_barn_dairy_shed",
+      "sha256": "844792aea7eb314ec3a67b9aff3a980962390d38e1501ddcf49934d170d3d23b",
+      "record": "3f4057a9ca7ab5e5fb4eedda140bab88146ca858f826d9721721abb92461a175",
+      "weather": "T_Vale_dairy_shed.png",
+      "texture": "60b5afe5c34ba6c1a5abb9928ef7b1b1e2815918da6ad3a3fa3ba0eb54525742",
+      "triangles": 25968
+    },
+    "mill_shed": {
+      "source": "village_barn",
+      "centre_m": [
+        348.0,
+        520.0
+      ],
+      "footprint_m": [
+        12,
+        8
+      ],
+      "mesh": "SM_village_barn_mill_shed",
+      "sha256": "db0559979c513bc66d072294e28530390d5afa9c089aa6b711e6d57ca2fa0e6d",
+      "record": "6f669ef4603a5743e7fb3aeb39db11318cdd751d8c9484ea18e8a30d8262c0ca",
+      "weather": "T_Vale_mill_shed.png",
+      "texture": "89ce05acbbb87ad6d08da9dffd71ff0312b0e2764f9b011ed5f5aef018243cf7",
+      "triangles": 26364
+    },
+    "south_fold_stable": {
+      "source": "village_barn",
+      "centre_m": [
+        542.0,
+        142.0
+      ],
+      "footprint_m": [
+        12,
+        8
+      ],
+      "mesh": "SM_village_barn_south_fold_stable",
+      "sha256": "cd492050cf8c433c58c917c246b0c928846e2614f57d84c22b5701e9e2a16933",
+      "record": "538f8913e3f8d1430632be6ad4193767dbf0d8e23440f7d8668b71313ba073d1",
+      "weather": "T_Vale_south_fold_stable.png",
+      "texture": "7decf7cae720695fbf176ea7bd66d0d4da687daa3d21fdae39681c63438f7d89",
+      "triangles": 26292
+    }
+  }
+}

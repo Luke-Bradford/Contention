@@ -72,10 +72,12 @@ struct FSoldierAnimInput
 	bool bBoundDown = false;
 	// Cover (#908, formations.md 11): the sim's rank of the cell he stands in against his squad's threat point Q
 	// (World::soldierCoverRank): 2 heavy cover or hidden, 1 light cover, 0 none. A man behind cover goes down at once
-	// instead of standing a moment first; behind heavy cover under fire he lies flat against it.
+	// instead of standing a moment first; suppressed behind it he lies flat, otherwise he kneels over it (#1006).
 	uint32 CoverRank = 0;
 	// He is moving through a hedge, fence or wall cell (the sim's path crosses there): bent low, pushing through.
 	bool bCrossing = false;
+	// The squad leader or a machine gunner: stays kneeling (aiming, directing), never lies down for cover (#908).
+	bool bKeepsKneeling = false;
 };
 inline constexpr float MovingMps = 0.3f;     // slower than this counts as still (interpolation noise)
 // A wounded man crawls at drills.casualty.crawl_mps (0.3 m/s, drills.md 6), right at MovingMps: he counts as moving above
@@ -119,6 +121,39 @@ CONTENTION_API bool IsSolidFeature(simcore::Feature F);
 // his place along the edge kept. Pos itself when its cell is free or all four neighbours are solid. Cells are
 // simcore::kCellSizeM square. Presentation only: the sim keeps him at the cell.
 CONTENTION_API FVector2f OutOfSolidCell(FVector2f Pos, TOptional<FVector2f> Threat, TFunctionRef<bool(int32, int32)> Solid);
+// A fixed offset (sim metres) for a halted man behind cover so a squad's line is not a ruler (#908): up to LooseSideMetres
+// sideways (across the way he faces; Threat, else the +Y direction) and up to LooseBackMetres away from the threat, both
+// from his soldier id and position only (the same man always stands in the same place). Presentation only.
+CONTENTION_API FVector2f LooseOffset(uint32 SoldierId, FVector2f Pos, TOptional<FVector2f> Threat);
+inline constexpr float LooseSideMetres = 0.7f;
+inline constexpr float LooseBackMetres = 0.3f;
+// Where a halted man behind cover sits inside his cell (#908): LooseOffset's sideways spread, but pulled toward the
+// nearest solid cell (hedge, wall, fence, building) within about 70 degrees of Q, until his root is StandOffMetres (plus his own
+// CoverDepthMetres) from the FACE of what is drawn there. That cell may be up to CoverFaceSearchCells away: the sim stops a
+// man where the cover is within its reach, not always beside it (#1006). FaceInset gives, per cell, how far inside it the
+// face is from its near edge (CoverFaceInsetMetres), or a negative number when the cell is not solid. With no solid cell
+// toward Q it is LooseOffset. *bOutAgainstFace (when given) says whether a face was found: then he may stand in the near strip
+// of the solid cell, clear of the face by construction. Presentation only.
+CONTENTION_API FVector2f AgainstCoverOffset(uint32 SoldierId, FVector2f Pos, TOptional<FVector2f> Threat,
+	TFunctionRef<float(int32, int32)> FaceInset, float StandOffMetres, bool* bOutAgainstFace = nullptr);
+inline constexpr int32 CoverFaceSearchCells = 3;
+// How thick the map view draws each line feature (BuildWalls' FWallStyle::ThickM; the dressing's hedge footprint; the grey fence).
+inline constexpr float WallThicknessM = 0.6f;
+inline constexpr float HedgeThicknessM = 1.2f;
+inline constexpr float FenceThicknessM = 0.1f;
+// From the near edge of a solid cell to the face of what is drawn in it, metres.
+CONTENTION_API float CoverFaceInsetMetres(simcore::Feature F);
+// Root to cover face (#1006). A kneeling man has his shoulder near it. A prone man's root is at his chest (his head is 0.15 m
+// ahead of it, measured on the drawn skeleton) and his rifle is taken to reach about 0.5 m past the head (a judgement from the
+// captures, not a measurement): the muzzle at the face.
+inline constexpr float CoverStandOffKneelMetres = 0.5f;
+inline constexpr float CoverStandOffProneMetres = 0.6f;
+CONTENTION_API float CoverStandOffFor(ESoldierAnim Anim);
+// Per-man extra distance back from the face (0 to CoverDepthVarMetres, from his id) so a squad's line is not at one depth.
+inline constexpr float CoverDepthVarMetres = 0.4f;
+CONTENTION_API float CoverDepthMetres(uint32 SoldierId);
+// A fixed yaw offset (degrees) from his id: 10 to 25 either way, so neighbours facing Q never point the same way (#908).
+CONTENTION_API float CoverYawSpreadDeg(uint32 SoldierId);
 // How far (metres) past the cell edge he stands, so his body clears the hedge or wall.
 inline constexpr float CoverStandOffMetres = 0.55f;
 // Wall cells (not hedges) he climbs over while crossing: how high he is lifted at the middle of the cell (cm).

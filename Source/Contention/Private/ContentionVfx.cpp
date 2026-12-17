@@ -225,6 +225,7 @@ bool ParseConfig(const FString& JsonText, FConfig& Out, FString& OutError)
 			B.SmokeRiseMps = FMath::Max(0.f, Num(*P, TEXT("smoke_rise_mps"), B.SmokeRiseMps));
 			B.FlameColour = Colour(*P, TEXT("flame_colour"), B.FlameColour);
 			B.SmokeColour = Colour(*P, TEXT("smoke_colour"), B.SmokeColour);
+			B.GreySmokeColour = Colour(*P, TEXT("grey_smoke_colour"), B.GreySmokeColour);
 			// #907: the wreck's life and Codex's clips.
 			B.GreySpreadS = FMath::Clamp(Num(*P, TEXT("grey_spread_s"), B.GreySpreadS), 0.f, MaxWreckS);
 			B.GreyHoldS = FMath::Clamp(Num(*P, TEXT("grey_hold_s"), B.GreyHoldS), 0.f, MaxWreckS);
@@ -643,6 +644,12 @@ FWreckLevels WreckLevels(float AgeS, float FireFromS, const FBrewUp& Look)
 float WreckEndS(float FireFromS, const FBrewUp& Look)
 {
 	return (FireFromS >= 0.f ? FireFromS + Look.BurnS : Look.GreyHoldS) + FMath::Max(0.f, Look.SmoulderS);
+}
+
+float FastStartAge(float T)
+{
+	const float Rest = FMath::IsFinite(T) ? 1.f - FMath::Clamp(T, 0.f, 1.f) : 1.f; // Clamp lets NaN through
+	return 1.f - Rest * Rest;
 }
 
 float LoopAge(float AgeS, float ClipS, float Phase)

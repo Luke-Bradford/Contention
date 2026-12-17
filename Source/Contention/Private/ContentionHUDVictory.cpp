@@ -14,6 +14,7 @@
 #include "ContentionBreach.h"
 #include "ContentionCoords.h"
 #include "ContentionBuildingHud.h"
+#include "ContentionArcs.h"
 #include "ContentionHUD.h"
 #include "ContentionHudSettings.h"
 #include "ContentionMapMesh.h"
@@ -147,6 +148,7 @@ void AContentionHUD::TakeMatchEvents(UContentionSimSubsystem& Sim)
 		Toasts.Reset();
 		ContactClock.Reset();
 		ScreenFlashUntil.Reset();
+		ReaimFlashUntil.Reset();
 		for (int32 Side = 0; Side < 2; ++Side)
 		{
 			SeenTickets[Side] = World.sideTickets(Side);
@@ -164,6 +166,15 @@ void AContentionHUD::TakeMatchEvents(UContentionSimSubsystem& Sim)
 		else if (E.type == simcore::CombatEventType::Breached)
 		{
 			TakeBreachEvent(Sim, E, Now);
+		}
+		else if (E.type == simcore::CombatEventType::ArcReaim && E.squad < World.squads().size())
+		{
+			// arcs.md 10 H-5: the team turned to face its shooter: its icon flashes (the fan swings with the men).
+			if (ReaimFlashUntil.Num() <= static_cast<int32>(E.squad))
+			{
+				ReaimFlashUntil.SetNumZeroed(static_cast<int32>(E.squad) + 1);
+			}
+			ReaimFlashUntil[E.squad] = Now + ContentionArcs::ReaimFlashSeconds;
 		}
 		else if (E.type == simcore::CombatEventType::SmokeLaunched && E.drill && E.squad < World.squads().size())
 		{

@@ -43,7 +43,7 @@ class Effects(unittest.TestCase):
 
     def test_clips_and_borders(self):
         self.assertEqual(set(CUES), {'flash_rifle', 'flash_mg', 'flash_tank', 'puff_dirt',
-                         'puff_wood', 'puff_metal', 'puff_brick', 'collapse_dust', 'building_fire',
+                         'puff_dust', 'puff_wood', 'puff_metal', 'puff_brick', 'collapse_dust', 'building_fire',
                          'building_smoke', 'oil_column', 'cookoff_jet'})
         for name in CUES:
             layers = frame(name, 24)
@@ -56,6 +56,22 @@ class Effects(unittest.TestCase):
                 np.testing.assert_array_equal(layer[..., 3], a)
             if name not in LOOPS:
                 self.assertFalse(frame(name, 63)[''][..., 3].any())
+
+    def test_puff_framing(self):
+        for name in CUES:
+            if name.startswith('puff_'):
+                for i in (5, 24, 37, 49, 56):
+                    a = frame(name, i)[''][..., 3]
+                    self.assertFalse(a[:8].any() or a[-8:].any() or a[:, :8].any()
+                                     or a[:, -8:].any(), (name, i))
+        def brightness(name):
+            tile = frame(name, 24)['']
+            return tile[tile[..., 3] > 64, :3].mean()
+        self.assertGreater(brightness('puff_dust'), brightness('puff_dirt')*1.25)
+
+    def test_flame_core(self):
+        for i in range(16, 26):
+            self.assertGreater(frame('building_fire', i)[''][185:225, 104:152, 3].min(), 32, i)
 
     def test_seam(self):
         for name in LOOPS:

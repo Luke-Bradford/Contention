@@ -87,7 +87,27 @@ private:
 	void DrawMemberRings(const class AContentionPlayerController& PC, const class AContentionBattleView& View,
 		const UContentionSimSubsystem& Sim);
 	void DrawMoveLines(const class AContentionPlayerController& PC, const simcore::World& World);
+	// Right button held on ground (#911): a ghost per man where he would halt, coloured by cover rank (green heavy, yellow
+	// light, red none, blue hidden), a shield at each squad that would be in cover, the facing arrow and, for several
+	// squads, the line they spread along. Reads the controller's preview, which reads the sim; draws only.
+	void DrawOrderPreview(const class AContentionPlayerController& PC, const class AContentionBattleView& View);
 	void DrawDragBox();
+	// Firing arcs (arcs.md 10, #930, ContentionHUDArcs.cpp): the selected teams' fans (H-3), vehicles' guard chevrons (H-2),
+	// a mortar's laid sector under the fire-mission cursor (H-6), the Face cursor's fan (H-8) and the drag ghost's (H-7).
+	// All bearings are the sim's reads. DrawArcCursorText: RE-LAY n s (H-6) and SET UP n s (H-8) by the cursor.
+	void DrawArcs(const class AContentionPlayerController& PC, const class AContentionBattleView& View,
+		const UContentionSimSubsystem& Sim);
+	void DrawArcCursorText(const class AContentionPlayerController& PC, const UContentionSimSubsystem& Sim);
+	void DrawGhostArcs(const class AContentionPlayerController& PC, const class AContentionBattleView& View,
+		const UContentionSimSubsystem& Sim);
+	void DrawArcFan(const class AContentionBattleView& View, FVector2f Centre, FVector2f Bearing, float ArcDeg, float RangeM,
+		const FLinearColor& Colour);
+	void DrawGuardChevron(const class AContentionBattleView& View, FVector2f At, FVector2f Bearing, const FLinearColor& Colour);
+	void DrawDashedGroundRay(const class AContentionBattleView& View, FVector2f From, FVector2f Dir, float LengthM,
+		const FLinearColor& Colour, float Thickness);
+	FLinearColor SideColour(uint32 OwnerPlayer) const;
+	// H-4: the ring round a listed team's icon, Fill 0..1 of the way round from the top.
+	void DrawSetUpRing(const FBox2D& Rect, float Fill, const FLinearColor& Colour);
 	// Breaching (engineers.md 13, #450): the facade cell a click would aim at while a Breach is armed, the cell each
 	// selected squad's breach is aimed at, and the countdown over each own charge.
 	void DrawBreach(const class AContentionPlayerController& PC, const class AContentionBattleView& View,
@@ -225,6 +245,11 @@ private:
 	// by squad). Reset with the toasts on a new battle.
 	ContentionDrillHud::FContactClock ContactClock;
 	TArray<float> ScreenFlashUntil;
+	// Arcs (#930): the bearing each selected team's fan is drawn at (it turns to the sim's at the men's pace, H-5), by squad,
+	// and when each squad's icon stops flashing after an ArcReaim (real time).
+	TMap<uint32, float> ArcShownDeg;
+	int32 ArcShownBattle = 0;
+	TArray<float> ReaimFlashUntil;
 	ContentionHud::FToastFeed Toasts;
 	uint32 SeenTickets[2] = {0, 0};
 	float PulseUntil[2] = {0.f, 0.f}; // real time a side's ticket bar stops pulsing

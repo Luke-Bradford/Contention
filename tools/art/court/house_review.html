@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Street damage · Brodek Vale · Contention</title>
+<style>
+:root{color-scheme:dark;--bg:#101311;--ink:#f5f4ed;--muted:#bcc1b9;--gold:#eabe70;--line:#414740}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Segoe UI",sans-serif}
+main{max-width:1340px;margin:auto;padding:0 clamp(14px,3vw,30px) 20px}
+header,section,nav,.group,footer{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+header,section,footer{justify-content:space-between}
+header{padding:14px 0;border-bottom:1px solid var(--line)}
+header,footer,p{font-size:14px;color:var(--muted)}
+a{color:var(--gold);font-weight:600;text-underline-offset:4px}
+h1{font-weight:600;font-size:clamp(21px,3vw,29px);line-height:1.12;margin:0}
+p{margin:5px 0 0}
+section{margin:14px 0}
+nav{gap:20px}
+nav .group{gap:4px}
+button{background:transparent;cursor:pointer;color:var(--ink);font:600 14px/1.25 "Segoe UI",sans-serif;border:1px solid var(--line);padding:10px 13px;border-radius:5px}
+button:hover{border-color:var(--gold)}
+button[aria-pressed=true],#play{background:var(--gold);color:var(--bg);border-color:var(--gold)}
+:focus-visible{outline:3px solid white;outline-offset:3px}
+#stage{display:grid;place-items:center;background:#080a09;position:relative}
+video,img{width:100%;display:block;aspect-ratio:16/9;object-fit:contain;max-height:max(220px,calc(100svh - 272px))}
+[hidden]{display:none!important}
+#notice{position:absolute;background:var(--bg);color:var(--ink);padding:10px;max-width:94%;text-align:center}
+#shots [aria-pressed=true]{color:var(--gold);background:#27251e}
+footer{border-top:1px solid var(--line);padding-top:14px;margin-top:15px}
+@media(max-width:700px){
+ header,footer,p{font-size:13px}
+ button{padding:9px 9px;font-size:13px}
+ #shots{display:grid;width:100%;grid-template-columns:repeat(3,1fr);gap:6px}
+ nav{gap:8px;justify-content:space-between;width:100%}
+ video,img{max-height:none}
+}
+</style>
+</head>
+<body>
+<main>
+<header><a href="index.html">← Main gallery</a><span>Brodek Vale · Blender staging · <time id="date"></time></span></header>
+<section>
+<div><h1>Street damage by the church</h1><p id="story"></p></div>
+<nav aria-label="Scene and camera">
+<div class="group" role="group" aria-label="Sequence">
+<button data-take="street">First damage</button><button data-take="house">House fire</button>
+</div>
+<div class="group" role="group" aria-label="Camera">
+<button data-view="40">40 m</button><button data-view="150">150 m</button><button data-view="close">Close pass</button>
+</div>
+</nav>
+</section>
+<div id="stage"><div id="notice" role="alert" hidden></div></div>
+<section>
+<div class="group" role="group" aria-label="Playback"><button id="play">Play 8 s</button><button id="slow" aria-pressed="false">½ speed</button></div>
+<div id="shots" class="group" role="group" aria-label="Jump to a moment"></div>
+</section>
+<p id="note" role="status"></p>
+<footer><a href="index.html">← Main gallery</a><span>Off-screen impacts · Staged sound · Live battle test pending</span></footer>
+</main>
+<script>
+const streetMedia=__STREET__;
+const houseMedia=__HOUSE__;
+const rate=__FPS__;
+const lastFrame=__LAST__;
+const $=selector=>document.querySelector(selector);
+const shots={
+ street:[['Before',0],['Road',30],['Verge',59],['Wall',91],['Roof',105],['After',190]],
+ house:[['Before',0],['Impact',24],['Debris',38],['Ignition',67],['Smoke',158],['Burnt',null]]
+};
+let take='house',view='40',clip,still,playing=false,half=false,target=null;
+function url(name){
+ const house=take==='house';
+ const hash=(house?houseMedia:streetMedia)[name].slice(0,12);
+ return '../Court/Organic/'+(house?'HouseFire':'StreetDamage')+'/review/'+name+'?v='+hash;
+}
+function notice(text=''){
+ $('#notice').textContent=text;
+ $('#notice').hidden=!text;
+}
+function show(){
+ const t=target??clip.currentTime;
+ const frame=Math.floor(t*rate);
+ const end=clip.ended||frame>=lastFrame;
+ $('#play').textContent=still||end?'Replay':playing?'Pause':t>0?'Play':'Play 8 s';
+ $('#slow').hidden=Boolean(still);
+ $('#slow').setAttribute('aria-pressed',String(half));
+ for(const b of document.querySelectorAll('[data-view]')){
+  b.hidden=take==='street'&&b.dataset.view==='close';
+  b.setAttribute('aria-pressed',String(view===b.dataset.view));
+ }
+ for(const b of document.querySelectorAll('[data-take]'))b.setAttribute('aria-pressed',String(take===b.dataset.take));
+ for(const b of $('#shots').children){
+  const chosen=still?b.dataset.frame==='cold':!playing&&Number(b.dataset.frame)===frame;
+  b.setAttribute('aria-pressed',String(chosen));
+ }
+ $('#note').textContent=still?'Later still with the fire out. The broken walls, soot and fallen window remain.':
+   view==='close'?'Moving inspection camera. Switch to 40 m or 150 m to check the same moment from above.':
+   'Play for sound. Switch height to compare the same moment.';
+}
+function play(){
+ if(still){load(0,true,false);return}
+ if(clip.error){load(0,true,false);return}
+ if(clip.ended||Math.floor((target??clip.currentTime)*rate)>=lastFrame){target=null;clip.currentTime=0}
+ const current=clip;
+ notice();
+ playing=true;
+ show();
+ current.play().catch(error=>{
+   if(current===clip&&!still&&error.name!=='AbortError'){
+    playing=false;show();notice('Playback failed. Try Replay or return to the main gallery.');
+   }
+ });
+}
+function load(time,resume,cold){
+ if(clip){clip.pause();clip.remove();clip.removeAttribute('src');clip.load()}
+ if(still){still.remove();still=null}
+ notice();
+ playing=false;
+ target=time;
+ const v=document.createElement('video');
+ v.id='v'+view;
+ v.controls=true;
+ v.playsInline=true;
+ v.preload=cold?'none':'auto';
+ v.setAttribute('aria-label',take==='house'?'Second opening and house fire':'First damage to road, verge and house');
+ if(clip){v.muted=clip.muted;v.volume=clip.volume}
+ clip=v;
+ $('#stage').prepend(v);
+ v.onloadedmetadata=()=>{
+  if(clip!==v)return;
+  v.playbackRate=half ? .5 : 1;
+  if(target!==null){v.currentTime=target;target=null}
+ };
+ v.onseeked=()=>{if(clip===v)show()};
+ v.onplay=()=>{
+  if(clip!==v||still){v.pause();return}
+  playing=true;show();
+ };
+ v.onpause=v.onended=()=>{if(clip===v&&v.paused){playing=false;show()}};
+ v.onerror=()=>{
+   if(clip===v&&!still){playing=false;show();notice('Film unavailable. Try another view or return to the main gallery.')}
+ };
+ if(cold){
+   v.hidden=true;
+   const image=document.createElement('img');
+   still=image;
+   image.alt='Burnt room with broken rafters and debris on the grass';
+   image.onerror=()=>{if(still===image)notice('Still unavailable. Try another view or replay the film.')};
+   image.src=url(view+'.webp');
+   $('#stage').prepend(image);
+ }else{
+   v.src=url(view+'.mp4');
+   v.defaultPlaybackRate=v.playbackRate=half ? .5 : 1;
+ }
+ if(resume&&!cold)play();else show();
+}
+function scene(){
+ const house=take==='house';
+ $('#date').dateTime=house?'2026-12-16':'2026-12-15';
+ $('#date').textContent=house?'16 Dec 2026':'15 Dec 2026';
+ $('#story').textContent=house?'A second hit breaks the corner window. Fire takes hold behind the rafters.':
+  'The road and verge take hits. The first opening tears through the roof.';
+ $('#shots').replaceChildren();
+ for(const [title,frame] of shots[take]){
+  const b=document.createElement('button');
+  b.dataset.frame=frame??'cold';
+  b.textContent=title;
+  b.onclick=()=>{
+   if(frame===null){if(!still)load(0,false,true);return}
+   const t=(frame+.25)/rate;
+   if(still||clip.error){load(t,false,false);return}
+   clip.pause();playing=false;
+   if(clip.readyState){clip.currentTime=t;target=null}else target=t;
+   show();
+  };
+  $('#shots').append(b);
+ }
+ load(0,false,false);
+}
+for(const b of document.querySelectorAll('[data-take]'))b.onclick=()=>{
+ if(take===b.dataset.take)return;
+ take=b.dataset.take;
+ if(view==='close')view='40';
+ scene();
+};
+for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{
+ if(view===b.dataset.view)return;
+ view=b.dataset.view;
+ load(Math.min(target??clip.currentTime,(lastFrame+.25)/rate),playing,Boolean(still));
+};
+$('#play').onclick=()=>{if(playing){clip.pause();playing=false;show()}else play()};
+$('#slow').onclick=()=>{half=!half;clip.playbackRate=half ? .5 : 1;show()};
+scene();
+</script>
+</body>
+</html>

@@ -2,6 +2,7 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "Contention.h"
+#include "ContentionArcs.h"
 #include "ContentionOverlay.h"
 #include "ContentionBattleView.h"
 #include "ContentionBreachComponent.h"
@@ -148,9 +149,13 @@ void AContentionHUD::DrawSelection()
 	const simcore::World& World = *Sim->GetSim();
 	DrawMemberRings(*PC, *View, *Sim);
 	DrawMoveLines(*PC, World);
+	DrawArcs(*PC, *View, *Sim);
+	DrawOrderPreview(*PC, *View);
+	DrawGhostArcs(*PC, *View, *Sim);
 	DrawBreach(*PC, *View, World);
 	DrawSmokePreview(*PC, *View, *Sim);
 	DrawFireMission(*PC, *View, *Sim);
+	DrawArcCursorText(*PC, *Sim);
 	DrawIncomingRings(*View, *Sim);
 	DrawOrderDrops(*Sim, *View);
 	FVector OrderWhere;
@@ -409,7 +414,9 @@ void AContentionHUD::DrawFireMission(const AContentionPlayerController& PC, cons
 				simcore::Vec2{Hover->X, Hover->Y});
 			if (Cursor.bAny)
 			{
-				const FLinearColor Colour = Cursor.bInRange ? FLinearColor::White : Red;
+				// Inside the band but outside a mortar's laid sector: amber, the click costs a re-lay (arcs.md 10 H-6).
+				const bool bRelay = ContentionArcs::RelaySecondsAt(World, PC.GetSelection(), simcore::Vec2{Hover->X, Hover->Y}).IsSet();
+				const FLinearColor Colour = !Cursor.bInRange ? Red : (bRelay ? FLinearColor(0.98f, 0.72f, 0.2f, 1.f) : FLinearColor::White);
 				constexpr float ReticleM = 4.f;
 				DrawGroundCircle(View, *Hover, ReticleM, Colour);
 				const auto Spoke = [&](float Dx, float Dy) {

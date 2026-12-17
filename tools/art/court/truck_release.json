@@ -1,0 +1,18 @@
+{
+  "truck.mp4": {
+    "bytes": 3232252,
+    "sha256": "96e5ebdbf961c5a5f7328bb6b078dd80975e00f41e717874c7855c9ee38a2cc5"
+  },
+  "intact.webp": {
+    "bytes": 145544,
+    "sha256": "a27e575f0bcfbb6c14e3526a295a8cf41056a35a5278c4737186e74957c1eb78"
+  },
+  "damaged.webp": {
+    "bytes": 141506,
+    "sha256": "cec6426961c575d730192f5ea8aa5507d6df29855afd7a344ec93d664bb50e8a"
+  },
+  "battle.png": {
+    "bytes": 3475157,
+    "sha256": "9c1b5ebbe5a6a57638bc68c0504420a690ca2d3cf0421129aca28ed0aa1a1f54"
+  }
+}

@@ -2,6 +2,24 @@
 
 ## Next combat review for #916
 
+Please coordinate the [playable review](combat-roadmap.md#playable-review-proposal-for-5)
+with #5. The PO wants one current game snapshot and a demo every day or two.
+Compare full and dependency-based packages, report sizes with symbols
+separate, and keep the last working demo until its replacement passes.
+
+The PO flagged men passing through apparently solid vegetation and
+a squad that looks uncoordinated. Please replay the #932 crossings with
+path, feature cells and rendered hedge extent together. Identify real gaps,
+permitted brush crossings and any routes through solid barriers. Check
+individual starts, foot contact, turns and spacing through a narrow opening.
+Keep changes to passability and group timing with the sim and design lanes.
+
+Please capture one continuous [infantry and HUD review](combat-roadmap.md#infantry-and-hud-review)
+on Vale. The #1007 wall still cannot show aiming, recoil, reload timing
+or movement. Include the same replay with the HUD on and off. Please
+confirm which animation events exist before asking for new clips. Flag
+any missing simulation events to the lead.
+
 Please follow the [combat roadmap](combat-roadmap.md) for #904 and #907.
 Unreal to repeat the #957 volley with the smoke and firing dust together,
 then capture one continuous engagement at the Vale churchyard junction at
@@ -16,12 +34,11 @@ the four-second take. The staged [smoke coverage](combat-roadmap.md#how-long-to-
 peaks nearly a second after the light. Check the #957 control before
 experimenting with the four-clip sheet. Preserve the earlier package.
 
-The local **Latest → Volley** review is available. For the lead, #971
-inherits a failing validation job through the old #757 gallery branch.
-The remaining 416 Pyflakes diagnostics span 208 older art files, including
-an editor importer. Please coordinate that separate cleanup and the
-import test with Unreal before merging the gallery chain. Keep the
-current checks enabled.
+Open the private **Latest → Truck wreck** comparison to check the final
+cab shape. **Volley** and **Truck fire** keep their own camera controls.
+The gallery now uses the selected source files from #936 through #971.
+The old #757 benchmark tools stay on their original branch. They need
+a separate cleanup and editor import check if brought over later.
 
 Before testing wreck attachments, please confirm
 a successful vehicle import and re-import after #968 / #969. Art will
@@ -32,6 +49,334 @@ Lead to scope the three open questions in the roadmap with design, sim
 and Unreal. Can we follow a hit on a moving model, retain its scars after
 a camera change and distinguish cosmetic fire from ongoing damage?
 Keep the existing art paths and hashes for this test.
+
+## Burnt truck continuity · #916 and #907, 16 Dec
+
+Open **Latest → Truck wreck** for the two staged angles. The [hand-off
+and camera checks](../../tools/art/court/CINDERS.md) cover two whole
+truck exports in `Saved/Court/Organic/Cinders/Kit`. The old burnt mesh
+closes the cab even after its door comes off. Use the new whole mesh
+only for the matching truck history, retaining settled debris and the
+ground mark. Keep the existing deliveries and material assets intact.
+
+For Unreal, please capture an uninterrupted Vale run at 40 m and 150 m
+without HUD, with audio and event ticks. Follow the same truck through
+panel loss, broken glass, fire, burnout, culling and a return across
+the detail transition. Check for a duplicated door or wheels, relit
+smoke, lost soot, a visible change of pivot and the roof or frame
+jumping at the swap. The staging comparison omits the film's ground
+stain. Please include it in battle. If the confirmed history cannot
+distinguish this state, report that dependency for the simulation lane.
+
+Compare identical battle replays with the original and revised meshes.
+Record visible wreck counts, frame time percentiles on game and render
+threads, GPU time, draws and resident memory. Include overlapping
+smoke and a cold pass on a populated map. Both costs and PO acceptance
+are open.
+
+## Four simultaneous flashes · #916 and #904, 16 Dec
+
+Select **Latest → Volley** in the private gallery. Compare the four flash
+shapes on the same frame at 40 m and 150 m. Both cuts are staged.
+The [trial sheet and sampling notes](../../tools/art/court/VOLLEY.md)
+keep the older files intact. The new sheet has four separate clips.
+Playing the entire sheet once per event would show four flashes.
+
+For Unreal, please compare #957 and #904 blast2 with the new sheet in a
+separate material trial. Hold the size and exposure constant. Capture
+the same event at both Vale heights with HUD off and sound, including
+the first visible frame, smoke drift, tracer and arrival. Keep the
+older cut for comparison. Record GPU time and overdraw with overlapping
+fires. Check the new source colours against fog and bright sky. Report
+missed bursts or timing drift with their event ticks. No change to
+the simulation or shared effect assets is requested here.
+
+## Cargo cover replacements · #916, 16 Dec
+
+Three extracted states and their distant versions are available in
+`Saved/Court/Organic/Canopy/Kit`. See the [cover handoff](../../tools/art/court/CANOPY.md)
+for axes, vertex data and [hashes](../../tools/art/court/canopy.json).
+Please use only with the existing Motorpool adc_logistics truck and
+Bodywork cab. Replace Cargo cover at the original pivot, preserve the
+linear Finish layer and check that the hoops stay dark. Keep the older
+packages intact. The 21-second film still shows the authored sequence.
+
+In Vale, check the original, scorched, open and spent outlines at both
+heights. Revisit after culling, switch distance during smoke and record
+frame time and memory with several trucks. Bind artwork to confirmed
+damage events. Please report missing local states in the simulation
+before attempting to infer them from fire or movement.
+
+## Impact through cooldown · #916, 16 Dec
+
+The [continuous staging cut](../../tools/art/court/COOLING.md) is on
+Latest under **Truck fire**. The last ten seconds are time-lapse.
+Keep the existing import paths and hashes. The film adds no runtime
+assets. The truck bed and canopy changes are staged Blender geometry.
+
+For the Unreal lane, please capture a continuous Vale engagement at
+40 m and 150 m without markers, through ignition, burnout and a camera
+return. Keep audio and the originating event clock. At 150 m the first
+three orange pixels appear five frames later in the staging encode.
+Check whether a player hears the fire before being able to see it.
+Look for contact lighting on the bed, ground contact under the spill,
+smoke leaving the truck after the source stops, and a cold silhouette
+that survives a camera change. Verify the previous loose parts, roof
+opening, surface marks and crater remain on return.
+
+Please record matched effects-off and effects-on CPU and GPU timings,
+overdraw, peak memory and frame spikes for one street and several
+simultaneous streets. Separate smoke, light, debris, receivers and
+persistent meshes. Test distant simplification and re-entry. The
+offline counts only describe the staged view.
+
+For design and simulation, which authoritative events distinguish
+local damage, disabled, burning and cold vehicles? Which expose changes
+to adjacent flammable surfaces, sight, cover, collision and movement?
+Keep a burning spill visual only unless a simulation event confirms
+damage. Do not infer duration, new damage or gameplay obstruction from
+the presentation.
+
+## Landing visibility · #916, 16 Dec
+
+The [revised comparison](../../tools/art/court/SHEAR.md) keeps the
+earlier landing sounds and tread poses. Please test the folded upper
+trim, local soot and separate wind-carried clouds against the stopped
+case below. The optional private files live in
+`Saved/Court/Organic/Shear/Kit`. See `shear_kit.json` for the hashes
+and `shear_budget.json` for the reduced layer bounds. Keep the earlier
+packages intact. The trim indices refer to the original Blender mesh.
+Map the poses to the matching geometry before any runtime vertex splits.
+
+Please compare both sides at 40 m and 150 m with the HUD off. Include the
+instant of landing and a return after culling. Try the reduced four
+layers at distance. Check which parts of the body remain legible through
+the smoke, which contact sounds survive the mix, and whether the dust
+starts at the ground. Compare deployment off, full and cropped on the
+same replay, both alone and alongside road dust, the roof and cab fire.
+Capture frame time on CPU and GPU, translucency cost, retained memory,
+visible counts and spikes at camera changes. The 30-cloud projection
+counts overlap but omits occlusion, other effects and the cost of shading.
+Keep visibility, contact, damage, fire and movement sim-owned.
+The staged marks and debris add no cover, sight block or damage.
+
+### Fire continuity check for the next recording
+
+In the 15 December Map 01 captures under `904/combo1`, the lower-left
+wreck still has a bright flame in both `vd_04_burning.png` and
+`vd_06_burnt_out.png`. The clocks read 28:40 and 27:50. Its outline
+is almost the same. The two frames could share a loop phase. They
+cannot establish a frozen animation or the actual state of that wreck.
+The crew view in between uses another camera.
+
+Please follow one visible wreck continuously through the transition
+with its actual state and effect age recorded. Include a camera move
+away and back, plus an uninterrupted control. Check the flame behind
+the broken edges, changes in reflected light and how the smoke thins
+after the flame dies. A true cold wreck should keep its scorched shape
+and marks on return without restarting the fire or playing the hit again.
+
+## Stopped vehicle comparison · #916, 16 Dec
+
+The [aftermath study](../../tools/art/court/AFTERMATH.md) has a separate
+optional kit for the stopped survivor. Keep the existing mobility study
+and the full exchange available as controls. The new geometry and motion
+are in `Saved/Court/Organic/Aftermath/Kit`. The 512 px linear RGB mask in
+`Aftermath/Contact` separates drag, chipped surface and carbon. The hashes
+are in `aftermath_kit.json` and `aftermath_mask.json` next to the study.
+The baked poses fit this patch of ground. Do not assume the same grade
+or the same exposed side elsewhere.
+
+Please compare intact, immobilised and burnt examples from both sides
+of the street. Use actual known outcomes, hold the camera after the cloud
+clears and revisit after culling. Keep the damage and its ground contact
+in the same place across the near and far views. At 150 m the vehicle
+can hide the tread. Check that a player can distinguish a voluntary stop
+without markers. Record misses, debris clipping, floating strips and any
+audio that plays twice on return. Keep hidden events hidden.
+
+Please measure the extra CPU and GPU time, draws, visible debris,
+overdraw and retained memory against the current exchange during contact,
+at rest and on camera return, at both heights under the combined street
+load. Test the reduced mesh at rest and compare with the same fight
+with the new pass disabled. Keep sight, cover, movement and damage in
+the sim. The staging poses and ground marks are cosmetic.
+
+## Combined street comparison · #916, 16 Dec
+
+Use [the church junction](../../tools/art/court/VALE_TAKE.md) as the current
+art reference for the live exchange requested below. The camera and event
+clock match the original. The earlier comparison is still available in
+the player. Keep the original interfaces and hashes. No new runtime package.
+
+Please include the tread and the first roof drop in the same battle capture
+as the street effects, cab fire and stereo. Match the visible recipient,
+material, location, timing and current geometry to the authoritative replay.
+At 150 m the loose metal is easy to miss. Return after the fire and try to
+read the survivors without markers. Check the door against the pavement,
+the bank under the walk, ground marks under moving vehicles and whether
+the cloud hides the next contact. Capture culling, camera motion and both
+lighting cases. Keep the larger street test below open through the first
+busy frame and the combined load. Include late, dropped or duplicated
+sounds and any visible effects from hidden events in the report.
+
+## Smoke over the road for #907 and #916 · 16 Dec
+
+**Latest → Watch burnout → Fire** in the private `Saved/Art/index.html`
+gallery opens the [smoke comparison](../../tools/art/court/DRIFT.md).
+Switch **Revised** and **Old smoke**. Both use the same fire and sound.
+**Drift** shows what is still moving after the flames go out.
+
+Unreal lane, please compare the new sheets in `Saved/Court/Organic/Drift/Kit`
+with the previous smoke in a single visible wreck replay. Keep the fire,
+wind, lighting and authorised state fixed. Check attachment, shadow and
+motion at both 40 m and 150 m against dark trees and sunlit ground. Turn
+the camera, vary wind and check for repeated paths across wrecks. Verify
+that plume, light and shadow all respect visibility and replay scrubbing.
+The moving shadow in these shots uses two fixed Blender views. A live
+test needs its own world projection and an unshadowed control.
+
+Start timing before impact. Compare the earlier outline with squares and
+the optional `Drift/Cut` lookup, then measure lighting and shadow separately.
+At five origins, the estimated mean area drawn with overlap goes from
+61.5% to 73.7% of a frame at 40 m and from 43.8% to 41.9% at 150 m with
+the lookup. A second table in `Drift/Near` brings 40 m down to 62.1%
+only if both sheets always use explicit mip zero. Keep the wider mesh
+during mip transitions and measure the cost of forcing full resolution.
+The films use full squares. Please report actual GPU time,
+memory and frame spikes at the battle loads below. Keep the existing
+effect available until cost and readability pass in play.
+
+## Volume fire comparison for #907 and #916 · 16 Dec
+
+**Latest → Watch burnout → Fire** also shows the [volume study](../../tools/art/court/FIRE_VOLUME.md).
+Switch **Old smoke** and **Old fire** on the same frame. The first two linear R8
+images in `Saved/Court/Organic/Volume/Kit` drive the openings and the
+surface fire. The optional sample limits are in `Volume/Ranges`. Keep
+the earlier fire kit and spill mask unchanged for the control.
+
+Unreal lane, please test on one visible wreck first. Check the moving
+outline from both sides at 40 m and 150 m against grass and bright
+paving. Watch for a break between the lip of the opening and the
+flame, slicing at shallow angles, repeated motion and heat appearing
+above dry ground. The revision covers fewer bright pixels. Keep a
+control with existing fire and fixed lighting. Use the same authorised
+state and timing for both takes.
+
+If viable, compare the full volume, sample limits and original flame
+sheets at the loads below. Measure GPU time, memory, shader divergence
+and stutter when a wreck returns to view. Separate the cost of the
+surface reflection. The limits skipped about 52% of volume samples in
+staging with identical per-pass images. They cost extra lookups. Keep
+the previous material if it wins in the battle. Engine integration,
+the live captures, profiling and the PO verdict remain open.
+
+## Burnout and road contact trial for #907 and #916 · 16 Dec
+
+**Latest → Watch burnout** on the private art site compares a dry surface
+and a spill at the same point in an accelerated burn. Both start with an
+already burnt vehicle. [Runoff](../../tools/art/court/RUNOFF.md) records
+the Vale placement and the small linear mask in `Saved/Court/Organic/Runoff/Kit`.
+This mask only fits this pose and road.
+
+Unreal lane, please test this as an optional visual layer on the same
+replay as the wreck trial. Does the sim already supply a leak event,
+surface point, ignition state and ages for a wreck? Without these, keep
+the dry control in play and use a forced comparison only in staging.
+The sim owns spread, additional damage, persistence and visibility.
+
+Check the kerb from both sides, a camera orbit, a return after leaving
+view and a cold wreck with no direct glow. Keep the stain fixed to the
+world. Compare dry, stain only and full effects under the same load as
+below. Report the incremental GPU and CPU cost, decal count and any
+popping when reducing detail at 150 m. Test overlap with existing
+craters, wet weather and moving units when those cases are available.
+The effects cannot reveal a hidden unit. Leave the trial open until
+there are HUD-free battle captures at both heights and a PO decision.
+
+## Wreck fire trial for #907 and #916 · 16 Dec
+
+Unreal lane, please compare the [dedicated fire and oil set](../../tools/art/court/WRECK_FIRE.md)
+on the #973 burnt vehicle in Vale. The private handoff is
+`Saved/Court/Organic/WreckFire/Kit`. Only try this on the wreck path.
+On main at 7e7bba0 the two wreck flames share building art, use world
+offsets and get the general half-card shift toward the camera. That can
+put both flames in front of steel. Keep the other effects unchanged.
+Use the body anchors, a short depth fade and the game's actual fire state.
+Please check the active fire through the handoff to grey smoke and a cold
+wreck, including a moving camera, terrain contact, a different body heading,
+night contrast and return after leaving view.
+
+Capture HUD-free matched previous and revised daylight and dusk on Brodek
+Vale at 40 m and 150 m. Lock replay, exposure, wind and camera within
+each pair. For cost, record hardware, build, resolution, frame times
+(mean, p95, p99), CPU and GPU separately, peak live particles and
+translucency cost for zero and five fires, then a busy multi-village
+exchange with overlapping smoke. Repeat with far embers and extra light
+off. Keep the older Map01 observations separate. The gallery at
+`Saved/Art/index.html` shows staging under **Latest → Compare wreck fire**.
+The battle result, performance and PO decision are open.
+
+For the upper trail alone, please compare the original square with the
+[shared outline](../../tools/art/court/WRECK_FIRE.md#optional-upper-smoke-mesh--16-dec)
+on the same texture and replay. One staged wreck at 150 m sums to 19.415%
+of the screen in projected upper trail squares, or 10.173% with the
+outline. Check for clipped wisps across mip transitions and camera changes.
+Keep the square if the material needs wider filtering or the extra geometry
+costs more than it saves.
+
+## Damaged vehicles still in play · #916, 16 Dec
+
+Please include one mobile and one immobilised survivor in the Vale replay,
+using the existing authoritative outcome and only what the viewer is allowed
+to see. The [two staged passes](../../tools/art/court/MOBILITY.md) share a
+contact for comparison. They do not set a gameplay rule. Use real transforms
+and timing. A vehicle stopping by choice must keep its running gear. Only
+show a shed track when that specific visual is supported. Leave a surviving
+vehicle visibly distinct from a wreck.
+
+At 40 and 150 m return to the same spot after culling, with bars off. Check
+the motion of the hull, idle sound, terrain contact and settled pieces on the
+actual grade. Include camera changes during separation. Compare pooled or
+baked movement with one merged settled mesh, recording CPU, GPU, memory,
+draws and dropped cues against the existing profile below. The staging kit
+is for one location only. Please flag missing state, placement or visibility
+data before trying to generalise it.
+
+## One live exchange at the junction · #916, 16 Dec
+
+The [junction film and comparison frames](../../tools/art/court/JUNCTION.md)
+are staged direction. Please return a contiguous Vale battle take with event
+times and a separate profile. Keep authoritative outcomes, even when they
+differ from the film. Use the #915 camera bands at 40 and 150 m, focus
+(500, 574.1, 12) m, camera offset heading −0.335 radians in the art scene.
+Match low sun and overcast. Record map, build, seed and fixed simulation ticks.
+
+* First capture with markers and health bars off. Return to the same spot
+  after leaving view. Capture again with markers for legibility. Carry the
+  current damage state across culling and scale changes. Check the same
+  road, cab, armour and house from both heights.
+* Supply the visible event stream with stable receiver IDs, surface, contact,
+  outcome, piece release, ignition, extinguish, ground scar, structural state,
+  presentation times and corresponding sounds. Flag missing fields and
+  occluded cues. Keep hidden units hidden. No simulation input from the
+  film or its timing sheet. Route any missing sight, penetration, spread
+  or movement rule to the simulation lead.
+* Measure quiet, 30 concurrent impacts, five burning wrecks and both under
+  sustained action. Include GPU delta against effects off, p50/p95/p99 frame
+  times, overdraw, missed cues, peak memory, and simulation hashes. Repeat
+  across two villages and a built-up edge once available. Attach hardware,
+  resolution, upscaler and quality settings. No cost inferred from Blender.
+
+## Burnt wreck performance test for #907 and #916
+
+Please compare the current battle wreck with the full Nanite mesh and the
+two [reduced meshes](../../tools/art/court/WRECK_LOD.md) in
+`Saved/Court/Organic/WreckLOD`. Check their five effect sockets against
+the original. Use ten visible examples on the same Vale camera path at
+40 m and 150 m. Please return matching HUD-free views, a slow zoom,
+CPU and GPU timings and memory figures with and without effects.
+Keep the other states and gameplay geometry intact.
 
 ## Terrain request for #916
 
@@ -56,6 +401,152 @@ Keep the current LOS rules until that decision. Compare the same live 40 m,
 low-sun 150 m, street and churchyard views and add the cut and pond poses
 from vale_proof.py. Report any floating entrances or occluded markers.
 
+## Church junction damage trial for #916
+
+15 December. Please test [west_6 and the two surface responses](../../tools/art/court/STREET_DAMAGE.md)
+in a private Vale battle. The delivery is in Saved/Court/Organic/StreetDamage.
+The gallery study is a timing reference. Keep the existing intact import
+and the gameplay grid unchanged.
+
+- **Unreal** — Check Kit and Motion against the release pins. Use the
+  house variants only when the visible event refers to this upper bay or
+  the corresponding roof section. Test one other bay as a negative control.
+  If the local section is unavailable, record the missing field and leave
+  this variant out of general playback. Ground examples in map metres
+  are asphalt (503.1, 572) and verge (495, 579.1). Check grade contact.
+- **Design and sim** — Confirm what a lost wall or roof means for cover,
+  visibility, movement and later fire. The mesh opening and flying debris
+  carry no rules. Keep hidden contacts hidden, including sound and marks.
+- **Capture** — Centre on (493, 574, 11.8), world yaw −152°, horizontal
+  FOV 50°. Camera positions in map metres are (531.9806, 553.2737, 51.8)
+  with pitch −42.1778° and (593.5956, 520.5124, 161.8) with pitch −52.7817°.
+  Replay both heights from the same seed, no health bars. Include the
+  firing source in a second take, audible arrival, contact, debris settling
+  and a return to the street after the smoke clears.
+- **Budget** — Record a matched control, normal encounter and dense run
+  with several streets visible. Report event counts, GPU and game thread
+  p50 and p95, draw calls, memory, effects culled and the cost after
+  settling. Compare the static swap alone with the optional motion texture.
+  Leave battle acceptance open for the PO.
+
+## A second hit at the church junction · 16 December 2026 · #916
+
+Please repeat the trial above on the same west_6 instance. The
+[additional room and fire kit](../../tools/art/court/HOUSE_FIRE.md) is
+under Saved/Court/Organic/HouseFire. The first delivery stays in place.
+
+- **Unreal** — Compare the original bay alone, the other corner alone
+  and both orders of damage. Preserve the first opening, fallen pieces,
+  grade and weather. Test roof loss with both bays open, fire behind
+  surviving rafters, a later cold return and the same site after reload.
+  Exclude repeated events and changes leaking to a neighbouring plot.
+  Report which local section, fire state and time fields are available.
+- **Design and sim** — Confirm the authoritative state for ignition,
+  extinguishing, spread, cover, sight and movement. Keep hidden events
+  hidden. None of these decisions follows from the staged sequence.
+- **Capture and audio** — Use the two poses above from one HUD-free replay,
+  including the source and contact sounds. Check whether smoke disappears
+  against dark tile at 150 m and whether flames cross solid walls during
+  an orbit. Repeat under low sun and overcast. Supply the build and seed.
+- **Cost** — Compare the same quiet, active and dense runs with the
+  effect disabled, rectangular sheets and fitted sheets. Also try omitting
+  the animated fragments at 150 m. Report GPU, game and render thread
+  p50/p95/p99, overdraw, memory, dropped events and residual cost after
+  settling. Hold quality, resolution and upscaling fixed.
+- **Surroundings** — The verge and church plots repeat the same mottled
+  colour in both views. Compare [Drslavice](https://www.drslavice.cz/fotogalerie/2021-podzim-v-drslavicich/)
+  and [Slepotice](https://www.frantisekskipala.cz/prodej-domu-se-zahradou-ve-slepoticich-21)
+  for the separate lawns, access tracks, planting and sheds. Please
+  identify which ground and planting masks survive the live import before
+  the next terrain pass. The photographs are for comparison only.
+
+## Follow the two falls at west_6 · 16 December 2026 · #916
+
+The [roof comparison and handoff](../../tools/art/court/SLATE.md) adds
+`Saved/Court/Organic/Slate/{Kit,Fall,Rest}` beside the earlier deliveries.
+Please trial this one house in the same Vale replay. Preserve the plot
+pivot, damage order, visibility and event age from the simulation.
+Keep the first debris when the corner goes. Only show scorch for a
+recorded burn. If the necessary event state is missing, please identify
+which transitions cannot be expressed. This staged roof supplies no
+collision, cover or sight decisions.
+
+- **Unreal and audio** — Check each event once at normal speed with
+  sound, after a seek and on returning to the plot. Compare the fixed
+  40 m and 150 m HUD-free views, an orbit and the cold state. Check
+  bounds, signed motion, the UV3 mask, leaks around the remaining
+  wall and sound alignment. Keep both earlier studies available.
+- **Performance** — On the same quiet and busy replay compare the
+  prior house, both complete falls and the far static substitution
+  after settlement. Record visible instances, batch counts, streaming
+  memory, overdraw, GPU and game/render thread timings at contact and
+  during sustained fire. Include p50, p95 and p99 and a cold return.
+  Test several streets at once. The geometry comparison retained 812
+  of 824 settled debris pixels at 150 m. Please check for a visible
+  jump in shadow, colour or silhouette before adopting that option.
+- **Review** — Please return build, map, seed, event ticks, captures and
+  profiles for the gallery. The films use a locked staging camera, a
+  separate upper smoke treatment and the older surrounding terrain.
+  Lighting in a live moving view and PO acceptance are still open.
+
+## Asphalt and verge trial · 16 December 2026 · #916
+
+Please compare the existing ground response against the four bands in
+[GRIT.md](../../tools/art/court/GRIT.md) using the same Vale contacts at
+40 and 150 m. Use Saved/Court/Organic/Grit/Kit with the existing road and
+verge meshes. Keep the heavier 40 m study for a separate quality comparison.
+Do not stack the full study over the current battle effects by default.
+
+Use the actual surface, contact, wind, visibility and replay time. Check
+the boundary between asphalt and turf, ground slope, moving occluders,
+times of day, camera rotation and the second roof fall in one take.
+Check the first sound, the smaller landing sounds, then the street after
+the dust clears and after leaving and returning. Keep cosmetic changes
+out of cover, movement, sight and damage. Flag missing surface or event
+information for the simulation lane.
+
+Please return matched quiet, single and overlapping battle samples, HUD off.
+Record hardware, resolution, visible counts, frame time percentiles on CPU
+and GPU, overdraw, resident memory and any culled effects. Repeat with a
+busy map beyond this junction. The 82.7% lower peak projected dust area
+in the 40 m staging test says nothing about actual frame-time savings.
+
+### Thirty overlapping contacts · optional four-band trial
+
+Compare full quads against the [trimmed areas](../../tools/art/court/GRIT.md#thirty-overlapping-contacts--projection-test-only)
+with the same two textures and UVs. Skip empty channels in both trials.
+In a synthetic 30-contact projection the smaller shapes still cover
+11.99 times the viewport at 40 m at peak and 1.35 times at 150 m.
+The trimmed maximum was late, around 1.88 s. Capture the whole interval
+from before contact to clear air and include the creation frame.
+Measure GPU work, CPU setup and the effect on batching. Compare
+visibility of thin edges during zoom and motion before adopting a cut.
+The stress layout supplies no gameplay positions or event requests.
+
+## Cab breakage test for #916 and #907
+
+Please use the [bodywork handoff](../../tools/art/court/BODYWORK.md) on
+one matching Motorpool cargo truck. Import and re-import the six pieces.
+Show two outcomes, a survivor and a cold wreck, in one fixed sequence.
+The primary check is whether the missing panels stay missing after moving,
+turning, crossing a detail boundary and returning to the site. Keep detached
+pieces in the world. Use the flat-ground bake only for the parked control.
+
+Return 40 m and 150 m clips with the event trace and the cost of multiple
+simultaneous breakups. The staged cab change is hard to see at 150 m.
+Before adding further parts, test whether the resulting stance and motion
+make that outcome legible without the HUD. Check another hit zone separately.
+Use the same events with debris disabled to verify unchanged results.
+
+## #916 Vale cottage and barn binding
+
+Use Saved/Court/Organic/Farmsteads/farmsteads.json for the 13 intact
+plots. Choose by plot ID, with the original family supplying the Homes
+material recipes. See FARMSTEADS.md for the mask and pivot details. Bind
+only one intact model per plot. Check open side bays against pathing and
+damage swaps, then return village_40 and village_150 and a camera on
+west_1_store. The existing #933–935 deliveries are unchanged.
+
 ## Additional fixed views
 
 These supplement the #915 baseline. The values below use the
@@ -69,6 +560,70 @@ coordinates between versions, including the original height at the focus.
 | Pond, 150 m | 859.5180 | 487.5962 | 150 | -52.7817 | -164 | 50 |
 | Street front, 40 m | 519.3533 | 412.3198 | 51.7967 | -42.1778 | -116 | 50 |
 | Village, 150 m | 406.2903 | 365.5465 | 161.9999 | -52.7817 | -56 | 50 |
+
+## Moving armour at the Vale shop · #916 and #907
+
+Please capture the [armour study](../../tools/art/court/ARMOUR.md) at
+40 m and 150 m in Brodek Vale, HUD off, sound on. Keep the viewpoint
+locked from the first visible flash through the stop and clearing dust.
+Check the contact point, local marks, first missing panel, remaining
+breaks, ground contact sounds and exposed side. Orbit, zoom out and come
+back. Missing panels should stay absent. Debris should stay on the road.
+Check that the airborne material moves independently of the vehicle.
+
+Use the visible simulation events and unit transforms for the live run.
+If contact position, permitted outcome or persistent part state is
+missing, tell the lead which field is needed. Keep marks and loose pieces
+cosmetic. Never infer sight, cover, mobility, destruction or ongoing damage
+from them. A hidden unit must stay hidden in the effects and audio too.
+
+Compare the split kit, the optional one-material distance states and
+the existing presentation on the same warmed replay. Include five
+concurrent events, the separate fire test and the #973 cold wreck
+trial. Check [the two short smoke sheets](../../tools/art/court/armour_sheets.json)
+in the existing lighting path, including crosslight and grazing views.
+Keep the HUD-free recordings separate from the profiling overlay.
+
+For each run please return hardware, resolution, weather, scenario, seed,
+unit counts, repeat count, game thread, render thread and GPU median, p95,
+p99 and worst frame time, peak resident memory, visible sections, overdraw,
+piece counts, voices and dropped cues. The 15 Dec #907 greybox_01
+60 m test recorded p95 of 12.98 ms quiet and 13.52 ms with five fires,
+with a 38.50 ms worst frame during fires. That diagnostic predates this
+kit. Recheck the spikes in Vale under actual combat load.
+
+## Moving truck at the Vale shop · #916 and #907
+
+Please capture the [two reference outcomes](../../tools/art/court/EXCHANGE.md)
+in the same live Vale street view with sound. Use 40 m and 150 m, no HUD.
+Follow a visible source, contact, lost bodywork, movement and aftermath
+without cuts. For the survivor, confirm the remaining door and broken
+window stay with the moving truck while detached parts and the road mark
+stay behind. For a burning wreck, check the glow is inside the opening
+and the plume stays there when the camera moves. Leave and revisit each
+state. Compare the first visible contact and each landing with its sound.
+
+Use only permitted simulation events. The offline timings are a viewing
+reference. If the event stream cannot distinguish the struck surface,
+a damaged survivor, a stop and a burning wreck, please record the missing
+fields for the lead. Do not guess outcomes, change visibility or reveal
+hidden units through effects or sound.
+
+Please return a matched run with the new presentation disabled and enabled
+at the same battle load, including the five-fire test requested for the cab and simultaneous
+moving survivors. Record unit counts, hardware, resolution, game thread,
+render thread and GPU median and p95 frame times, peak memory, translucent
+overdraw, live detached pieces, audio voices and dropped cues. Keep the
+distant silhouettes and outcomes visible when fine debris is culled.
+
+## #907 vehicle art delivery
+
+Read attach_m.hatches from the existing 72 body JSONs in
+Saved/Court/Combat/Import/Vehicles. Refresh the cached records, with
+the active body variant supplying its own points. No mesh reimport
+is needed. Use Combat/Kills/kills.json for the three sheets and decal.
+Test the glow inside the body and check for a hovering scorch on grades.
+Please return the 40 m and 150 m battle shots for timing and exposure.
 
 ## Other art inputs
 
@@ -95,6 +650,17 @@ Saved/Court/Combat/Followup. Textures contains the twelve colour
 atlases and two directional pairs. This leaves the #906 package and
 live effects untouched.
 
+## #916 field rows and wood edges
+
+Use Saved/Court/Organic/Copse/copse.json as an optional layer over the
+original #935 planting. Sample the presentation height at each anchor.
+Use matching seasonal variants from the map's asset families, retaining
+the individual surveyed trees and gaps. Do not give decorative trunks
+collision or independent simulation state. Check player readability
+and whether vegetation must follow the existing tree damage system
+before enabling. Please capture the eastern field row at 40 and 150 m
+and the south-east forest boundary at 150 m. See VEGETATION.md.
+
 ## After the first #915 capture
 
 The first run at D:/Contention/work/915/a has 32 named models and
@@ -119,3 +685,270 @@ import sources for the comparison.
    follows the original settings. The Blender lighting differs, especially
    from the low sun. Please return the log, frame times and new captures
    before deciding on the look.
+
+## Intact building comparison after the #933 baseline
+
+The art checkout has [pinned inputs](../../tools/art/court/vale_intact_inputs.json)
+for the two Homes exports and the replacement StreetPass. Keep those
+locations for the first run. Readback of the new western gravel entrance
+at y=501 found 260 panels. The highest corner was 0.107 m above the
+rendered grade. Check the shop approach for daylight under the lip and
+grass coming through the gravel in the live village_40 capture.
+
+After the planned #933 to #935 comparisons, please try the independent
+[weathered exterior set](../../tools/art/court/INTACT.md) in Vale only.
+Use Saved/Court/Organic/Intact in the art checkout. Its intact.json
+has SHA-256
+`8b3dd2f8870d9970f7681c99297d850da73c344f1d4552e7a0ed3b984e6bb634`.
+The [release record](../../tools/art/court/vale_intact_release.json)
+pins every mesh, importer record and texture. All 45 plot variants have
+the fitted silhouettes. They include 21 buildings with gutters, seven
+breaks and five sets of ridge caps. The trims leave with the intact
+mesh on damage. Preserve the current mesh as the fallback. Keep the
+original shared assets on map 01.
+
+Please compare the 40 m facades and 150 m roof colours, check the
+four cottages and nine village barns by ID and post the same five
+Battle poses. Measure the cost of 45 unique LOD0 meshes and their maps
+at 150 m. The set has 1,413,770 source triangles before any runtime
+reduction. The Blender review cannot settle the lighting or frame time.
+
+## Mill Lane look study · #916
+
+Keep the #933–935 and #941 paths, hashes and import order. The new
+private `Saved/Court/Organic/MillLane/index.html` is a Blender comparison
+for PO review. See `tools/art/court/MILL.md`. No new import is requested.
+
+If the PO selects any of this treatment, try just the 150 × 150 m patch
+first. Apply the local grade delta once on top of the Vale landform.
+The ditch is shallow presentation detail. There is no new sight blocker
+requested. The dense planting is provisional and needs a check against
+the sim's cover and sight lines. Please flag any misleading screen of
+trees before wider use. Budget the 707 tree and shrub placements and
+dense individual grass blades for real time before considering adoption.
+Reuse the live shop parking and shelter to avoid duplicate geometry.
+
+For judgement please return the original village 40 m and low-sun 150 m
+Battle poses, the frame times at both, and a check of the gravel fan
+from the road. The gable panel has no matching #915 capture. The three
+new renders use different lighting from Battle.
+
+## Terrain follow-up · #916
+
+The terrain comparison is `Saved/Court/Organic/MillTerrain/index.html`.
+The two Battle choices use the private #933 after shots. The main gallery
+in #936 keeps only the three current Vale pictures. See the preceding
+Mill Lane section for the unchanged engine package order.
+
+At 40 m the #933 entrance meets the ground. The abrupt change from mud
+to pale gravel and the grass within the fan remain visible. For an
+engine trial, sample a continuous ground mask on both the gravel fan
+and the adjoining terrain. Exclude tall plants on the wheel bed and
+keep the approach to the road clear. At 150 m check how the wheel marks
+die away in the turning areas. Avoid showing the old circular patches
+and broad path strips over the new wear.
+
+The study's denser soil surface, furrows, ditch and banks are local
+presentation experiments. Keep the simulation and existing grade files
+unchanged. The extra grade reaches about 0.9 m in the outer folds.
+If that hides a unit from view, flag the location for a sight-line
+decision before carrying the fold into Battle. No new occlusion rule
+is assumed. The dense offline grass and geometry need a real-time
+budget before adoption.
+
+## Late autumn, visible cover and damage · #916
+
+Open `Saved/Court/Organic/MillAutumn/index.html` and select **Inspect game
+objects** for the intact footprints. The two Battle comparisons now use
+the #934 after captures. This is a private Blender target for one 150 m
+square. Leave the #933–935 inputs and hashes alone.
+
+At 40 m the #934 ruts end at a sharp gravel edge and the pavement stops
+in square steps. Carry the wear across the join, recess kerbs at drives
+and keep the road crown drier than the broken edges. At 150 m the dark
+yard ends read as flat polygons. Use the approach direction and actual
+doors for the wear. Keep the foliage, lighting and ground in one season.
+The Vale dressing calls for late autumn under overcast light. Use bare
+fruit, birch, lime and yard crowns here with occasional ivy or privet in
+the hedge. Keep the dry oak and evergreen exceptions elsewhere. Check
+the silhouette of the hedge, brightness of the churchyard coping, damp
+plinths and downpipe stains beside the credited photos.
+
+Please check these in Battle before carrying the study across.
+
+- Bind shop_car, shop_van, shop_delivery and bus_stop to their map IDs.
+  The stop centres on (521, 508), by the pole. Its sight rule is opaque
+  at ground level. The study uses solid panels. The rear delivery trailer
+  occupies cells (273, 245) and (274, 245). Confirm the garages follow
+  their long footprint axes. Retire details with the owning object when
+  it is crushed or destroyed. Avoid a second static copy on the street.
+- Remove hedge stems, retained leaves and attached dressing by damaged
+  cell. Keep the wall low enough to see over. Show thinning, cleared gaps,
+  broken coping, standing and fallen trees. Hide intact finishes, roof
+  seams, shutters and gutter runs with damaged building sections. Check
+  both a fresh frame and a reloaded damaged battle.
+- For surface checks compare the road, wet verge, track, churchyard wall,
+  cars, shelter and shop. SurfaceAt currently requests building plaster
+  for every shed, including the metal stop. Urban concrete can also be
+  chosen on visible gravel. Please keep damage and sight on the simulation
+  cells and consider a visual material override at the contact point.
+  Verify craters affect the visible road and track surface, water stays
+  clear and overlapping feature damage reveals the right ground state.
+- Small verge plants, signposts, paving, rails and utility lines have no
+  independent gameplay footprint here. If any should obstruct sight,
+  grant cover or take persistent damage, please request a design or sim
+  decision. Avoid presenting them as durable barriers in the meantime.
+
+Please return the same two cameras before and after damage, with frame
+times. The inspector shows the initial grid only. It cannot verify live
+visibility, effects or destruction.
+
+## Churchyard and lighting follow-up · #916
+
+The current local comparison is `Saved/Court/Organic/MillParish/index.html`.
+Select a village camera and then Day, Night · lights on or Night · lights
+off. The day comparison still uses #934. The night pair is an art study
+with one fixed exposure. The painted windows, porch lights and lamps are
+a proposed look. No services or power outages were simulated.
+
+1. Preserve the low wall and the church gate between (503, 530) and
+   (503, 536). Carry the limewash, damp plinth and muted individual coping
+   tiles into the existing wall sections. Keep their bases seated on the
+   grade. Retire the cap and face together on section damage. Check that
+   the wall still reads low at both cameras.
+2. Keep grass short on maintained ground and long in the ditch and next
+   to hedges. Use dark mud in traffic and drainage, broken stubble on
+   resting plots, small tended beds and seed heads near graves. Avoid
+   regular stripes, visible scan repeats and abrupt changes at tile edges.
+   These are visual details with no new sight or cover rules.
+3. The Vale dressing calls these low-voltage power poles and wires.
+   The staging street has the wires, poles and arms in one mesh. If
+   outages are wanted, please request a design decision on local supply
+   groups for lamps and buildings, maps without a supply, and what stays
+   lit independently. Keep persistent supply state in the simulation if
+   it affects play. Show the same view before and after loss of supply
+   and after reload. Keep night exposure fixed across the change.
+4. Please separate clock, weather, seasonal art and surface wetness.
+   The #331 look presets and the weather design in #913 cover different
+   work. A low-sun capture alone cannot demonstrate sunrise, sunset or a
+   running clock. Match any future fog and rain to the game state from
+   #938 and #940. Test dew as a morning surface change independently of
+   rain. Snow cover and leaf-on summer need separate art and seasonal
+   checks. Please return 40 m and 150 m Battle frames with frame times.
+
+## #904 and #950 follow-up import
+
+Refresh the four puff sheets and building_fire from Saved/Court/Combat/Followup.
+Add puff_dust for dry tracks and soil. Use followup.json for the timing and
+colour space. Compare the unmasked puffs at 40 m and 150 m and scrub the fire
+through frames 16–25. Check M_Loam on instanced craters after reimport before
+retiring the usage workaround. This branch changes the offline importer only.
+
+### Codex · 15 December · Vale ground and effects review
+
+The gallery now opens with #934 before and #935 after at 40 m and 150 m.
+The close view shows a hard transition into the road and soft wheel marks.
+The unique colour and substrate maps allocate a pixel to 25 cm. In the art
+bake some wheel marks start only one to three pixels wide before a 0.84 px
+blur. The fine grass and soil scans cannot restore the missing edge geometry.
+For a first Unreal trial, keep the 4K map and use the existing fine soil
+sample to vary coverage only through mixed grass and dirt near the camera.
+Test narrower, broken wheel edges and the drive apron in the same two shots.
+Please check mip choice, texture residency and frame time. The #933–935
+inputs are unchanged. No visibility rule is requested.
+
+For #907 see Saved/Art/index.html under Effects. These are staged studies
+of timing and contact lighting. Please capture the same sequence on a visible
+vehicle in battle with a short impact, time for smoke and a smaller delayed
+fire on the truck. Keep the intermittent cook-off distinct. Show the whole
+model and contact shadows at close range and compare at 40 m and 150 m.
+Check for detached flame bases, light bleeding across opaque surfaces and
+smoke that vanishes in front of the hull. Only show outcomes allowed by the
+simulation. Please also capture the upstairs window fire for #714 when bound.
+
+### Codex · 15 December · What one vehicle hit should change
+
+The PO rejected the #960 effects on intact models. The Effects tab now
+uses one ADC cargo truck. The benchmark is a staged hit on the cargo
+cover with exposed load, body movement, a spreading burn and falling
+debris. Check Intact and Damaged with all flames hidden. The Unreal tab
+shows a different test from #957 and is the current engine reference.
+The staged timing is compressed for inspection. It is not balance data.
+
+#### What main actually delivers at 90feb6f
+
+* In simcore/src/world.cpp the hit and penetration records carry the
+  shooter, target and weapon. VehicleDamaged supplies the outcome, with
+  no weapon or shooter attribution on that record. There is no persistent
+  vehicle panel contact. BuildingHit and SectionDamaged already have a
+  separate section model in simcore/include/simcore/world.h.
+* In UContentionVfxComponent the death outcome starts AddWreck at
+  Ground(Pos(target), BurningRoofCm). The presentation picks whether a
+  knocked-out wreck catches and the delay. WreckLevels controls the
+  visual burn and smoulder. The current hatch offsets are cosmetic.
+  A particle cannot inflict further damage. The #964 socket import work
+  alone cannot add an ongoing fire rule.
+
+#### Requests for the lead, simulation and design lanes
+
+1. Give each impact a stable event identifier and retain its cause through
+   the outcome. Provide a vehicle-local region and contact for presentation,
+   or mark the contact unknown. Never present an invented precise strike as
+   a measured one. Keep cosmetic interpolation out of state decisions.
+2. Allow an initially surviving vehicle to ignite at the damaged region.
+   The sim owns region condition, burning state, extinguishing, progression
+   and any later loss of function. A second failure needs its own tick and
+   attribution even with no new incoming hit. Smoke only, extinguished
+   and already destroyed are distinct cases. Define the rules in design
+   data. Do not infer a kill from the presence of a flame.
+3. Separate decorative embers from a sim-owned burning debris or ground
+   hazard. If the latter can spread, the sim chooses its cell, lifetime and
+   consequences. Represent the result on the ground after contact. Require
+   deterministic replay and identical outcomes with effects disabled, at
+   different frame rates and after save/load. No gameplay reads Chaos or
+   Niagara collisions. Keep building fire progression with #714.
+
+#### Request for Unreal #907
+
+Keep one model identity across the hit. Resolve any presentation contact
+once in vehicle-local space and reuse it for hit marks, geometry changes,
+light and smoke. Preserve earlier damage when the model moves, leaves
+view or changes detail level. Fire should be visible through the opening,
+occluded by the sides, and leave darkened panels after it goes out. Use
+bounded debris and lights. A purely decorative landing may put a brief
+spark on the ground. Only authoritative hazards may show ongoing spread.
+
+Private cover states are in Saved/Court/Organic/TruckCovers/covers.json.
+Match the six FBXs against tools/art/court/truck_covers.json. They use
+the Motorpool adc_logistics vehicle pivot in metres, front -Y. Mount one
+cover at a time on the matching uncovered Motorpool body. Do not stack it
+on a closed cover or substitute it on the old run-13 truck. DustPaint,
+DarkSteel and Canvas use the Yard/haul.png UVs, Char is a matte burnt
+edge. Use two-sided cloth. The Fire anchor is local to this study only.
+The frame numbers are for the offline movie. The rail deformation,
+supports, lamp and gas remain in the Blender study.
+
+Please deliver a continuous in-game recording from before the strike
+through the later change of state and a still after the effects subside.
+Include the event trace and the same action at 40 m and 150 m. Test two
+different hit regions, movement after a nonfatal hit, an extinguished
+case, a clean replay with VFX off and five active wrecks with frame cost.
+No roster-wide or look approval from this single staged example.
+
+## Truck fire and smoke at the Vale gate · #907 and #916
+
+Please test the [damaged truck](../../tools/art/court/BODYWORK.md)
+cold first, then compare the existing wreck treatment with the
+[cab-specific layers](../../tools/art/court/CAB_FIRE.md) under
+`Saved/Court/Organic/CabFire`. Bind the light and flame to the broken
+opening in the mesh. Check the pillars still occlude the flame during
+an orbit. Anchor smoke above the opening. Keep the mark on the road
+after the glow fades. The offline volume film is the art target only.
+
+Please return matched live 40 m and 150 m views with HUD off, plus an
+uninterrupted run with sound. Hold on the cold and burnt states, move
+away and return. Log frame times, memory and overdraw with the base
+column, lights and decals toggled separately and with five simultaneous
+fires. Confirm the damaged survivor never gets a cosmetic wreck fire.
+Any further gameplay damage, spreading fire or changes to visibility
+need authoritative simulation support. Keep those decisions with the lead.

@@ -1,0 +1,317 @@
+{
+  "west_0": {
+    "mesh": "SM_Vale_west_0",
+    "sha256": "97c11caf25ff8c96db35676f4f803d0f44076fddd8e127ee68f9f0cb30c54bd6",
+    "texture": "2659d33138f87ecd17a6d1d258ff75b87f2ce1bb3c313e4806c9afe0db89d896",
+    "record": "a1ef2d6dd43c2fd9d085605d4bc1b1323d5844607e6d8be3863eca34d326d59b",
+    "broken": false
+  },
+  "west_1": {
+    "mesh": "SM_Vale_west_1",
+    "sha256": "ce2a2af03ec50175f8adbd97b010fe6adf0d98fd1a9f0463d682bfdff3342500",
+    "texture": "3ceee8be5d3f29e17ba11a2fdbf7c373fa60583fe13576fbe2276de5a2456c2f",
+    "record": "b2ed97951866cdcef0b25b0f5740b2fc62b6313607a7ee07966d0dba4b8424c8",
+    "broken": true
+  },
+  "west_1_store": {
+    "mesh": "SM_Vale_west_1_store",
+    "sha256": "833ef3638bd5b7a4ed5a8559818233e1d4eb64d7bac535e6118e93f94809d5b1",
+    "texture": "ef0131324f6525bab7f11a27e4f7f5e5f483846c6abf939de1392c0672b03f7b",
+    "record": "0dadd008db3f065258e67d9fdb592693f27314440bdca30d2e8c55c9d623b671",
+    "broken": false
+  },
+  "west_2": {
+    "mesh": "SM_Vale_west_2",
+    "sha256": "71595ff6f9906ae7989626630b83dddcb7d12e75d409d0267f08a242700225a2",
+    "texture": "f945f3aa2974d9391a7304146806e6b40258d6a5e3e371a907bdf22553c72140",
+    "record": "00c2f54ab8f631e4f3fd9fdbc2363c5ca6885d5adf43e372bb644f90d497ab07",
+    "broken": false
+  },
+  "west_2_store": {
+    "mesh": "SM_Vale_west_2_store",
+    "sha256": "507dd0e0505bab6296d2bb153cf251e5833e7f08b471ca8aade752e4ebb6c269",
+    "texture": "d6c2d5f61b23256528c05d1bce179139293b95680967d889df4b745066025bc2",
+    "record": "7f869da865c7b4e1dc7492148496b8386959c378f416b7e8c70961c037640a23",
+    "broken": false
+  },
+  "west_3": {
+    "mesh": "SM_Vale_west_3",
+    "sha256": "f0a41bde5afae6d344e02254e42d2388142458cd68ff3baf5e5a7b5700ed8b2e",
+    "texture": "b68e9132775f72561882b512b2987a593924da4ff0547c55ac7d7be896cbe9ac",
+    "record": "7fc4df342067a1361d7df463eaf13e91ab3ca2a34a840820252cdba77bb7d886",
+    "broken": false
+  },
+  "west_3_store": {
+    "mesh": "SM_Vale_west_3_store",
+    "sha256": "a7aa41870f361bdfb08ed50cc80b2cc9eb91889b59605009c20334e32c9865f8",
+    "texture": "1f864210698cafb97594113addd0053705ef5722b7d2b049d1245623f47f8088",
+    "record": "ab43138939b8f085e6f56c9dbc27458e70cd1591333473605def3bbee488fe03",
+    "broken": false
+  },
+  "west_4": {
+    "mesh": "SM_Vale_west_4",
+    "sha256": "f49572b05c72678833bcef47aeb68ab623d0cf7240dc9b3546f53d006c807639",
+    "texture": "4d2c63ba5a37b0b8f5612d826507512bc9661350b68d97cb0fd1fd26365fd16a",
+    "record": "fa2bb19543a2e9be1dca62038326d31f1194b64d22d8dbdb4a1c2b4ef2c0cf32",
+    "broken": false
+  },
+  "church": {
+    "mesh": "SM_Vale_church",
+    "sha256": "a47cd9b984c63cb7e19b05e4dedd68ff09b5a1437dffef2796bbfaa140cf7e72",
+    "texture": "417a33846a1848a841603e175c7ee554ae808776e4bf311967697bbeef7135d8",
+    "record": "9ebd0011bee288fb035a1758a42bdd53840039a20d373d280c4e44c6675302b6",
+    "broken": false
+  },
+  "west_6": {
+    "mesh": "SM_Vale_west_6",
+    "sha256": "65b4e001bec3a3978e36a7d5fc247641de5fe568c8a23a5e56d7bbb70908da03",
+    "texture": "7fb2682e190f565822176310665858d5edd20a3c6fac593d2a3bfc98e398dbc8",
+    "record": "165c3cc6f462dc0c8255bf544e5b81278c0ad16bebda76537f3f6785bc439c29",
+    "broken": false
+  },
+  "west_6_store": {
+    "mesh": "SM_Vale_west_6_store",
+    "sha256": "f63690ee85e29c621f0a0f10ea99dc387d60b5dcd784175ad3ec00bb4d804041",
+    "texture": "0dabe3acb848db7bf9b71a3106cfab054630f3d12c52a5e9579b5390208fd352",
+    "record": "4c685562829b5636393e4458041f964e75633e50e4418a633e92aeda877f10fe",
+    "broken": false
+  },
+  "west_7": {
+    "mesh": "SM_Vale_west_7",
+    "sha256": "13589ceaf70f907832d82f0b500d8ea331a67cd52012f87582c08f08f7773aec",
+    "texture": "f9bd18c46684010fadb0c1bdb1806d445cb8b8ce05275ac03393be6b2f686269",
+    "record": "c06be5c9876e0502f9d51c638b5007eefc55bbf0f38b84fc83986b416f7fb600",
+    "broken": true
+  },
+  "west_7_store": {
+    "mesh": "SM_Vale_west_7_store",
+    "sha256": "cda1fe94a30aee60c4f7060909f06ec34a94f675163099b08c020ff857c95fff",
+    "texture": "5789404d631b355cf738ddf2fd05d5b0f0273316e637f9dbbe11b01ee010d866",
+    "record": "07b17c255df113a8124abaac674f2d3bb564c0cdc650856f9fcefe80a5a4abc6",
+    "broken": false
+  },
+  "west_8": {
+    "mesh": "SM_Vale_west_8",
+    "sha256": "7b46633a4eb70725e08fef90396ce981bc32d5f4936e449952d36a6b77509928",
+    "texture": "0585d85b2a330877eac76dc0f6766c1e6ff6648640a3da6fc64ce0eef28a815c",
+    "record": "6927f102f8a25c5aefd1da568e72c86b2a60512c6c8e78347da7131b559714ac",
+    "broken": true
+  },
+  "east_0": {
+    "mesh": "SM_Vale_east_0",
+    "sha256": "f0a9f72f1387f2acecb3e9b84ad0fc76370ca27d991ad4b999d6603c746ef9c7",
+    "texture": "7ca84089d6a5f50ae0c241de1d9439a4498a5b22fc851971b83d114062b70590",
+    "record": "afef105300748fbf77cce859b0e6270fcdb6fad95352325c2e4aa77181aa3369",
+    "broken": false
+  },
+  "east_1": {
+    "mesh": "SM_Vale_east_1",
+    "sha256": "6f7d4137ad5792253bd203cd8181ad833aacc97f2c2f8ca4ee9aea4b1276c782",
+    "texture": "58f684977bfb99a5e3f79cfc0c11df0abeb14fff1aa3c6f4114f0c2dd1333921",
+    "record": "24e9bd9604642e84c89d1e203f391a2a602c8531e1f76474d1a94ce1c5937b53",
+    "broken": true
+  },
+  "east_1_store": {
+    "mesh": "SM_Vale_east_1_store",
+    "sha256": "2971c6f5425241ab681287690e01a246e1cf3481d91055bd1e1976031e84e859",
+    "texture": "a69a425f3b293291c6eed4ca46c553da839f97f6e524b035260589582f4cfb9c",
+    "record": "e182ac888bddb1e5fde6159a854ef720360f744810cb90d0813ec918ba800eb9",
+    "broken": false
+  },
+  "east_2": {
+    "mesh": "SM_Vale_east_2",
+    "sha256": "51f9a8f70eb622350c4ad5fc1476a907a1e211264f5553b045f8b5ca4e71bab4",
+    "texture": "f604bdee506df48c46076e2ecf45c9515833ba8d715fc7ce6282196c6fd8cf35",
+    "record": "082d7f47f9bec80c26ce43699954b18a0e432c41058724f1fca827908b63740a",
+    "broken": false
+  },
+  "east_2_store": {
+    "mesh": "SM_Vale_east_2_store",
+    "sha256": "f1aedb4f40e72d4af85f9b5e3f572f9f0c02f71f41da000007c9753aa44e2e77",
+    "texture": "aa19e7a82e88b577068416fc927cf9b1822d6c570063f7f9578f115f7ca2d4e3",
+    "record": "7f83d58725aa18ec7426b4764618e01a393a6b9538d173c61d7ecffaf0274d1e",
+    "broken": false
+  },
+  "east_3": {
+    "mesh": "SM_Vale_east_3",
+    "sha256": "f622ec0b9023135565715c156c347fa4c7afe5b8043304553d8a8b7712e7174c",
+    "texture": "ea5aa615cc7afab43055b06073c81ef89b551f3511ae69f683e6df4821b3f105",
+    "record": "a615f20017af6c749dce15536e9328164a4b59a4dd98df4b8a8585620d2a7ad5",
+    "broken": false
+  },
+  "vale_shop": {
+    "mesh": "SM_Vale_vale_shop",
+    "sha256": "f03b09deec0ca0ed5e344591bff04e51ffe7757d1ed9f876be98d6f243543e99",
+    "texture": "b88c6f9e5db4e3fb90865dd1620d5f0f6d503adbb5c991e3b64035367c48607b",
+    "record": "495d45e65f1f7c951ccef436bab9fb92c09546c310fbb1d033fc13009215c07f",
+    "broken": false
+  },
+  "east_4_store": {
+    "mesh": "SM_Vale_east_4_store",
+    "sha256": "324035dc59780b90c8855a39900a6800d9d132f3921c32e01f36f46ebe6f918e",
+    "texture": "313af1241f82455866e8bc4f0b3023bfaf85f04c4f73cb2ebbd915b8595bd666",
+    "record": "cf1e6ca662caa2d988c75f2d2aba63b41bf40c7411efad7aa567cf2cad00060b",
+    "broken": false
+  },
+  "east_5": {
+    "mesh": "SM_Vale_east_5",
+    "sha256": "617e5ac6ce1119e944492029e03891a3b66e79dc94a6f3845430f66d3ebe3d12",
+    "texture": "3c62213137c631029669ec67cc4dcd0947111b24b73c1e0e714b882e378877b2",
+    "record": "5cdde8e7715a09c5e0aa1e2c2b89793d5f96f8830f7b40d72c9c1123534d0a78",
+    "broken": false
+  },
+  "east_5_store": {
+    "mesh": "SM_Vale_east_5_store",
+    "sha256": "888581acdbda70e3485cd74012a85229d89a4f519196725f2e30156689eff7ed",
+    "texture": "19c51210abcd57f556fe86ba8f7ae2b9ab3ae650936c056aa3aef1e55f18ee16",
+    "record": "c87c1b620574d86cd7166be1163cffe2c8db0186cbdbead0007177f663b145be",
+    "broken": false
+  },
+  "east_6": {
+    "mesh": "SM_Vale_east_6",
+    "sha256": "8fe861915f2fb02a163b0d9e2f9925f3fe05033e7cca5b47a6b183dc2646abc1",
+    "texture": "0043c67abee85f3171e476c6b507657114c0b2f84dbd06c090c735f039268232",
+    "record": "b8795d7044bb61a2c878a0a347312d5a9fd95cfb4c7610b0d95dad9301904667",
+    "broken": false
+  },
+  "east_6_store": {
+    "mesh": "SM_Vale_east_6_store",
+    "sha256": "019ecedd5a59379b9472d8cc18e6b77908b36aaec91630caf91b23efad30fad3",
+    "texture": "6552ea2648dd5ee814960ffddc63c50ddfa4d169d255d56f479d9738c544e512",
+    "record": "5b6be8d1c775c419f396a2591f8b46d76cb9e4354bccc85e7454c1b2f3b6486b",
+    "broken": false
+  },
+  "east_7": {
+    "mesh": "SM_Vale_east_7",
+    "sha256": "182bb7227fe1ca5e8aa858cb57ec3bc9b12b2fd809a727e8ade304114e026ecc",
+    "texture": "e4bfa38b168074367b4edac5c15d6ea7f744d6ba4fb44f28c409f0b8ee9ab2b7",
+    "record": "d16691ff764f29e85e8510606c0b97fcdbc07ab918904462c54c7aae419ffca5",
+    "broken": false
+  },
+  "east_7_store": {
+    "mesh": "SM_Vale_east_7_store",
+    "sha256": "fc2b02545ccdedd4c81d4658b9fd6fd67df9bf891d2227366b0e1d0698170f3f",
+    "texture": "dad6af3c9750c128320b145d4519a55303a57d51d0f6e39b85223465436f3935",
+    "record": "d104cecf01c35cd66519009b2f0e3fa5f949c0be80796d5089bdb464769c56b7",
+    "broken": false
+  },
+  "orchard_farm_barn": {
+    "mesh": "SM_Vale_orchard_farm_barn",
+    "sha256": "375c67a0dd2e896f12e5894d01c84565cd5d6f004a15cfbf730845077e37a8b6",
+    "texture": "4f34a068117fc14e8e2b975ba5306673299c8de78552b24f81174c0b4fc42117",
+    "record": "f11a99be3c5c5a6bd9b048df05a8c068a40d430f3870a4734e0dc4783dd3c603",
+    "broken": false
+  },
+  "orchard_farm_home": {
+    "mesh": "SM_Vale_orchard_farm_home",
+    "sha256": "9442b21dfa8bcc8c91154b7daaf891cfb2c9e63443888ff27e746d121247a6d9",
+    "texture": "a1c85a453750474c97a016effb76314379bb56772ffbbe62a35c44b9dccc7c41",
+    "record": "301391dd0419d175b93b66f8cac7c697400b52aecbb9d8b945c5bbfcae91fa67",
+    "broken": false
+  },
+  "orchard_farm_byre": {
+    "mesh": "SM_Vale_orchard_farm_byre",
+    "sha256": "b25676f4468467d07e4f764dcfaf3d6ac98606d4a024378aa2708ab530014a86",
+    "texture": "8f13386a9d418bd4b2b6fa3bccebf7951fe5183200749589d2cd1d21250dca1d",
+    "record": "f59be888ae571f9dd03b2535daf01a517d41ef1c38d19b5946ec739610df3b10",
+    "broken": false
+  },
+  "orchard_farm_shed": {
+    "mesh": "SM_Vale_orchard_farm_shed",
+    "sha256": "698e4bd2917f41a83bbd652e185503f9f75833704e62dbde0c34d6cf46998773",
+    "texture": "382b7a6f881c7292f0856e3a30e467247853df58fac19083f64107c45e870a52",
+    "record": "ab264e596ac89055eba6d6652f292ba2b0fd929b51383388acfc5bf40c7bea50",
+    "broken": false
+  },
+  "dairy_barn": {
+    "mesh": "SM_Vale_dairy_barn",
+    "sha256": "650f22bbabbbab8f232e171f2809a828494f9d083756993a684262cafb767dbe",
+    "texture": "425968884e0aeb1691574b56dace421003dbc2c46f20bd66eebb17485bbed181",
+    "record": "e4c4e4d13055e149c60acc0546848555e3c294b4f79835f6cd8a7e0034e2ae7e",
+    "broken": false
+  },
+  "dairy_home": {
+    "mesh": "SM_Vale_dairy_home",
+    "sha256": "6469127f537a5bb2d95e32a220a82f5b5adb117750575126892519b7b2cd18bc",
+    "texture": "c79f173d83bf043503d20816cd8f4884e389c94613f1bce08aea13e476b0bd5b",
+    "record": "bd2a93adba2a5bc93f87885d2ff974eb0db142467c4d26c9b60b7a48a25c2a37",
+    "broken": false
+  },
+  "dairy_byre": {
+    "mesh": "SM_Vale_dairy_byre",
+    "sha256": "5db890b88483598e84baa324298d048891f612e5f1524e5595a26f3343cce85b",
+    "texture": "eb5935f65c18dc017c088c48f394b33c80181eb3507f28e7db11d7a3c6815c76",
+    "record": "1eda2ca1facb2c8ac4ec16d212f4e0d081be8bede293b2febf4f4685fed016a8",
+    "broken": false
+  },
+  "dairy_shed": {
+    "mesh": "SM_Vale_dairy_shed",
+    "sha256": "53af23e95252e5a448c5b07b5268379be6ad8b031e078267228a68d5934cf548",
+    "texture": "60b5afe5c34ba6c1a5abb9928ef7b1b1e2815918da6ad3a3fa3ba0eb54525742",
+    "record": "06978c4518a103dc2ad163b453ed4721137e726a1da966722fb2b8bec6aaeb66",
+    "broken": false
+  },
+  "mill_barn": {
+    "mesh": "SM_Vale_mill_barn",
+    "sha256": "fc4d80061e0ed4f7b2a153e287fc07589667102a3102e9c4551d66327810a078",
+    "texture": "1ba88e29fba155d6da424363202d8dae5e794d6bd778e2339c4274e460e3bc41",
+    "record": "2c9008df7d59c3738e5a96236ad8f272307aed2a46c89fdd0c3b0415d8273568",
+    "broken": true
+  },
+  "mill_home": {
+    "mesh": "SM_Vale_mill_home",
+    "sha256": "353a3c765e07b39b8736cf0669ecca59ab7b5f10f6fb189a1a2b2518cae3483a",
+    "texture": "124aed028cf16ee1b236f127693c11e1eb41cb120cf5f405feac0f93abe2b5ae",
+    "record": "10a0281410c8cb35817d6b0dba2b9e6f5f7f998231feb6529512b985d9588e3d",
+    "broken": true
+  },
+  "mill_byre": {
+    "mesh": "SM_Vale_mill_byre",
+    "sha256": "7213c715094462a89d45c74e553137106b8cf7805f97f723667d4cff13305dab",
+    "texture": "4c6a814f0fb46c0726916bd6b07e36d917ce3204819779a2a13dca880cd02729",
+    "record": "3b22a315a823914f980e84b7ca5794e5e1cd8c80b7f5d7f6124abe55d237404a",
+    "broken": false
+  },
+  "mill_shed": {
+    "mesh": "SM_Vale_mill_shed",
+    "sha256": "1cb7c9b442e4ca3f3d66a2969138eec70d3aa61296dc019d945d01433a27addb",
+    "texture": "89ce05acbbb87ad6d08da9dffd71ff0312b0e2764f9b011ed5f5aef018243cf7",
+    "record": "9badca1c71f1adb2d3db7a4b8d64c2d69db1da5e676f7707d7e03676b9978263",
+    "broken": false
+  },
+  "south_fold_home": {
+    "mesh": "SM_Vale_south_fold_home",
+    "sha256": "0f6e873052fcc7aaa4d7181793f5052daf04bfa476179579aec77645bc383b47",
+    "texture": "a47dc52828904ba0f363d9eedd8bc8c3d9f6f4601f835cb783607e99fcf6ddb2",
+    "record": "7edfea7df30348d0ebadb6ee20760dcda391ecaa9ed8ff403ae47fe43fd26168",
+    "broken": false
+  },
+  "south_fold_stable": {
+    "mesh": "SM_Vale_south_fold_stable",
+    "sha256": "9c1f988d52e815db3ab2d057bb313348b34547c635b0d2f9b6e0d5a028698cca",
+    "texture": "7decf7cae720695fbf176ea7bd66d0d4da687daa3d21fdae39681c63438f7d89",
+    "record": "0a3cae05f280c481e94447c79b70aec8a93c5ffe25b2bba80a829c27521cf5ed",
+    "broken": false
+  },
+  "north_fold_home": {
+    "mesh": "SM_Vale_north_fold_home",
+    "sha256": "f82a47513fcd720c34f9d52ddb4bb9daec0ad9051bf068d1ee2caebabdd82525",
+    "texture": "161b530db60b0bb12adffc7afb3866194613b4f93a8b138d08ecb2e68d09d080",
+    "record": "2db65856bdbdb502f58fdca780f0cea1f367e7447d35b96f3c55dfa324b64096",
+    "broken": true
+  },
+  "north_fold_stable": {
+    "mesh": "SM_Vale_north_fold_stable",
+    "sha256": "ad040136f6c0cb9897af7385a6a5d5759aff71f5f40013d5c4d7f8cb79383380",
+    "texture": "b56f147cc170e0eef481dc3d99499dade7601ffb3bc20666a5f70087b670ab86",
+    "record": "60a69103a1f77a58661d9bfa3b18e73d843c1187cae3eec60c0dfc72972d7e9a",
+    "broken": false
+  },
+  "north_fold_lean": {
+    "mesh": "SM_Vale_north_fold_lean",
+    "sha256": "584bb01740480b08506014816d223c899ee7548d8dbdd91fe6de7fa5a1fa6720",
+    "texture": "f081f0bb79d314fced93afb56900df6b3809407a0018138b5a043c43600fead7",
+    "record": "c23ae9d049dc2c65d219899de91b5d7f7137d86502e60fcddaa0ed6b07f4bf5c",
+    "broken": false
+  }
+}

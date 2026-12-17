@@ -235,7 +235,7 @@ ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
 	}
 	if (bMoving && In.bCrossing && !In.bPinned)
 	{
-		return ESoldierAnim::CrouchWalk; // through a hedge or over a wall (#908): bent low, no vault clip yet
+		return ESoldierAnim::CrouchWalk; // through a hedge or over a wall (#908): bent low. TODO(#908): ESoldierAnim::Vault / PushThrough slots when the Epic Game Animation Sample clips are imported (a PO step: Fab into Perforce)
 	}
 	if (In.bHauling && bMoving)
 	{
@@ -282,9 +282,13 @@ ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
 		}
 		return In.SpeedMps > RunMps ? ESoldierAnim::Run : ESoldierAnim::Walk;
 	}
-	if (In.CoverRank >= 2 && In.bSuppressed)
+	const bool bLiesDown = !In.bKeepsKneeling && In.CoverRank >= 1 && In.bSuppressed;
+	if (bLiesDown)
 	{
-		// Behind heavy cover (or hidden) under fire he lies flat against it (#908).
+		// Suppressed behind any cover he lies flat against it (#908). Not suppressed he kneels over it (#1006): a man lying
+		// behind a waist-high wall cannot see or fire over it. The sim's cover record (CoverClass light / heavy / hidden) has
+		// no height, so "low cover only a prone man uses" (kerb, ditch, rubble lip) cannot be told apart: he kneels there
+		// too. The squad leader and a machine gunner stay kneeling to direct and to fire.
 		if (bStanding)
 		{
 			return ESoldierAnim::Dive;
@@ -412,6 +416,127 @@ bool ContentionUnitArt::IsSolidFeature(simcore::Feature F)
 {
 	return F == simcore::Feature::Hedge || F == simcore::Feature::Wall || F == simcore::Feature::Fence ||
 		   F == simcore::Feature::Building;
+}
+
+namespace
+{
+void IdFractions(uint32 SoldierId, float& A, float& B)
+{
+	uint32 H = SoldierId * 2654435761u + 0x9E3779B9u;
+	H ^= H >> 15;
+	H *= 2246822519u;
+	H ^= H >> 13;
+	A = static_cast<float>(H & 0xFFFFu) / 65536.f;
+	B = static_cast<float>((H >> 16) & 0xFFFFu) / 65536.f;
+}
+} // namespace
+
+float ContentionUnitArt::CoverYawSpreadDeg(uint32 SoldierId)
+{
+	float A, B;
+	IdFractions(SoldierId * 7u + 3u, A, B);
+	return (A < 0.5f ? -1.f : 1.f) * (10.f + B * 15.f);
+}
+
+float ContentionUnitArt::CoverFaceInsetMetres(simcore::Feature F)
+{
+	// The map view draws a wall, hedge or fence on the cell's centre line (BuildWalls: Cell / 2 from the edge), so its face is
+	// the cell's half width less half its thickness inside the cell; a building's wall can be anywhere in its cell: the edge.
+	constexpr float Half = static_cast<float>(simcore::kCellSizeM) * 0.5f;
+	switch (F)
+	{
+	case simcore::Feature::Wall: return Half - WallThicknessM * 0.5f;
+	case simcore::Feature::Hedge: return Half - HedgeThicknessM * 0.5f;
+	case simcore::Feature::Fence: return Half - FenceThicknessM * 0.5f;
+	default: return 0.f;
+	}
+}
+
+float ContentionUnitArt::CoverStandOffFor(ESoldierAnim Anim)
+{
+	return StanceOf(Anim) == 2 ? CoverStandOffProneMetres : CoverStandOffKneelMetres;
+}
+
+float ContentionUnitArt::CoverDepthMetres(uint32 SoldierId)
+{
+	float A, B;
+	IdFractions(SoldierId * 13u + 5u, A, B);
+	return A * CoverDepthVarMetres;
+}
+
+FVector2f ContentionUnitArt::AgainstCoverOffset(uint32 SoldierId, FVector2f Pos, TOptional<FVector2f> Threat,
+	TFunctionRef<float(int32, int32)> FaceInset, float StandOffMetres, bool* bOutAgainstFace)
+{
+	if (bOutAgainstFace)
+	{
+		*bOutAgainstFace = false;
+	}
+	const FVector2f Loose = LooseOffset(SoldierId, Pos, Threat);
+	constexpr float Cell = static_cast<float>(simcore::kCellSizeM);
+	const int32 Cx = FMath::FloorToInt(Pos.X / Cell);
+	const int32 Cy = FMath::FloorToInt(Pos.Y / Cell);
+	const FVector2f Toward = Threat && FVector2f::DistSquared(*Threat, Pos) >= 0.01f ? (*Threat - Pos).GetSafeNormal() : FVector2f(0.f, 1.f);
+	static const int32 Dx[4] = {1, -1, 0, 0};
+	static const int32 Dy[4] = {0, 0, 1, -1};
+	// The nearest face among the solid cells that face Q within about 70 degrees, up to CoverFaceSearchCells away (the nearer
+	// one wins whatever its direction; equal distances go to the one facing Q more). The sim stops a man where the cover is
+	// within its reach (formations.md 11.1), not always beside it, and he was left 2 to 3 m short of it (#1006).
+	int32 Best = -1;
+	float BestToFace = 0.f;
+	float BestDot = 0.f;
+	for (int32 N = 0; N < 4; ++N)
+	{
+		const float Dot = Toward.X * Dx[N] + Toward.Y * Dy[N];
+		if (Dot <= 0.35f)
+		{
+			continue;
+		}
+		for (int32 K = 1; K <= CoverFaceSearchCells; ++K)
+		{
+			const float Inset = FaceInset(Cx + Dx[N] * K, Cy + Dy[N] * K);
+			if (Inset < 0.f)
+			{
+				continue;
+			}
+			// Distance from him to the near edge of that solid cell, then on to the face of what is drawn in it.
+			const float Edge = Dx[N] != 0 ? (Dx[N] > 0 ? (Cx + K) * Cell - Pos.X : Pos.X - (Cx + 1 - K) * Cell)
+										  : (Dy[N] > 0 ? (Cy + K) * Cell - Pos.Y : Pos.Y - (Cy + 1 - K) * Cell);
+			const float ToFace = Edge + Inset;
+			if (Best < 0 || ToFace < BestToFace - 1e-4f || (ToFace <= BestToFace + 1e-4f && Dot > BestDot))
+			{
+				Best = N;
+				BestToFace = ToFace;
+				BestDot = Dot;
+			}
+			break;
+		}
+	}
+	if (Best < 0)
+	{
+		return Loose;
+	}
+	if (bOutAgainstFace)
+	{
+		*bOutAgainstFace = true;
+	}
+	const FVector2f Face(static_cast<float>(Dx[Best]), static_cast<float>(Dy[Best]));
+	const FVector2f Along(-Face.Y, Face.X);
+	// Sideways along the face (LooseOffset's own draw), forward until StandOffMetres (and his own depth) from the face.
+	return Along * FVector2f::DotProduct(Loose, Along) + Face * FMath::Max(0.f, BestToFace - StandOffMetres - CoverDepthMetres(SoldierId));
+}
+
+FVector2f ContentionUnitArt::LooseOffset(uint32 SoldierId, FVector2f Pos, TOptional<FVector2f> Threat)
+{
+	// Two independent fractions in [0, 1) from his id (an integer hash, no random state).
+	float A, B;
+	IdFractions(SoldierId, A, B);
+	FVector2f Toward(0.f, 1.f);
+	if (Threat && FVector2f::DistSquared(*Threat, Pos) >= 0.01f)
+	{
+		Toward = (*Threat - Pos).GetSafeNormal();
+	}
+	const FVector2f Across(-Toward.Y, Toward.X);
+	return Across * ((A * 2.f - 1.f) * LooseSideMetres) - Toward * (B * LooseBackMetres);
 }
 
 FVector2f ContentionUnitArt::OutOfSolidCell(FVector2f Pos, TOptional<FVector2f> Threat, TFunctionRef<bool(int32, int32)> Solid)

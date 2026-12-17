@@ -43,6 +43,34 @@ struct WorldTestAccess {
         w.hp_[i] = 0;
         w.leaveSlot(i); // as applyDamage: the dead hold no slot
     }
+    // #928 (arcs.md 13): a soldier's gun yaw alone.
+    // #929: a squad's packUntil / lay alone (the state hash and the snapshot refusals).
+    static void setPackUntil(World& w, std::uint32_t squad, Tick t) { w.squads_[squad].packUntil = t; }
+    static void setLay(World& w, std::uint32_t squad, Vec2 lay) { w.squads_[squad].lay = lay; }
+    static void setLayState(World& w, std::uint32_t squad, bool has, Vec2 lay) {
+        w.squads_[squad].hasLay = has;
+        w.squads_[squad].lay = lay;
+    }
+    static void setGunYaw(World& w, std::uint32_t i, Vec2 yaw) {
+        w.gunX_[i] = yaw.x;
+        w.gunY_[i] = yaw.y;
+    }
+    // #928: a guard bearing alone (mode bearing), for the snapshot refusals.
+    static void setGuard(World& w, std::uint32_t i, Vec2 g) {
+        w.guardMode_[i] = 1;
+        w.guardX_[i] = g.x;
+        w.guardY_[i] = g.y;
+    }
+    // #928: a soldier's weapon cooldown alone (a test rig starts every gun from rest).
+    static void setCooldown(World& w, std::uint32_t i, std::uint32_t ticks) { w.cooldown_[i] = ticks; }
+    // #928: side `side` spots soldier `i` for good (the tests say "spotted"); set between steps, the spotting
+    // pass only ever renews it.
+    static void forceSpotted(World& w, PlayerId side, std::uint32_t i) {
+        if (w.spottedUntil_.size() <= side) w.spottedUntil_.resize(std::size_t(side) + 1);
+        for (auto& row : w.spottedUntil_)
+            if (row.size() < w.posX_.size()) row.resize(w.posX_.size(), kNeverTick);
+        w.spottedUntil_[side][i] = UINT32_MAX - 1;
+    }
     // #106: a soldier's formation side (0 right, 1 left; hash and snapshot tests).
     static void setSide(World& w, std::uint32_t i, std::uint8_t side) { w.side_[i] = side; }
     static void setBroken(World& w, std::uint32_t squad, bool broken) { w.squads_[squad].broken = broken; }
@@ -501,6 +529,9 @@ struct CommanderTestAccess {
     static void setNoBreachUntil(Commander& c, std::uint32_t squad, Tick v) {
         c.memo_[squad].noBreachUntil = v;
     }
+    // #929: the tick of the commander's last Face for facing (arcs.md 8.2).
+    static void setLastReface(Commander& c, std::uint32_t squad, Tick v) { c.memo_[squad].lastReface = v; }
+    static Tick lastReface(const Commander& c, std::uint32_t squad) { return c.memo_[squad].lastReface; }
 };
 
 } // namespace simcore

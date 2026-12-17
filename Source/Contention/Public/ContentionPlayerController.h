@@ -73,6 +73,8 @@ public:
 	// Where the pointer is: the mouse, or the pixel Contention.CursorAt set for an unattended capture (no mouse on the
 	// server). False with neither.
 	bool GetPointerPixel(float& OutX, float& OutY) const;
+	// The ground point (sim metres) under the pointer, false if it is off the window or over no ground (#930: the Face cursor's fan).
+	bool GetPointerGround(FVector2f& OutMetres) const;
 	void SetVirtualPointer(TOptional<FVector2D> Pixel) { VirtualPointer = Pixel; }
 
 	// A left click at Pixel as the mouse gives it: on the player HUD (cards, buttons, icons) it acts there, else it
@@ -97,11 +99,51 @@ public:
 	// careful key (Ctrl) held, a plain move with the add key (Shift) held. bCareful and bAdd: those keys are held (the
 	// mouse path reads them; console checks pass them).
 	void OrderMoveAt(FVector2D Pixel, bool bCareful = false, bool bAdd = false);
+
+	// Right button held on ground (#911, ContentionMoveDrag.cpp): while it is down the preview shows where every man of the
+	// selected squads would halt (the sim's planHalts, read only) and, past DragThresholdPixels, the facing arrow or the
+	// line the squads spread along. Release sends the order (a click that never became a drag is OrderMoveAt as before);
+	// Esc cancels it. These are what the mouse does, callable by console for unattended checks.
+	struct FGhostMan
+	{
+		FVector2f Stand = FVector2f::ZeroVector; // where he ends (sim metres)
+		ContentionSelection::ECoverGhost Cover = ContentionSelection::ECoverGhost::None;
+	};
+	struct FGhostSquad
+	{
+		uint32 Squad = 0;
+		FVector2f Destination = FVector2f::ZeroVector;
+		FVector2f Facing = FVector2f::ZeroVector;
+		TArray<FGhostMan> Men;
+		int32 Seekers = 0;
+		int32 Heavy = 0; // seekers at rank 2 (heavy or hidden)
+		int32 Covered = 0; // seekers at rank >= 1
+	};
+	struct FOrderPreview
+	{
+		bool bDragging = false; // past the click threshold: Facing and the line are shown
+		FVector2f A = FVector2f::ZeroVector; // the press point
+		FVector2f B = FVector2f::ZeroVector; // where the mouse is (only while dragging)
+		FVector2f Facing = FVector2f::ZeroVector;
+		bool bLine = false; // several squads: A -> B is the line they spread along
+		TArray<FGhostSquad> Squads;
+	};
+	const FOrderPreview* GetOrderPreview() const { return bMoveDown && !bMoveCancelled && bMoveEligible ? &Preview : nullptr; }
+	void BeginMoveDrag(FVector2D Pixel);
+	void UpdateMoveDrag(FVector2D Pixel);
+	// Release at Pixel: sends the order unless cancelled. bCareful and bAdd: the keys held, as OrderMoveAt.
+	void EndMoveDrag(FVector2D Pixel, bool bCareful = false, bool bAdd = false);
+	// Esc during a drag: nothing is sent on release. False when no right button is down.
+	bool CancelMoveDrag();
 	// The same orders without the screen. Squads that are not the local player's, or have nobody left alive, are
 	// dropped from a selection.
 	void SelectSquads(TConstArrayView<uint32> Squads);
 	// False (nothing sent) if there is no battle or selection, or the point is not finite or is off the map.
-	bool OrderMove(FVector2f TargetMetres, ContentionHud::EPace Pace = ContentionHud::EPace::Normal);
+	// DragTo (#911, orders.md 5.1): the point the right button was dragged to. From a drag of DragIsOrder length every
+	// selected squad gets a final heading: one squad faces along TargetMetres -> DragTo; several spread along that line
+	// (LineTargets) and face its normal. Without it, or after a drag too short to count, a plain move.
+	bool OrderMove(FVector2f TargetMetres, ContentionHud::EPace Pace = ContentionHud::EPace::Normal,
+		TOptional<FVector2f> DragTo = {});
 	void OrderStop();
 	// SetFireMode (orders.md 4): every selected squad takes this fire mode. False (nothing sent) without a battle or selection.
 	bool OrderSetFireMode(ContentionHud::EFireMode Mode);
@@ -116,6 +158,8 @@ public:
 	bool OrderFallBack();
 	// The order bar's FACE button arms a face point: the next left click on ground sends it, Esc disarms.
 	bool IsFaceArmed() const { return bFaceArmed; }
+	// What the order bar's FACE button does (the console's Contention.FaceArm, #930): arm a face for the next left click.
+	void ArmFace();
 	// Engage (orders.md 4.3): the selection shoots EnemySquad first. The sim accepts it for a squad it cannot see yet and
 	// applies it once spotted (a ghost). False (nothing sent) without a battle or selection, or for a non-enemy squad.
 	bool OrderEngage(uint32 EnemySquad);
@@ -178,6 +222,8 @@ private:
 	void OnSelectPressed(const FInputActionValue& Value);
 	void OnSelectReleased(const FInputActionValue& Value);
 	void OnMove(const FInputActionValue& Value);
+	void OnMoveReleased(const FInputActionValue& Value);
+	void RebuildPreview();
 	// A right click on a standing building with infantry selected (buildings.md 13): see GarrisonClickPace. A plain first
 	// click is held until the double-click time has passed (FlushGarrison, PlayerTick), then goes out at normal pace.
 	void GarrisonClick(FVector2f TargetMetres, bool bCareful);
@@ -263,6 +309,17 @@ private:
 	int32 SelectionBattle = 0; // UContentionSimSubsystem::GetBattleSerial() the selection belongs to
 	FVector2D PressPixel = FVector2D::ZeroVector;
 	bool bPressed = false;
+	// Right button (#911): down, where it went down (pixel and ground metres), whether the press can start a drag (own
+	// squads selected, ground under it, no enemy, carrier or building there), Esc'd, and the pixel it last moved to.
+	bool bMoveDown = false;
+	bool bMoveEligible = false;
+	bool bMoveCancelled = false;
+	FVector2D MovePressPixel = FVector2D::ZeroVector;
+	FVector2D MoveLastPixel = FVector2D::ZeroVector;
+	FVector2f MovePressGround = FVector2f::ZeroVector;
+	FVector MovePressWorld = FVector::ZeroVector;
+	TOptional<FVector2f> MoveDragGround; // set once the pointer is past the threshold and over ground
+	FOrderPreview Preview;
 	FVector LastOrderWhere = FVector::ZeroVector;
 	float LastOrderTime = -1.f;
 	bool bPressOnHud = false; // the left press landed on the HUD: its release selects nothing

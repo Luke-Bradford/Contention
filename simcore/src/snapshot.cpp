@@ -15,6 +15,14 @@
 
 namespace simcore {
 
+namespace {
+// A direction a save may hold: its length within 1% of 1.
+bool nearUnit(float x, float y) {
+    const float l = x * x + y * y;
+    return l > 0.98f && l < 1.02f;
+}
+} // namespace
+
 // ---- Encoding ------------------------------------------------------------------------------------------
 
 void SnapshotWriter::array(const std::vector<std::uint8_t>& v) {
@@ -153,7 +161,8 @@ void writeCommand(SnapshotWriter& out, const Command& c) {
     out.u8(static_cast<std::uint8_t>(c.fireMode));
     out.u32(c.targetSquad);
     out.u8(static_cast<std::uint8_t>(c.shell));
-    out.boolean(c.on); // #838 (version 20)
+    out.boolean(c.on);        // #838 (version 20)
+    out.vec2(c.finalHeading); // #910 (version 27)
 }
 
 // Commands are stored as given: an out-of-range enum is a valid command that the World ignores (orders.md 7),
@@ -174,9 +183,10 @@ Command readCommand(SnapshotReader& in) {
     c.targetSquad = in.u32();
     c.shell = static_cast<Shell>(in.u8());
     c.on = in.boolean();
+    c.finalHeading = in.vec2();
     return c;
 }
-constexpr std::size_t kCommandBytes = 4 + 1 + 1 + 4 + 8 + 4 + 4 + 8 + 1 + 1 + 1 + 4 + 1 + 1;
+constexpr std::size_t kCommandBytes = 4 + 1 + 1 + 4 + 8 + 4 + 4 + 8 + 1 + 1 + 1 + 4 + 1 + 1 + 8;
 
 void writeCommands(SnapshotWriter& out, const std::vector<Command>& v) {
     out.count(v.size());
@@ -513,6 +523,9 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
     out.array(spotSignature_);
     out.array(wounded_); // #839 (version 21)
     out.array(dragging_);
+    for (const auto* v : {&gunX_, &gunY_, &guardX_, &guardY_}) // #928 (version 28)
+        out.array(*v);
+    out.array(guardMode_);
 
     out.count(squads_.size());
     for (const Squad& s : squads_) {
@@ -542,6 +555,8 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         out.boolean(s.fallingBack);
         out.boolean(s.hasCoverThreat);
         out.vec2(s.coverThreat);
+        out.boolean(s.hasFinalHeading); // #910 (version 27)
+        out.vec2(s.finalHeading);
         out.u32(s.coverRetryTick); // #823 (version 18)
         out.u32(s.lastShotAt);     // #836 (version 19)
         out.u32(s.reactUntil);
@@ -560,6 +575,9 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         out.vec2(s.rangingPoint);
         out.u32(s.rangedCount);
         out.u32(s.setUpTick);
+        out.u32(s.packUntil); // #929 (version 29)
+        out.boolean(s.hasLay);
+        out.vec2(s.lay);
         out.u8(static_cast<std::uint8_t>(s.smokeSource));
         out.u32(s.smokeCharges);
         out.u32(s.smokeReadyTick);
@@ -862,6 +880,9 @@ bool World::readSnapshot(SnapshotReader& in) {
     in.arrayOf(spotSignature_, n);
     in.arrayOf(wounded_, n);
     in.arrayOf(dragging_, n);
+    for (auto* v : {&gunX_, &gunY_, &guardX_, &guardY_}) // #928 (version 28)
+        in.arrayOf(*v, n);
+    in.arrayOf(guardMode_, n);
     if (!in.ok()) return false;
 
     const std::size_t nSquads = in.count(64);
@@ -894,6 +915,8 @@ bool World::readSnapshot(SnapshotReader& in) {
         s.fallingBack = in.boolean();
         s.hasCoverThreat = in.boolean();
         s.coverThreat = in.vec2();
+        s.hasFinalHeading = in.boolean();
+        s.finalHeading = in.vec2();
         s.coverRetryTick = in.u32();
         s.lastShotAt = in.u32();
         s.reactUntil = in.u32();
@@ -912,6 +935,9 @@ bool World::readSnapshot(SnapshotReader& in) {
         s.rangingPoint = in.vec2();
         s.rangedCount = in.u32();
         s.setUpTick = in.u32();
+        s.packUntil = in.u32(); // #929 (version 29)
+        s.hasLay = in.boolean();
+        s.lay = in.vec2();
         s.smokeSource = in.enumU8<SmokeSource>(static_cast<std::uint8_t>(SmokeSource::Shell));
         s.smokeCharges = in.u32();
         s.smokeReadyTick = in.u32();
@@ -972,6 +998,12 @@ bool World::readSnapshot(SnapshotReader& in) {
         in.require(s.reactUntil <= tick_ + 10 * 20);
         in.require(s.lastShotAt == kNeverTick || s.lastShotAt <= tick_);
         in.require(s.contactTick <= tick_);
+        // #929: packing up runs at most teardown_s (schema maximum 60 s = 1,200 ticks) from a tick already
+        // played; a laid bearing is a unit vector, and only a squad whose first weapon is a listed indirect
+        // one has a lay (mortarOfSquad() reads hasLay itself, so the second test is the whole check; it
+        // bounds every index it reads, as this blob is not yet checked past this squad).
+        in.require(s.packUntil <= tick_ + 60 * 20);
+        in.require(!s.hasLay || (nearUnit(s.lay.x, s.lay.y) && mortarOfSquad(s) != nullptr));
         in.require(s.boundPhase <= 2 && std::isfinite(s.boundFrom.x) && std::isfinite(s.boundFrom.y)); // #837
         in.require(s.manoeuvre == VehicleManoeuvre::None ||
                    (s.moving && !s.path.empty() && s.pathTicket == 0));
@@ -1008,6 +1040,15 @@ bool World::readSnapshot(SnapshotReader& in) {
         const bool drives = unitType_[i] < nUnits && config_.data->units[unitType_[i]].drives();
         in.require(drives_[i] == (drives ? 1 : 0));
         in.require(side_[i] <= 1);
+        // #928: the guard mode is 0 or 1, the gun and guard values are finite, and a guard exists only on a
+        // soldier whose unit has a gun (nothing would ever read it). A gun yaw and a set guard are unit
+        // vectors (turnToward() assumes it), to a tolerance well above float noise.
+        in.require(guardMode_[i] <= 1 && std::isfinite(gunX_[i]) && std::isfinite(gunY_[i]) &&
+                   std::isfinite(guardX_[i]) && std::isfinite(guardY_[i]));
+        in.require(guardMode_[i] == 0 || isTurret(i));
+        in.require(
+            nearUnit(gunX_[i], gunY_[i])); // every soldier's gun is its spawn heading until a gun turns
+        if (guardMode_[i] != 0) in.require(nearUnit(guardX_[i], guardY_[i]));
         in.require(wounded_[i] <= 1 &&
                    (wounded_[i] == 0 || hp_[i] <= 0)); // #839: a wounded man is a casualty
         // #839: a drag links a living man to a wounded one of his own squad, and no wounded man is dragged by
@@ -1481,6 +1522,7 @@ void Commander::save(SnapshotWriter& out) const {
         out.u8(static_cast<std::uint8_t>(m.lastPace));
         out.u32(m.lastCmdTick);
         out.boolean(m.faced);
+        out.u32(m.lastReface); // #929 (version 29)
         out.boolean(m.running);
         out.u32(m.restUntil);
         out.boolean(m.smoked);
@@ -1568,6 +1610,7 @@ std::optional<Commander> Commander::load(SnapshotReader& in, const AiLevel& leve
         m.lastPace = in.enumU8<MovePace>(static_cast<std::uint8_t>(kMovePaceCount - 1));
         m.lastCmdTick = in.u32();
         m.faced = in.boolean();
+        m.lastReface = in.u32(); // #929 (version 29)
         m.running = in.boolean();
         m.restUntil = in.u32();
         m.smoked = in.boolean();

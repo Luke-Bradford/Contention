@@ -86,13 +86,16 @@ struct FBrewUp
 	float FlamesPerS = 10.f;
 	float FlameM = 3.f;       // a flame's size at birth
 	float FlameLifeS = 0.6f;
-	float SmokePerS = 2.f;
-	float SmokeM = 3.f;        // a smoke puff's size at birth; it grows to SmokeGrow times this
-	float SmokeGrow = 3.5f;
+	// #904: 3 m puffs growing 3.5x (and by the far read scale) lay a ~25 m dark carpet at the game camera (#957 vd_04); an oil
+	// fire's column is a few metres across at the base and widens slowly as it climbs. Smaller, more and faster puffs.
+	float SmokePerS = 2.5f;
+	float SmokeM = 2.f;        // a smoke puff's size at birth; it grows to SmokeGrow times this
+	float SmokeGrow = 2.6f;
 	float SmokeLifeS = 9.f;
-	float SmokeRiseMps = 4.5f; // the column stands about SmokeLifeS x this tall
+	float SmokeRiseMps = 6.f;  // the column stands about SmokeLifeS x this tall
 	FLinearColor FlameColour = FLinearColor(1.f, 0.45f, 0.12f);
 	FLinearColor SmokeColour = FLinearColor(0.07f, 0.064f, 0.058f); // #907: 0.035 read as flat black paper in light (w1)
+	FLinearColor GreySmokeColour = FLinearColor(0.28f, 0.27f, 0.25f); // a knocked-out deck's smoke and the smoulder
 	// #907, the wreck's life (WreckLevels). A knocked-out vehicle (vehicles.md 8.5) smokes grey from the engine deck,
 	// thickening over GreySpreadS; it catches fire KoFireChance of the time at an age between KoFireFromS and KoFireToS,
 	// the fire taking CatchS to grow (a brew-up is alight at once). One that never catches smokes for GreyHoldS. Every
@@ -110,10 +113,10 @@ struct FBrewUp
 	float JetM = 7.f;    // a jet's tile across (the jet stands about this tall)
 	// Codex's clips (#907): the deck fire, the black oil column's base and the grey smoke, each a tile this many metres across.
 	float FireClipM = 3.5f;
-	float OilClipM = 16.f;
+	float OilClipM = 12.f;  // #904: 16 was most of the dark carpet at the game camera
 	float GreyClipM = 9.f;
 	// Cosmetic drift of wreck smoke until the sim has wind (weather.md has none yet): this fast, toward this heading.
-	float WindMps = 1.5f;
+	float WindMps = 3.f;    // #904: a light breeze (Beaufort 2) streams the plume into a trail, which reads from above; 1.5 stood it in a blob
 	float WindToDeg = 60.f; // compass-style in the sim plane: 0 = +Y, 90 = +X
 };
 
@@ -291,6 +294,9 @@ CONTENTION_API FWreckLevels WreckLevels(float AgeS, float FireFromS, const FBrew
 CONTENTION_API float WreckEndS(float FireFromS, const FBrewUp& Look);
 // Where a looping clip of ClipS is at AgeS, 0..1, started Phase (0..1) of the way in: wrecks side by side do not flicker in step.
 CONTENTION_API float LoopAge(float AgeS, float ClipS, float Phase);
+// #904: a clip's age 0..1 played fast at first and slowly at the end, 1 - (1 - T)^2 with T clamped to 0..1: a blast's dust
+// bursts out, then hangs.
+CONTENTION_API float FastStartAge(float T);
 
 // --- #819: blasts with weight ---
 // The size class of an HE blast, from its weapon id and vfx.json weapon class: what extra pieces it draws on top of the 5.1

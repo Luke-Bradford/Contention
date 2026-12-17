@@ -1,0 +1,382 @@
+"""Publish the current model showcase and verified links to local battle studies."""
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import warnings
+from datetime import datetime, timezone
+from pathlib import Path
+
+from PIL import Image, ImageStat
+
+HERE = Path(__file__).resolve().parent
+SAVED = HERE.parents[2] / "Saved"
+COURT = SAVED / "Court"
+SITE = SAVED / "Art"
+
+
+def valid(path, size=None):
+    with Image.open(path) as image:
+        if image.format != "PNG" or (size and image.size != size):
+            raise ValueError(f"Unexpected capture format or size at {path}")
+        image.load()
+        if max(ImageStat.Stat(image).mean[:3]) < 8:
+            raise ValueError(f"Near-black frame at {path}")
+        return list(image.size)
+
+
+def update(path, data):
+    tmp = path.with_suffix(path.suffix+f".{os.getpid()}.tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp,path)
+
+
+
+def read(file):
+    return json.loads(file.read_text(encoding="utf-8-sig"))
+
+
+def check_viewer(page):
+    """Parse the inline viewer before replacing either half of the live local review."""
+    scripts=re.findall(rb"<script>(.*?)</script>",page,re.S|re.I)
+    node=shutil.which("node")
+    if node and scripts:
+        process=subprocess.run([node,"--check","-"],input=b"\n".join(scripts),capture_output=True,timeout=20)
+        if process.returncode:
+            raise ValueError("Review script failed to parse\n"+process.stderr.decode("utf8",errors="replace"))
+
+
+# Keep the dated diagnostic discoverable on every build of this collection.
+# 16 Dec, 18:42 and 18:43 UTC. #1007 Hold Wall shots 03 and 04, original 1920 x 1080 PNG.
+SNAPSHOT = 'battle-b00b2099aa2d8ca0.png'
+SNAPSHOT_SHA256 = 'b00b2099aa2d8ca02cc982edb85d09a914690f97bdafdfaaa100f0d7118ba8c2'
+WIDE_SHOT = ('battle-74ae15f58bd66d2f.png', '74ae15f58bd66d2f078c83ee2ddd97ed45c2674cd4b1af41898f58f560d918e5')
+PLAYBACK = (
+    ('playback/03_contact.mp4', 'ed7031534752832c42ba618e9d63f74e562ffb80e8702c8e6ee99d8e95c983dd'),
+    ('playback/04_bounding.mp4', '2087cede19e1eebdd1c1379ed62553cb421d1e53ca8ad0ef99c957c88eaa9403'),
+    ('playback/06_casualty.mp4', '814a90ed6b2b2262a1170e9d1aa85a503bd9cbc776b3a61166b8797e322d11b2'),
+    ('playback/09_armour.mp4', '5a5df46e89029a35cdb5ffbd790c6751624bce3c70bb8da8c0e2dcf4554fecf0'),
+    ('playback/12_destruction.mp4', 'ba72a73485cbcf025b55999550db6642f0afe5785013672f6345b3297cd59fa3'),
+)
+BATTLE = 'combat-review-15-dec.html'
+BATTLE_SHA256 = 'a2af9c8772636e3c4fe6af6a4ed5ea1fe977c9844852901929d39d9cce6bd1f0'
+
+
+VEHICLES = 'vehicles.html'
+VEHICLES_SHA256 = 'b010e57d6625c3526ddc5e612547bd17c3e7510b97c4816bab7331e4c1a5687e'
+EXCHANGE = 'exchange.html'
+EXCHANGE_SHA256 = '07a929d28a5d60d2478f99ace9ff676ca61a267b0435327d979064a2acf8cce4'
+FIRE_VIEWS = frozenset(f'{camera}.{ext}' for camera in ('close', '40', '150') for ext in ('mp4', 'webp'))
+JUNCTION = 'junction.html'
+JUNCTION_SHA256 = 'c4c5271ea11e784e8f5bd1f89e35f331d593173988a5cbf88601fd105c1e6f29'
+JUNCTION_MEDIA = {f'{h}.mp4' for h in (40, 150)} | {
+    f'{sky}{h}-{key}.webp' for sky in ('sun', 'cloud') for h in (40, 150)
+    for key in ('before', 'wall', 'fire', 'later')}
+AFTER = 'aftermath.html'
+AFTER_SHA256 = '9360e548a7aaf7c5dad61d3b12a313ecdbb7967ed0aafefdaab536cd3d14d979'
+AFTER_MEDIA = {'40.mp4', '150.mp4'} | {
+    f'{h}_{sky}_{angle}_{case}.webp'
+    for h in (40, 150) for sky in ('sun', 'cloud')
+    for angle in ('street', 'bend', 'reverse') for case in ('parked', 'aftermath', 'burnt', 'mobility')
+}
+CINDERS = 'cinders.html'
+CINDERS_SHA256 = '9414f660b57e48f6fe969bd2d0a04d8c85caf32f7305e93f2b3e8442836b9690'
+CINDERS_MEDIA = {f'{angle}_{cut}{h}.webp' for angle in ('side', 'street')
+                 for h in (40, 150) for cut in ('earlier', 'film', 'revised')}
+VOLLEY = 'volley.html'
+VOLLEY_SHA256 = '84db92aaeb8cbee36630d5ef52a52e7ce953dbb551947916f90cba756f88a919'
+VOLLEY_MEDIA = {f'{cut}{h}.{ext}' for h in (40, 150) for cut in ('earlier', 'revised')
+                for ext in ('mp4', 'webp')}
+COOLING = 'cooling.html'
+COOLING_SHA256 = 'aeda67f0d64b1c004ca44f89eddea44119a38c2111e62fe8e1a2588a65a80432'
+COOLING_MEDIA = {'40.mp4', '150.mp4'} | {
+    f'{h}_{phase}.webp' for h in (40, 150) for phase in ('burning', 'cold')
+}
+SHEAR = 'shear.html'
+SHEAR_SHA256 = '5565c139b865bf369f7adb53d965a60f0a6327ce9658d2ddfd2b243f6cbe7e57'
+SHEAR_MEDIA = {'40.mp4', '150.mp4'} | {
+    f'{h}_{sky}_{angle}_aftermath.webp'
+    for h in (40, 150) for sky in ('sun', 'cloud') for angle in ('street', 'bend', 'reverse')
+} | {f'{h}_{cut}.webp' for h in (40, 150) for cut in ('earlier', 'revised')}
+SHEAR_CONTROLS = {'40.mp4', '150.mp4'} | {
+    f'{h}_{sky}_{angle}_{case}.webp'
+    for h in (40, 150) for sky in ('sun', 'cloud') for angle in ('street', 'bend', 'reverse')
+    for case in ('aftermath', 'parked', 'burnt')
+}
+TAKE = 'vale.html'
+TAKE_SHA256 = '5a34c37980a1d26828409c86e791595245f53a6fe705b584186a6dbbbc565a63'
+TAKE_MEDIA = {'40.mp4', '150.mp4', 'cover.webp'} | {
+    f'{sky}{h}_{key}.webp' for sky in ('sun', 'cloud') for h in (40, 150)
+    for key in (0, 50, 89, 121, 163, 232, 'cold')}
+GRIT = 'grit.html'
+GRIT_SHA256 = '618606af676381cf3cc82d5781f6219b03653bf95f275d5e2265db2d01b8d50b'
+GRIT_MEDIA = {'40.mp4', '150.mp4', 'four.mp4', 'cover.webp'}
+SLATE = 'roof.html'
+SLATE_SHA256 = '359abdb7e853d9af72e76fe0c7d420faea94d9d6b5c79d7853bb7d2f958d2c67'
+SLATE_MEDIA = {'40.mp4', '150.mp4', 'cover.webp'} | {
+    f'{state}{h}.webp' for state in ('previous', 'split', 'cold') for h in (40, 150)
+}
+DRIFT = 'drift.html'
+DRIFT_SHA256 = '3253a1f1026403e81d6ea37bf9760ee5ba6b9a9320928a5920aea0c05b7b4418'
+VOLUME = 'volume.html'
+VOLUME_SHA256 = '05616c460885f59a2d3e090f8d7ab055f93b404c5350ee8a6e0925a4109ccc1d'
+RUNOFF = 'runoff.html'
+RUNOFF_SHA256 = '0cbd6d461f0204ed9f165b92043973be1a4586107c3c57024a7d9aa2211690db'
+RUNOFF_MEDIA = {f'{take}{h}.mp4' for take in ('dry', 'spill') for h in (40, 150)} | {'impact.webp'}
+WRECK = 'wreck-fire.html'
+WRECK_SHA256 = '938cec0f3f0029b121c1df6098086d6390e18a13c503ab4e06d12b1c05bf25f3'
+WRECK_MEDIA = {f'{light}{h}_{take}.mp4' for light in ('day', 'dusk')
+               for h in (40, 150) for take in ('old', 'new')} | {'impact.webp'}
+MOBILITY = 'mobility.html'
+MOBILITY_SHA256 = '2853e764f8259d24ed73b320e08320a4b922c7b870765feb4e10d2ec45d15597'
+MOBILITY_MEDIA = {f'{take}{h}.mp4' for take in ('hold', 'roll') for h in (40, 150)} | {'impact.webp'}
+HOUSE = 'house-fire.html'
+HOUSE_SHA256 = '0b81e2fa4e9fae407cf46f525dabc53a725844f1835fed297dc0ad663b46fcc2'
+STREET = 'street-damage.html'
+STREET_SHA256 = 'e469216646d8de088109c162d8556baa68b279f39ef7e87c1c8310295b474f10'
+CAB = 'cab-fire.html'
+CAB_SHA256 = 'cd14938231c0d6fb58db1ca4d08fe2bf8f29971d38739c2a7686dfa02ca7afcc'
+BODYWORK = 'bodywork.html'
+BODYWORK_SHA256 = '641af825ee6ed6b2736cbe69960e9a495b09eeba8453e138f1a6fe36a1206457'
+
+
+def linked(path):
+    # Check every lexical ancestor, including any leading links cancelled by ..
+    return any(p.is_symlink() or getattr(p, 'is_junction', lambda: False)()
+               for p in (path, *path.parents)) or Path(os.path.abspath(path)) != path.resolve()
+
+
+def media_ready(raw, folder, variable, directory, expected):
+    # The publisher checks the complete page digest before reading either manifest.
+    match = re.search(rb'^const '+re.escape(variable)+rb'=(.*);$', raw, re.M)
+    if not match:
+        return False
+    try:
+        media = json.loads(match.group(1))
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(media, dict) or set(media) != expected:
+        return False
+    root = folder.resolve().parent/'Court/Organic'/directory/'review'
+    for name, digest in media.items():
+        path = root/name
+        if (not path.is_file() or linked(path)
+                or hashlib.sha256(path.read_bytes()).hexdigest() != digest):
+            return False
+    return True
+
+
+def bodywork_ready(raw, folder):
+    expected = {'truck.mp4'} | {f'{z}-{f}.webp' for z in (40, 150) for f in (1, 22, 42, 58, 75, 120)}
+    return media_ready(raw, folder, b'media', 'Bodywork', expected)
+
+
+def cab_ready(raw, folder):
+    return bodywork_ready(raw, folder) and media_ready(raw, folder, b'fireMedia', 'CabFire', FIRE_VIEWS)
+
+
+def exchange_ready(raw, folder):
+    expected = {f'{take}{h}.mp4' for take in ('moving', 'stopped') for h in (40, 150)}
+    return media_ready(raw, folder, b'exchangeMedia', 'Exchange', expected)
+
+
+def vehicles_ready(raw, folder):
+    expected = {'armour40.mp4', 'armour150.mp4', 'armourdetail.mp4'}
+    return media_ready(raw, folder, b'armourMedia', 'Armour', expected) and exchange_ready(raw, folder)
+
+
+def street_ready(raw, folder):
+    return media_ready(raw, folder, b'streetMedia', 'StreetDamage', {'40.mp4', '150.mp4'})
+
+
+def house_ready(raw, folder):
+    return street_ready(raw, folder) and media_ready(raw, folder, b'houseMedia', 'HouseFire', FIRE_VIEWS)
+
+
+def junction_ready(raw, folder):
+    return media_ready(raw, folder, b'junctionMedia', 'Junction', JUNCTION_MEDIA)
+
+
+def after_ready(raw, folder):
+    return media_ready(raw, folder, b'afterMedia', 'Aftermath', AFTER_MEDIA)
+
+
+def cinders_ready(raw, folder):
+    return media_ready(raw, folder, b'cindersMedia', 'Cinders', CINDERS_MEDIA)
+
+
+def volley_ready(raw, folder):
+    return media_ready(raw, folder, b'volleyMedia', 'Volley', VOLLEY_MEDIA)
+
+
+def cooling_ready(raw, folder):
+    return media_ready(raw, folder, b'coolingMedia', 'Cooling', COOLING_MEDIA)
+
+
+def shear_ready(raw, folder):
+    return (media_ready(raw, folder, b'shearMedia', 'Shear', SHEAR_MEDIA)
+            and media_ready(raw, folder, b'afterMedia', 'Aftermath', SHEAR_CONTROLS))
+
+
+def take_ready(raw, folder):
+    return (media_ready(raw, folder, b'takeMedia', 'ValeTake', TAKE_MEDIA)
+            and media_ready(raw, folder, b'earlierMedia', 'Junction', {'40.mp4', '150.mp4'}))
+
+
+def grit_ready(raw, folder):
+    return street_ready(raw, folder) and media_ready(raw, folder, b'gritMedia', 'Grit', GRIT_MEDIA)
+
+
+def slate_ready(raw, folder):
+    return media_ready(raw, folder, b'slateMedia', 'Slate', SLATE_MEDIA)
+
+
+def drift_ready(raw, folder):
+    return volume_ready(raw, folder) and media_ready(raw, folder, b'driftMedia', 'Drift', RUNOFF_MEDIA)
+
+
+def volume_ready(raw, folder):
+    return runoff_ready(raw, folder) and media_ready(raw, folder, b'volumeMedia', 'Volume', RUNOFF_MEDIA)
+
+
+def runoff_ready(raw, folder):
+    return media_ready(raw, folder, b'runoffMedia', 'Runoff', RUNOFF_MEDIA)
+
+
+def wreck_ready(raw, folder):
+    return media_ready(raw, folder, b'wreckMedia', 'WreckFire', WRECK_MEDIA)
+
+
+def mobility_ready(raw, folder):
+    return media_ready(raw, folder, b'mobilityMedia', 'Mobility', MOBILITY_MEDIA)
+
+
+def with_battle_review(doc, folder):
+    # Test the paired release before considering the standalone cold study.
+    order = (*PLAYBACK, WIDE_SHOT, (SNAPSHOT, SNAPSHOT_SHA256), (BATTLE, BATTLE_SHA256), (CAB, CAB_SHA256), (BODYWORK, BODYWORK_SHA256),
+             (HOUSE, HOUSE_SHA256), (STREET, STREET_SHA256), (SLATE, SLATE_SHA256), (GRIT, GRIT_SHA256),
+             (EXCHANGE, EXCHANGE_SHA256), (VEHICLES, VEHICLES_SHA256), (JUNCTION, JUNCTION_SHA256),
+             (TAKE, TAKE_SHA256), (AFTER, AFTER_SHA256), (SHEAR, SHEAR_SHA256),
+             (COOLING, COOLING_SHA256), (VOLLEY, VOLLEY_SHA256), (CINDERS, CINDERS_SHA256),
+             (MOBILITY, MOBILITY_SHA256), (WRECK, WRECK_SHA256),
+             (DRIFT, DRIFT_SHA256), (VOLUME, VOLUME_SHA256), (RUNOFF, RUNOFF_SHA256))
+    checks = {CAB: cab_ready, BODYWORK: bodywork_ready, STREET: street_ready, EXCHANGE: exchange_ready,
+              VEHICLES: vehicles_ready, HOUSE: house_ready, JUNCTION: junction_ready,
+              TAKE: take_ready, AFTER: after_ready, SHEAR: shear_ready, COOLING: cooling_ready, VOLLEY: volley_ready,
+              CINDERS: cinders_ready, MOBILITY: mobility_ready, WRECK: wreck_ready, DRIFT: drift_ready,
+              VOLUME: volume_ready, RUNOFF: runoff_ready, SLATE: slate_ready, GRIT: grit_ready}
+    names = {name for name, _ in order}
+    reviews = [key for key in doc.get('reviews', []) if key not in names]
+    for name, expected in order:
+        if (name == BODYWORK and CAB in reviews) or (name == STREET and HOUSE in reviews):
+            continue
+        if name in (VOLUME, RUNOFF) and DRIFT in reviews:
+            continue
+        if name == RUNOFF and VOLUME in reviews:
+            continue
+        if name in (MOBILITY, TAKE) and JUNCTION not in reviews:
+            continue
+        page = folder/name
+        try:
+            if not page.is_file():
+                continue
+            if linked(page):
+                warnings.warn('Skipping linked review '+name)
+                continue
+            raw = page.read_bytes()
+            if hashlib.sha256(raw).hexdigest() != expected or (name in checks and not checks[name](raw, folder)):
+                warnings.warn('Skipping unverified review '+name)
+                continue
+            reviews.append(name)
+        except (OSError, RuntimeError) as error:
+            warnings.warn(f'Skipping unreadable optional review {name}: {error}')
+    # Enforce these pairings after verification, regardless of listing order.
+    if AFTER in reviews and TAKE not in reviews:
+        warnings.warn('Skipping '+AFTER+' because '+TAKE+' is unavailable')
+        reviews.remove(AFTER)
+    if SHEAR in reviews and AFTER not in reviews:
+        warnings.warn('Skipping '+SHEAR+' because '+AFTER+' is unavailable')
+        reviews.remove(SHEAR)
+    if COOLING in reviews and SHEAR not in reviews:
+        warnings.warn('Skipping '+COOLING+' because '+SHEAR+' is unavailable')
+        reviews.remove(COOLING)
+    for name in (VOLLEY, CINDERS):
+        if name in reviews and COOLING not in reviews:
+            warnings.warn('Skipping '+name+' because '+COOLING+' is unavailable')
+            reviews.remove(name)
+    for name in (EXCHANGE, VEHICLES):
+        if name in reviews and CAB not in reviews:
+            warnings.warn('Skipping '+name+' because its cab detail is unavailable')
+            reviews.remove(name)
+    if reviews or 'reviews' in doc:
+        return {**doc, 'reviews': reviews}
+    return doc
+
+
+def publish(doc, folder=SITE):
+    """Commit the complete, validated collection last. Ignore unchanged refreshes."""
+    if folder.resolve()==SITE.resolve() and set(doc)-{'reviews','changes','movies'}!={'items','featured'}:
+        raise ValueError('Use showcase.rebuild() for the live gallery')
+    doc = with_battle_review(doc, folder)
+    template=(HERE/"gallery.html").read_bytes()
+    # View order sets the first image, so a reorder is also a publishable change.
+    doc_bytes=json.dumps(doc).encode()
+    version=hashlib.sha256(template).hexdigest()[:12]
+    revision=hashlib.sha256(doc_bytes+template).hexdigest()[:16]
+    header=f'window.artNow({{"revision":"{revision}","template":"{version}",'.encode()
+    target=folder/"latest.js"
+    page=template.replace(b"__VERSION__",version.encode())
+    if not (folder/"index.html").exists() or (folder/"index.html").read_bytes()!=page:
+        check_viewer(page)
+        update(folder/"index.html",page)
+    if not target.exists() or not target.read_bytes().startswith(header):
+        timestamp=datetime.now(timezone.utc).isoformat()
+        update(target,header+b'"date":"'+timestamp.encode()+b'","data":'+doc_bytes+b"});")
+    print(folder/"index.html", revision)
+
+
+def decode(raw,template):
+    head=b"window.artNow("
+    if not raw.startswith(head) or not raw.endswith(b");"):
+        raise ValueError("Use the full gallery build")
+    page=json.loads(raw[len(head):-2])
+    revision=hashlib.sha256(json.dumps(page["data"]).encode()+template).hexdigest()[:16]
+    if page["revision"]!=revision or page["template"]!=hashlib.sha256(template).hexdigest()[:12]:
+        raise ValueError("Rebuild after a template or data change")
+    return page["data"]
+
+
+def refresh_review(folder,amend):
+    if folder.resolve()==SITE.resolve():
+        # Individual asset scripts once spliced comparisons into the viewer.
+        # Re-select from their current render files instead of retaining history.
+        from showcase import rebuild
+        return rebuild()
+    from hashlib import sha256
+    current=folder/"latest.js"
+    old=current.read_bytes()
+    template=(HERE/"gallery.html").read_bytes()
+    # Allow one verified layout migration from the earlier, single-page viewer.
+    previous=(folder/"index.html").read_bytes()
+    token=json.loads(old[len(b"window.artNow("):-2])["template"].encode()
+    prior=previous.replace(token,b"__VERSION__")
+    doc=decode(old,prior)
+    def image(src):
+        raw=src.read_bytes()
+        link="media/"+sha256(raw).hexdigest()[:24]+".png"
+        dest=folder/link
+        if not dest.exists():update(dest,raw)
+        if dest.read_bytes()!=raw:raise ValueError(link)
+        return link
+    amend(doc,image)
+    if current.read_bytes()!=old or (folder/"index.html").read_bytes()!=previous or (HERE/"gallery.html").read_bytes()!=template:
+        raise ValueError("Concurrent review update")
+    publish(doc,folder)
+    if decode(current.read_bytes(),template)!=json.loads(json.dumps(doc)):raise ValueError("Check publication")
+
+
+if __name__ == "__main__":
+    from showcase import rebuild
+    rebuild()

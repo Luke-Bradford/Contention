@@ -72,7 +72,8 @@ private:
 	// #907 adds the wreck clips: ammunition cook-off jets, the deck fire, the black oil column's base and grey smoke.
 	enum class EBook : uint8
 	{
-		FlashRifle, FlashMg, FlashTank, PuffDirt, PuffBrick, PuffWood, PuffMetal, CookoffJet, WreckFire, OilColumn, GreySmoke, Num
+		FlashRifle, FlashMg, FlashTank, PuffDirt, PuffBrick, PuffWood, PuffMetal, CookoffJet, WreckFire, OilColumn, GreySmoke,
+		PuffDust, BlastDust, Num
 	};
 	enum class EPool : uint8 { Tracers, Flashes, Impacts, Blasts, None };
 
@@ -97,6 +98,7 @@ private:
 		bool bLinger = false; // smoke left hanging after a blast or along a streak (#819): outside the pools, capped by LingerCap
 		EKind Kind = EKind::Puff;
 		uint8 Cell = 0; // puff atlas cell 0..3
+		bool bFastStart = false; // EKind::Flip: the clip runs ahead early and slows later (age 1 - (1 - t)^2): a blast's burst (#904)
 		EBook Book = EBook::PuffDirt; // EKind::Flip: which flipbook
 		FVector Axis = FVector::UpVector; // EKind::Flip: the world direction the clip grows along (its tile's up), from its foot at Pos
 	};

@@ -17,6 +17,7 @@
 
 #include "simcore/data.h"
 #include "simcore/grid.h"
+#include "simcore/map.h"
 #include "simcore/world.h"
 #include "test_helpers.h"
 
@@ -1562,4 +1563,243 @@ TEST_CASE("orders: a SpawnSquad whose centre is not finite is ignored") {
             CHECK(w.soldierCount() == 1);
             CHECK(w.stateHash() == twin.stateHash());
         }
+}
+
+// ---- #910: a Move's final heading (orders.md 5.1) ----
+
+namespace {
+
+Command moveFacing(PlayerId p, std::uint32_t squad, Tick tick, Vec2 to, Vec2 heading) {
+    Command c = move(p, squad, tick, to, MovePace::Normal);
+    c.finalHeading = heading;
+    return c;
+}
+
+// Steps until squad 0's move ends (at most 2000 ticks) and returns how many it took; REQUIREs it ended.
+int runUntilHalt(World& w) {
+    const int n = ticksToArrive(w, 2000);
+    REQUIRE(n > 0);
+    return n;
+}
+
+Scalar headingError(const World& w, std::uint32_t squad, Vec2 want) {
+    return length(w.squads()[squad].heading - want);
+}
+
+} // namespace
+
+TEST_CASE("orders: #910 an infantry squad arrives facing the final heading, in every formation") {
+    for (const Formation f : {Formation::Line, Formation::Wedge, Formation::Column}) {
+        CAPTURE(static_cast<int>(f));
+        World w = makeWorld({{0, {101, 101}, Squad4T}});
+        Command c = moveFacing(0, 0, w.tick(), {101, 161}, {1, 0}); // walks north, ends facing east
+        c.formation = f;
+        w.submit(c);
+        runUntilHalt(w);
+        CHECK(headingError(w, 0, {1, 0}) < Scalar(0.02));
+        // The men stand in the formation's slots round the leader for that heading: nobody is far from him.
+        const Vec2 lead = w.soldierPosition(w.squads()[0].leader);
+        for (const auto m : w.squads()[0].members)
+            CHECK(length(w.soldierPosition(m) - lead) < Scalar(16));
+    }
+    // Isolation: the same move without a heading ends facing the way it walked.
+    World w = makeWorld({{0, {101, 101}, Squad4T}});
+    w.submit(move(0, 0, w.tick(), {101, 161}, MovePace::Normal));
+    runUntilHalt(w);
+    CHECK(headingError(w, 0, {0, 1}) < Scalar(0.02));
+}
+
+TEST_CASE("orders: #910 the final heading is normalised; zero, tiny and non-finite ones mean none") {
+    const Vec2 bad[] = {{0, 0}, {1e-9f, 0}, {kNan, 1}, {1, kInf}};
+    for (const Vec2 h : bad) {
+        CAPTURE(h.x);
+        World w = makeWorld({{0, {101, 101}, Squad4T}});
+        w.submit(moveFacing(0, 0, w.tick(), {101, 161}, h));
+        w.step();
+        CHECK_FALSE(w.squads()[0].hasFinalHeading);
+        CHECK(w.squads()[0].moving); // the Move itself still runs
+        runUntilHalt(w);
+        CHECK(headingError(w, 0, {0, 1}) < Scalar(0.02));
+    }
+    World w = makeWorld({{0, {101, 101}, Squad4T}});
+    w.submit(moveFacing(0, 0, w.tick(), {101, 161}, {0, -50})); // any length: south
+    w.step();
+    REQUIRE(w.squads()[0].hasFinalHeading);
+    CHECK(w.squads()[0].finalHeading == Vec2{0, -1});
+    runUntilHalt(w);
+    CHECK(headingError(w, 0, {0, -1}) < Scalar(0.02));
+}
+
+TEST_CASE("orders: #910 Q at the halt comes from the final heading, ahead of the start-zone guess") {
+    // Player 1's zone is the north band, so the zone guess (rule 3) is north; the player asked for east.
+    const std::vector<ScenarioSide> sides = {
+        {.player = 0, .faction = "test", .startZone = {{0, 0}, {256, 0}, {256, 40}, {0, 40}}},
+        {.player = 1, .faction = "test", .startZone = {{0, 440}, {512, 440}, {512, 512}, {0, 512}}}};
+    const auto run = [&](bool withHeading) {
+        World w({.seed = 1, .data = &tables(), .grid = &openGrid(), .sides = &sides});
+        w.submit(spawn(0, {101, 101}, Squad4T));
+        w.step();
+        w.submit(withHeading ? moveFacing(0, 0, w.tick(), {101, 161}, {1, 0})
+                             : move(0, 0, w.tick(), {101, 161}, MovePace::Normal));
+        runUntilHalt(w);
+        for (int n = 0; n < 20; ++n)
+            w.step();
+        return w;
+    };
+    const Scalar ahead = tables().combat->takeCoverGuessAheadM;
+    const World a = run(true);
+    REQUIRE(a.squadCoverThreat(0));
+    Vec2 sum{};
+    for (const auto m : a.squads()[0].members)
+        sum = sum + a.soldierPosition(m);
+    const Vec2 centroid = sum * Scalar(0.25);
+    // Q lies due east of the squad, guess_ahead_m away (the centroid has moved a little since the halt).
+    CHECK(std::abs(a.squadCoverThreat(0)->y - centroid.y) < Scalar(1.5));
+    CHECK(a.squadCoverThreat(0)->x - centroid.x == doctest::Approx(double(ahead)).epsilon(0.03));
+    // Isolation: without it the zone guess points north.
+    const World b = run(false);
+    REQUIRE(b.squadCoverThreat(0));
+    CHECK(b.squadCoverThreat(0)->y > 100 + 161 - 10);
+    CHECK(b.stateHash() != a.stateHash());
+}
+
+TEST_CASE("orders: #910 a seen threat beats the final heading for Q") {
+    const auto run = [&](bool withHeading) {
+        World w({.seed = 1, .data = &tables(), .grid = &openGrid()});
+        w.submit(spawn(0, {101, 101}, Squad4T));
+        w.submit(spawn(1, {60, 190}, DummyT)); // a spotted enemy north-west of the halt
+        w.step();
+        w.submit(withHeading ? moveFacing(0, 0, w.tick(), {101, 161}, {1, 0})
+                             : move(0, 0, w.tick(), {101, 161}, MovePace::Normal));
+        runUntilHalt(w);
+        for (int n = 0; n < 2; ++n)
+            w.step();
+        return w;
+    };
+    const World a = run(true);
+    const World b = run(false);
+    REQUIRE(a.squadCoverThreat(0));
+    REQUIRE(b.squadCoverThreat(0));
+    // Rule 2: Q is where the spotted enemy (soldier 4) stands, not 100 m east of the squad (rule 2a) or
+    // 100 m north of it (rule 5).
+    CHECK(length(*a.squadCoverThreat(0) - a.soldierPosition(4)) < Scalar(2));
+    CHECK(length(*b.squadCoverThreat(0) - b.soldierPosition(4)) < Scalar(2));
+}
+
+TEST_CASE("orders: #910 Stop, Face, a later Move and FallBack clear the final heading") {
+    const auto after = [&](auto&& order) {
+        World w = makeWorld({{0, {101, 101}, Squad4T}});
+        w.submit(moveFacing(0, 0, w.tick(), {101, 161}, {1, 0}));
+        for (int n = 0; n < 20; ++n)
+            w.step();
+        REQUIRE(w.squads()[0].hasFinalHeading);
+        order(w);
+        w.step();
+        return w.squads()[0].hasFinalHeading;
+    };
+    CHECK_FALSE(after([](World& w) {
+        Command c;
+        c.type = CommandType::Stop;
+        c.tick = w.tick();
+        w.submit(c);
+    }));
+    CHECK_FALSE(after([](World& w) { w.submit(face(0, 0, w.tick(), {101, 200})); }));
+    CHECK_FALSE(after([](World& w) { w.submit(move(0, 0, w.tick(), {150, 150}, MovePace::Normal)); }));
+    CHECK_FALSE(after([](World& w) {
+        Command c;
+        c.type = CommandType::FallBack;
+        c.tick = w.tick();
+        w.submit(c);
+    }));
+    // A new Move with its own heading replaces it.
+    World w = makeWorld({{0, {101, 101}, Squad4T}});
+    w.submit(moveFacing(0, 0, w.tick(), {101, 161}, {1, 0}));
+    w.step();
+    w.submit(moveFacing(0, 0, w.tick(), {140, 161}, {0, -1}));
+    w.step();
+    CHECK(w.squads()[0].finalHeading == Vec2{0, -1});
+}
+
+TEST_CASE(
+    "orders: #910 a tracked vehicle pivots to the final heading on arrival; a wheeled one keeps its own") {
+    World w = makeWorld({{0, {101, 101}, TankT}, {0, {201, 201}, TruckT}});
+    w.submit(moveFacing(0, 0, w.tick(), {101, 161}, {1, 0}));
+    w.submit(moveFacing(0, 1, w.tick(), {201, 261}, {1, 0}));
+    w.step(); // the orders run
+    for (int n = 0; n < 2000 && (w.squads()[0].moving || w.squads()[1].moving); ++n)
+        w.step();
+    REQUIRE_FALSE(w.squads()[0].moving);
+    REQUIRE_FALSE(w.squads()[1].moving);
+    for (int n = 0; n < 200; ++n) // the pivot takes a moment after the hull has stopped
+        w.step();
+    CHECK(length(w.soldierHeading(0) - Vec2{1, 0}) < Scalar(0.01));
+    CHECK(w.soldierHeading(1).y > Scalar(0.9)); // still pointing the way it drove
+    CHECK(length(w.soldierPosition(0) - Vec2{101, 161}) < Scalar(6));
+}
+
+TEST_CASE("orders: #910 a replay with final headings reproduces the match, and a snapshot carries them") {
+    const WorldConfig cfg{.seed = 11, .data = &tables(), .grid = &openGrid()};
+    World w(cfg);
+    w.submit(spawn(0, {60, 60}, Squad4T));
+    w.submit(spawn(0, {80, 60}, Squad4T));
+    w.submit(spawn(0, {100, 60}, TankT));
+    w.submit(moveFacing(0, 0, 2, {60, 120}, {1, 0}));
+    w.submit(moveFacing(0, 1, 2, {80, 120}, {1, 0}));
+    w.submit(moveFacing(0, 2, 2, {100, 120}, {-1, 1}));
+    w.submit(move(0, 1, 400, {80, 90}, MovePace::Normal)); // squad 1: a later Move clears it
+    w.stepN(150);
+    const auto bytes = w.saveSnapshot(); // mid-run: finalHeading is live on squads 0 and 2
+    const auto loaded = World::loadSnapshot(bytes, cfg);
+    REQUIRE(loaded);
+    CHECK(loaded->stateHash() == w.stateHash());
+    CHECK(loaded->squads()[0].hasFinalHeading);
+    CHECK(loaded->squads()[0].finalHeading == w.squads()[0].finalHeading);
+    CHECK(loaded->replay().commands == w.replay().commands);
+    w.stepN(1350);
+    const World r = World::fromReplay(w.replay(), w.tick(), cfg);
+    CHECK(r.stateHash() == w.stateHash());
+    CHECK(headingError(w, 0, {1, 0}) < Scalar(0.02));
+    CHECK_FALSE(w.squads()[1].hasFinalHeading);
+    CHECK(w.replay().commands[3].finalHeading == Vec2{1, 0});
+}
+
+TEST_CASE("orders: #910 a World that never sets a final heading keeps its hash") {
+    // The field is hashed only when set: a Move with an unusable heading hashes as a Move without.
+    const auto run = [&](Vec2 h) {
+        World w = makeWorld({{0, {101, 101}, Squad4T}});
+        w.submit(moveFacing(0, 0, w.tick(), {101, 161}, h));
+        w.stepN(300);
+        return w.stateHash();
+    };
+    World plain = makeWorld({{0, {101, 101}, Squad4T}});
+    plain.submit(move(0, 0, plain.tick(), {101, 161}, MovePace::Normal));
+    plain.stepN(300);
+    CHECK(run({0, 0}) == plain.stateHash());
+    CHECK(run({1, 0}) != plain.stateHash());
+}
+
+TEST_CASE("orders: #910 a Move that fails to find a path keeps no final heading") {
+    // A closed ring of building cells round (60, 60) cells: the squad outside cannot get in (as pathmove's
+    // "no way in"), so the Move halts with MoveFailed and the heading it carried is gone with the move.
+    auto g = GameplayGrid::create(128, 128);
+    REQUIRE(g);
+    for (std::uint32_t i = 40; i <= 80; ++i)
+        for (const auto [x, y] : {std::pair{i, 40u}, {i, 80u}, {40u, i}, {80u, i}})
+            g->setFeature(x, y, Feature::Building);
+    TerrainRules rules = openRules();
+    rules.featureMultiplier[static_cast<std::size_t>(Feature::Building)].fill(Scalar(0));
+    g->rebuildCosts(rules);
+    World w({.seed = 6, .data = &tables(), .grid = &*g});
+    w.submit(spawn(0, GameplayGrid::cellCentre(100, 60), Squad4T));
+    w.step();
+    w.submit(moveFacing(0, 0, w.tick(), GameplayGrid::cellCentre(60, 60), {1, 0}));
+    bool failed = false;
+    for (int n = 0; n < 40 && !failed; ++n) {
+        w.step();
+        for (const auto& e : w.events())
+            failed |= e.type == CombatEventType::MoveFailed && e.squad == 0;
+    }
+    REQUIRE(failed);
+    CHECK_FALSE(w.squads()[0].moving);
+    CHECK_FALSE(w.squads()[0].hasFinalHeading);
 }

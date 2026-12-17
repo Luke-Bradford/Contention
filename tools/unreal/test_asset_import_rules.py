@@ -101,6 +101,14 @@ class Attach(unittest.TestCase):
             for a, b in zip(g, w):
                 self.assertAlmostEqual(a, b, places=6)
 
+    def test_every_socket_made_is_one_the_importer_clears(self):
+        # The importer removes old sockets by these names (the mesh's list cannot be read from Python, #968): a socket it makes but
+        # does not know would survive a re-import with a stale position.
+        rec = R.check_record(dict(self.WRECK, attach_m={"fire": [0, 0, 1], "smoke": [0, 0, 1], "hatches": [[0, 0, 1]] * R.MAX_HATCHES}))
+        made = [n for n, _ in R.attach_sockets_cm(rec)]
+        self.assertEqual(len(made), 2 + R.MAX_HATCHES)
+        self.assertEqual(set(made), set(R.ATTACH_SOCKET_NAMES))
+
     def test_no_attach_no_sockets(self):
         self.assertEqual(R.attach_sockets_cm(R.check_record(dict(self.WRECK))), [])
         self.assertEqual(R.attach_sockets_cm(R.check_record(dict(self.WRECK, attach_m={"fire": [0, 0, 1]}))), [("Fire", (0.0, -0.0, 100.0))])

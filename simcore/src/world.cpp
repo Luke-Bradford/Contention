@@ -42,6 +42,11 @@ Vec2 toWorld(Vec2 local, Vec2 heading) {
     return Vec2{heading.y, -heading.x} * local.x + heading * local.y;
 }
 
+// A Move's formation: Auto is the wedge (orderMove() and the order preview).
+Formation resolveFormation(Formation f) {
+    return f == Formation::Auto ? Formation::Wedge : f;
+}
+
 // vehicles.md 10.7 (#386): a SpawnSquad's heading, normalised. Commands are a boundary (they may come from a
 // player or a replay file), so a zero-length or non-finite heading falls back to the built (0, 1). Scaled by
 // its largest component first, so huge or tiny finite headings neither overflow nor underflow the square.
@@ -53,6 +58,19 @@ Vec2 spawnHeading(Vec2 h) {
     const Vec2 s{h.x / m, h.y / m}; // divide, not multiply by 1 / m: no reciprocal to overflow
     return s * (Scalar(1) / std::sqrt(lengthSq(s)));
 }
+
+// orders.md 5.1 (#910): a Move's final heading as a unit vector, or nullopt for "none" (zero, shorter than
+// 1e-6, or not finite). Scaled by its largest component first, like spawnHeading().
+std::optional<Vec2> unitHeading(Vec2 h) {
+    if (!std::isfinite(h.x) || !std::isfinite(h.y)) return std::nullopt;
+    const Scalar m = std::max(std::abs(h.x), std::abs(h.y));
+    if (!(m >= Scalar(1e-6))) return std::nullopt;
+    const Vec2 s{h.x / m, h.y / m};
+    return s * (Scalar(1) / std::sqrt(lengthSq(s)));
+}
+
+// orders.md 5.1: how far ahead of a tracked hull the point it pivots to lies (only the direction matters).
+constexpr Scalar kFinalHeadingAimM = 100;
 
 Scalar dot(Vec2 a, Vec2 b) {
     return a.x * b.x + a.y * b.y;
@@ -336,6 +354,31 @@ World::World(const WorldConfig& config)
             if (const auto u = config.data->unitIndex(id); u && !smokeOverride_[*u])
                 smokeOverride_[*u] = carrier;
     }
+    // arcs.md 2.1 (#928): arcs.turrets rows by unit index (an id the units table does not have, or one that
+    // does not drive, is the validator's error and is ignored here; the first row for an id wins).
+    if (rules_ && rules_->arcs.enabled && config.data) {
+        turretOf_.assign(config.data->units.size(), kNoTurret);
+        for (std::uint32_t k = 0; k < rules_->arcs.turrets.size(); ++k)
+            if (const auto u = config.data->unitIndex(rules_->arcs.turrets[k].unit);
+                u && config.data->units[*u].drives() && turretOf_[*u] == kNoTurret)
+                turretOf_[*u] = k;
+        // arcs.md 2.2, 2.3 (#929): teams by unit index with their directed weapons resolved to weapon
+        // indexes, mortars by weapon index. An id the data does not have is the validator's error and is
+        // ignored (the first row for an id wins).
+        teamOf_.assign(config.data->units.size(), kNoTurret);
+        teamWeapons_.assign(rules_->arcs.teams.size(), {});
+        for (std::uint32_t k = 0; k < rules_->arcs.teams.size(); ++k) {
+            const TeamArc& t = rules_->arcs.teams[k];
+            if (const auto u = config.data->unitIndex(t.unit); u && teamOf_[*u] == kNoTurret) teamOf_[*u] = k;
+            for (const std::string& id : t.weapons)
+                if (const auto w = config.data->weaponIndex(id)) teamWeapons_[k].push_back(*w);
+        }
+        mortarOf_.assign(config.data->weapons.size(), kNoTurret);
+        for (std::uint32_t k = 0; k < rules_->arcs.mortars.size(); ++k)
+            if (const auto w = config.data->weaponIndex(rules_->arcs.mortars[k].weapon);
+                w && mortarOf_[*w] == kNoTurret)
+                mortarOf_[*w] = k;
+    }
     // transport.md 3 (#400): seats by unit index (an id the units table does not have is the validator's
     // error and is ignored here; the first entry for an id wins).
     if (rules_ && config.data) {
@@ -580,7 +623,8 @@ void World::applyFiltered(const Command& cmd) {
             static_cast<std::size_t>(cmd.pace) < kMovePaceCount) {
             Squad& s = squads_[cmd.squad];
             if (hasImmobilised(s)) return dropOrder(cmd); // vehicles.md 8.5
-            if (hasInside(s)) {                           // buildings.md 6.4: out first, then the Move
+            s.hasFinalHeading = false; // orders.md 5.1: set again below, only if this Move carries one
+            if (hasInside(s)) {        // buildings.md 6.4: out first, then the Move
                 endMission(s, true);
                 startExit(cmd.squad, ExitOrder::Move, cmd.target, cmd.pace, cmd.formation);
                 break;
@@ -592,6 +636,22 @@ void World::applyFiltered(const Command& cmd) {
             squads_[cmd.squad].fallingBack = s.broken;
             endMission(squads_[cmd.squad], true); // indirect-fire.md 3.1: the tube moved
             orderMove(cmd.squad, cmd.target, cmd.formation);
+            // arcs.md 4.2: an accepted Move puts the guard back to hull, and a final heading then sets it to
+            // that. An unusable point (apply()) and an immobilised vehicle (above) returned before reaching
+            // here, guard untouched; a move that orderMove() halted at once (no way: MoveFailed, the squad
+            // left where it stands) leaves it too, like the final heading. A path that fails later, in the
+            // path queue, fails an accepted move: the guard was already reset.
+            // orders.md 5.1 (#910): kept only while the move is under way (no path = MoveFailed halted it).
+            if (s.moving) {
+                resetGuard(s);
+                if (const auto fh = unitHeading(cmd.finalHeading)) {
+                    s.hasFinalHeading = true;
+                    s.finalHeading = *fh;
+                    for (const auto m : s.members)
+                        if (hp_[m] > 0 && isTurret(m))
+                            setGuard(m, soldierPosition(m), soldierPosition(m) + *fh);
+                }
+            }
         }
         break;
     case CommandType::Stop:
@@ -644,6 +704,7 @@ void World::applyFiltered(const Command& cmd) {
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) {
             if (hasImmobilised(squads_[cmd.squad])) return dropOrder(cmd); // vehicles.md 8.5
             endMission(squads_[cmd.squad], true);                          // indirect-fire.md 3.1
+            resetGuard(squads_[cmd.squad]);                                // arcs.md 4.2
             orderFallBack(cmd);
         }
         break;
@@ -713,7 +774,9 @@ World::BrokenOrder World::brokenFilter(const Command& cmd) const {
 }
 
 // orders.md 5. Validity first (OrderDropped): a finite point inside the map (any finite point without a
-// grid) more than arriveRadius from the leader, and not for a wheeled vehicle. Then the squad halts where it
+// grid) more than arriveRadius from the leader, and not for a wheeled vehicle that arcs.turrets does not list
+// (a listed one takes the order and only its gun turns, arcs.md 4.2: the guard is set and nothing else
+// changes). Then the squad halts where it
 // stands (Stop's halt: a fall-back ends, a vehicle starts braking) and turns:
 // - a tracked vehicle (a chassis with no minimum turn radius pivots in place; mobility.csv gives the
 //   tracked row radius 0 and the wheeled row a radius above 0, #97) yaws toward P in moveOne() until it
@@ -733,11 +796,21 @@ void World::orderFace(const Command& cmd) {
     const Scalar dSq = lengthSq(p - lead);
     bool valid = std::isfinite(dSq) && dSq > config_.arriveRadius * config_.arriveRadius && onMap(p);
     const std::optional<ChassisParams> chassis = chassisFor(s.leader);
-    if (valid && chassis && chassis->minTurnRadius > 0) valid = false; // wheeled: cannot pivot
+    // arcs.md 4.2: a wheeled vehicle cannot pivot, but a listed one takes the order: only its gun turns.
+    const bool gunOnly = chassis && chassis->minTurnRadius > 0 && isTurret(s.leader);
+    if (valid && chassis && chassis->minTurnRadius > 0 && !gunOnly) valid = false; // wheeled: cannot pivot
     // buildings.md 6.4: an exiting squad cannot turn; a garrison (Entering, Garrisoned) turns its windows:
     // Q = the point, reslot now (6.3).
     if (valid && s.garrisonState == GarrisonState::Exiting) valid = false;
     if (!valid) return dropOrder(cmd);
+    // arcs.md 4.2: the guard is the bearing from each listed vehicle to P (a world bearing, not "left of the
+    // hull"). A wheeled one is done: no halt, no pivot, `moving` unchanged. A squad is one unit type
+    // (spawnSquad() takes a single unitType and gives every member its weapons), so every member is listed
+    // when the leader is: no squad mixes listed and unlisted vehicles. A vehicle squad is never garrisoned
+    // or exiting (those states are infantry's), so this loop does not meet them.
+    for (const auto m : s.members)
+        if (hp_[m] > 0 && isTurret(m)) setGuard(m, soldierPosition(m), p);
+    if (gunOnly) return;
     if (hasInside(s)) {
         s.coverThreat = p;
         s.hasCoverThreat = true;
@@ -774,6 +847,7 @@ void World::orderFallBack(const Command& cmd) {
     s.pace = MovePace::Fast;
     s.focusSquad = kNoSquad;
     s.fallingBack = true;
+    s.hasFinalHeading = false; // orders.md 5.1
     orderMove(cmd.squad, point, s.formation);
 }
 
@@ -885,11 +959,13 @@ void World::stopSquad(std::uint32_t squadIndex) {
         cancelRam(s);
         dropSquadOrder(squadIndex, CommandType::Ram);
     }
-    if (s.moving) s.setUpTick = tick_; // indirect-fire.md 3.2: a real halt (lead ruling #186)
+    if (s.moving) markHalt(s); // indirect-fire.md 3.2: a real halt (lead ruling #186); arcs.md 5.2, 6
+    s.packUntil = 0; // arcs.md 5.4: a Stop (or any halt) during the wait ends it where the squad stands
     s.moving = false;
-    s.reactUntil = 0;        // drills.md 3: the move is over, so is the reaction
-    s.boundPhase = 0;        // drills.md 4: and the bounding (a halted squad takes cover, 11.2)
-    s.fallingBack = false;   // orders.md 6: the run ends with the move
+    s.hasFinalHeading = false; // orders.md 5.1: a halt that is not an arrival drops the final heading
+    s.reactUntil = 0;          // drills.md 3: the move is over, so is the reaction
+    s.boundPhase = 0;          // drills.md 4: and the bounding (a halted squad takes cover, 11.2)
+    s.fallingBack = false;     // orders.md 6: the run ends with the move
     halted_[squadIndex] = 1; // formations.md 11.2: every halt (Stop, rally, MoveFailed, contact) takes cover
     for (const auto m : s.members)
         facing_[m] = 0; // a Stop also ends a vehicle's Face pivot (orders.md 5)
@@ -953,6 +1029,16 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
     squad.heading = heading; // vehicles.md 10.7: formation slots and vehicle hulls face it from tick 0
     squad.destination = centre;
     squad.setUpTick = tick_; // indirect-fire.md 3.2: spawn counts as a halt
+    // arcs.md 6: a listed mortar squad is laid along its spawn heading (the tube is its leader, who is placed
+    // below; only the bearing matters here).
+    if (def && !def->weapons.empty() && def->weapons.front() < mortarOf_.size() &&
+        mortarOf_[def->weapons.front()] != kNoTurret) {
+        const HeWeaponRule* he = heRule(def->weapons.front());
+        if (he && he->delivery == HeDelivery::Indirect) {
+            squad.hasLay = true;
+            squad.lay = heading;
+        }
+    }
     // combat.md 6.1: smoke from the unit type, its override first, then its class; generic spawns carry none.
     if (def && rules_) {
         const SmokeCarrier carrier = smokeOverride_[unitType]
@@ -994,6 +1080,11 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         faceY_.push_back(0);
         facing_.push_back(0);
         drives_.push_back(def && def->drives() ? 1 : 0);
+        gunX_.push_back(squad.heading.x); // arcs.md 4.1: the gun starts on the spawn heading, guard hull
+        gunY_.push_back(squad.heading.y);
+        guardX_.push_back(0);
+        guardY_.push_back(0);
+        guardMode_.push_back(0);
         side_.push_back(i % 2 == 0 && i != 0 ? 1 : 0); // formations.md 3.3: odd k right (0), even k left (1)
         wounded_.push_back(0);
         dragging_.push_back(kNoSoldier);
@@ -1064,16 +1155,29 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
 //   move cannot end. Requests are answered in submission order, pathExpansionsPerTick per tick.
 void World::orderMove(std::uint32_t squadIndex, Vec2 target, Formation formation) {
     Squad& s = squads_[squadIndex];
-    s.formation = formation == Formation::Auto ? Formation::Wedge : formation;
+    s.formation = resolveFormation(formation);
+    // arcs.md 5.4 (#929): a halted directed team packs up before it walks. Not a fall-back or a break's run
+    // (fallingBack is set before this call), not a team already moving (a second order does not restart the
+    // wait), and not one leaving a building or a carrier.
+    const bool packs =
+        !s.moving && !s.broken && !s.fallingBack &&
+        (s.garrisonState == GarrisonState::None || s.garrisonState == GarrisonState::Approaching) &&
+        (s.mountState == MountState::None || s.mountState == MountState::Approaching);
     s.moving = true;
-    s.reactUntil = 0; // drills.md 3: any new order ends a reaction
-    releaseCover(s);  // formations.md 11.5
+    if (packs)
+        startPacking(s);
+    else if (s.fallingBack || s.broken)
+        s.packUntil = 0; // a run (a fall-back, a break) never waits, even if the team was packing up
+    s.reactUntil = 0;    // drills.md 3: any new order ends a reaction
+    releaseCover(s);     // formations.md 11.5
     for (const auto m : s.members)
         facing_[m] = 0; // a move ends a vehicle's Face pivot (orders.md 5)
     assignSlots(s, target);
     if (!paths_) {
         s.destination = target;
-        // Goals and heading are set by updateFormations() later this same tick.
+        // Goals and heading are set by updateFormations() later this same tick (not while packing up: the
+        // men stand where they are, arcs.md 5.4).
+        if (tick_ < s.packUntil) holdGoals(squadIndex);
         return;
     }
     if (s.pathTicket != 0) paths_->cancel(s.pathTicket);
@@ -1118,42 +1222,56 @@ void World::assignSlots(Squad& s, Vec2 target) {
     // with is the same as without this call.
     refreshLeader(s);
     if (s.leader == kNoSoldier) return;
-    const Vec2 lead = soldierPosition(s.leader);
+    auto a = computeSlotAssignment(s, s.formation, s.leader, target);
+    if (!a) return;
+    for (const auto& [m, side] : a->sides)
+        side_[m] = side;
+    s.slotOrder = std::move(a->order);
+    // The formation faces the new way at once, so each man walks straight to his new slot. With the #411
+    // capped turn instead, the slots would sweep round the leader while the men head for where they end.
+    s.heading = a->heading;
+}
+
+// assignSlots()'s decision without its effects (#909: the order preview runs the same code). `leader` is the
+// squad's leader as refreshLeader() would have it.
+std::optional<World::SlotAssignment> World::computeSlotAssignment(const Squad& s, Formation formation,
+                                                                  std::uint32_t leader, Vec2 target) const {
+    const Vec2 lead = soldierPosition(leader);
     const Vec2 to = target - lead;
     const Scalar len = length(to);
-    if (!(len > config_.arriveRadius)) return; // no direction to turn to
+    if (!(len > config_.arriveRadius)) return std::nullopt; // no direction to turn to
     const Vec2 dir{to.x / len, to.y / len};
-    if (dot(s.heading, dir) >= formationReslotCos_[formationIndex(s.formation)])
-        return; // small turn: keep the slots
+    if (dot(s.heading, dir) >= formationReslotCos_[formationIndex(formation)])
+        return std::nullopt; // small turn: keep the slots
     std::vector<std::uint32_t> men;
     for (const auto m : s.members) {
-        if (m == s.leader || hp_[m] <= 0) continue;
-        if (inside(m) || aboard(m)) return;
+        if (m == leader || hp_[m] <= 0) continue;
+        if (inside(m) || aboard(m)) return std::nullopt;
         men.push_back(m);
     }
     const auto n = static_cast<std::uint32_t>(men.size());
-    if (n < 2) return;
+    if (n < 2) return std::nullopt;
     std::vector<Scalar> cost(std::size_t(n) * n);
     for (std::uint32_t i = 0; i < n; ++i) {
         const Vec2 at = soldierPosition(men[i]);
         for (std::uint32_t j = 0; j < n; ++j) {
-            const Vec2 slot = lead + toWorld(formationOffset(s.formation, j + 1, formationRow(s)), dir);
+            const Vec2 slot =
+                lead + toWorld(formationOffset(formation, j + 1, formations_.row(formation)), dir);
             cost[std::size_t(i) * n + j] = lengthSq(at - slot);
         }
     }
     const std::vector<std::uint32_t> column = minCostAssignment(cost, n);
-    if (column.size() != n) return;
-    std::vector<std::uint32_t> order(n);
+    if (column.size() != n) return std::nullopt;
+    SlotAssignment out;
+    out.order.resize(n);
     for (std::uint32_t i = 0; i < n; ++i)
-        order[column[i]] = men[i];
+        out.order[column[i]] = men[i];
     for (std::uint32_t j = 0; j < n; ++j) // slot j + 1 is on the right when odd (formations.md 3.3, #106)
-        side_[order[j]] = j % 2 == 0 ? 0 : 1;
+        out.sides.emplace_back(out.order[j], static_cast<std::uint8_t>(j % 2 == 0 ? 0 : 1));
     for (const auto m : s.members) // the leader and the dead, ascending (skipped when slots are handed out)
-        if (m == s.leader || hp_[m] <= 0) order.push_back(m);
-    s.slotOrder = std::move(order);
-    // The formation faces the new way at once, so each man walks straight to his new slot. With the #411
-    // capped turn instead, the slots would sweep round the leader while the men head for where they end.
-    s.heading = dir;
+        if (m == leader || hp_[m] <= 0) out.order.push_back(m);
+    out.heading = dir;
+    return out;
 }
 
 void World::failMove(std::uint32_t squadIndex) {
@@ -1168,15 +1286,17 @@ void World::failMove(std::uint32_t squadIndex) {
                        .squad = squadIndex});
 }
 
-// The lowest-index living member leads (kNoSoldier once all are dead).
+// The squad's leader: the current one while alive, else the lowest-index living member (kNoSoldier once all
+// are dead).
+std::uint32_t World::leaderFor(const Squad& s) const {
+    if (s.leader != kNoSoldier && hp_[s.leader] > 0) return s.leader;
+    for (const auto m : s.members)
+        if (hp_[m] > 0) return m;
+    return kNoSoldier;
+}
+
 void World::refreshLeader(Squad& s) {
-    if (s.leader != kNoSoldier && hp_[s.leader] > 0) return;
-    s.leader = kNoSoldier;
-    for (auto m : s.members)
-        if (hp_[m] > 0) {
-            s.leader = m;
-            return;
-        }
+    s.leader = leaderFor(s);
 }
 
 Mobility World::mobilityOf(std::uint32_t i) const {
@@ -1444,19 +1564,49 @@ std::optional<Vec2> World::seenThreat(const Squad& s, Vec2 centroid) const {
     return std::nullopt;
 }
 
-Vec2 World::threatPoint(const Squad& s, Vec2 centroid, bool& guessed) const {
+Vec2 World::threatPoint(const Squad& s, Vec2 centroid, Vec2 heading, std::optional<Vec2> finalHeading,
+                        bool& guessed) const {
     guessed = false;
     if (const auto seen = seenThreat(s, centroid)) return *seen;
     guessed = true;
+    // formations.md 11.3 rule 2a (#910): the facing the player asked for beats the map guesses below.
+    if (finalHeading) return centroid + *finalHeading * rules_->takeCoverGuessAheadM;
     if (const auto zone = zoneThreat(s.owner, centroid))
-        return *zone;                                           // rule 3: toward the enemy's start zone
-    return centroid + s.heading * rules_->takeCoverGuessAheadM; // rule 4: the way the squad was going
+        return *zone;                                         // rule 3: toward the enemy's start zone
+    return centroid + heading * rules_->takeCoverGuessAheadM; // rule 4: the way the squad was going
+}
+
+// formations.md 11.4 steps 2-5 for one man in cell `at` against Q's cell `q` (`guessed`: Q is a guess).
+CellXY World::chooseCoverCell(CellXY at, CellXY q, bool guessed, const std::vector<CellXY>& offsets,
+                              const std::vector<std::uint64_t>& reserved) const {
+    const GameplayGrid& grid = *config_.grid;
+    const std::uint32_t here = coverRank(at, q);
+    CellXY chosen = at;
+    // 11.4 step 2: stay in heavy cover or hidden; with a guessed Q, in light cover too.
+    if (here == 2 || (guessed && here >= 1)) return chosen;
+    // Steps 3-5, in tie order: the first candidate of a strictly higher rank than the best so far wins its
+    // rank, and the first of rank 2 cannot be beaten (the shortcut of 11.4 "Cost"). The straight-walk check
+    // runs last, only for a candidate that would win.
+    std::uint32_t bestRank = here;
+    for (const CellXY off : offsets) { // every offset within the search radius (constructor)
+        const CellXY c{at.x + off.x, at.y + off.y};
+        if (!grid.inBounds(c.x, c.y) ||
+            !grid.passable(std::uint32_t(c.x), std::uint32_t(c.y), Mobility::Foot) ||
+            featureOfCell(config_.grid, c) != Feature::None ||
+            std::binary_search(reserved.begin(), reserved.end(), cellKey(c)))
+            continue;
+        const std::uint32_t rank = coverRank(c, q);
+        if (rank <= bestRank || !coverWalkClear(at, c)) continue;
+        chosen = c;
+        bestRank = rank;
+        if (rank == 2) break;
+    }
+    return chosen;
 }
 
 void World::takeCover(std::uint32_t si, const std::vector<CellXY>& offsets) {
     Squad& s = squads_[si];
     const CombatRules& rules = *rules_;
-    const GameplayGrid& grid = *config_.grid;
     Vec2 sum{};
     std::uint32_t count = 0;
     for (const auto m : s.members) {
@@ -1467,7 +1617,7 @@ void World::takeCover(std::uint32_t si, const std::vector<CellXY>& offsets) {
     if (count == 0) return;
     const Vec2 centroid = sum * (Scalar(1) / static_cast<Scalar>(count));
     bool guessed = false;
-    s.coverThreat = threatPoint(s, centroid, guessed);
+    s.coverThreat = threatPoint(s, centroid, s.heading, guessed);
     s.hasCoverThreat = true;
     const CellXY q = cellOf(s.coverThreat);
 
@@ -1477,9 +1627,6 @@ void World::takeCover(std::uint32_t si, const std::vector<CellXY>& offsets) {
     for (std::uint32_t j = 0; j < posX_.size(); ++j)
         if (hasCover_[j] && hp_[j] > 0) reserved_.push_back(cellKey({coverX_[j], coverY_[j]}));
     std::sort(reserved_.begin(), reserved_.end());
-    const auto isReserved = [&](CellXY c) {
-        return std::binary_search(reserved_.begin(), reserved_.end(), cellKey(c));
-    };
 
     for (const auto m : s.members) {
         // buildings.md 7.3: a man inside (an Exiting squad's) is never a cover seeker.
@@ -1496,32 +1643,11 @@ void World::takeCover(std::uint32_t si, const std::vector<CellXY>& offsets) {
             if (it != reserved_.end() && *it == own) reserved_.erase(it);
         }
         const CellXY at = cellOf(soldierPosition(m));
-        const std::uint32_t here = coverRank(at, q);
-        CellXY chosen = at;
-        // 11.4 step 2: stay in heavy cover or hidden; with a guessed Q, in light cover too.
-        if (!(here == 2 || (guessed && here >= 1))) {
-            // Steps 3-5, in tie order: the first candidate of a strictly higher rank than the best so far
-            // wins its rank, and the first of rank 2 cannot be beaten (the shortcut of 11.4 "Cost"). The
-            // straight-walk check runs last, only for a candidate that would win.
-            std::uint32_t bestRank = here;
-            for (const CellXY off : offsets) { // every offset within the search radius (constructor)
-                const CellXY c{at.x + off.x, at.y + off.y};
-                if (!grid.inBounds(c.x, c.y) ||
-                    !grid.passable(std::uint32_t(c.x), std::uint32_t(c.y), Mobility::Foot) ||
-                    featureOfCell(config_.grid, c) != Feature::None || isReserved(c))
-                    continue;
-                const std::uint32_t rank = coverRank(c, q);
-                if (rank <= bestRank || !coverWalkClear(at, c)) continue;
-                chosen = c;
-                bestRank = rank;
-                if (rank == 2) break;
-            }
-            if (!(chosen == at)) {
-                const Vec2 centre =
-                    GameplayGrid::cellCentre(std::uint32_t(chosen.x), std::uint32_t(chosen.y));
-                goalX_[m] = centre.x;
-                goalY_[m] = centre.y;
-            }
+        const CellXY chosen = chooseCoverCell(at, q, guessed, offsets, reserved_);
+        if (!(chosen == at)) {
+            const Vec2 centre = GameplayGrid::cellCentre(std::uint32_t(chosen.x), std::uint32_t(chosen.y));
+            goalX_[m] = centre.x;
+            goalY_[m] = centre.y;
         }
         hasCover_[m] = 1;
         coverX_[m] = chosen.x;
@@ -1529,6 +1655,153 @@ void World::takeCover(std::uint32_t si, const std::vector<CellXY>& offsets) {
         const std::uint64_t key = cellKey(chosen);
         reserved_.insert(std::upper_bound(reserved_.begin(), reserved_.end(), key), key);
     }
+}
+
+// Read-only order preview (#909, formations.md 11). For each request, in list order: what orderMove()
+// would do to the squad (clamp and snap the destination, the #420 re-slot), where updateFormations() would
+// put each man once the leader is at the destination (slot order, 3.3 sides, jitter, followerGoal's snap),
+// and what takeCover() would do with the men standing there (Q from 11.3, then 11.4 per seeker in member
+// order). The men's real halt is within arriveRadius of the slot, so a slot on a cell edge may land in the
+// next cell.
+std::vector<HaltPlan> World::planHalts(std::span<const HaltPlanRequest> requests) const {
+    std::vector<HaltPlan> out;
+    out.reserve(requests.size());
+    // Cover cells held by men of the squads being planned are released by the move order (11.5).
+    std::vector<std::uint8_t> planned(squads_.size(), 0);
+    for (const HaltPlanRequest& r : requests)
+        if (r.squad < squads_.size()) planned[r.squad] = 1;
+    const bool coverOn = rules_ && config_.grid;
+    std::vector<std::uint64_t> reserved;
+    if (coverOn)
+        for (std::uint32_t j = 0; j < posX_.size(); ++j)
+            if (hasCover_[j] && hp_[j] > 0 && !planned[squadOf_[j]])
+                reserved.push_back(cellKey({coverX_[j], coverY_[j]}));
+    std::sort(reserved.begin(), reserved.end());
+
+    for (const HaltPlanRequest& r : requests) {
+        HaltPlan& plan = out.emplace_back();
+        plan.squad = r.squad;
+        // (std::isfinite: <cmath> is included at the top of this file, an unchanged line.)
+        if (r.squad >= squads_.size() || !std::isfinite(r.destination.x) || !std::isfinite(r.destination.y))
+            continue;
+        const Squad& s = squads_[r.squad];
+        const std::uint32_t leader = leaderFor(s);
+        if (leader == kNoSoldier) continue;
+        const Formation formation = resolveFormation(r.formation);
+        // The Move's final heading as the command would keep it (unitHeading, as the Move case does): it is
+        // the halt's heading and Q's rule 2a (#999). Without one, Q ignores any final heading the squad holds
+        // now, as the new Move clears it.
+        const std::optional<Vec2> finalHeading = r.hasFinalHeading ? unitHeading(r.heading) : std::nullopt;
+        const Vec2 heading = finalHeading ? *finalHeading : spawnHeading(r.heading);
+
+        // orderMove(): the destination is clamped onto the map and, with a path finder, snapped to enterable
+        // ground (no such ground near: the move fails and nobody halts anywhere new).
+        Vec2 dest = r.destination;
+        if (paths_) {
+            const GameplayGrid& grid = *config_.grid;
+            const Scalar half = kCellSizeM * Scalar(0.5);
+            dest.x = std::clamp(dest.x, half, static_cast<Scalar>(grid.width()) * kCellSizeM - half);
+            dest.y = std::clamp(dest.y, half, static_cast<Scalar>(grid.height()) * kCellSizeM - half);
+            const Mobility mobility = mobilityOf(leader);
+            const CellXY start = cellOf(soldierPosition(leader));
+            CellXY goal = cellOf(dest);
+            if (!enterable(goal, mobility)) {
+                const auto snapped = snapGoal(goal, mobility, start);
+                if (!snapped) continue;
+                dest = GameplayGrid::cellCentre(std::uint32_t(snapped->x), std::uint32_t(snapped->y));
+            }
+            if (!grid.inBounds(start.x, start.y)) continue;
+        }
+        plan.destination = dest;
+
+        // updateFormations(): slot order and sides (the re-slot, if this order would make one), then the
+        // slots the followers walk to; the leader's is the destination.
+        const FormationRow& form = formations_.row(formation);
+        const auto assignment = computeSlotAssignment(s, formation, leader, dest);
+        const std::vector<std::uint32_t>& order =
+            assignment ? assignment->order : (s.slotOrder.empty() ? s.members : s.slotOrder);
+        const auto sideOf = [&](std::uint32_t m) {
+            if (assignment)
+                for (const auto& [who, side] : assignment->sides)
+                    if (who == m) return side;
+            return side_[m];
+        };
+        std::vector<std::pair<std::uint32_t, Vec2>> slots;
+        const bool oneFile = formation == Formation::Column;
+        std::uint32_t slotRight = 1, slotLeft = 2, slotNext = 1;
+        for (const auto m : order) {
+            if (hp_[m] <= 0 || inside(m) || aboard(m) || m == s.breachPlacer) continue;
+            if (m == leader) {
+                slots.emplace_back(m, dest);
+                continue;
+            }
+            std::uint32_t& next = oneFile ? slotNext : (sideOf(m) == 0 ? slotRight : slotLeft);
+            const Vec2 offset =
+                toWorld(formationOffset(formation, next, form) + formationJitter(m, form), heading);
+            next += oneFile ? 1 : 2;
+            Vec2 goal = dest + offset;
+            if (config_.grid) { // followerGoal(): a slot on a cell he cannot enter moves to the nearest that
+                                // he can
+                const Mobility mobility = mobilityOf(m);
+                if (const CellXY cell = cellOf(goal); !enterable(cell, mobility))
+                    if (const auto snapped = snapGoal(cell, mobility, cellOf(soldierPosition(m))))
+                        goal = GameplayGrid::cellCentre(std::uint32_t(snapped->x), std::uint32_t(snapped->y));
+            }
+            slots.emplace_back(m, goal);
+        }
+        if (slots.empty()) continue;
+        Vec2 sum{};
+        for (const auto& [m, at] : slots)
+            sum = sum + at;
+        const Vec2 centroid = sum * (Scalar(1) / static_cast<Scalar>(slots.size()));
+
+        bool guessed = false;
+        std::optional<CellXY> q;
+        plan.threat = centroid;
+        if (coverOn) {
+            plan.threat = threatPoint(s, centroid, heading, finalHeading, guessed);
+            plan.threatGuessed = guessed;
+            q = cellOf(plan.threat);
+        }
+        // takeCover(): the men in member order, each against what the men before him reserved.
+        for (const auto m : s.members) {
+            const auto it =
+                std::find_if(slots.begin(), slots.end(), [&](const auto& p) { return p.first == m; });
+            if (it == slots.end()) continue;
+            HaltPlanMember& pm = plan.members.emplace_back();
+            pm.soldier = m;
+            pm.slot = pm.stand = it->second;
+            pm.slotCell = pm.coverCell = cellOf(pm.slot);
+            if (!q) continue;
+            const bool usesCover = rules_->classSight(classOf(m)).usesCover;
+            pm.seeker = usesCover && dragging_[m] == kNoSoldier;
+            if (pm.seeker) {
+                pm.coverCell = chooseCoverCell(pm.slotCell, *q, guessed, coverOffsets_, reserved);
+                const std::uint64_t key = cellKey(pm.coverCell);
+                reserved.insert(std::upper_bound(reserved.begin(), reserved.end(), key), key);
+                if (!(pm.coverCell == pm.slotCell))
+                    pm.stand = GameplayGrid::cellCentre(std::uint32_t(pm.coverCell.x),
+                                                        std::uint32_t(pm.coverCell.y));
+            }
+            if (usesCover) {
+                pm.rank = coverRank(pm.coverCell, *q);
+                pm.hidden =
+                    pm.rank == 2 &&
+                    coverAgainst(config_.grid, *rules_, pm.coverCell, *q, true).cover != CoverClass::Heavy;
+            }
+        }
+    }
+    return out;
+}
+
+HaltPlan World::planHalt(std::uint32_t squad, Vec2 destination, Vec2 heading, Formation formation,
+                         bool hasFinalHeading) const {
+    const HaltPlanRequest request{.squad = squad,
+                                  .destination = destination,
+                                  .heading = heading,
+                                  .formation = formation,
+                                  .hasFinalHeading = hasFinalHeading};
+    return planHalts(std::span<const HaltPlanRequest>(&request, 1)).front();
 }
 
 // Formation movement (#9, after Jurney's Company of Heroes squad formations, research 03 §3.2). Per
@@ -1553,6 +1826,7 @@ void World::updateFormations() {
         // not clear follows the approach path's breadcrumbs instead (#143 rule a), so a building or wall
         // between him and D cannot hold him outside for ever.
         if (s.garrisonState == GarrisonState::Entering) {
+            if (tick_ < s.packUntil) continue; // arcs.md 5.4: nobody walks until the team has packed up
             const Vec2 d = GameplayGrid::cellCentre(std::uint32_t(s.door.x), std::uint32_t(s.door.y));
             for (const auto m : s.members)
                 if (hp_[m] > 0 && !inside(m)) {
@@ -1565,6 +1839,7 @@ void World::updateFormations() {
         // transport.md 5.2 (#400): a Boarding squad's men outside walk to the ramp R(c) of this tick, with
         // the approach path's breadcrumbs as at a door; nobody of an Aboard squad walks.
         if (s.mountState == MountState::Boarding) {
+            if (tick_ < s.packUntil) continue;
             const Vec2 r = rampPoint(s.mountCarrier);
             for (const auto m : s.members)
                 if (hp_[m] > 0 && !aboard(m)) {
@@ -1586,6 +1861,7 @@ void World::updateFormations() {
             orderMove(si, s.destination, s.formation);
         if (!s.moving || s.leader == kNoSoldier || s.pathTicket != 0) continue; // waiting: hold
         if (tick_ < s.reactUntil) continue; // drills.md 3: on the ground after a contact, no new goals
+        if (tick_ < s.packUntil) continue;  // arcs.md 5.4: packing up, no new goals
         const Vec2 lead = soldierPosition(s.leader);
         // drills.md 4 "the formation step during a bound": phase A, team B gets no new goal (it holds or
         // walks to its cover cells); phase B, only team B gets goals, around where the leader IS (the leader
@@ -1624,6 +1900,12 @@ void World::updateFormations() {
         if (const Scalar lookLen = length(look); lookLen > config_.arriveRadius)
             s.heading = turnToward(s.heading, look * (Scalar(1) / lookLen),
                                    formationTurnStep_[formationIndex(s.formation)]);
+        else if (s.hasFinalHeading && !phaseB && remaining <= config_.arriveRadius)
+            // orders.md 5.1 (#910): the leader is at the end of the route: swing the formation to the heading
+            // the player asked for, at the formation's turn rate; the followers walk round to their new
+            // slots, and the move ends once they are there.
+            s.heading =
+                turnToward(s.heading, s.finalHeading, formationTurnStep_[formationIndex(s.formation)]);
         // formations.md 3.3 (#106): a line or wedge follower keeps his side: the living right-side followers
         // take slots 1, 3, 5, ..., the left-side ones 2, 4, 6, ..., each in slot order. A column is one
         // file: every follower takes the next slot.
@@ -1682,7 +1964,7 @@ void World::updateMovement() {
         if (s.pathTicket != 0 || s.pathNext + 1 < s.path.size()) continue;
         // drills.md 3: a squad on the ground holds its dive positions as goals, so every man is "at goal" and
         // the move would end short of its destination. It ends after the pause, as built.
-        if (tick_ < s.reactUntil) continue;
+        if (tick_ < s.reactUntil || tick_ < s.packUntil) continue; // arcs.md 5.4: nor while packing up
         // drills.md 4 "arrival": a move cannot end in the middle of a bound; the bound ends within length_m
         // of the destination, so the last stretch is walked together.
         if (s.boundPhase != 0) continue;
@@ -1698,11 +1980,28 @@ void World::updateMovement() {
             }
         }
         if (arrived && config_.grid && s.leader != kNoSoldier && !atGoal(s.leader)) arrived = false;
+        // orders.md 5.1 (#910): an infantry move with a final heading ends once the formation has swung round
+        // to it (updateFormations() turns it at the leader's end of the route; turnToward() lands on it
+        // exactly: vehicle.cpp's turnToward() returns `dir` itself once within one step, so the equality
+        // below is reached, not approached). A hull pivots after the move ends instead, below.
+        if (arrived && s.hasFinalHeading && s.leader != kNoSoldier && !chassisFor(s.leader) &&
+            s.heading != s.finalHeading)
+            arrived = false;
         if (arrived) {
             s.moving = false;
+            if (s.hasFinalHeading && s.leader != kNoSoldier)
+                if (const auto chassis = chassisFor(s.leader); chassis && chassis->minTurnRadius <= 0) {
+                    // orders.md 5.1: a tracked hull pivots in place to the heading, as Face does (a point
+                    // ahead of it along the heading); a wheeled one cannot, and keeps the heading it has.
+                    const Vec2 at = soldierPosition(s.leader);
+                    facing_[s.leader] = 1;
+                    faceX_[s.leader] = at.x + s.finalHeading.x * kFinalHeadingAimM;
+                    faceY_[s.leader] = at.y + s.finalHeading.y * kFinalHeadingAimM;
+                    s.heading = s.finalHeading;
+                }
             s.fallingBack = false; // orders.md 6: the run ends on arrival
             halted_[si] = 1;       // formations.md 11.2 rule 1
-            s.setUpTick = tick_;   // indirect-fire.md 3.2
+            markHalt(s);           // indirect-fire.md 3.2; arcs.md 5.2, 6
         }
     }
 }
@@ -2017,23 +2316,35 @@ void World::updateCombat() {
         // falling back (6), or on hold fire, picks no target and drops the one it had; cooldowns still count
         // down. (Rule 1, broken, is below; it has the same effect.)
         const PaceRule* pace = paceRule(s);
+        // arcs.md 5.2 (#929): a directed weapon fires only while its team is halted (at any pace) and set up.
+        const TeamArc* team = directedTeam(i);
+        const bool directedHold = team && (s.moving || !teamSetUp(s, *team));
         // drills.md 4 (#837): a rusher picks no target either (his team is the one on the move).
-        if ((s.moving && pace && !pace->fireOnMove) || (rules_ && s.fireMode == FireMode::HoldFire) ||
-            s.fallingBack || dragging_[i] != kNoSoldier ||
+        if (directedHold || (s.moving && pace && !pace->fireOnMove) ||
+            (rules_ && s.fireMode == FireMode::HoldFire) || s.fallingBack || dragging_[i] != kNoSoldier ||
             soldierRushing(i)) { // drills.md 6: a dragger picks no target
             target_[i] = kNoTarget;
             if (cooldown_[i] > 0) --cooldown_[i];
+            if (isTurret(i))
+                gunStep(i, kNoTarget); // arcs.md 4.1: nothing to shoot, the gun goes to its guard
             continue;
         }
         if (cooldown_[i] > 0) {
             --cooldown_[i];
+            // arcs.md 4.1 step 3: the gun keeps swinging while the weapon reloads, so one that arrives with
+            // its cooldown at 0 fires on the tick it snaps.
+            if (isTurret(i)) gunStep(i, target_[i]);
             continue;
         }
         const WeaponDef& w = weapons[weapon_[i]];
-        if (!firesDirect(weapon_[i])) continue;
+        if (!firesDirect(weapon_[i])) {
+            if (isTurret(i)) gunStep(i, kNoTarget);
+            continue;
+        }
         // combat.md 4.4: a broken squad keeps no target and does not fire (its cooldowns still count down).
         if (squads_[squadOf_[i]].broken) {
             target_[i] = kNoTarget;
+            if (isTurret(i)) gunStep(i, kNoTarget);
             continue;
         }
         const Scalar range = Scalar(w.rangeM);
@@ -2047,15 +2358,24 @@ void World::updateCombat() {
         // focus member is allowed. A missile's target that came inside its arming distance fails too. Any
         // failure: pick again this tick.
         const std::uint32_t focus = rules_ ? s.focusSquad : kNoSquad;
+        // arcs.md 5.1: a directed weapon keeps or picks only a target inside its team's arc (no test for a
+        // 360-degree team or a garrisoned one: a house's arcs come from its windows).
+        const TeamArc* arc =
+            team && team->arcDeg < Scalar(360) && s.garrisonState != GarrisonState::Garrisoned ? team
+                                                                                               : nullptr;
         std::uint32_t t = target_[i];
         if (t != kNoTarget) {
             const Scalar dSq = lengthSq(soldierPosition(t) - soldierPosition(i));
             if (hp_[t] <= 0 || aboard(t) || dSq > rangeSq || dSq < minRangeSq || !canEngage(i, t) ||
-                !returnFireAllows(s, si, t) || (focus != kNoSquad && squadOf_[t] != focus))
+                !returnFireAllows(s, si, t) || (focus != kNoSquad && squadOf_[t] != focus) ||
+                (arc && !inArc(soldierPosition(i), soldierPosition(t), s.heading, arc->cosHalfArc)))
                 t = kNoTarget;
         }
-        if (t == kNoTarget) t = findTarget(i, rangeSq, minRangeSq, focus);
+        if (t == kNoTarget) t = findTarget(i, rangeSq, minRangeSq, focus, arc);
         target_[i] = t;
+        // arcs.md 4.1: the gun turns one step toward the target (else its guard) and the weapon fires only on
+        // a tick the gun is on that bearing; a gun still swinging keeps its target and its cooldown at 0.
+        if (isTurret(i) && !gunStep(i, t)) continue;
         if (t == kNoTarget) continue;
         // indirect-fire.md 4: the target is picked exactly as built, whatever the delivery; only then does
         // the target's class choose the round (direct_soft: HE at a soft target, the built AP shot at
@@ -2375,7 +2695,8 @@ std::uint32_t World::boundLeader(const Squad& s) const {
 bool World::boundThreat(const Squad& s, bool pathFound) const {
     const DrillRules& d = rules_->drills;
     if (!drillEligible(s, pathFound) || s.pace != MovePace::Normal || tick_ < s.reactUntil ||
-        s.lastShotAt == kNeverTick || tick_ - s.lastShotAt > secondsToTicks(d.boundThreatS))
+        tick_ < s.packUntil || s.lastShotAt == kNeverTick ||
+        tick_ - s.lastShotAt > secondsToTicks(d.boundThreatS))
         return false;
     const std::uint32_t lead = boundLeader(s);
     if (lead == kNoSoldier) return false;
@@ -2724,6 +3045,7 @@ void World::updateDrills() {
     const Tick fresh = secondsToTicks(d.reactFreshS);
     const Tick pause = secondsToTicks(d.reactPauseS);
     if (shotAtBy_.size() < squads_.size()) shotAtBy_.resize(squads_.size(), kNoSoldier);
+    updateReaim(); // arcs.md 5.3 (#929): first, before the drills of 3-5
     updateDrags(); // drills.md 6: carry, finish or drop the drags under way, before new ones start
     for (std::uint32_t si = 0; si < squads_.size(); ++si) {
         Squad& s = squads_[si];
@@ -2908,8 +3230,8 @@ void World::fallBack(std::uint32_t si) {
 // LOS); ties go to the lower index. O(soldiers) per call, so a full re-acquire is O(n^2): fine for M1 box
 // battles, replaced by a spatial grid when numbers demand it. LOS is the costly check, so candidates are
 // sorted by distance first and walked only until one is clear.
-std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq, Scalar minRangeSq,
-                                std::uint32_t focus) {
+std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq, Scalar minRangeSq, std::uint32_t focus,
+                                const TeamArc* arc) {
     const auto& units = config_.data->units;
     const Vec2 from = soldierPosition(shooter);
     const PlayerId side = owner_[shooter];
@@ -2921,6 +3243,7 @@ std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq, Scalar mi
         if (unitType_[j] != kNoUnitType && isAir(units[unitType_[j]].unitClass)) continue;
         if (rules_ && !spottedBy(side, j)) continue;
         if (!returnFireAllows(s, si, j)) continue; // orders.md 4.1 rule 4
+        if (arc && !inArc(from, soldierPosition(j), s.heading, arc->cosHalfArc)) continue; // arcs.md 5.1
         const Scalar dSq = lengthSq(soldierPosition(j) - from);
         if (dSq <= rangeSq && dSq >= minRangeSq) candidates_.emplace_back(dSq, j);
     }
@@ -3137,6 +3460,13 @@ std::uint64_t World::stateHash() const {
             h.add(immobilised_[i]); // vehicle damage (#149, vehicles.md 8.7)
             h.add(disarmed_[i]);
             h.add(shakenUntil_[i]);
+            if (isTurret(i)) { // arcs.md 9 (#928): the gun yaw and the guard of a listed vehicle only
+                h.add(gunX_[i]);
+                h.add(gunY_[i]);
+                h.add(guardMode_[i]);
+                h.add(guardX_[i]);
+                h.add(guardY_[i]);
+            }
         }
         h.add(owner_[i]);
         h.add(squadOf_[i]);
@@ -3194,6 +3524,12 @@ std::uint64_t World::stateHash() const {
             h.add(s.rangedCount);
             h.add(s.setUpTick);
             h.add(static_cast<std::uint8_t>(s.missionShell)); // #196
+            if (s.hasLay || teamOfSquad(s)) { // arcs.md 9 (#929): a listed team or mortar squad only
+                h.add(s.packUntil);
+                h.add(static_cast<std::uint8_t>(s.hasLay));
+                h.add(s.lay.x);
+                h.add(s.lay.y);
+            }
         }
         h.add(nextRoundId_);
         h.add(static_cast<std::uint64_t>(rounds_.size()));
@@ -3265,6 +3601,11 @@ std::uint64_t World::stateHash() const {
             h.add(s.coverThreat.x);
             h.add(s.coverThreat.y);
             h.add(s.coverRetryTick); // #823
+            // #910: hashed only when set, so every scenario without a final heading keeps its hash.
+            if (s.hasFinalHeading) {
+                h.add(s.finalHeading.x);
+                h.add(s.finalHeading.y);
+            }
         }
     }
 

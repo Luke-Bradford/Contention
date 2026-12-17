@@ -1,0 +1,11 @@
+{
+  "timing": {
+    "stopped": "2647f967d9d6fd8ce98274ef14c35abd9db79b04b151a98d0d9215a03f2633d0",
+    "moving": "da064e8731037f851f1814f6145331eeaf854ae8309759f6b774f878fd3587fa"
+  },
+  "stage": {
+    "Organic/ValeOrganic.blend": "a6a3d6768543bec6eccbfd275c15709297b7c10282fdeff65920193eeec51415",
+    "Field/Motorpool/Yard/edp_ifv.blend": "1fe85ecbd7db114d30f572a2286fe4a1518e427a666ec7d850215cb3d94b198a",
+    "Field/Motorpool/Yard/adc_logistics.blend": "e27aef13a04d12f04b4c2bf8bdf5a106223f769803fa10eeec93d1455f13a858"
+  }
+}

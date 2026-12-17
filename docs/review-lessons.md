@@ -210,3 +210,30 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
     coincident records are decided independently (#958).
 80. A range-for over `cond ? Member : TArray<T>()` copies the member into a temporary; pointers kept from it dangle
     after the loop. Branch on the condition inside the loop instead (#956, lead self-review).
+81. Python that runs inside Unreal (`asset_import.py`, the `build_*` scripts) is not reached by `unittest`: run the changed
+    path once in the editor (an import or a build) before the PR and quote its log line. Read sockets by name with
+    `find_socket`; a mesh's socket list is protected from Python (#964 broke every record import, fixed in #968).
+82. A preview or query that mirrors a sim rule (leader choice, formation resolution, cover pick) calls the same
+    function as the real path, never a copy of it; test the dead-leader case (#909).
+83. A diff that adds a `std::` call includes its header in that file; if the include is an unchanged line, a comment at
+    the use says so (#909).
+84. A PR that moves a reference hash and leaves `docs/determinism-runs.md` to the lead: the lead updates the table in
+    the same session it merges, or files an issue for it (#898's three moves went unrecorded for two days).
+85. When a preview mirrors an order's validity gate, both call one predicate (an `IsDragOrder` that includes the bounds
+    check), never two copies (#911, PR #1000).
+86. Order-time decisions read the input, not presentation state: a preview that returns early (match over, no sim) must
+    not change what the release sends (#911, PR #1000).
+87. A query that previews a command takes every command field that changes the outcome (a Move's final heading), and
+    reads none of them from the state the command would replace; test it against a real run of that command (#999).
+88. Choosing among candidate faces or targets: test a near and a far candidate in different directions, so distance
+    decides and alignment alone cannot pass the test (#1006, PR #1007).
+89. A stand-off against a drawn object is measured to the face as the map view draws it, not to the grid cell edge;
+    check where the view places that geometry (#1006, PR #1007).
+90. A test that mutates a copy of shared `DataTables` (`data.combat->arcs = ...`) says in a comment why the copy is
+    deep and asserts the shared tables are unchanged afterwards (#929, PR #1009).
+91. A helper called while a snapshot blob is still being validated bounds every index it reads: a failed
+    `in.require` does not stop later reads (#929, PR #1009).
+92. New code that indexes `members[0]` (or any `[0]`) has an `empty()`/`size()` check beside it; grep the diff for
+    `\[0\]` before the first push (#930, PR #1012).
+93. A PR-body claim of the form "every X is guarded/validated" is backed by a grep over the diff, run before writing
+    it (#930, PR #1012).

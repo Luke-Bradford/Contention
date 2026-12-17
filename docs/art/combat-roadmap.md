@@ -19,9 +19,77 @@ unchanged.
 
 ## Where to look · 16 December
 
-Start at **Latest** on the private `Saved/Art/index.html` gallery. The
-films use 40 m and 150 m cameras in the Vale staging scene.
-The live review remains open.
+Open the private `Saved/Art/index.html` for one dated game frame. The
+16 December **Latest** view shows the #1007 Hold Wall test on Brodek
+Crossroads at 14 m. Select the 30 m view from the same run or open
+the image for the original capture. Only the regular gameplay poses
+from that run are shown. The earlier 14 December clips predate this fix.
+**Changes** holds the 15 December #935 Vale village and valley views
+at 40 m and 150 m. **Studies** holds the separate staging films.
+Keep one verified snapshot. Replace its image, digest and caption together
+after checking the map and camera in the game log.
+The live combat review remains open.
+
+### Infantry and HUD review
+
+**PO finding, 16 December.** The Crossroads hedge looks continuous while
+men pass through it. Their starts, stops and spacing make them look like
+individual models following points. Judge this from motion. The wall
+still alone cannot establish coordinated movement.
+
+1. Replay the hedge crossing with the sim path, individual positions,
+   feature cells and rendered hedge outline on one diagnostic pass.
+   #932 counted 159 crossing samples. It did not identify which used
+   openings. Separate a clear gap, a permitted passage through brush and
+   a solid section. Check the same locations after damage. Vegetation
+   must leave the simulated gaps clear. A visibly solid barrier with an
+   unintended path needs a design or sim decision.
+2. For a permitted brush crossing, fit the movement to the simulated
+   speed and show contact at the shoulder and hands. Branches should
+   part locally and settle afterwards. A gap should stay clear without
+   a contact animation. Use a crossing clip for a wall in place of the
+   current vertical lift. Preserve the simulation position and timing.
+3. Show a whole group starting, turning, passing a narrow opening,
+   pausing and reforming. Compare the movement of the individuals to
+   their assigned slots and existing movement states. Record overlap,
+   feet sliding, instant pivots, repeated gait phase and isolated stragglers.
+   Keep the timing of real pauses. If the simulation sends the group
+   through at once, report it instead of inventing new delays in art.
+4. Check the figures at player zoom with the icons off. Compare body
+   proportions, load-bearing straps, kit silhouettes, fabric values and
+   contact shadows across the group. Restore the HUD and check whether
+   the viewer can still see the posture and the ground at each foot.
+
+Use one continuous Unreal replay with the squad moving, taking cover,
+firing, reacting and moving again. Include a close camera to diagnose
+pose changes and the 40 m and 150 m views to judge readability. Record
+the scenario, build, camera, time and whether each shot is a test or a
+playable build. The 14 December #899 footage predates the #1007 cover test.
+
+| Check | What the replay should show |
+| --- | --- |
+| Arrival and movement (#908, #865) | Feet meet slopes. Bodies settle behind the wall without snapping. Check gaps, crossings and the transition back to movement. |
+| Aim and recoil | Compare facing, pose and the visible target in the same frames. At game speed, the shot, flash, sound, impact, recoil and recovery should read together. |
+| Reload and interruption | Verify which events the simulation exposes. A visible reload should agree with those events and stop cleanly if the action changes. Record missing events as a dependency. |
+| Unit icons and HUD | Repeat with the interface on and off. Check overlapping markers, selection rings across terrain, contrast on grass and smoke, clipped labels and the orders panel. Keep the selected unit identifiable with its body visible. |
+| Scale | Repeat with several squads at 150 m. Record frame cost and verify that switching to the cheaper animation still preserves visible state. |
+
+### Playable review proposal for #5
+
+Aim for a fresh Windows demo every day or two when main changes. Keep one
+stable link to the latest successful build, one previous build for rollback
+and the symbols on the build machine. Report the source commit, content
+revision, scenario, timestamp and installed size. Attach comments to that
+build with the scenario, replay seed and elapsed time.
+
+First compare a dependency-based cook with the existing full cook. Check
+dynamic asset loads in both Crossroads and Vale before excluding benchmark
+content. Launch both scenarios on a clean machine, check the log for missing
+assets, verify sound and gameplay, and capture the same 40 m and 150 m views.
+Publish a new snapshot and build together only after those checks pass.
+If packaging fails, keep the last working build and its dated capture.
+Keep project copies, intermediate renders and test captures off the player
+share. Retire duplicate scratch files after verifying the handoff.
 
 | Gallery link | What to watch |
 | --- | --- |
