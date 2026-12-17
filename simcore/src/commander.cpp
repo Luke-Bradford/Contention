@@ -18,6 +18,12 @@ namespace {
 
 constexpr Tick kNever = UINT32_MAX;
 
+// arcs.md 8 rule 5 (#1015): the pace of every Move to a Support team; normal only under a test's pin
+// (T-AI-12).
+MovePace supportPace(const AiLevel& level) {
+    return level.supportCareful ? MovePace::Careful : MovePace::Normal;
+}
+
 Tick ticksOf(Scalar seconds) {
     return static_cast<Tick>(std::lround(seconds * Scalar(kTicksPerSecond)));
 }
@@ -673,7 +679,7 @@ void Commander::holdGoals(const World& w) {
         case AiJob::Support:
             v.hasGoal = true;
             v.goal = C;
-            if (level_.supportCareful) v.pace = MovePace::Careful; // arcs.md 8.5, as in computeGoals
+            v.pace = supportPace(level_); // arcs.md 8.5, as in computeGoals
             break;
         case AiJob::Vehicle:
             v.hasGoal = true;
@@ -817,7 +823,7 @@ void Commander::computeGoals(const World& w, bool vehiclesWait) {
             }
             // arcs.md 8.5: a Support team moves careful, so it halts on contact by sight, counts as arrived,
             // faces, sets up and fires (its directed weapon does not fire on the move, arcs.md 5.2).
-            if (m.job == AiJob::Support && level_.supportCareful) v.pace = MovePace::Careful;
+            if (m.job == AiJob::Support) v.pace = supportPace(level_);
             if (m.job != AiJob::Vehicle || !v.hasGoal) break;
             v.goal = standOff(w, v.goal);
             break;

@@ -1121,6 +1121,8 @@ struct CarefulRun {
                Tick until = 3600)
         : a(points({point("H", {500, 500}, PlayerId(1)), point("E", {500, 1000}, PlayerId(0))}), aiData(),
             level) {
+        REQUIRE(foeTick >
+                0); // 0 is the "none" sentinel of halt and shot: nothing can halt or fire before the foe
         a.spawn(1, {500, 100}, "edp_mg_team");
         a.spawn(0, {1020, 1020}, "adc_rifle_squad");
         a.run(foeTick);
