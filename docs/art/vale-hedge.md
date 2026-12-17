@@ -86,21 +86,39 @@ The one-sided vertex colour material has one slot. There are 1,387 to
 shared content unchanged.
 
 1. In Blender run `vale_thorn.py` with a new output directory after
-   `--`. The exporter reopens all seven files. The private delivery
-   is `Saved/Court/ValeThorn`. A new FBX export can have different
+   `--`. The exporter reopens all ten files. The private delivery
+   is `Saved/Court/ValeThorn` including `Cut`. A new FBX export can have different
    byte hashes. Compare the geometry and review new records before
    changing any pins.
 2. For this release use the files that match
-   [vale_thorn.json](../../tools/art/court/vale_thorn.json). Set
+   [vale_thorn.json](../../tools/art/court/vale_thorn.json) and
+   [vale_thorn_cut.json](../../tools/art/court/vale_thorn_cut.json). Set
    `CONTENTION_VALE_THORN` to the delivery root. Under the editor
    lock with the 60 second gap, run
    [vale_thorn_import.py](../../tools/art/court/vale_thorn_import.py)
    in a new physical staging worktree under `Saved/Court` with an
    empty `Content/Environment/Dressing/Meshes` directory. Keep all
    shared content unmounted during import. Inspect
-   `Saved/vale_thorn_import.json` for the seven names, materials and
+   `Saved/vale_thorn_import.json` for the ten names, materials and
    triangle counts.
 3. Restore the remaining environment assets to the private stage,
-   leaving those seven meshes and their material in place. Preserve
+   leaving those ten meshes and their material in place. Preserve
    the same [kits](vale-rifle-contact.md) and [pose copies](vale-stride.md)
    for both sides of a comparison. No authored opening is added.
+
+## After the blast · pending Unreal integration
+
+The separate `Cut` folder has three 346-triangle patches for the
+ground where an entire cell has gone. Snapped stems rise less than
+27 cm. Short splinters show lighter wood where the bark has broken.
+Branches fan out on both sides of the row. Loose leaves, chips and
+the remaining growth use the same vertex paint as the standing hedge.
+
+The [breach renderer](../../Source/Contention/Private/ContentionMapView.cpp)
+places ten sticks and five leaf clumps per hedge cell with `NewBlocks`.
+[Other hedge damage](../../Source/Contention/Private/ContentionMapViewScenery.cpp)
+has separate drawing logic and skips the duplicate debris after a
+breach. Both still use the existing shapes. Check the proposed patch
+in place of those blocks at both heights before adopting it. The
+private Blender inspection shows three distinct piles. At close range
+individual folded sprays still look angular.

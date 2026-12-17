@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 import numpy as np
 
-from vale_hauler_rules import BRIAR_NAMES, checked_briar, checked_hedges, check_targets
-from vale_thorn import hedge
+from vale_hauler_rules import BRIAR_NAMES, CUT_NAMES, checked_briar, checked_thorn, check_targets
+from vale_thorn import cut, hedge
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]/'unreal'))
@@ -21,6 +21,7 @@ sys.path.pop(0)
 class ValeThorn(unittest.TestCase):
     def setUp(self):
         self.rows = json.loads((HERE/'vale_thorn.json').read_bytes())
+        self.cut = json.loads((HERE/'vale_thorn_cut.json').read_bytes())
 
     def test_sections(self):
         self.assertEqual([row['name'] for row in self.rows], BRIAR_NAMES)
@@ -47,22 +48,42 @@ class ValeThorn(unittest.TestCase):
             area = np.linalg.norm(np.cross(b-a, c-a), axis=1)
             self.assertTrue((area > 1e-5).all())
 
-    def test_release_is_distinct_and_checks_all_seven(self):
+    def test_footprint_of_cut_patches(self):
+        self.assertEqual([row['name'] for row in self.cut], CUT_NAMES)
+        for i, row in enumerate(self.cut):
+            check_record(row)
+            xyz, tri, paint = cut(i)
+            self.assertEqual(row['slots'], ['Thorn'])
+            self.assertEqual(len(tri), row['triangles'])
+            self.assertEqual(len(tri), 346)
+            self.assertEqual(xyz.shape, paint.shape)
+            self.assertTrue(np.all((paint >= 0) & (paint <= 1)))
+            self.assertTrue(np.all(np.abs(xyz[:, :2]) < 1))
+            self.assertTrue(-.11 < xyz[:, 2].min() < 0 < xyz[:, 2].max() < .27)
+            np.testing.assert_allclose([xyz.min(axis=0), xyz.max(axis=0)], row['bounds'], atol=1e-5)
+            a, b, c = xyz[tri].transpose(1, 0, 2)
+            self.assertTrue((np.linalg.norm(np.cross(b-a, c-a), axis=1) > 1e-5).all())
+
+    def test_release_is_distinct_and_checks_the_last_cut(self):
         with TemporaryDirectory() as temp:
             dest = Path(temp).resolve()
-            for row in self.rows:
-                path = dest/(row['name']+'.fbx')
-                path.write_bytes(row['name'].encode())
-                row['sha256'] = sha256(path.read_bytes()).hexdigest()
-                path.with_suffix('.json').write_text(json.dumps(row))
-            (dest/'hedges.json').write_text(json.dumps(self.rows))
+            (dest/'Cut').mkdir()
+            for folder, rows, file in ((dest, self.rows, 'vale_thorn.json'),
+                                       (dest/'Cut', self.cut, 'vale_thorn_cut.json')):
+                for row in rows:
+                    path = folder/(row['name']+'.fbx')
+                    path.write_bytes(row['name'].encode())
+                    row['sha256'] = sha256(path.read_bytes()).hexdigest()
+                    path.with_suffix('.json').write_text(json.dumps(row))
+                (folder/'hedges.json').write_text(json.dumps(rows))
+                (dest/file).write_text(json.dumps(rows))
             with self.assertRaisesRegex(ValueError, 'Wrong hedge release'):
                 checked_briar(dest, check_record)
             with patch('vale_hauler_rules.__file__', str(dest/'rules.py')):
-                self.assertEqual(len(checked_hedges(dest, check_record, 'hedges.json')), 7)
+                self.assertEqual(len(checked_thorn(dest, check_record)), 10)
                 path.write_bytes(b'broken')
-                with self.assertRaisesRegex(ValueError, 'SM_hedge_6'):
-                    checked_hedges(dest, check_record, 'hedges.json')
+                with self.assertRaisesRegex(ValueError, 'SM_hedge_cut_2'):
+                    checked_thorn(dest, check_record)
             (dest/'M_ValeThorn.uasset').touch()
             with self.assertRaisesRegex(ValueError, 'fresh staging'):
-                check_targets(dest, [*BRIAR_NAMES, 'M_ValeThorn'])
+                check_targets(dest, [*BRIAR_NAMES, *CUT_NAMES, 'M_ValeThorn'])

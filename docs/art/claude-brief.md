@@ -28,6 +28,15 @@ but leaves 124 behind and brings two centres within 10 cm.
   movement of the contacted stems and their return. For a blown cell,
   check that wire, shadow and crown clear together and stay gone on
   camera return. Preserve the authoritative positions in both cases.
+* **Unreal scenery.** The [three ground patches](vale-hedge.md)
+  are in `Saved/Court/ValeThorn/Cut`. Test one `SM_hedge_cut_0`, `_1`
+  or `_2` per fully removed hedge cell in place of the blocks. Use
+  the common, copper or evergreen palette respectively. Centre on the
+  cell at ground level, local X along the original row, unit scale.
+  Check slopes and gaps beside roads. Keep partial damage separate,
+  preserve the fallback and use one owner for each cell across
+  `SyncBreaches`, other damage and replay. Check that reloading
+  restores the same opening and debris without another explosion.
 
 ### Movement at the gate · 17 December
 

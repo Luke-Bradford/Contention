@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 BRIAR_NAMES = [f'SM_hedge_{i}' for i in range(7)]
+CUT_NAMES = [f'SM_hedge_cut_{i}' for i in range(3)]
 UNIT = 'edp_logistics'
 HULL = 'SM_edp_logistics_Hull'
 PARTS = {'sound': HULL, 'immobilised': HULL + '_Damaged', 'wreck': HULL + '_Wreck'}
@@ -120,10 +121,16 @@ def checked_briar(folder, check_record):
     return checked_hedges(folder, check_record, 'vale_briar.json')
 
 
-def checked_hedges(folder, check_record, manifest):
+def checked_thorn(folder, check_record):
+    full = checked_hedges(folder, check_record, 'vale_thorn.json')
+    cut = checked_hedges(folder/'Cut', check_record, 'vale_thorn_cut.json', CUT_NAMES)
+    return full + cut
+
+
+def checked_hedges(folder, check_record, manifest, names=BRIAR_NAMES):
     rows = json.loads((folder/'hedges.json').read_bytes())
     if (rows != json.loads(Path(__file__).with_name(manifest).read_bytes()) or
-            [row['name'] for row in rows] != BRIAR_NAMES):
+            [row['name'] for row in rows] != names):
         raise ValueError('Wrong hedge release')
     jobs = []
     for row in rows:
