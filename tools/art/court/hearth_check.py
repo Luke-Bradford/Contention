@@ -6,7 +6,7 @@ import sys
 import numpy as np
 from PIL import Image
 
-from hearth import bounds
+from hearth import RECESS_M, bounds
 from hearth_bake import HERE, TILE, GRID, SIZE, FPS, examine
 from ruin_burn import checked, projected, surface, SOURCE, PIXELS
 from ruin_fire_check import footprint, exposure
@@ -62,7 +62,8 @@ def check(kit, contacts, pack, project=None):
             y, x = divmod(slot, GRID)
             tile = atlas.crop((x*TILE, y*TILE, (x+1)*TILE, (y+1)*TILE)).getchannel(0)
             centre, size = bounds(hole)
-            if centre[1]+size[1]*.5 > -.034 or any(m[int(centre[2]*PIXELS), int(centre[0]*PIXELS)] for m in masks.values()):
+            face_error = abs(centre[1]+size[1]*.5+RECESS_M)
+            if face_error > 1e-6 or any(m[int(centre[2]*PIXELS), int(centre[0]*PIXELS)] for m in masks.values()):
                 raise ValueError(f'Blocked centre or protrusion {piece} {j}')
             for camera, values in results.items():
                 mask = masks[1 if camera[0] == 40 else 2]

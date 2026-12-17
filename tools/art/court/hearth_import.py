@@ -12,7 +12,6 @@ from hearth_shader import FLAME, PANE, WALL
 from ruin_fire_import import BASE, FAMILIES, KIND, LIB, MEL, PROP, TOOLS, asset, save
 
 ROOT = '/Game/Bench/Court/Hearth'
-PIN = 'c244d81ce4e6f9b193855f7922d9aa89da233c725e45861e96a2fa370f49a349'
 GLOW = ('Cycle', 'Fire', 'MirrorFire')
 GLASS = GLOW+('Coat', 'Heat', 'WidthRatio', 'HeightRatio', 'MarkTile', 'TemplateX', 'TemplateTop')
 WARM = tuple(f'{key}{i}' for key in ('Coat', 'Heat') for i in range(5))
@@ -147,7 +146,8 @@ def make(name, textures, mode):
 
 def run(folder, verify):
     raw = (folder/'hearth.json').read_bytes()
-    if sha256(raw).hexdigest() != PIN:
+    release = json.loads(Path(__file__).with_name('hearth_release.json').read_bytes())
+    if sha256(raw).hexdigest() != release['sha256']['hearth.json']:
         raise ValueError('Changed window release')
     for name, digest in json.loads(raw)['textures'].items():
         if sha256((folder/name).read_bytes()).hexdigest() != digest:

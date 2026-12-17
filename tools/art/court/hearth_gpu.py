@@ -5,11 +5,12 @@ from math import atan, cos, degrees, isfinite, radians, sin, tan
 
 import unreal as ue
 
-from hearth import bounds, panel, templates
+from hearth import bounds, check_pair, panel, templates
 from hearth_import import BASE, FAMILIES, ROOT, asset
 
 R = ue.RenderingLibrary
 W, H = 240, 160
+FOCUS_CM = 200.
 
 
 def set_data(batch, i, data):
@@ -69,7 +70,7 @@ def run(folder, contacts):
                 raise ValueError('Missing or invalid GPU readback')
             return col
 
-        def view(h, angle, focus=200):
+        def view(h, angle, focus=FOCUS_CM):
             pitch = 42.17779 if h == 40 else 52.78174
             d = 100*(h-2.)/tan(radians(pitch))
             camera.set_actor_location_and_rotation(
@@ -108,8 +109,7 @@ def run(folder, contacts):
         for family in FAMILIES:
             key = f'r14_{family}_wall_4m_2f_crest_a'
             openings = pieces[key]['openings']
-            if len(openings) != 2:
-                raise ValueError(key)
+            check_pair(openings, FOCUS_CM)
             mesh = asset(f'{BASE}/Pieces/{key}/{key}/StaticMeshes/SM_{key}')
             owner, wall = component(mesh, 10)
             owner.set_actor_hidden_in_game(True)

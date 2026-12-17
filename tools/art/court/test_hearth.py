@@ -4,8 +4,8 @@ import unittest
 
 import numpy as np
 
-from hearth import bounds, panel, payload, sample, templates
-from hearth_bake import SIZE, downsample, section, slices, stain, transfer
+from hearth import bounds, check_pair, panel, payload, sample, templates
+from hearth_bake import SIZE, downsample, encode, section, slices, stain, transfer
 from hearth_check import unpack
 
 CLOCK = {'fps': 2, 'flux': [.2, .6, .8, 1.]}
@@ -71,6 +71,40 @@ class WindowFire(unittest.TestCase):
         for invalid in ([(.2, 1., 5.)]*6, [(.2, 1., 12.)], [(nan, .1, 1.)], [(.5, nan, 1.)]):
             with self.assertRaises(ValueError):
                 payload(CLOCK, 10., 1, invalid)
+
+    def test_dark_and_missing_slots_do_not_shift_later_fires(self):
+        slots = [(.04, 1., 8.), (.4, 0., 0.), (.55, .8, 4.), None, (.72, .75, 3.)]
+        wall, live = payload(CLOCK, 8., 2, slots)
+        self.assertEqual([i for i, _ in live], [0, 2, 4])
+        self.assertEqual([i for i, level in enumerate(wall[5:]) if level], [0, 2, 4])
+        self.assertGreater(wall[1], 0.)  # Smoking with no flame
+        self.assertEqual(wall[3], 0.)   # Missing
+        for stage in (-1, 5, True, 1.5):
+            with self.assertRaises(ValueError):
+                payload(CLOCK, 8., stage, slots)
+
+    def test_ignition_age_survives_rebuild_and_timestamp_rounding(self):
+        original = payload(CLOCK, 8., 1, [(.3, .6, 8.)])
+        self.assertEqual(original, payload(CLOCK, 8., 2, [(.3, .6, 8.0005)]))
+        with self.assertRaisesRegex(ValueError, 'ignition'):
+            payload(CLOCK, 0., 2, [(.3, .6, 8.)])
+        for elapsed in (nan, float('inf'), -.5):
+            with self.assertRaises(ValueError):
+                payload(CLOCK, 8., 2, [(.3, .6, elapsed)])
+
+    def test_camera_separates_the_two_volumes(self):
+        right = dict(HOLE, xz_m=[3., 1.4])
+        check_pair([HOLE, right], 200)
+        for holes, focus in (([HOLE], 200), ([right, HOLE], 200), ([HOLE, right], 175)):
+            with self.assertRaises(ValueError):
+                check_pair(holes, focus)
+
+    def test_energy_saturates_before_uint8_conversion(self):
+        values = encode(np.array([-1., 0., .25, 1., 1.1, 5.]))
+        self.assertEqual(values.dtype, np.uint8)
+        np.testing.assert_array_equal(values, [0, 0, 128, 255, 255, 255])
+        with self.assertRaises(ValueError):
+            encode(np.array([nan]))
 
     def test_atlas_orientation_and_reassembly(self):
         a = np.zeros(tuple(n*4 for n in SIZE)+(4,), 'u1')

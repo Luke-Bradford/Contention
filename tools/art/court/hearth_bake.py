@@ -60,6 +60,13 @@ def section(i):
     return tuple(slice(c*n, (c+1)*n) for c, n in zip((i%4, (i//4)%4, i//16), SIZE))
 
 
+def encode(a):
+    """Store sqrt energy in UNORM8. A hot voxel must saturate instead of wrapping."""
+    if not np.isfinite(a).all():
+        raise ValueError('Nonfinite emission')
+    return np.rint(255*np.sqrt(np.clip(a, 0., 1.))).astype('u1')
+
+
 def solve(folder, out):
     """Run in Blender with OpenVDB, using the output of hearth_gas.py."""
     from hearth_gas import LAST, SHAPE, STEP, FPS as rate
@@ -67,9 +74,12 @@ def solve(folder, out):
     if rate != FPS or FRAMES != 64 or SHAPE != tuple(n*2 for n in SIZE):
         raise ValueError('Unexpected timeline or grid')
     field = np.zeros(tuple(n*4 for n in SIZE)+(4,), 'u1')
+    peak = 0.
     for i in range(FRAMES):
         a = sum(transfer(read(folder/'data'/f'fluid_data_{f:04}.vdb', STEP))*w for f, w in frames(i, LAST))
-        field[section(i)] = np.rint(255*np.sqrt(a))
+        peak = max(peak, float(a.max()))
+        field[section(i)] = encode(a)
+    print('Peak before encoding', peak)
     with out.open('xb') as stream:
         np.save(stream, field, allow_pickle=False)
 

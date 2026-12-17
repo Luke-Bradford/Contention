@@ -1,6 +1,9 @@
 """Reference for #1073. Consume the fire clock and alight slots from the sim presentation."""
 from math import floor, isfinite
 
+RECESS_M = .035
+CLOCK_EPSILON_S = .001
+
 
 def bounds(opening):
     """Centre, dimensions of a 100 cm cube before applying the kit transform. UE local metres."""
@@ -9,7 +12,16 @@ def bounds(opening):
     if not all(map(isfinite, (x, z, w, h))) or min(w, h) <= 0:
         raise ValueError('Invalid opening')
     depth = min(.68, h*.49)
-    return (x, -.035-.5*depth, z), (1.536*w, depth, 1.536*h/1.12)
+    return (x, -RECESS_M-.5*depth, z), (1.536*w, depth, 1.536*h/1.12)
+
+
+def check_pair(openings, focus_cm):
+    """The straight-on GPU test splits the image through the gap between both fire volumes."""
+    if len(openings) != 2:
+        raise ValueError('Need two openings')
+    (left, a), (right, b) = map(bounds, openings)
+    if not left[0]+a[0]*.5 < focus_cm/100 < right[0]-b[0]*.5:
+        raise ValueError('Test focus does not separate the two ordered openings')
 
 
 def sample(index, phase):
@@ -22,15 +34,22 @@ def sample(index, phase):
 
 
 def payload(index, age, stage, sources):
-    """Use seconds from ignition. Per source supply offset, allowed flame level and seconds alight."""
-    if not isfinite(age) or age < 0 or stage not in range(5) or len(sources) > 5:
+    """Use ignition age, never component age. Keep the original slot order, with None for gaps."""
+    if not isfinite(age) or age < 0 or type(stage) is not int or stage not in range(5) or len(sources) > 5:
         raise ValueError('Invalid window group')
     coats = [0.]*5
     lights = [0.]*5
     fire = []
-    for i, (offset, level, elapsed) in enumerate(sources):
-        if not isfinite(offset) or not 0 <= level <= 1 or not 0 <= elapsed <= age:
+    for i, source in enumerate(sources):
+        if source is None:
+            continue
+        offset, level, elapsed = source
+        if not isfinite(offset) or not 0 <= level <= 1 or not isfinite(elapsed) or elapsed < 0:
             raise ValueError('Invalid flame')
+        # Two timestamps derived from the simulation may round differently on reload.
+        if elapsed > age + CLOCK_EPSILON_S:
+            raise ValueError('Window predates ignition. Restore the original fire clock on rebuild')
+        elapsed = min(elapsed, age)
         if stage in (0, 4):
             continue
         phase = (offset + age*(index['fps']/len(index['flux']))) % 1

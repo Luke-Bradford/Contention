@@ -80,13 +80,18 @@ current fallback. Never place a panel across an actual hole.
 ### Clock and rebuilds
 
 [The reference payload](hearth.py) takes seconds since ignition from
-the game clock, the current stage and one tuple per opening. Use the
-same stable phase offset, flame level and elapsed seconds alight after
-reload, off-screen time or a component rebuild. Derive onset from the
-existing WindowAlight order and stage times. Do not resample on a
-camera change. Unlit sources receive level and elapsed zero. Keep
-elapsed when culling a flame. Stop updating light and remove the fire
-instance for a culled source. Keep sim visibility and effect budgets.
+the game clock, the current stage and one slot per opening. Restore
+the original ignition time on reload and through component and stage
+changes. Elapsed time alight can exceed the ignition age by at most
+1 ms due to rounding. Larger differences indicate a clock mismatch.
+
+Keep every opening in the original order. Use None for an absent bay.
+Give each present opening its stable phase offset, flame level and
+seconds alight derived from the existing WindowAlight order and stage
+times. A smoking but unlit opening receives level and elapsed zero.
+Keep elapsed when culling a flame. Set its level to zero and remove
+the fire instance. Never compact the array or resample on a camera
+change. Keep sim visibility and effect budgets.
 
 The 64 fields loop at 24 Hz. Linear interpolation of flux at the same
 phase drives the edge light. Update the batch once after all writes.
@@ -121,6 +126,21 @@ All 255 masks reached surviving material above their own lintels in
 the offline area estimate. The minimum estimated area at 150 m and
 45° was 9.13 px². This estimate ignores compression and occluders.
 
+A second local test used 12 kit walls, 60 active window volumes and
+three roof plumes in a 1920 × 1080 target. It alternated hidden,
+windows and windows with smoke using the same updates and a centre
+pixel readback. Each pass used 12 warmups and 48 matched sets.
+
+| Camera | Windows over hidden | Windows and plumes over hidden |
+| --- | --- | --- |
+| 40 m | 0.216–0.264 ms | 0.644–0.797 ms |
+| 150 m | 0.227–0.248 ms | 0.234–0.346 ms |
+
+These ranges cover the two median paired differences per height.
+The isolated timings include Python, rendering and readback stalls.
+All modes upload the same number of values and draw the wall shader.
+There are no shadows or battle actors in this test.
+
 Check the shell-to-kit change, daylight exposure, glass, frame edges,
 scaled and rotated walls, fog, reload and camera travel in the live
 battle. Measure the three-fire and five-wreck load before raising any
@@ -145,7 +165,7 @@ python -B -m unittest discover -s tools/art/court -p test_hearth.py
 The final check with a project root verifies the actual delivery and
 its nine shared dependencies. A new solve or encoder may change the
 release pin. Keep the old delivery and inspect the new one before
-updating PIN. In a fresh private project with Interchange, Python and
+updating hearth_release.json. In a fresh private project with Interchange, Python and
 a copy of Environment/Ruins, set CONTENTION_HEARTH to the absolute
 pack path. Run hearth_import.py as a D3D12 SM6 rendering commandlet.
 Respect the shared editor lock and 60 s gap. Reopen in a blank level
