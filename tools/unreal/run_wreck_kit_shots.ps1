@@ -14,7 +14,11 @@
 #   EDP MBTs south of the hedge (ADC at y 140, EDP at -EnemyY, default 190; 28 m apart from x 378). Which tank brews up or is knocked out is
 #   the sim's roll: the log's "Vehicle damage: soldier N (player P) at (x, y) <fate> (tick T)" lines (T / 20 is the game
 #   second). Nothing here picks a fate: read a run's log, then pass the brewed-up and a knocked-out tank's place and time
-#   (-BrewX -BrewY -BrewAt, -KoX -KoY -KoAt) and run again; the fight plays the same way. Views (game camera):
+#   (-BrewX -BrewY -BrewAt, -KoX -KoY -KoAt) and run again; the fight plays the same way. On main at c99a010 the default
+#   staging (-Tanks 4 -EnemyY 190) rolled 4 knocked out and no brew-up, and -Tanks 6 one knocked out; with the EDP line south
+#   of ADC (-Tanks 4 -EnemyY 90: the spawned hulls face north, so ADC shows them its rear) it rolled 3 brewed up and 3
+#   knocked out, the first an EDP tank at (378, 90), tick 1069. The #907 step 2 shots used
+#   -Tanks 4 -EnemyY 90 -BrewX 378 -BrewY 90 -BrewAt 53.45 -KoX 423 -KoY 91 -KoAt 61.95. Views (game camera):
 #     throw_up    BrewAt + 0.6 s  the brewed-up tank from 40 m, the cook-off throwing its turret
 #     throw_down  BrewAt + 1.6 s  the same, the turret coming down
 #     brew_40     BrewAt + 15 s   the same, turret on the ground, fire on the turret ring and the oil column
