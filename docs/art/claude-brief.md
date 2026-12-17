@@ -1,5 +1,21 @@
 # Art handoff for Brodek Vale
 
+## Cargo cover replacements · #916, 16 Dec
+
+Three extracted states and their distant versions are available in
+`Saved/Court/Organic/Canopy/Kit`. See the [cover handoff](../../tools/art/court/CANOPY.md)
+for axes, vertex data and [hashes](../../tools/art/court/canopy.json).
+Please use only with the existing Motorpool adc_logistics truck and
+Bodywork cab. Replace Cargo cover at the original pivot, preserve the
+linear Finish layer and check that the hoops stay dark. Keep the older
+packages intact. The 21-second film still shows the authored sequence.
+
+In Vale, check the original, scorched, open and spent outlines at both
+heights. Revisit after culling, switch distance during smoke and record
+frame time and memory with several trucks. Bind artwork to confirmed
+damage events. Please report missing local states in the simulation
+before attempting to infer them from fire or movement.
+
 ## Impact through cooldown · #916, 16 Dec
 
 The [continuous staging cut](../../tools/art/court/COOLING.md) is on

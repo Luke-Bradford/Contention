@@ -1,0 +1,56 @@
+{
+  "states": {
+    "scorched": 7,
+    "open": 11,
+    "spent": 22
+  },
+  "mesh_pins": "d0101f6252837a00033bf59355a0b5be1c33717689e16486ec8f8a11ce4d18a7",
+  "cameras": {
+    "40": {
+      "scorched": {
+        "original": 7324,
+        "imported": 7318,
+        "overlap": 0.9992,
+        "within_10cm": 0.9988,
+        "mean_channel_delta": 2.202
+      },
+      "open": {
+        "original": 4921,
+        "imported": 4916,
+        "overlap": 0.999,
+        "within_10cm": 0.9988,
+        "mean_channel_delta": 3.349
+      },
+      "spent": {
+        "original": 1627,
+        "imported": 1621,
+        "overlap": 0.9963,
+        "within_10cm": 0.9982,
+        "mean_channel_delta": 4.881
+      }
+    },
+    "150": {
+      "scorched": {
+        "original": 610,
+        "imported": 613,
+        "overlap": 0.9951,
+        "within_10cm": 0.9935,
+        "mean_channel_delta": 2.794
+      },
+      "open": {
+        "original": 410,
+        "imported": 406,
+        "overlap": 0.9854,
+        "within_10cm": 0.9854,
+        "mean_channel_delta": 4.327
+      },
+      "spent": {
+        "original": 138,
+        "imported": 134,
+        "overlap": 0.9155,
+        "within_10cm": 0.9296,
+        "mean_channel_delta": 3.556
+      }
+    }
+  }
+}
