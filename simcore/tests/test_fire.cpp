@@ -469,6 +469,7 @@ TEST_CASE("T-FIRE-3: fire points from HE impacts") {
         CHECK(w.buildingFireTick(0) == -1);
     }
     SUBCASE("a hand grenade bursting in B0 adds no fire points, whatever its building column") {
+        // A deep copy (DataTables::combat is a std::optional held by value): the shared tables keep 0.
         DataTables d = tables();
         bool found = false;
         for (auto& row : d.combat->destruction.matrix)
@@ -484,6 +485,9 @@ TEST_CASE("T-FIRE-3: fire points from HE impacts") {
         w.step();
         CHECK(w.buildingDamage(0) > 0); // it reached the building
         CHECK(w.buildingFirePoints(0) == 0);
+        for (const auto& row : tables().combat->destruction.matrix)
+            if (row.first == "frag_grenade")
+                CHECK(row.second[static_cast<std::size_t>(DestructionClass::Building)] == 0);
     }
     SUBCASE("barn: one cannon_120 gives D 25, F 20 and ignites") {
         auto r = rig({b0("barn")});
@@ -1114,10 +1118,11 @@ TEST_CASE("T-FIRE-10: the fire state is hashed, saved and replayed") {
     CHECK(refused(1, 0, t1, 3));          // no such building
     CHECK(refused(1, 0, t1, 2));          // a cause never lit
     CHECK(refused(0, 0, t0, 1));          // a cause lit after it
-    // Changing one burn_s changes contentHash().
+    // Changing one burn_s changes contentHash() (a deep copy: the shared tables keep 600).
     DataTables changed = tables();
     changed.combat->buildingFire.classes[1].burnS += 1;
     CHECK(changed.contentHash() != tables().contentHash());
+    CHECK(tables().combat->buildingFire.classes[1].burnS == 600);
 }
 
 TEST_CASE("T-FIRE-11: map 01's fire classes, clouds and neighbours") {
