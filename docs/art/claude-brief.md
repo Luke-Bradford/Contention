@@ -1,8 +1,32 @@
 # Art handoff for Brodek Vale
 
+## Burnt truck continuity · #916 and #907, 16 Dec
+
+Open **Latest → Truck wreck** for the two staged angles. The [hand-off
+and camera checks](../../tools/art/court/CINDERS.md) cover two whole
+truck exports in `Saved/Court/Organic/Cinders/Kit`. The old burnt mesh
+closes the cab even after its door comes off. Use the new whole mesh
+only for the matching truck history, retaining settled debris and the
+ground mark. Keep the existing deliveries and material assets intact.
+
+For Unreal, please capture an uninterrupted Vale run at 40 m and 150 m
+without HUD, with audio and event ticks. Follow the same truck through
+panel loss, broken glass, fire, burnout, culling and a return across
+the detail transition. Check for a duplicated door or wheels, relit
+smoke, lost soot, a visible change of pivot and the roof or frame
+jumping at the swap. The staging comparison omits the film's ground
+stain. Please include it in battle. If the confirmed history cannot
+distinguish this state, report that dependency for the simulation lane.
+
+Compare identical battle replays with the original and revised meshes.
+Record visible wreck counts, frame time percentiles on game and render
+threads, GPU time, draws and resident memory. Include overlapping
+smoke and a cold pass on a populated map. Both costs and PO acceptance
+are open.
+
 ## Four simultaneous flashes · #916 and #904, 16 Dec
 
-The private gallery opens on **Latest → Volley**. Compare the four flash
+Select **Latest → Volley** in the private gallery. Compare the four flash
 shapes on the same frame at 40 m and 150 m. Both cuts are staged.
 The [trial sheet and sampling notes](../../tools/art/court/VOLLEY.md)
 keep the older files intact. The new sheet has four separate clips.
