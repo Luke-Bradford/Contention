@@ -1,0 +1,68 @@
+{
+  "presentation_only": true,
+  "local_m": [
+    16.0,
+    16.0,
+    7.2
+  ],
+  "frames": 64,
+  "fps": 24,
+  "layers": 16,
+  "far_boundaries": [
+    0,
+    2,
+    6,
+    10,
+    16
+  ],
+  "points": 1024,
+  "far_points": 256,
+  "assets": [
+    {
+      "cue": "road",
+      "origin_m": [
+        503.1000061035156,
+        572.0,
+        11.946000099182129
+      ],
+      "parent": "e22b735505eadb8b4536ddb8aeeb84e2451fd607cbeedf1721145f4558c411ca",
+      "near_peak": [
+        6,
+        1972.39
+      ],
+      "far_peak": [
+        6,
+        1973.372
+      ],
+      "sha256": {
+        "road.png": "5717195911069b91eeb0f8c7e350e904a8ec88943e22e0da723a91376d175edb",
+        "road_far.png": "c8c28966cce076e6ed5d800ea7565f6c4bc380f4466144cde441e835c026bf9a",
+        "road_fallout.png": "29f098ea5603fa3b5f9f410c5f7355219f5719409f1fb22cb0b814b8d6820744",
+        "road.exr": "0da85bfc70524abb01e8323174e3b8ec9b73c16aae2fa526d0c55d532d84bc07"
+      }
+    },
+    {
+      "cue": "verge",
+      "origin_m": [
+        495.0,
+        579.0999755859375,
+        11.866000175476074
+      ],
+      "parent": "5f2b4116256bd8baa7ce68d7bd49ebfeed971c4a194e353d6215a336c4dddd10",
+      "near_peak": [
+        8,
+        3055.939
+      ],
+      "far_peak": [
+        7,
+        3085.829
+      ],
+      "sha256": {
+        "verge.png": "6a62dc53a095301d66d84c127c7a5ea7d4db61fe700502e47eceb0ce0dbb60d6",
+        "verge_far.png": "7925c9bdbccc2130847300cd0d85bd7bab1cce33a67781f947fa11545fe1fddb",
+        "verge_fallout.png": "cd5b2e9f497527e697ac77fc6803ed3137112b2e1bfff7dae880fae757417ff3",
+        "verge.exr": "bf64667b801c81283afce87a356594f471281a962d7797e4973a798a89cc05e3"
+      }
+    }
+  ]
+}
