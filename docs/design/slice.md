@@ -101,7 +101,7 @@ Forces in file order (squad index = position):
 | line squads (`opponent-ai.md` §1: rifle, engineers, recon) | 4 + 1 + 1 = **6** | 4 + 1 + 1 = **6** |
 | men on foot | 4×9 + 8 + 4 + 3 + 3 + 4 = **58** | 4×8 + 7 + 4 + 2×3 + 2×3 + 4 = **59** |
 | vehicles | 4 | 4 |
-| soldiers (sim) | **62** | **63** |
+| soldiers (sim: men on foot + one per vehicle, `units.csv` `size` 1) | **62** | **63** |
 | cost | 4×105 + 140 + 120 + 90 + 140 + 190 + 90 + 220 + 440 + 760 = **2,610** | 4×90 + 115 + 110 + 2×80 + 2×125 + 160 + 80 + 200 + 380 + 620 = **2,435** |
 
 **Rules for the list (v4, #1010):** as v3 below, except that EDP's east MG team, force 20 at (760, 990), is now a rifle squad, so the line squads are **six a side** and EDP's support weapons are **two MG teams and two AT teams** against ADC's one of each. **Why:** crew-weapon arcs (`arcs.md` §5, #929) stop a directed weapon firing while its squad moves, and the AI walks its teams for most of the match; EDP, with three MG teams, lost the most (ADC 62.2 %). A rifle squad's PKM is not directed, so the swap gives that fire back: ADC 51.6 % on 1,800 seeds (§9.12, `arcs.md` §9.1). v3 follows.
