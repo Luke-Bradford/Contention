@@ -7,24 +7,42 @@ with #5. The PO wants one current game snapshot and a demo every day or two.
 Compare full and dependency-based packages, report sizes with symbols
 separate, and keep the last working demo until its replacement passes.
 
-The [Crossroads review](combat-roadmap.md#infantry-and-hud-review) has two
-reproducible cases. In #930 run f at 20 s, check why the panel shows
-three in cover while two look exposed. Separate heavy cover from a
-blocked sight line in the trace. Both count towards the panel total
-today. If the two are being screened, try separate wording for concealment
-and protection on the selected squad, without another icon over each man.
+### Findings from the 17 December Battle tests
 
-In the earlier #899 crossing,
-keep both teams in frame through the switches at ticks 291 and 353.
-Compare each soldier's rush or hold state to their feet, weapon and
-posture. Repeat with markers off and the same commands on current code.
+Use the [fixed shots, paths, mesh records and timings](vale-contact.md).
+Both tests ran on the private art stage at `3158b9b`. Keep #916 open.
 
-The PO flagged men passing through apparently solid vegetation and
-a squad that looks uncoordinated. Please replay the #932 crossings with
-path, feature cells and rendered hedge extent together. Identify real gaps,
-permitted brush crossings and any routes through solid barriers. Check
-individual starts, foot contact, turns and spacing through a narrow opening.
-Keep changes to passability and group timing with the sim and design lanes.
+* **Unreal and design, hedge crossing.** #1022 fixed the stationary
+  weapons team. For the moving rifle squad, check soldiers 121, 123,
+  125 and 127 at the cosmetic wires in cells (151,150) and (152,150).
+  Suppress decorative spans crossing a passable route. Where the map
+  needs a real barrier, agree that with design and sim. Record the
+  drawn feet and shoulders against the feature and wire extents.
+  Use local brush contact for a hedge and a separate wall crossing.
+  Keep the current path and the breach footprint.
+* **Lead and sim, formation.** Recheck the seed 11 convergence on current
+  data. Positions of 124 and 128 are under 0.5 m apart for 88 consecutive
+  steps. Check separation on the second rush and when reforming. Squad
+  and soldier indices here refer to the captured build. #1018 changed
+  the scenario roster. Match by squad and member on a newer build.
+* **Unreal, animation.** The first runners are in step at frame 165.
+  New sequences start at zero in `ContentionSoldierAnimInstance.cpp`.
+  Try stable per-man offsets for locomotion loops only and compare foot
+  contact and turning. Keep reactions, aim, recoil and reload on their
+  real cues. The four extra kit models fall back to plain. Confirm the
+  kit attachment transforms before fitting replacements.
+* **Unreal, vehicles.** Check the truck binding, material and sockets in
+  the shared import. Align the flash and tracer to the posed barrel.
+  Check the hit and the wreck emitter against the mesh. The flame has
+  a hard horizontal base. The autocannon set is empty. Capture audio
+  through the game mix for the next comparison.
+* **Effects and profiling.** Hold the hedge import. With a volley and
+  five fires the private test fell from 63.2 to 54.9 fps at 40 m.
+  At 150 m it went from 67.6 to 67.2. Check the close Lumen scene
+  update before the first volley. Compare the two-sided material and
+  mesh cost independently. Repeat with Niagara counts, several villages
+  and the effects toggle on a real replay. Check the long frames in
+  the quiet controls and at ignition.
 
 Please capture one continuous [infantry and HUD review](combat-roadmap.md#infantry-and-hud-review)
 on Vale. The #1007 wall still cannot show aiming, recoil, reload timing
@@ -46,7 +64,7 @@ the four-second take. The staged [smoke coverage](combat-roadmap.md#how-long-to-
 peaks nearly a second after the light. Check the #957 control before
 experimenting with the four-clip sheet. Preserve the earlier package.
 
-Open the private **Latest → Truck wreck** comparison to check the final
+Open the private **Studies → Truck wreck** comparison to check the final
 cab shape. **Volley** and **Truck fire** keep their own camera controls.
 The gallery now uses the selected source files from #936 through #971.
 The old #757 benchmark tools stay on their original branch. They need
@@ -64,7 +82,7 @@ Keep the existing art paths and hashes for this test.
 
 ## Burnt truck continuity · #916 and #907, 16 Dec
 
-Open **Latest → Truck wreck** for the two staged angles. The [hand-off
+Open **Studies → Truck wreck** for the two staged angles. The [hand-off
 and camera checks](../../tools/art/court/CINDERS.md) cover two whole
 truck exports in `Saved/Court/Organic/Cinders/Kit`. The old burnt mesh
 closes the cab even after its door comes off. Use the new whole mesh
@@ -88,7 +106,7 @@ are open.
 
 ## Four simultaneous flashes · #916 and #904, 16 Dec
 
-Select **Latest → Volley** in the private gallery. Compare the four flash
+Select **Studies → Volley** in the private gallery. Compare the four flash
 shapes on the same frame at 40 m and 150 m. Both cuts are staged.
 The [trial sheet and sampling notes](../../tools/art/court/VOLLEY.md)
 keep the older files intact. The new sheet has four separate clips.
@@ -122,7 +140,7 @@ before attempting to infer them from fire or movement.
 ## Impact through cooldown · #916, 16 Dec
 
 The [continuous staging cut](../../tools/art/court/COOLING.md) is on
-Latest under **Truck fire**. The last ten seconds are time-lapse.
+Studies under **Truck fire**. The last ten seconds are time-lapse.
 Keep the existing import paths and hashes. The film adds no runtime
 assets. The truck bed and canopy changes are staged Blender geometry.
 
@@ -234,7 +252,7 @@ sounds and any visible effects from hidden events in the report.
 
 ## Smoke over the road for #907 and #916 · 16 Dec
 
-**Latest → Watch burnout → Fire** in the private `Saved/Art/index.html`
+**Studies → Watch burnout → Fire** in the private `Saved/Art/index.html`
 gallery opens the [smoke comparison](../../tools/art/court/DRIFT.md).
 Switch **Revised** and **Old smoke**. Both use the same fire and sound.
 **Drift** shows what is still moving after the flames go out.
@@ -261,7 +279,7 @@ effect available until cost and readability pass in play.
 
 ## Volume fire comparison for #907 and #916 · 16 Dec
 
-**Latest → Watch burnout → Fire** also shows the [volume study](../../tools/art/court/FIRE_VOLUME.md).
+**Studies → Watch burnout → Fire** also shows the [volume study](../../tools/art/court/FIRE_VOLUME.md).
 Switch **Old smoke** and **Old fire** on the same frame. The first two linear R8
 images in `Saved/Court/Organic/Volume/Kit` drive the openings and the
 surface fire. The optional sample limits are in `Volume/Ranges`. Keep
@@ -285,7 +303,7 @@ the live captures, profiling and the PO verdict remain open.
 
 ## Burnout and road contact trial for #907 and #916 · 16 Dec
 
-**Latest → Watch burnout** on the private art site compares a dry surface
+**Studies → Watch burnout** on the private art site compares a dry surface
 and a spill at the same point in an accelerated burn. Both start with an
 already burnt vehicle. [Runoff](../../tools/art/court/RUNOFF.md) records
 the Vale placement and the small linear mask in `Saved/Court/Organic/Runoff/Kit`.
@@ -326,7 +344,7 @@ each pair. For cost, record hardware, build, resolution, frame times
 translucency cost for zero and five fires, then a busy multi-village
 exchange with overlapping smoke. Repeat with far embers and extra light
 off. Keep the older Map01 observations separate. The gallery at
-`Saved/Art/index.html` shows staging under **Latest → Compare wreck fire**.
+`Saved/Art/index.html` shows staging under **Studies → Compare wreck fire**.
 The battle result, performance and PO decision are open.
 
 For the upper trail alone, please compare the original square with the

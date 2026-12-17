@@ -49,16 +49,18 @@ def check_viewer(page):
 
 
 # Keep the dated diagnostic discoverable on every build of this collection.
-# 17 Dec 03:40 UTC, #930 Hold Wall run f, arcs_cover_04_hedge_fan_40.png.
-SNAPSHOT = 'battle-f6922c33d7ef0a41.png'
-SNAPSHOT_SHA256 = 'f6922c33d7ef0a4149b261108d9a31f9a784212b3686f0a480be31a20145a36a'
-RETIRED = {'battle-b00b2099aa2d8ca0.png', 'battle-74ae15f58bd66d2f.png', 'playback/04_bounding.mp4'}
+# 17 Dec 06:09 UTC, Teams40 frame 224, private Unreal Battle stage.
+SNAPSHOT = 'battle-fadc3db72f7fa1eb.png'
+SNAPSHOT_SHA256 = 'fadc3db72f7fa1eb2ae0686b4f1d968684fecc96de3436c7c54a933efb1e67cf'
+RETIRED = {'battle-b00b2099aa2d8ca0.png', 'battle-74ae15f58bd66d2f.png', 'battle-f6922c33d7ef0a41.png',
+           'playback/04_bounding.mp4', 'playback/04_hedge.mp4', 'playback/03_contact.mp4',
+           'playback/06_casualty.mp4', 'playback/09_armour.mp4', 'playback/12_destruction.mp4'}
 PLAYBACK = (
-    ('playback/04_hedge.mp4', '37ffb59689f25a00f30c8885e7ca7fc02fa9a63513f0c9d6e4cc26d1c6afcaa5'),
-    ('playback/03_contact.mp4', 'ed7031534752832c42ba618e9d63f74e562ffb80e8702c8e6ee99d8e95c983dd'),
-    ('playback/06_casualty.mp4', '814a90ed6b2b2262a1170e9d1aa85a503bd9cbc776b3a61166b8797e322d11b2'),
-    ('playback/09_armour.mp4', '5a5df46e89029a35cdb5ffbd790c6751624bce3c70bb8da8c0e2dcf4554fecf0'),
-    ('playback/12_destruction.mp4', 'ba72a73485cbcf025b55999550db6642f0afe5785013672f6345b3297cd59fa3'),
+    ('playback/Brush40.mp4', 'd4e3bf91d8062fc8df3333ef4e7d53494dffc53413097f00c31fd0dd01280dfc'),
+    ('playback/Cross40.mp4', 'bd86a475d9c0af80c1fd19c69531a9ef43c5fcb6d83073571248870e26be9961'),
+    ('playback/Teams40.mp4', '584707cbc16b148290236f02feb005d0854075bcbf21eacc3c907fa42bcf630d'),
+    ('playback/Contact40.mp4', '458606ef6b1c9ff8d2269e3a80db4e7458b2ed81526a1269f7768b774673abe5'),
+    ('playback/Contact150.mp4', 'b52365b04876f41fd927ad7bdd0e6458765b98012fc008261204a3c9600fe7cd'),
 )
 BATTLE = 'combat-review-15-dec.html'
 BATTLE_SHA256 = 'a2af9c8772636e3c4fe6af6a4ed5ea1fe977c9844852901929d39d9cce6bd1f0'

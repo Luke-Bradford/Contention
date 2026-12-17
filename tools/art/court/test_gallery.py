@@ -47,9 +47,10 @@ class TestGallery(unittest.TestCase):
         self.assertNotRegex(html, r'https?://|history\.json')
         self.assertNotIn("_blank",html)
 
-    def test_retire_wall_views_and_short_crossing_on_refresh(self):
-        old = ['battle-b00b2099aa2d8ca0.png', 'battle-74ae15f58bd66d2f.png', 'playback/04_bounding.mp4']
-        missing = [gallery.SNAPSHOT, 'playback/04_hedge.mp4']
+    def test_retire_replaced_game_views_on_refresh(self):
+        old = ['battle-b00b2099aa2d8ca0.png', 'battle-74ae15f58bd66d2f.png', 'playback/04_bounding.mp4',
+               'battle-f6922c33d7ef0a41.png', 'playback/04_hedge.mp4']
+        missing = [gallery.SNAPSHOT, *(path for path, _ in gallery.PLAYBACK)]
         doc = {'reviews': ['local.html', *old, *missing]}
         self.assertEqual(gallery.with_battle_review(doc, self.site)['reviews'], ['local.html'])
         (self.site/'playback').mkdir()

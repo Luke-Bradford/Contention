@@ -19,78 +19,54 @@ unchanged.
 
 ## Where to look · 17 December
 
-Open the private `Saved/Art/index.html`. **Latest** shows the 40 m
-Crossroads hedge in the 17 December #930 firing arc test. Choose
-**Squad crossing** in the same view for the earlier moving squad.
-The two captures have different units and orders.
-**Changes** holds the 15 December #935 Vale village and valley views
-at 40 m and 150 m. **Studies** holds the separate staging films.
-Keep one verified snapshot. Replace its image, digest and caption together
-after checking the map and camera in the game log.
-The live combat review remains open.
+Open the private `Saved/Art/index.html`. **Latest** opens on five men
+running left with four holding by a hedge. **Hedge crossing** switches
+between the original and revised foliage on the same frame. **Teams**
+follows the role change. **Truck hit** switches between the two game
+heights. All three are silent, HUD-off Battle tests on a private copy
+of `3158b9b`, before #1022 and #1018. The shared game still needs the
+assets. **Changes** keeps the 15 December #935 Vale landscape pairs.
+**Studies** holds the Blender films. The PO has rejected the earlier
+footage. The new work is open for review.
 
 ### Infantry and HUD review
 
-**17 December, Crossroads.** The #930 Hold Wall test (run f, seed 1,
-AI off, 20 s) shows a blue arc above a three-person weapons team.
-The panel reports all three in cover. One figure almost disappears into
-the hedge shadow. The other two look exposed on the grass.
-[The HUD](../../Source/Contention/Private/ContentionHUDPlayer.cpp)
-counts rank 2. The [simulation](../../simcore/src/world.cpp) awards
-it for heavy cover or a blocked sight line to the squad's cover threat.
-[T-COV-7](../design/formations.md) deliberately counts a man hidden by
-a hedge five cells away. Check the threat point and which rule applies
-to each man here. A count alone cannot establish protection from fire.
+**17 December, Crossroads.** In the #930 Hold Wall shot, two members
+of the weapons team were four cells behind the hedge. Concealment
+qualified for rank 2. The old three-cell search could not find the face.
+#1022 extended it to five. All three now appear at the hedge in the
+Unreal lane's 20 s retake. The panel still groups concealment and
+protection together. Keep the HUD and contact review open.
 
-**14 December, Crossroads.** The #899 squad crossing predates the
-16 December cover changes. The camera tracks squad 28. At
-3.1 s the tree hides the front of the group while the rear team is
-near the bottom of the frame. At 6.2 s several figures have emerged
-left of the trunk. The hedge gives little indication of a passage.
-The squad changes roles twice in the log. The film makes it hard to
-tell who is covering. Repeat with a fixed oblique camera wide enough
-for both teams. Keep the original follow camera as a second check.
+The earlier #899 crossing changed teams at ticks 291 and 353. Repeating
+the orders on this build with seed 1 produced **no team change**. The
+new camera stays still and starts three seconds earlier to show the
+whole crossing. In the [new trace](vale-contact.md) all nine soldiers
+move through a hedge cell. Four paths also intersect decorative wire.
+Branch detail breaks up the old solid outline. The men still pass
+through branches without disturbing them.
 
-The private clip uses all 286 frames of #899 `04_bounding` at 30 fps,
-starting at frame zero without a fade, added title or sound. The two
-pause buttons use the first frames logged for squad 28 at the changes
-of phase. Tick 291 shares render frame 437 with capture 93. Tick 353
-shares render frame 530 with capture 186. These mark simulation events.
-Check separately when the figures actually change pose.
+Seed 11 shows how the drill works under fire. Five move at step 290.
+Four take over at 381. Two rear men converge to 24 cm separation as
+the squad reforms. The first three runners also share a stride in
+frame 165. The two film cues mark logged changes of role, which can
+precede visible changes in stance.
 
-**PO finding, 16 December.** The Crossroads hedge looks continuous while
-men pass through it. Their starts, stops and spacing make them look like
-individual models following points. Judge this from motion. The wall
-still alone cannot establish coordinated movement.
-
-1. Replay the hedge crossing with the sim path, individual positions,
-   feature cells and rendered hedge outline on one diagnostic pass.
-   #932 counted 159 crossing samples. It did not identify which used
-   openings. Separate a clear gap, a permitted passage through brush and
-   a solid section. Check the same locations after damage. Vegetation
-   must leave the simulated gaps clear. A visibly solid barrier with an
-   unintended path needs a design or sim decision.
-2. For a permitted brush crossing, fit the movement to the simulated
-   speed and show contact at the shoulder and hands. Branches should
-   part locally and settle afterwards. A gap should stay clear without
-   a contact animation. Use a crossing clip for a wall in place of the
-   current vertical lift. Preserve the simulation position and timing.
-3. Show a whole group starting, turning, passing a narrow opening,
-   pausing and reforming. Compare the movement of the individuals to
-   their assigned slots and existing movement states. Record overlap,
-   feet sliding, instant pivots, repeated gait phase and isolated stragglers.
-   Keep the timing of real pauses. If the simulation sends the group
-   through at once, report it instead of inventing new delays in art.
-4. Check the figures at player zoom with the icons off. Compare body
-   proportions, load-bearing straps, kit silhouettes, fabric values and
-   contact shadows across the group. Restore the HUD and check whether
-   the viewer can still see the posture and the ground at each foot.
-
-Use one continuous Unreal replay with the squad moving, taking cover,
-firing, reacting and moving again. Include a close camera to diagnose
-pose changes and the 40 m and 150 m views to judge readability. Record
-the scenario, build, camera, time and whether each shot is a test or a
-playable build. The 14 December #899 footage predates the #1007 cover test.
+1. Retain the measured routes and compare the **drawn** bodies to the
+   wire and vegetation. Include a gap and a breach. Remove decoration
+   that implies a barrier the sim does not model. Where passage through
+   brush is intentional, show shoulder and hand contact, part the
+   branches locally and let them settle. A wall needs a crossing
+   animation in place of the vertical lift.
+2. Review the rush and hold poses in the same shot. Vary the start of
+   looping strides by soldier and match footfall to distance. Keep the
+   stops, switches and one-shot reactions on their simulation timing.
+   Check the spacing at the end of the second rush before judging it
+   from silhouettes alone.
+3. Compare proportions, kit, fabric and posture with the HUD off. Check
+   the same battle with markers on for clutter, selection and legibility.
+   Verify the moving squad on Vale at both game heights with sound,
+   from first contact through reloading, suppression and recovery.
 
 | Check | What the replay should show |
 | --- | --- |
@@ -122,7 +98,7 @@ share. Retire duplicate scratch files after verifying the handoff.
 | Compare truck wrecks (#1001) | Choose **Truck wreck**. Switch **Earlier** and **Revised** at 40 m. Compare **Film model** with **Revised** at 150 m, then follow **Watch the truck fire** for the preceding sequence. |
 | Watch the volley (#997) | Choose **Volley**. Compare **Earlier** with **Revised** at the same flash, then **Play from start**. Pause on **Smoke** and switch heights. This is a four-second source study with identical sound and smoke in both cuts. |
 | Watch the full film | Start with **Truck fire** at 150 m. Use **Play from start**. At 11 s the fire and cooldown switch to time-lapse. Compare **Burning** and **Cold wreck** at 40 m. |
-| Compare vehicle damage | Select **Tread landing**. Use **Earlier** and **Revised** on Latest to see the landing at either height. Open the comparison and select **Replay → At landing**. Switch versions on the paused frame. In the stills, compare **Revised**, **Parked** and **Burnt out** from **Other side** at 150 m. |
+| Compare vehicle damage | Select **Tread landing**. Use **Earlier** and **Revised** in Studies to see the landing at either height. Open the comparison and select **Replay → At landing**. Switch versions on the paused frame. In the stills, compare **Revised**, **Parked** and **Burnt out** from **Other side** at 150 m. |
 | Watch the exchange | Watch at 150 m before pausing. Switch to 40 m, then compare **Earlier** and **Revised** at the same instant. **Lighting** pairs low sun and overcast. **After fire** is a separate still. |
 | Road and verge | Pause on **Asphalt** or **Soil**. Switch to **Earlier**. Compare the four-layer **Lighter** pass at 40 m. Check the deposits in **Aftermath**. |
 | Roof collapse | Follow the chimney and roof into the room, then the corner and window. Compare **Old roof** with **Revised**. **After fire** shows the later cold state. |
