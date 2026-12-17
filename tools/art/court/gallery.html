@@ -21,6 +21,9 @@ header{height:74px}
 .brand svg{color:var(--gold);width:34px;height:34px}
 nav{height:100%;gap:clamp(15px,3vw,52px)}
 nav button{height:100%;font-size:15px;letter-spacing:.015em;color:var(--soft);position:relative;font-weight:500}
+#categories a{display:inline-flex;align-items:center;height:100%;color:var(--gold);font-size:clamp(11px,3.25vw,15px);font-weight:600;text-underline-offset:4px}
+#categories a:hover{color:var(--text)}
+@media(max-width:490px){#categories{gap:5px}#categories button,#categories a{font-size:clamp(10px,3vw,13px)}}
 nav button[aria-pressed=true]{color:var(--text)}
 nav button[aria-pressed=true]::after{content:"";position:absolute;inset:auto 0 0;background:var(--gold);height:3px}
 .stage{display:block;width:100%;height:clamp(320px,calc(100svh - 344px),min(49vw,970px));isolation:isolate;position:relative;overflow:hidden;background:#141813;touch-action:pan-y;cursor:zoom-in}
@@ -182,6 +185,97 @@ body:has(dialog[open]){overflow:hidden}
  #sceneNote{flex-basis:100%;font-size:15px}
  .sceneFrame{width:calc(100% + 2 * var(--pad));margin-inline:calc(-1 * var(--pad))}
 }
+/* Let the available review links share their own row on narrow screens. */
+@media(max-width:995px){
+ header:has(a[href="street-damage.html"],a[href="exchange.html"],a[href="vehicles.html"],a[href="house-fire.html"]){height:auto;display:block}
+ #categories:has(a[href="street-damage.html"],a[href="exchange.html"],a[href="vehicles.html"],a[href="house-fire.html"]){height:auto;min-height:42px;gap:5px 12px;justify-content:space-between;flex-wrap:wrap}
+ #categories:has(a[href="street-damage.html"],a[href="exchange.html"],a[href="vehicles.html"],a[href="house-fire.html"]) :is(button,a){height:35px;font-size:clamp(12px,2.5vw,15px)}
+}
+@media(max-width:480px){
+ body:has(#changes:not([hidden])) #categories:has(a[href="street-damage.html"],a[href="exchange.html"],a[href="vehicles.html"],a[href="house-fire.html"]),
+ #categories:has(a[href="street-damage.html"],a[href="exchange.html"],a[href="vehicles.html"],a[href="house-fire.html"]){display:flex;height:auto;flex-wrap:wrap;gap:0}
+ #categories:has(a[href="street-damage.html"],a[href="exchange.html"],a[href="vehicles.html"],a[href="house-fire.html"]) button{flex:1 1 50%}
+ #categories:has(a[href="street-damage.html"],a[href="exchange.html"],a[href="vehicles.html"],a[href="house-fire.html"]) a{flex:1 1 33%;text-align:center;justify-content:center}
+}
+#categories a:has(small){text-decoration:none;justify-content:center;flex-direction:column;gap:3px;min-height:43px}
+#categories a span{text-decoration:underline;text-underline-offset:2px}
+#categories a small{color:var(--soft);font-weight:400;font-size:clamp(11px,1.1vw,13px)}
+/* The first screen is one link and one still. Load video only on its own page. */
+#premiere{border-top:1px solid var(--line);padding:clamp(24px,6vh,74px) var(--pad) 32px;max-width:1730px;margin:auto}
+#premiere a{color:inherit;display:grid;grid-template-columns:minmax(244px,1fr) minmax(0,3fr);align-items:center;gap:clamp(24px,4vw,68px);text-decoration:none}
+#premiere a:focus-visible{outline:3px solid var(--gold);outline-offset:8px}
+#premiere h1{font:650 clamp(39px,4.6vw,74px)/1 "Bahnschrift","Segoe UI",sans-serif;letter-spacing:-.034em;margin:18px 0}
+#premiere p{color:var(--soft);line-height:1.5;margin:0 0 26px;max-width:36ch}
+#premiere strong{display:inline-flex;gap:12px;align-items:center;color:var(--ink);background:var(--gold);font:600 17px/1.25 "Bahnschrift","Segoe UI",sans-serif;padding:13px 19px}
+#premiere a:hover strong{background:var(--text)}
+#premiere a.exchange{display:inline-block;color:var(--gold);padding:10px 0;margin-top:12px;text-decoration:underline;text-underline-offset:4px}
+#premiere nav{height:auto;display:flex;align-items:flex-start;gap:0 clamp(20px,4vw,58px);flex-wrap:wrap}
+#premiere nav small{margin-top:4px;font-size:13px}
+#premiere nav.studies{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:6px 18px;border-top:1px solid var(--line);margin-top:20px;padding-top:8px}
+#premiere nav.studies a.exchange{display:block;margin:0;text-decoration:none}
+#premiere nav.studies a.exchange:hover{color:var(--text)}
+#premiere nav.studies small{line-height:1.4;text-wrap:balance}
+#premiere > a.exchange + a.exchange{margin-left:clamp(20px,4vw,58px)}
+@media(max-width:720px){#premiere a.exchange + a.exchange{display:block;margin:0}#premiere nav{display:block}}
+#premiere small{display:block;color:var(--soft);margin-top:12px;font-variant-numeric:tabular-nums}
+#premiere img{width:100%;aspect-ratio:16/9;height:auto;display:block;border:1px solid #444a40}
+#premiere figure{margin:0}
+#premiere .pair{display:grid}
+#premiere .pair>a,#premiere .swap{grid-area:1/1;min-width:0}
+#premiere .swap{place-self:start end;margin:14px;display:flex;gap:10px;z-index:1}
+#premiere .swap div[hidden]{display:none}
+#premiere .swap div{display:flex;box-shadow:0 2px 8px #0005;background:var(--ink);padding:3px}
+#premiere .swap button{font-size:14px;font-weight:600;padding:8px 13px;min-height:36px}
+#premiere .swap button[aria-pressed=true]{color:var(--ink);background:var(--text)}
+#premiere .swap button:focus-visible{outline-color:var(--gold)}
+@media(max-width:480px){#premiere .swap{margin:6px;gap:5px}#premiere .swap button{padding:5px 8px;min-height:32px;font-size:12px}}
+#premiere .swap .topics button[aria-pressed=true]{background:var(--gold)}
+#premiere .pair:has(.topics)>a{grid-row:2}
+#premiere .swap:has(.topics){place-self:start end;flex-wrap:wrap;margin:0 0 12px;max-width:100%}
+#premiere .swap:has(.topics) div{border:1px solid var(--line);box-shadow:none}
+@media(min-width:721px){
+ #premiere:has(.topics){padding-top:10px}
+ #premiere:has(.topics) nav.studies{margin-top:10px;padding-top:4px}
+}
+@media(max-width:720px){#premiere .swap:has(.topics){justify-self:start}}
+@media(max-width:560px){
+ #premiere .swap:has(.topics){width:100%;gap:4px}
+ #premiere .swap .topics{width:100%}
+ #premiere .swap:has(.topics) button,#premiere .swap:has(.topics) div{flex-grow:1}
+ #premiere .swap:has(.topics) button{padding-inline:5px}
+}
+@media(max-width:490px){
+ #premiere .swap .topics:has(button:nth-child(4)){display:grid;grid-template-columns:1fr 1fr}
+}
+#premiere figcaption{margin-top:10px;font-size:14px;color:var(--soft)}
+@media(max-width:830px){
+ #premiere a{display:flex;flex-direction:column;align-items:stretch;gap:19px}
+ #premiere figure{order:-1}
+ #premiere h1{font-size:clamp(29px,6vw,44px);margin:8px 0}
+ #premiere p{max-width:62ch;margin-bottom:15px}
+}
+@media(max-width:480px){
+ body:has(#premiere a) #categories button{flex:1 1 33%!important}
+ #premiere{padding-top:14px}
+ #premiere figcaption{font-size:12px;margin-top:6px}
+ #premiere strong{font-size:16px}
+}
+#battleFrame{max-width:1850px;margin:auto;padding:clamp(12px,2.4vh,30px) var(--pad);border-top:1px solid var(--line)}
+#battleFrame div{display:flex;gap:8px 18px;align-items:baseline;justify-content:space-between;flex-wrap:wrap}
+#battleFrame h1{margin:0;font:650 clamp(22px,2.3vw,38px)/1.1 "Bahnschrift","Segoe UI",sans-serif}
+#battleFrame span,#battleFrame p{color:var(--soft);font-size:14px;margin:10px 0}
+#battleFrame a{color:var(--gold);text-underline-offset:4px}
+#battleFrame img{display:block;width:100%;height:auto;max-height:calc(100svh - 230px);object-fit:contain;background:#090c0a}
+body:has(#battleFrame:not([hidden])) #categories a{display:none}
+@media(max-width:480px){
+ body:has(#battleFrame:not([hidden])) #categories button{flex:1 1 24%!important}
+ #battleFrame span{margin:0}
+}
+#battleFrame video{display:block;width:100%;max-height:calc(100svh - 250px);aspect-ratio:16/9;background:#090c0a}
+#battleFrame select{font:inherit;padding:7px 9px;max-width:100%;background:var(--ink);border:1px solid #636c60;color:var(--text)}
+#battleFrame .choices{margin:8px 0;align-items:center;font-size:14px}
+#battleFrame .choices a{color:var(--gold)}
+@media(max-width:480px){#battleFrame select{width:100%}}
 </style>
 </head>
 <body>
@@ -195,10 +289,34 @@ body:has(dialog[open]){overflow:hidden}
  <nav aria-label="Collections" id="categories"></nav>
 </header>
 <p id="message" role="status">Loading the local collection…</p>
+<section id="battleFrame" aria-label="Battle snapshot" hidden>
+ <div>
+  <h1>Brodek Crossroads</h1>
+  <span id="shotDate">16 Dec 2026 · 18:42 UTC · Unreal · 14 m</span>
+ </div>
+ <div class="choices">
+  <select id="gameClips" aria-label="Game footage" hidden>
+   <option value="">Latest · At the wall · 14 m</option>
+   <option value="battle-74ae15f58bd66d2f.png">Same test · 30 m</option>
+   <optgroup label="Earlier gameplay · 14 Dec 2026">
+    <option value="playback/03_contact.mp4">First contact · 6 s</option>
+    <option value="playback/04_bounding.mp4">Movement under fire · 8 s</option>
+    <option value="playback/06_casualty.mp4">Casualty drag · 11 s</option>
+    <option value="playback/09_armour.mp4">Armour on the road · 10 s</option>
+    <option value="playback/12_destruction.mp4">Village impacts · 9 s</option>
+   </optgroup>
+  </select>
+  <a id="stagedExchange" href="vale.html" hidden>Watch Vale exchange · Blender study</a>
+ </div>
+ <a id="gamePhoto" href="battle-b00b2099aa2d8ca0.png"><img width="1920" height="1080" alt="Infantry by the wall at Brodek Crossroads. Open the original 1920 × 1080 capture."></a>
+ <video id="gamePlayback" aria-label="Earlier Unreal gameplay" controls playsinline preload="none" hidden></video>
+ <p id="shotCaption" aria-live="polite">Hold Wall · 75 s into #1007. The squad now kneels against the wall. Changes shows Vale on 15 Dec.</p>
+</section>
+<section id="premiere" aria-label="Latest review" hidden></section>
 <section id="changes" aria-label="Latest art changes" hidden>
  <div class="compare-grid">
   <div class="intro">
-   <div class="eyebrow">15 Dec 2026</div>
+   <div class="eyebrow">15 Dec 2026 · #935 <a id="snapshot" href="index.html?battle" hidden>Battle snapshot</a></div>
    <h1>Brodek Vale</h1>
    <select id="location" aria-label="Select a view"></select>
    <div id="subjects" role="group" aria-label="Changes by view"></div>
@@ -286,10 +404,10 @@ window.artNow=({template,data,revision})=>{
  if(template!=='__VERSION__'){fail();return}
  displayed=revision;
  const {items,featured,reviews=[],changes=[],movies=[]}=data;
- // Effects is a separate collection available from any picture.
+ const hasCab=reviews.includes('cab-fire.html');
  const millRelease=['MillParish','MillAutumn','MillTerrain','MillLane'].find(name=>reviews.includes(name));
- $('#effects').hidden=movies.length>0||!reviews.includes('effects');
- $('#kills').hidden=movies.length>0||!reviews.includes('kills');
+ $('#effects').hidden=hasCab||movies.length>0||!reviews.includes('effects');
+ $('#kills').hidden=hasCab||movies.length>0||!reviews.includes('kills');
  const compare=['MillParish','MillAutumn'].includes(millRelease)?'Compare & inspect':'Compare Mill Lane';
  const byId=new Map(items.map(item=>[item.id,item]));
  const rail=$('.rail'),teams=$('.teams'),hero=$('#hero'),zoom=$('dialog');
@@ -411,13 +529,13 @@ window.artNow=({template,data,revision})=>{
   }));
   rail.scrollLeft=0;select(0);
  }
- function menu(node,values,choose){
+ function menu(node,values,choose,initial=values[0]){
   const buttons=values.map(value=>{
    const b=document.createElement('button');b.textContent=value;
    b.onclick=()=>{for(const other of buttons)other.setAttribute('aria-pressed',String(other===b));choose(value)};
    return b;
   });
-  node.replaceChildren(...buttons);buttons[0].click();
+  node.replaceChildren(...buttons);buttons[values.indexOf(initial)].click();
  }
  function category(name){
   stop();request++;
@@ -444,7 +562,7 @@ window.artNow=({template,data,revision})=>{
  $('dialog .controls').append(controls[1].cloneNode(true));
  for(const b of $$('[data-step]'))b.onclick=()=>select(index+Number(b.dataset.step));
  document.addEventListener('keydown',e=>{
-  if($('#cinema').open)return;
+  if($('#cinema').open||!$('#premiere').hidden||!$('#battleFrame').hidden)return;
   if(e.altKey||e.ctrlKey||e.metaKey||e.target.tagName==='SELECT')return;
   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
    e.preventDefault();
@@ -474,21 +592,302 @@ window.artNow=({template,data,revision})=>{
  hero.onerror=fail;
  message.hidden=true;
  const sections=['Featured','Infantry','Vehicles','Places'];
- if(changes.length){
-  menu($('#categories'),['Changes','Gallery'],name=>{
-   if(name==='Changes'){
+ const slate=reviews.includes('roof.html');
+ const grit=reviews.includes('grit.html');
+ const take=reviews.includes('vale.html')&&reviews.includes('junction.html');
+ const after=take&&reviews.includes('aftermath.html');
+ const shear=after&&reviews.includes('shear.html');
+ const cooling=shear&&reviews.includes('cooling.html');
+ const volley=cooling&&reviews.includes('volley.html');
+ const cinders=cooling&&reviews.includes('cinders.html');
+ if(changes.length||slate||grit||take){
+  const lead=$('#premiere');
+  const film=reviews.includes('junction.html');
+  const outcomes=film&&reviews.includes('mobility.html');
+  const wreck=reviews.includes('wreck-fire.html');
+  const drift=reviews.includes('drift.html');
+  const volume=drift||reviews.includes('volume.html');
+  const runoff=volume||reviews.includes('runoff.html');
+  if(after){
+   lead.innerHTML=`<a href="${shear?'shear':'aftermath'}.html" aria-label="Compare vehicle damage">
+    <div><div class="eyebrow">16 Dec 2026 · Brodek Vale</div>
+    <h1>${shear?'When the tread hits the road':'After the smoke clears'}</h1>
+    <p>${shear?'Watch the vehicle to the right of the crater. Switch between Earlier and Revised as the tread lands, then replay the hit.':'Compare the same vehicle parked, stranded and burnt out. Replay the impact, then switch sides to see how much damage is visible.'}</p>
+    <strong>Compare vehicle damage</strong>
+    <small>3 outcomes · 3-second replay · 40 m / 150 m</small></div>
+    <figure><img width="1280" height="720" alt="A vehicle stopped beside a broken roof on the road through Vale" />
+    <figcaption>Blender staging · 40 m · Live battle check pending</figcaption></figure>
+   </a>`;
+   if(shear){
+    const box=document.createElement('div');
+    box.className='pair';
+    box.append(lead.querySelector('a'));
+    box.insertAdjacentHTML('beforeend',`<div class="swap">
+     <div role="group" aria-label="At landing">
+      <button data-cut="earlier" aria-pressed="false">Earlier</button>
+      <button data-cut="revised" aria-pressed="true">Revised</button>
+     </div>
+     <div role="group" aria-label="Camera height">
+      <button data-metres="40" aria-pressed="true">40 m</button>
+      <button data-metres="150" aria-pressed="false">150 m</button>
+     </div></div>`);
+    lead.append(box);
+    const shot=box.querySelector('img');
+    const caption=box.querySelector('figcaption');
+    const start=location.hash.match(/^#landing-(40|150)-(earlier|revised)$/);
+    const truck=location.hash.match(/^#truck-(40|150)-(burning|cold)$/);
+    const flash=volley&&location.hash.match(/^#volley-(40|150)-(earlier|revised)$/);
+    // An older bookmark loses its wreck selection if that study is unavailable.
+    const wreckView=cinders&&location.hash.match(/^#wreck-(40|150)-(earlier|revised)$/);
+    const latest=cinders?'wreck':volley?'volley':cooling?'truck':'landing';
+    let topic=start?'landing':truck&&cooling?'truck':flash?'volley':latest;
+    const chosen=[(wreckView||flash||start||truck)?.[1]||'40',(wreckView||flash||start)?.[2]||'revised'];
+    if(cooling){
+     const swap=box.querySelector('.swap');
+     swap.insertAdjacentHTML('afterbegin',`<div class="topics" role="group" aria-label="Study">
+      ${cinders?'<button data-topic="wreck">Truck wreck</button>':''}${volley?'<button data-topic="volley">Volley</button>':''}<button data-topic="truck">Truck fire</button><button data-topic="landing">Tread landing</button>
+     </div>`);
+     swap.querySelector('[aria-label="At landing"]').insertAdjacentHTML('afterend',`<div role="group" aria-label="Truck condition">
+      <button data-stage="burning">Burning</button><button data-stage="cold">Cold wreck</button>
+     </div>`);
+     chosen.push(topic,truck?truck[2]:'burning');
+    }
+    for(const button of box.querySelectorAll('button')){
+     button.setAttribute('aria-pressed',String(chosen.includes(button.dataset.cut||button.dataset.metres||button.dataset.stage||button.dataset.topic)));
+    }
+    const copy=box.querySelector('a>div');
+    const original=copy.innerHTML;
+    function showStudy(){
+     if(!cooling)return;
+     const link=box.querySelector('a');
+     const fire=topic==='truck';
+     box.querySelector('[data-cut]').parentElement.setAttribute('aria-label',topic==='wreck'?'Wreck version':topic==='volley'?'At the flash':'At landing');
+     box.querySelector('[data-stage]').parentElement.hidden=!fire;
+     box.querySelector('[data-cut]').parentElement.hidden=fire;
+     if(topic==='wreck'){
+      link.setAttribute('aria-label','Compare truck wrecks');
+      copy.innerHTML=`<div class="eyebrow">16 Dec 2026 · Brodek Vale</div>
+       <h1>After the fire</h1>
+       <p>Compare the closed door with the torn opening at 40 m. At 150 m, look for the bent frame over the truck bed.</p>
+       <strong>Compare truck wrecks</strong>
+       <small>Two angles · Includes a link to the fire scene</small>`;
+      return;
+     }
+     if(topic==='volley'){
+      link.setAttribute('aria-label','Watch the volley');
+      copy.innerHTML=`<div class="eyebrow">16 Dec 2026 · Brodek Vale</div>
+       <h1>The first flash</h1>
+       <p>Four vehicles fire together. Switch to Earlier to see the old white star, then compare how much of each vehicle stays visible.</p>
+       <strong>Watch the volley</strong>
+       <small>4 seconds · Stereo · ¼ speed available</small>`;
+      return;
+     }
+     link.setAttribute('aria-label',fire?'Watch the full film':'Compare vehicle damage');
+     copy.innerHTML=fire?`<div class="eyebrow">16 Dec 2026 · Brodek Vale</div>
+      <h1>From impact to cold wreck</h1>
+      <p>Watch the truck on the left. The cover burns through and the frame buckles. Switch to Cold wreck to see what stays behind.</p>
+      <strong>Watch the full film</strong>
+      <small>21 seconds · Stereo · Time-lapse from 11 s</small>`:original;
+    }
+    function selectStill(){
+     const height=box.querySelector('[data-metres][aria-pressed=true]').dataset.metres;
+     const cut=box.querySelector(topic==='truck'?'[data-stage][aria-pressed=true]':'[data-cut][aria-pressed=true]');
+     const state=cut.dataset.stage||cut.dataset.cut;
+     const key=height+'-'+state;
+     const [folder,name,target,subject]={
+      wreck:['Cinders','side_'+state+height,'cinders.html#wreck-'+key,'truck wreck by the crater'],
+      volley:['Volley',state+height,'volley.html#volley-'+key,'flash across four vehicles'],
+      truck:['Cooling',height+'_'+state,'cooling.html#truck-'+key,'truck and damaged roof'],
+      landing:['Shear',height+'_'+state,'shear.html'+(key==='40-revised'?'':'#landing-'+key),'loose tread landing beside the vehicle']
+     }[topic];
+     box.querySelector('a').setAttribute('href',target);
+     shot.dataset.still='../Court/Organic/'+folder+'/review/'+name+'.webp';
+     if(shot.hasAttribute('src')&&shot.getAttribute('src')!==shot.dataset.still)shot.src=shot.dataset.still;
+     caption.textContent=cut.textContent+' · '+height+' m · Blender staging · Live battle check pending';
+     shot.alt=cut.textContent+' · '+subject+' at '+height+' m';
+    }
+    caption.setAttribute('aria-live','polite');
+    showStudy();
+    selectStill();
+    for(const button of box.querySelectorAll('button')){
+     button.onclick=()=>{
+      for(const other of button.parentElement.children)other.setAttribute('aria-pressed',String(other===button));
+      if(button.dataset.topic){
+       topic=button.dataset.topic;
+       showStudy();
+      }
+      selectStill();
+     };
+    }
+   }
+  }else if(take){
+   lead.innerHTML=`<a href="vale.html" aria-label="Watch the exchange">
+    <div><div class="eyebrow">16 Dec 2026 · Brodek Vale</div>
+    <h1>The church junction</h1>
+    <p>Follow three vehicles through one exchange. Pause to compare the revised ground, vehicle damage and roof collapse with the earlier film.</p>
+    <strong><svg width="13" height="16" viewBox="0 0 13 16" aria-hidden="true"><path d="M0 0 13 8 0 16Z" fill="currentColor"/></svg>Watch the exchange</strong>
+    <small>11 seconds · Stereo · 40 m / 150 m</small></div>
+    <figure><img width="1280" height="720" alt="A truck burning beside the damaged roof at the junction" />
+    <figcaption>Blender staging · 40 m · Live battle check pending</figcaption></figure>
+   </a>`;
+  }else if(grit){
+   lead.innerHTML=`<a href="grit.html" aria-label="Watch road and verge">
+    <div><div class="eyebrow">16 Dec 2026 · Brodek Vale</div>
+    <h1>Road and verge</h1>
+    <p>Grey grit skims the asphalt. Dark soil lifts over the verge. Pause on either impact and switch to the earlier version at the same instant.</p>
+    <strong><svg width="13" height="16" viewBox="0 0 13 16" aria-hidden="true"><path d="M0 0 13 8 0 16Z" fill="currentColor"/></svg>Watch road and verge</strong>
+    <small>8 seconds each · Stereo · 40 m / 150 m</small></div>
+    <figure><img width="1280" height="720" alt="Soil rising by the front path while broken asphalt settles on the road" />
+    <figcaption>Blender staging · 40 m · Live battle check pending</figcaption></figure>
+   </a>`;
+  }else if(slate){
+   lead.innerHTML=`<a href="roof.html" aria-label="Watch roof collapse">
+    <div><div class="eyebrow">16 Dec 2026 · Brodek Vale</div>
+    <h1>Roof collapse</h1>
+    <p>Two hits on the same house. Watch the chimney drop and the corner give way. Compare the earlier roof with the new break, then see what survives the fire.</p>
+    <strong><svg width="13" height="16" viewBox="0 0 13 16" aria-hidden="true"><path d="M0 0 13 8 0 16Z" fill="currentColor"/></svg>Watch roof collapse</strong>
+    <small>10 seconds each · Stereo · 40 m / 150 m</small></div>
+    <figure><img width="1280" height="720" alt="Fire rising through exposed roof timbers above a damaged corner of a house in Vale" />
+    <figcaption>Blender staging · 40 m · Live battle check pending</figcaption></figure>
+   </a>`;
+  }else if(runoff){
+   lead.innerHTML=`<a href="${drift?'drift.html':volume?'volume.html':'runoff.html'}" aria-label="Watch burnout">
+    <div><div class="eyebrow">16 Dec 2026 · Brodek Vale</div>
+    <h1>${drift?'Smoke over the road':'Burnout'}</h1>
+    <p>${drift?'Watch the plume roll above the wreck and cast a shadow across the street. Switch to Old smoke at the same moment to compare.':volume?'Compare the new fire with the previous take. Watch it curl through the wreck and catch the light on the wet road.':'Follow the spill from the wreck to the kerb. Switch to a dry road and see what changes when the fire goes out.'}</p>
+    <strong><svg width="13" height="16" viewBox="0 0 13 16" aria-hidden="true"><path d="M0 0 13 8 0 16Z" fill="currentColor"/></svg>Watch burnout</strong>
+    <small>10 seconds each · Stereo · 40 m / 150 m</small></div>
+    <figure><img width="1280" height="720" alt="Fire reflected on the road beside the burning wreck in Vale" />
+    <figcaption>Blender staging · 40 m · Time-lapse · Live battle check pending</figcaption></figure>
+   </a>`;
+  }
+  if(take||grit||slate||runoff){
+   if((grit&&slate)||((grit||slate)&&runoff)||wreck||film){
+    const earlier=document.createElement('nav');
+    earlier.setAttribute('aria-label',take?'Separate studies':'Earlier films');
+    if(take)earlier.className='studies';
+    if(after)earlier.insertAdjacentHTML('beforeend',`<a class="exchange" href="vale.html" aria-label="Watch the exchange">Watch the exchange<small>11 seconds · ${cooling?'Earlier comparison':'Stereo · 40 m / 150 m'}</small></a>`);
+    if(take&&grit)earlier.insertAdjacentHTML('beforeend',`<a class="exchange" href="grit.html" aria-label="Watch road and verge">Road and verge<small>8 seconds each · Stereo · 40 m / 150 m</small></a>`);
+    if((take||grit)&&slate)earlier.insertAdjacentHTML('beforeend',`<a class="exchange" href="roof.html" aria-label="Watch roof collapse">Roof collapse<small>10 seconds each · Stereo · 40 m / 150 m</small></a>`);
+    if((take||grit||slate)&&runoff)earlier.insertAdjacentHTML('beforeend',`<a class="exchange" href="${drift?'drift.html':volume?'volume.html':'runoff.html'}" aria-label="Watch burnout">${drift?'Smoke over the road':'Burnout'}<small>10 seconds each · Stereo · 40 m / 150 m</small></a>`);
+    if(wreck)earlier.insertAdjacentHTML('beforeend','<a class="exchange" href="wreck-fire.html" aria-label="Compare wreck fire">Wreck fire · Day and dusk<small>5 seconds each · Stereo · 40 m / 150 m</small></a>');
+    if(outcomes)earlier.insertAdjacentHTML('beforeend','<a class="exchange" href="mobility.html" aria-label="Compare vehicle outcomes">After the hit<small>6 seconds each · 40 m / 150 m</small></a>');
+    if(film&&!take)earlier.insertAdjacentHTML('beforeend','<a class="exchange" href="junction.html" aria-label="Watch Junction under fire">Junction under fire · Full exchange<small>11 seconds · 40 m / 150 m</small></a>');
+    lead.append(earlier);
+   }
+  }else if(wreck){
+   lead.innerHTML=`<a href="wreck-fire.html" aria-label="Compare wreck fire">
+    <div><div class="eyebrow">16 Dec 2026 · Brodek Vale</div>
+    <h1>Wreck fire</h1>
+    <p>Watch the light move across the hull and follow the smoke downwind. Compare daylight and dusk.</p>
+    <strong><svg width="13" height="16" viewBox="0 0 13 16" aria-hidden="true"><path d="M0 0 13 8 0 16Z" fill="currentColor"/></svg>Compare wreck fire</strong>
+    <small>5 seconds each · Stereo · 40 m / 150 m</small></div>
+    <figure><img width="1280" height="720" alt="Fire rising from a burnt hull beside a damaged house in Vale" />
+    <figcaption>Blender staging · 40 m · Live battle check pending</figcaption></figure>
+   </a>`;
+   if(outcomes)lead.insertAdjacentHTML('beforeend','<a class="exchange" href="mobility.html" aria-label="Compare vehicle outcomes">After the hit · Compare vehicle outcomes · 6 s</a>');
+   if(film)lead.insertAdjacentHTML('beforeend','<a class="exchange" href="junction.html" aria-label="Watch Junction under fire">Junction under fire · Full exchange · 11 s</a>');
+  }else if(outcomes){
+   lead.innerHTML=`<a href="mobility.html" aria-label="Compare vehicle outcomes">
+    <div><div class="eyebrow">16 Dec 2026 · Brodek Vale</div>
+    <h1>After the hit</h1>
+    <p>One vehicle, two possible outcomes. Look for what comes loose and where it lands.</p>
+    <strong><svg width="13" height="16" viewBox="0 0 13 16" aria-hidden="true"><path d="M0 0 13 8 0 16Z" fill="currentColor"/></svg>Compare vehicle outcomes</strong>
+    <small>6 seconds each · Stereo · 40 m / 150 m</small></div>
+    <figure><img width="1280" height="720" alt="The moment of impact on a tracked vehicle in the village" />
+    <figcaption>Blender staging · 40 m · Live battle check pending</figcaption></figure>
+   </a><a class="exchange" href="junction.html" aria-label="Watch Junction under fire">Watch Junction under fire · Full exchange, fire and aftermath · 11 s</a>`;
+  }else if(film){
+   lead.innerHTML=`<a href="junction.html" aria-label="Watch Junction under fire">
+    <div><div class="eyebrow">16 Dec 2026 · Brodek Vale</div>
+    <h1>Junction under fire</h1>
+    <p>Follow three vehicles through one exchange. Switch camera height, then see what remains when the smoke clears.</p>
+    <strong><svg width="13" height="16" viewBox="0 0 13 16" aria-hidden="true"><path d="M0 0 13 8 0 16Z" fill="currentColor"/></svg>Watch film</strong>
+    <small>11 seconds · Stereo · 40 m / 150 m</small></div>
+    <figure><img width="1280" height="720" alt="Debris from a damaged house beside the road" />
+    <figcaption>Blender staging · 40 m · Live battle check pending</figcaption></figure>
+   </a>`;
+  }
+  const shot=$('#battleFrame');
+  const source=$('#gamePhoto').getAttribute('href');
+  const live=reviews.includes(source);
+  const clips=$('#gameClips'), playback=$('#gamePlayback'), photo=$('#gamePhoto');
+  const date=$('#shotDate'), caption=$('#shotCaption');
+  const stamp=date.textContent, description=caption.textContent;
+  $('#stagedExchange').hidden=!take;
+  for(const option of [...clips.options]){
+   if(option.value&&!reviews.includes(option.value))option.remove();
+  }
+  clips.hidden=clips.options.length<2;
+  function stopClip(){
+   if(playback.hasAttribute('src')){
+    playback.pause();playback.removeAttribute('src');playback.load();
+   }
+   playback.hidden=true;photo.hidden=false;clips.selectedIndex=0;
+   date.textContent=stamp;caption.textContent=description;
+  }
+  clips.onchange=()=>{
+   const file=clips.value;
+   if(!file||!reviews.includes(file)||file.endsWith('.png')){
+    stopClip();
+    const wide=file&&reviews.includes(file);
+    const selected=wide?file:source;
+    photo.setAttribute('href',selected);
+    photo.querySelector('img').src=selected;
+    if(wide){
+     clips.value=file;
+     date.textContent='16 Dec 2026 · 18:43 UTC · Unreal · 30 m';
+     caption.textContent='Hold Wall · 90 s into #1007. Same squad from the game camera.';
+    }
+    return;
+   }
+   photo.hidden=true;playback.hidden=false;
+   date.textContent='14 Dec 2026 · Unreal · Earlier gameplay';
+   caption.textContent='Crossroads · #899 capture. Recorded before the 16 Dec cover changes.';
+   playback.src=file;
+   playback.play().catch(()=>{
+    if(playback.getAttribute('src')===file)
+     caption.textContent='Press Play to start. If the clip is unavailable, select another view.';
+   });
+  };
+  const tabs=changes.length?['Changes','Gallery']:['Gallery'];
+  const studies=live?'Studies':'Latest';
+  if(take||grit||slate||film||wreck||runoff)tabs.unshift(studies);
+  if(live)tabs.unshift('Latest');
+  const village=changes.findIndex(row=>row.source==='Unreal'&&row.key==='village'&&row.height===40);
+  const bookmark=new URLSearchParams(location.search).has('battle');
+  $('#snapshot').hidden=!live&&village<0;
+  const fallback=!live&&bookmark&&village>=0;
+  if(fallback)current=village;
+  const initial=fallback?'Changes':location.hash&&tabs.includes(studies)?studies:tabs[0];
+  menu($('#categories'),tabs,name=>{
+   stopClip();
+   shot.hidden=!live||name!=='Latest';
+   lead.hidden=name!==studies;
+   if(!shot.hidden){
+    stop();request++;panel.hidden=true;$('main').hidden=true;
+    const img=shot.querySelector('img');
+    photo.setAttribute('href',source);
+    if(img.getAttribute('src')!==source)img.src=source;
+    return;
+   }
+   if(!lead.hidden){
+    stop();request++;panel.hidden=true;$('main').hidden=true;
+    const img=lead.querySelector('img');
+    if(!img.hasAttribute('src'))img.src=shear?img.dataset.still:after?'../Court/Organic/Aftermath/review/40_sun_bend_aftermath.webp':take?'../Court/Organic/ValeTake/review/cover.webp':grit?'../Court/Organic/Grit/review/cover.webp':slate?'../Court/Organic/Slate/review/cover.webp':drift?'../Court/Organic/Drift/review/impact.webp':volume?'../Court/Organic/Volume/review/impact.webp':runoff?'../Court/Organic/Runoff/review/impact.webp':wreck?'../Court/Organic/WreckFire/review/impact.webp':outcomes?'../Court/Organic/Mobility/review/impact.webp':'../Court/Organic/Junction/review/sun40-fire.webp';
+   }else if(name==='Changes'){
     if(panel.hidden||$('#comparison').hidden)category(name);
    }else if(!list.length){
     menu($('#library'),sections,category);
    }else{
     stop();request++;panel.hidden=true;$('main').hidden=false;
    }
-  });
+  },initial);
  }else{
   $('#library').hidden=true;
   menu($('#categories'),sections,category);
  }
- if(movies.length){
+ if(movies.length&&!hasCab){
   const dialog=$('#cinema'),video=$('#movie'),slow=$('#slow'),error=$('#movieError');
   const entry=document.createElement('button');
   entry.textContent='Effects';entry.setAttribute('aria-haspopup','dialog');
@@ -555,6 +954,50 @@ window.artNow=({template,data,revision})=>{
   };
   document.addEventListener('visibilitychange',()=>{if(document.hidden)video.pause()});
   if(location.hash==='#effects')entry.click();
+ }
+ const vehicles=hasCab&&reviews.includes('vehicles.html');
+ const exchange=hasCab&&reviews.includes('exchange.html');
+ const combat=vehicles?'vehicles.html':exchange?'exchange.html':null;
+ function reviewLink(label,description){
+  const link=document.createElement('a');
+  const title=document.createElement('span'), detail=document.createElement('small');
+  title.textContent=label;
+  detail.textContent=description;
+  title.id='review-'+label.toLowerCase().replaceAll(' ','-');
+  detail.id=title.id+'-detail';
+  link.setAttribute('aria-labelledby',title.id);
+  link.setAttribute('aria-describedby',detail.id);
+  link.append(title,detail);
+  return link;
+ }
+ if(combat){
+  const link=reviewLink('Vehicle combat',vehicles?'Staged · Armour':'Staged · 7.5 s');
+  link.href=combat;
+  link.title=vehicles?'15 Dec · Brodek Vale · Armour breakage and two truck outcomes with sound':
+    '15 Dec · Brodek Vale · Compare two outcomes in Blender with sound';
+  $('#categories').append(link);
+ }
+ const house=reviews.includes('house-fire.html');
+ if(house||reviews.includes('street-damage.html')){
+  const link=reviewLink('Street damage',house?'Staged fire · 16 Dec':'Staged · 8 s');
+  link.href=house?'house-fire.html':'street-damage.html';
+  link.title=house?'16 Dec · Brodek Vale · First damage, house fire and burnt room in Blender':
+    '15 Dec · Brodek Vale · Road, verge and roof in Blender with sound';
+  $('#categories').append(link);
+ }
+ // Legacy reels and direct bookmarks open the same verified film as the menu.
+ if(hasCab&&location.hash==='#effects')location.replace(combat||'cab-fire.html');
+ if(!combat&&(hasCab||reviews.includes('bodywork.html'))){
+  const link=reviewLink(hasCab?'Truck damage':'Bodywork','Staged · Vale');
+  link.href=hasCab?'cab-fire.html':'bodywork.html';
+  link.title=hasCab?'15 Dec · Brodek Vale · Burning and cold truck in Blender':'Brodek Vale · Staged breakage and game-camera stills';
+  $('#categories').append(link);
+ }
+ if(reviews.includes('combat-review-15-dec.html')){
+  const link=reviewLink('Battle review','Unreal · Map 01');
+  link.href='combat-review-15-dec.html';
+  link.title='15 Dec · Unreal diagnostic, map 01';
+  $('#categories').append(link);
  }
 };
 // A long-lived local tab may outlast a publish. Only reload on a new revision.

@@ -1,5 +1,6 @@
 """Check that a partial export never displaces the last valid review."""
 import base64
+import hashlib
 import json
 import re
 import tempfile
@@ -38,7 +39,11 @@ class TestGallery(unittest.TestCase):
         # The model gallery also links the current offline review players.
         self.assertEqual(set(re.findall(r'<a\b[^>]*\bhref="([^"]+)"', html)), {
             '../Court/Organic/MillLane/index.html', '../Court/Combat/Followup/index.html',
-            '../Court/Combat/Kills/index.html'})
+            '../Court/Combat/Kills/index.html',
+            'roof.html', 'grit.html', 'mobility.html', 'junction.html',
+            'vale.html', 'wreck-fire.html', 'battle-b00b2099aa2d8ca0.png', 'index.html?battle',
+            "${shear?'shear':'aftermath'}.html",
+            "${drift?'drift.html':volume?'volume.html':'runoff.html'}"})
         self.assertNotRegex(html, r'https?://|history\.json')
         self.assertNotIn("_blank",html)
 
@@ -91,6 +96,25 @@ class TestGallery(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             list(vale_selection(self.root))
         self.assertEqual(latest.read_bytes(),b"keep")
+
+    def test_cooling_requires_both_films_and_four_matching_stills(self):
+        site = self.root/'Art'
+        media = self.root/'Court/Organic/Cooling/review'
+        site.mkdir()
+        media.mkdir(parents=True)
+        pins = {}
+        for name in gallery.COOLING_MEDIA:
+            raw = name.encode()
+            pins[name] = hashlib.sha256(raw).hexdigest()
+            (media/name).write_bytes(raw)
+        self.assertEqual(len(pins), 6)
+        source = ('const coolingMedia='+json.dumps(pins)+';').encode()
+        self.assertTrue(gallery.cooling_ready(source, site))
+        (media/'150_cold.webp').write_bytes(b'stale')
+        self.assertFalse(gallery.cooling_ready(source, site))
+        (media/'150_cold.webp').write_bytes(b'150_cold.webp')
+        (media/'40.mp4').unlink()
+        self.assertFalse(gallery.cooling_ready(source, site))
 
     def test_resolution_check(self):
         self.assertEqual(gallery.valid(self.png),[1,1])
