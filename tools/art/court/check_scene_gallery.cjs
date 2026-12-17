@@ -68,11 +68,15 @@ function readRelease(){
   const recent=page.getByRole('link',{name:'Compare wreck fire',exact:true})
   if(process.argv.includes('--require-wreck'))assert.ok(wreck,'missing Vale wreck release')
   if(process.argv.includes('--require-junction'))assert.ok(junction,'missing Vale junction release')
-  const still='battle-f6922c33d7ef0a41.png'
+  const still='battle-fadc3db72f7fa1eb.png'
   const hasSnapshot=reviews.includes(still)
   if(process.argv.includes('--require-infantry')){
    assert.ok(hasSnapshot,'missing hedge capture')
-   assert.ok(reviews.includes('playback/04_hedge.mp4'),'missing squad crossing')
+   for(const name of ['Brush40','Cross40','Teams40'])
+    assert.ok(reviews.includes('playback/'+name+'.mp4'),'missing '+name)
+  }
+  if(process.argv.includes('--require-contact')){
+   for(const name of ['Contact40','Contact150'])assert.ok(reviews.includes('playback/'+name+'.mp4'),'missing '+name)
   }
   async function studies(){
    if(hasSnapshot&&await page.locator('#battleFrame').isVisible())
@@ -328,89 +332,102 @@ function readRelease(){
    await snapshot.goto(url)
    if(hasSnapshot){
     await snapshot.waitForFunction(()=>document.querySelector('#battleFrame img').naturalWidth===1920)
-    assert.match(await snapshot.locator('#shotDate').innerText(),/17 Dec 2026.*03:40.*Unreal test.*40 m/)
+    assert.match(await snapshot.locator('#shotDate').innerText(),/17 Dec 2026.*06:09.*Unreal staging.*40 m/)
     assert.equal(await snapshot.locator('#changes').isVisible(),false)
     assert.equal(await snapshot.locator('#categories a:visible').count(),0)
     assert.ok(fetched[0].endsWith('/'+still))
     assert.ok(await snapshot.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     assert.equal(fetched.length,1)
-    const choices=snapshot.getByRole('combobox',{name:'Game footage'})
-    const switches=snapshot.locator('#switches')
-    assert.equal(await switches.isVisible(),false)
-    for(const [file,duration] of [['04_hedge',286/30],['03_contact',6],['06_casualty',11],['09_armour',10],['12_destruction',9]]){
-     const path='playback/'+file+'.mp4'
-     if(!reviews.includes(path))continue
-     await choices.selectOption(path)
-     await snapshot.waitForFunction(([path,seconds])=>{
+    const choices=snapshot.getByRole('navigation',{name:'Game footage'})
+    const switches=snapshot.locator('#switches'), player=snapshot.locator('#gamePlayback')
+    const choose=name=>choices.getByRole('button',{name,exact:true}).click()
+    const loaded=async (file,seconds=10)=>{
+     await snapshot.waitForFunction(([name,length])=>{
       const v=document.querySelector('#gamePlayback')
-      return v.readyState>=2&&v.currentSrc.endsWith(path)&&Math.abs(v.duration-seconds)<.1
-     },[path,duration])
-     assert.match(await snapshot.locator('#shotDate').innerText(),/14 Dec 2026/)
-     assert.equal(await switches.isVisible(),file==='04_hedge')
-     if(file==='04_hedge'){
-      const pauseAt=async time=>{
-       await switches.getByRole('button',{name:time+' s'}).click()
-       await snapshot.waitForFunction(t=>{
-        const v=document.querySelector('#gamePlayback')
-        return v.paused&&!v.controls&&!v.seeking&&Math.abs(v.currentTime-t)<.01
-       },time)
-      }
-      await pauseAt(3.1)
-      await pauseAt(6.2)
-      assert.ok(await snapshot.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
-      const player=snapshot.locator('#gamePlayback')
-      const resumed=async time=>{
-       await snapshot.waitForFunction(t=>{
-        const v=document.querySelector('#gamePlayback')
-        return v.controls&&!v.paused&&v.currentTime>t&&document.querySelector('#resumeSquad').hidden
-       },time)
-      }
-      await switches.getByRole('button',{name:'Resume'}).click()
-      await resumed(6.2)
-      await pauseAt(3.1)
-      await player.press('Space')
-      await resumed(3.1)
-      await pauseAt(6.2)
-      await player.evaluate(v=>v.play())
-      await resumed(6.2)
-      await pauseAt(3.1)
-      // preload=none normally defers loading until play. Force a metadata reload while paused.
-      await player.evaluate(v=>{
-       v.preload='metadata'
-       v.load()
-      })
-      await snapshot.waitForFunction(()=>{
-       const v=document.querySelector('#gamePlayback')
-       return v.controls&&v.readyState>=1&&v.currentTime===0&&document.querySelector('#resumeSquad').hidden
-      })
-      await switches.waitFor({state:'visible'})
-      await player.evaluate(v=>{v.preload='none'})
-      await pauseAt(6.2)
-      await choices.selectOption('')
-      assert.equal(await switches.isVisible(),false)
-      assert.equal(await snapshot.locator('#gamePlayback').getAttribute('src'),null)
-      assert.equal(await snapshot.locator('#gamePhoto').getAttribute('href'),still)
-      assert.match(await snapshot.locator('#shotCaption').innerText(),/three in cover/)
-      await choices.selectOption(path)
-      await switches.waitFor({state:'visible'})
-      await pauseAt(3.1)
-      assert.match(await snapshot.locator('#shotCaption').innerText(),/Squad crossing/)
-     }else{
-      assert.equal(await snapshot.locator('#gamePlayback').evaluate(v=>v.controls),true)
-     }
+      return v.readyState>=2&&v.currentSrc.endsWith('/'+name+'.mp4')&&Math.abs(v.duration-length)<.01
+     },[file,seconds])
+     await switches.waitFor({state:'visible'})
+     assert.match(await snapshot.locator('#shotDate').innerText(),/17 Dec 2026.*Unreal staging.*Silent/)
+     assert.ok(await snapshot.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    }
+    const paused=async time=>snapshot.waitForFunction(t=>{
+     const v=document.querySelector('#gamePlayback')
+     return v.paused&&!v.controls&&!v.seeking&&Math.abs(v.currentTime-t)<.01
+    },time)
+    const resumed=async time=>snapshot.waitForFunction(t=>{
+     const v=document.querySelector('#gamePlayback')
+     return v.controls&&!v.paused&&v.currentTime>t&&document.querySelector('#resumeSquad').hidden
+    },time)
+    const cue=async (label,frame)=>{
+     await switches.getByRole('button',{name:label,exact:true}).click()
+     await paused(frame/30)
+    }
+    assert.equal(await switches.isVisible(),false)
+    const match=snapshot.locator('#matchView')
+    const available=file=>reviews.includes('playback/'+file+'.mp4')
+    if(available('Brush40')&&available('Cross40')){
+     await choose('Hedge crossing')
+     await loaded('Brush40')
+     await cue('At the wire',23)
+     await match.click()
+     await loaded('Cross40')
+     await paused(23/30)
+     await cue('Rear pair',145)
+     await player.press('Space')
+     await resumed(145/30)
+     await match.click()
+     await loaded('Brush40')
+     await resumed(145/30)
+    }
+    if(available('Teams40')){
+     await choose('Teams')
+     await loaded('Teams40',12)
+     assert.equal(await match.isVisible(),false)
+     await cue('First team',137)
+     await cue('Second team',273)
+     await switches.getByRole('button',{name:'Resume'}).click()
+     await resumed(273/30)
+     await cue('First team',137)
+     await player.evaluate(v=>{v.preload='metadata';v.load()})
+     await snapshot.waitForFunction(()=>{
+      const v=document.querySelector('#gamePlayback')
+      return v.controls&&v.readyState>=1&&v.currentTime===0&&document.querySelector('#resumeSquad').hidden
+     })
+     await switches.waitFor({state:'visible'})
+    }
+    if(available('Contact40')&&available('Contact150')){
+     await choose('Truck hit')
+     await loaded('Contact40')
+     assert.equal(await snapshot.locator('#battleFrame h1').innerText(),'Brodek Vale')
+     await cue('Hit',74)
+     await match.click()
+     await loaded('Contact150')
+     await paused(74/30)
+     assert.match(await snapshot.locator('#shotDate').innerText(),/150 m/)
+     await choose('Snapshot')
+     assert.equal(await switches.isVisible(),false)
+     assert.equal(await match.isVisible(),false)
+     assert.equal(await player.getAttribute('src'),null)
+     assert.equal(await snapshot.locator('#gamePhoto').getAttribute('href'),still)
+     assert.equal(await snapshot.locator('#battleFrame h1').innerText(),'Brodek Crossroads')
+     await choose('Truck hit')
+     await loaded('Contact40')
     }
     if(take)assert.equal(await snapshot.locator('#stagedExchange').getAttribute('href'),'vale.html')
-    const last=fetched.length
+    // A media byte range can arrive while leaving the player. Count the actual
+    // files opened next, and reject a request for anything other than this clip.
+    const last=fetched.length, active=await player.evaluate(v=>v.currentSrc)
     await snapshot.getByRole('button',{name:'Changes',exact:true}).click()
     assert.equal(await snapshot.locator('#gamePlayback').getAttribute('src'),null)
     fetched.splice(1,last-1)
+    for(let i=fetched.length-1;i>0;i--)if(fetched[i]===active)fetched.splice(i,1)
    }
    await snapshot.waitForFunction(()=>document.querySelector('#comparison')?.naturalWidth===1920)
    assert.equal(await snapshot.locator('#premiere').isVisible(),false)
    assert.equal(await snapshot.locator('#after').getAttribute('aria-pressed'),'true')
    assert.match(await snapshot.locator('#phase').textContent(),/Unreal.*40 m/)
    assert.match(await snapshot.locator('#full').getAttribute('href'),/BattlePairs\/after\/vale_01_village_40\.png/)
-   assert.equal(fetched.length,hasSnapshot?2:1)
+   assert.equal(fetched.length,hasSnapshot?2:1,JSON.stringify(fetched))
    assert.ok(fetched.at(-1).includes('/BattlePairs/after/vale_01_village_40.webp'))
   }finally{await snapshot.close()}
   console.log('Initial picture requests',images)

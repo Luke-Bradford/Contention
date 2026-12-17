@@ -272,11 +272,18 @@ body:has(#battleFrame:not([hidden])) #categories a{display:none}
  #battleFrame span{margin:0}
 }
 #battleFrame video{display:block;width:100%;max-height:calc(100svh - 250px);aspect-ratio:16/9;background:#090c0a}
-#battleFrame select{font:inherit;padding:7px 9px;max-width:100%;background:var(--ink);border:1px solid #636c60;color:var(--text)}
-#battleFrame .choices{margin:8px 0;align-items:center;font-size:14px}
-#battleFrame .choices a{color:var(--gold)}
-#switches button{font:inherit;color:var(--gold);padding:6px 8px;text-decoration:underline;text-underline-offset:3px}
-@media(max-width:480px){#battleFrame select{width:100%}}
+#battleFrame .choices{margin:6px 0 10px;align-items:center;gap:4px 14px;min-height:42px}
+#battleFrame .notes{gap:0 18px;font-size:14px}
+#gameClips{height:42px;gap:clamp(12px,2.5vw,36px)}
+#matchView{padding:7px 14px;font:600 14px "Segoe UI",sans-serif;color:var(--gold);border:1px solid var(--gold)}
+#matchView:hover{background:var(--gold);color:var(--ink)}
+#switches button{font:inherit;color:var(--gold);padding:8px;text-decoration:underline;text-underline-offset:4px}
+@media(max-width:560px){
+ #gameClips{width:100%;gap:4px;justify-content:space-between}
+ #gameClips button{font-size:clamp(12px,3.6vw,14px);letter-spacing:0}
+ #battleFrame .choices{margin-bottom:8px}
+ #matchView{margin-top:3px}
+}
 </style>
 </head>
 <body>
@@ -293,25 +300,19 @@ body:has(#battleFrame:not([hidden])) #categories a{display:none}
 <section id="battleFrame" aria-label="Battle snapshot" hidden>
  <div>
   <h1>Brodek Crossroads</h1>
-  <span id="shotDate">17 Dec 2026 · 03:40 UTC · Unreal test · 40 m</span>
+  <span id="shotDate">17 Dec 2026 · 06:09 UTC · Unreal staging · 40 m</span>
  </div>
  <div class="choices">
-  <select id="gameClips" aria-label="Game footage" hidden>
-   <option value="">Latest · Hedge cover · 40 m</option>
-   <optgroup label="Earlier gameplay · 14 Dec 2026">
-    <option value="playback/04_hedge.mp4">Squad crossing · 9.5 s</option>
-    <option value="playback/03_contact.mp4">First contact · 6 s</option>
-    <option value="playback/06_casualty.mp4">Casualty drag · 11 s</option>
-    <option value="playback/09_armour.mp4">Armour on the road · 10 s</option>
-    <option value="playback/12_destruction.mp4">Village impacts · 9 s</option>
-   </optgroup>
-  </select>
-  <a id="stagedExchange" href="vale.html" hidden>Watch Vale exchange · Blender study</a>
+  <nav id="gameClips" aria-label="Game footage"></nav>
+  <button type="button" id="matchView" hidden></button>
  </div>
- <a id="gamePhoto" href="battle-f6922c33d7ef0a41.png"><img width="1920" height="1080" alt="Three soldiers and their firing arc beside the Crossroads hedge. Open the original 1920 × 1080 capture."></a>
- <video id="gamePlayback" aria-label="Earlier Unreal gameplay" tabindex="0" controls playsinline preload="none" hidden></video>
- <p id="shotCaption" aria-live="polite">Hold Wall · #930 firing arc test. The panel counts three in cover. It includes soldiers hidden from the expected threat. Only one looks close to the hedge.</p>
- <p id="switches" hidden>Team changes <button type="button" data-frame="93">3.1 s</button> <button type="button" data-frame="186">6.2 s</button> <button type="button" id="resumeSquad" hidden>Resume</button></p>
+ <a id="gamePhoto" href="battle-fadc3db72f7fa1eb.png"><img width="1920" height="1080" alt="A rifle squad at the winter hedge in Brodek Crossroads. Open the original 1920 × 1080 capture."></a>
+ <video id="gamePlayback" aria-label="Unreal battle test" tabindex="0" controls playsinline preload="none" hidden></video>
+ <div class="notes">
+  <p id="shotCaption" aria-live="polite">Five soldiers run left while four hold at the hedge. Play Teams to see them swap. The winter hedge is new. The soldiers still move in step.</p>
+  <a id="stagedExchange" href="vale.html" hidden>Blender study</a>
+ </div>
+ <p id="switches" hidden>Pause at <span></span> <button type="button" id="resumeSquad" hidden>Resume</button></p>
 </section>
 <section id="premiere" aria-label="Latest review" hidden></section>
 <section id="changes" aria-label="Latest art changes" hidden>
@@ -813,24 +814,36 @@ window.artNow=({template,data,revision})=>{
   const source=$('#gamePhoto').getAttribute('href');
   const live=reviews.includes(source);
   const clips=$('#gameClips'), playback=$('#gamePlayback'), photo=$('#gamePhoto');
-  const date=$('#shotDate'), caption=$('#shotCaption');
-  const switches=$('#switches'), crossing='playback/04_hedge.mp4';
-  const resume=$('#resumeSquad');
+  const date=$('#shotDate'), caption=$('#shotCaption'), heading=shot.querySelector('h1');
+  const switches=$('#switches'), resume=$('#resumeSquad'), match=$('#matchView');
+  const stamp=date.textContent, description=caption.textContent;
+  $('#stagedExchange').hidden=!take;
+  const hedge='Hedge crossing', drill='Teams', truck='Truck hit';
+  const shots={
+   [hedge]:[
+    ['Brush40','06:03',40,'Original hedge','New hedge · Four of the nine paths cross the wire beside the field. The branches stay still.'],
+    ['Cross40','05:56',40,'New hedge','Original hedge · Same squad, orders and camera. The solid foliage hides the crossing.']
+   ],
+   [drill]:[
+    ['Teams40','06:09',40,'','Under fire · Five soldiers move first. Four follow when the first team stops. This run uses a different seed.']
+   ],
+   [truck]:[
+    ['Contact40','06:12',40,'View at 150 m','Autocannon hit · The wreck exposes bent supports in one swap. The muzzle flash is misplaced.'],
+    ['Contact150','06:17',150,'View at 40 m','Same hit by the church · 150 m zoom, 147 m above the ground. The fire hides much of the damage.']
+   ]
+  };
+  const cues={
+   [hedge]:[['At the wire',23],['Rear pair',145]],
+   [drill]:[['First team',137],['Second team',273]],
+   [truck]:[['First flash',68],['Hit',74],['Wreck',120]]
+  };
+  const fileFor=row=>'playback/'+row[0]+'.mp4';
+  for(const key of Object.keys(shots))shots[key]=shots[key].filter(row=>reviews.includes(fileFor(row)));
   function restoreControls(){
-   resume.hidden=true;
-   playback.controls=true;
+   resume.hidden=true;playback.controls=true;
   }
-  playback.onemptied=()=>{
-   restoreControls();
-   switches.hidden=true;
-  };
-  playback.onloadedmetadata=()=>{
-   restoreControls();
-   switches.hidden=clips.value!==crossing||!playback.currentSrc.endsWith('/'+crossing);
-  };
-  playback.onplay=()=>{
-   if(!playback.paused)restoreControls();
-  };
+  playback.onemptied=()=>{restoreControls();switches.hidden=true};
+  playback.onplay=()=>{if(!playback.paused)restoreControls()};
   playback.onkeydown=event=>{
    if(!playback.controls&&(event.key===' '||event.key==='Enter')){
     event.preventDefault();
@@ -838,53 +851,59 @@ window.artNow=({template,data,revision})=>{
    }
   };
   resume.onclick=()=>{
-   restoreControls();
-   playback.focus();
-   playback.play().catch(()=>{}); // Native controls remain available.
+   restoreControls();playback.focus();
+   playback.play().catch(()=>{});
   };
-  for(const cue of switches.querySelectorAll('[data-frame]')){
-   cue.onclick=()=>{
-    playback.pause();
-    // On narrow screens the native pause overlay hides the rear team.
-    playback.controls=false;
-    resume.hidden=false;
-    playback.currentTime=Number(cue.dataset.frame)/30;
-   };
-  }
-  const stamp=date.textContent, description=caption.textContent;
-  $('#stagedExchange').hidden=!take;
-  for(const option of [...clips.options]){
-   if(option.value&&!reviews.includes(option.value))option.remove();
-  }
-  clips.hidden=clips.options.length<2;
   function stopClip(){
-   restoreControls();
-   switches.hidden=true;
+   playback.onloadedmetadata=null;
+   restoreControls();switches.hidden=true;match.hidden=true;
    if(playback.hasAttribute('src')){
-    playback.pause();playback.removeAttribute('src');playback.load();
+    playback.pause();playback.removeAttribute('src');playback.preload='none';playback.load();
    }
-   playback.hidden=true;photo.hidden=false;clips.selectedIndex=0;
+   playback.hidden=true;photo.hidden=false;
+   heading.textContent='Brodek Crossroads';
    date.textContent=stamp;caption.textContent=description;
+   for(const b of clips.children)b.setAttribute('aria-pressed',String(b===clips.firstChild));
   }
-  clips.onchange=()=>{
-   const file=clips.value;
-   if(!file||!reviews.includes(file)){
-    stopClip();
-    return;
+  function showClip(name,index=0,position=0,paused=false){
+   if(name==='Snapshot'){stopClip();return}
+   const rows=shots[name],row=rows[index],file=fileFor(row);
+   photo.hidden=true;playback.hidden=false;switches.hidden=true;
+   heading.textContent=name===truck?'Brodek Vale':'Brodek Crossroads';
+   date.textContent='17 Dec 2026 · '+row[1]+' UTC · Unreal staging · '+row[2]+' m · Silent';
+   caption.textContent=row[4];
+   playback.setAttribute('aria-label',heading.textContent+' · '+name+' · '+row[2]+' m');
+   match.hidden=rows.length!==2;
+   match.disabled=true;match.textContent=row[3];
+   match.onclick=()=>showClip(name,1-index,playback.currentTime,playback.paused);
+   function pauseAt(time){
+    playback.pause();
+    // Hide the native overlay while looking at a precise frame on a phone.
+    playback.controls=false;resume.hidden=false;playback.currentTime=time;
    }
-   restoreControls();
-   switches.hidden=true;
-   photo.hidden=true;playback.hidden=false;
-   date.textContent='14 Dec 2026 · Unreal · Earlier gameplay';
-   caption.textContent=file===crossing?
-    'Squad crossing · #899 before the cover changes. Watch the soldiers left of the tree as the teams trade places.':
-    'Crossroads · #899 capture. Recorded before the 16 Dec cover changes.';
-   playback.src=file;
+   switches.querySelector('span').replaceChildren(...cues[name].map(([label,frame])=>{
+    const b=document.createElement('button');
+    b.type='button';b.textContent=label;
+    b.onclick=()=>pauseAt(frame/30);
+    return b;
+   }));
+   playback.onloadedmetadata=()=>{
+    if(playback.getAttribute('src')!==file||!playback.currentSrc.endsWith('/'+file))return;
+    restoreControls();switches.hidden=false;match.disabled=false;
+    if(paused)pauseAt(position);
+    else if(position)playback.currentTime=position;
+    // Subsequent native reloads should start at the beginning.
+    position=0;paused=false;
+   };
+   playback.pause();playback.src=file;
+   if(paused){playback.preload='metadata';playback.load();return}
    playback.play().catch(error=>{
     if(error.name!=='AbortError'&&playback.getAttribute('src')===file)
      caption.textContent='Press Play to start. If the clip is unavailable, select another view.';
    });
-  };
+  }
+  menu(clips,['Snapshot',...Object.keys(shots).filter(k=>shots[k].length)],showClip);
+  clips.hidden=clips.children.length<2;
   const tabs=changes.length?['Changes','Gallery']:['Gallery'];
   const studies=live?'Studies':'Latest';
   if(take||grit||slate||film||wreck||runoff)tabs.unshift(studies);
