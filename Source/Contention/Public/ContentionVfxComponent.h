@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
+#include "ContentionBuildingFire.h"
 #include "ContentionUnitArt.h"
 #include "ContentionVfx.h"
 
@@ -66,6 +67,8 @@ public:
 	FString Summary() const;
 	// Live particles now (the `Contention.FrameWindow` measurement, #819).
 	int32 LiveParticles() const { return Particles.Num(); }
+	// Buildings whose fire is drawn now (#1035): on fire or smouldering.
+	int32 BuildingFiresLive() const { return BuildingFires.Num(); }
 	// The flipbook materials Init loads, in book order (#1046 test): all or none, so one missing turns every flip off.
 	static TArray<FString> FlipMaterialPaths();
 	// The book an open-ground round's dust kick plays (#1046): mirrored on half the hits, so its material is two-sided.
@@ -231,6 +234,31 @@ private:
 	FVector AimPoint(uint32 Shooter, uint32 Target, FVector2f* OutEnd2 = nullptr) const;
 	// This frame's flames and smoke for every burning vehicle; burnt-out ones are dropped.
 	void EmitBurning(float Now);
+	// Building fire (#1035, building-fire.md 12): what one burning building draws, from the sim's buildingFireStage and t_i read
+	// every frame (a loaded game draws the same); anchors from the drawn building's footprint and storeys.
+	struct FBuildingFireFx
+	{
+		uint32 Building = 0;
+		int32 Stage = 0;       // the stage drawn last frame (0: first frame seen, no roof-fall burst for a fire already fallen)
+		int32 FloorsKept = -1; // the drawn storeys the window anchors were made for
+		float LastNow = -1.f;
+		TArray<FVector> Windows;   // world cm: one anchor per window per standing storey, window-high and out of the wall
+		TArray<FVector> WindowOut; // the window's outward unit normal (world), parallel to Windows
+		TArray<int32> WindowIndex; // the footprint window (ContentionBuildingFire::WindowPoints) of each anchor: storeys alight together
+		TArray<FVector> RoofPoints; // world cm: over the roof (on the wall tops once the roof is in)
+		FVector Column = FVector::ZeroVector; // world cm: the fire cloud's centre at the roof's height
+		FIntPoint CloudCell = FIntPoint::ZeroValue; // building-fire.md 9: the fire cloud's centre cell
+		uint32 Seed = 0;
+		float Carry[7] = {}; // fractional emissions carried to the next frame, by part
+		float Light = 0.f;   // this frame's light level (ContentionBuildingFire::FLevels::Light), for UpdateLights
+		FRandomStream Random;
+	};
+	// This frame's fire, smoke and embers for every building the sim says is burning or out (smouldering).
+	void EmitBuildingFires(float Now);
+	// (Re)makes F's anchors from the drawn building; false when the building is not drawn.
+	bool BuildingFireAnchors(FBuildingFireFx& F) const;
+	// How much each part of b's fire shows now (ContentionBuildingFire::LevelsAt from the sim's tick and t_i).
+	ContentionBuildingFire::FLevels BuildingFireLevels(uint32 Building, int32 Stage) const;
 	// A wreck from now: its fire, smoke and light (look-dev, and the sim's VehicleDamaged events).
 	FBurning& AddWreck(const FVector& Roof, float Start, bool bBrewUp, uint32 Seed);
 	// The wreck's anchors from the battle view (#907 step 2), if its kit body has them.
@@ -282,6 +310,8 @@ private:
 	TArray<FLight> LightRequests;
 	TArray<FShake> Shakes;
 	TArray<FBurning> Burning;
+	TArray<FBuildingFireFx> BuildingFires; // #1035, ascending building
+	ContentionBuildingFire::FLook FireLook;
 	TArray<FScheduledDecal> PendingDecals;
 	TArray<FPendingFx> PendingFx;
 	void SpawnPendingFx(float Now);
@@ -299,4 +329,6 @@ private:
 	int32 NumMissilesLaunched = 0, NumMissilesStruck = 0, NumMissilesLost = 0, NumMissilesMissed = 0;
 	// #819: lingering smoke puffs live (counted each frame) and their peak; fireballs drawn.
 	int32 LingerLive = 0, PeakLinger = 0, NumFireballs = 0;
+	// #1035: buildings drawn burning at once (peak), and roofs seen falling in (the spark burst).
+	int32 PeakBuildingFires = 0, NumRoofFalls = 0;
 };

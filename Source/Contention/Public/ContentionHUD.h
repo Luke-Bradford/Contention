@@ -221,6 +221,9 @@ private:
 	// An own squad all inside a building ("Rifle Squad 2 entered the church", white) or out of it after breaking ("... left
 	// the church", yellow): buildings.md 13. The subsystem decides which events are news.
 	void TakeGarrisonNews(UContentionSimSubsystem& Sim, float Now);
+	// Building fire toasts (building-fire.md 12, #1035): "<building> is on fire" (yellow) when own men were inside or the building
+	// is on screen; "<squad> driven out by fire" (red) for each own squad its stage 2 drove out.
+	void TakeFireNews(UContentionSimSubsystem& Sim, float Now);
 	void DrawBanner(const simcore::World& World);
 	// The building badge over each roof (buildings.md 13 and 19.11), ContentionHUDBuildings.cpp: damage pips for states 1
 	// to 3, the count of an own garrison against its current capacity (red when over), a mark for a holed face. A ruin has

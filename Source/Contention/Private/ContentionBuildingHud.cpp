@@ -1,5 +1,7 @@
 #include "ContentionBuildingHud.h"
 
+#include "ContentionBuildingFire.h"
+
 namespace ContentionBuildingHud
 {
 int32 PipCount(int32 State)
@@ -32,11 +34,18 @@ int32 FreeRoom(int32 Capacity, int32 OwnOccupants)
 	return FMath::Max(0, Capacity - OwnOccupants);
 }
 
-TOptional<FEnterCursor> EnterCursor(int32 State, int32 Capacity, int32 OwnOccupants, int32 SelectedLiving)
+TOptional<FEnterCursor> EnterCursor(int32 State, int32 Capacity, int32 OwnOccupants, int32 SelectedLiving, bool bOnFire)
 {
 	if (!ShowsBadge(State))
 	{
 		return {};
+	}
+	if (bOnFire)
+	{
+		FEnterCursor Fire;
+		Fire.Text = ContentionBuildingFire::OnFireCursorText();
+		Fire.bFull = true; // red, as FULL
+		return Fire;
 	}
 	const int32 Room = FreeRoom(Capacity, OwnOccupants);
 	FEnterCursor Out;

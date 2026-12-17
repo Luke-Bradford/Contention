@@ -62,8 +62,13 @@ struct FBuildingSections
 	bool operator==(const FBuildingSections& O) const; // the pieces, state and storeys (not the revision)
 };
 
-// 11.3: the building's state as the read API reports it right now, every section and roof cell. Empty (and false) when the sim
-// has no sections (the destruction_v2 block is absent) or b is out of range.
+// building-fire.md 8, the roof contract: from fire stage 3 every roof cell of the building reads open, whatever roofState says
+// (later roof hits still emit RoofDamaged, for the marks only). The whole roof is then gone, so the grey box lays no hole marker
+// on any cell (RoofMarkerM).
+ERoofState DrawnRoof(ERoofState Sim, int32 FireStage);
+
+// 11.3: the building's state as the read API reports it right now, every section and roof cell (each roof cell as DrawnRoof draws
+// it). Empty (and false) when the sim has no sections (the destruction_v2 block is absent) or b is out of range.
 bool ReadBuilding(const simcore::World& World, uint32 B, FBuildingSections& Out);
 
 // Follows the sim's events of a run. Feed Accept every event of every step in order; each frame call TakeDirty once.
@@ -84,9 +89,10 @@ public:
 		TArray<uint32> Rebuild;     // buildings to rebuild whole from ReadBuilding (a floor or a state change, or a stale revision)
 	};
 
-	// False when the event was already seen (same tick and seq), is not a destruction v2 event (or BuildingDamaged below state 3), or does
-	// not fit the key (building or cell past 16 bits). BuildingDamaged at state 3 or more is deduped like the rest and only asks for a whole
-	// read; the dedupe runs before anything else changes. The state of a piece only rises.
+	// False when the event was already seen (same tick and seq), is not a destruction v2 event (or BuildingDamaged below state 3, or
+	// BuildingFire other than stage 3), or does not fit the key (building or cell past 16 bits). BuildingDamaged at state 3 or more and
+	// BuildingFire at stage 3 are deduped like the rest and only ask for a whole read; the dedupe runs before anything else
+	// changes. The state of a piece only rises.
 	bool Accept(const simcore::CombatEvent& E);
 	// The coalesced changes since the last call; clears them. A building in Rebuild is not in Pieces (its rebuild covers them).
 	FFrame TakeDirty();
@@ -130,6 +136,7 @@ struct FRoofDraw
 	FVector2f CellMinM = FVector2f::ZeroVector; // the cell square [x, x + 2] x [y, y + 2], sim metres
 	float TopM = 0.f;                           // the top of the walls over the building's ground
 	ERoofState State = ERoofState::Intact;
+	bool bRoofGone = false; // building-fire.md 8: the building's fire has fallen (stage 3+), the whole roof is gone
 	uint32 CosmeticSeed = 0;
 };
 class IPresenter
@@ -155,6 +162,10 @@ struct FOpening
 FOpening OpeningFor(ESectionState State, int32 Storey, uint8 U);
 // A roof cell's opening: the side of the square (0 intact, 1 m holed, 2 m open).
 float RoofOpeningM(ERoofState State);
+// The hole marker the grey box lays over a roof cell: RoofOpeningM of its state, and none once the whole roof is gone (fire stage
+// 3+: the building is drawn in its burnt state, 2 or more, which draws what is left of the roof; a marker would be a dark lid over
+// the fire).
+float RoofMarkerM(const FRoofDraw& Draw);
 
 // A stable seed: hash(map id, building id, section id), identical across replays and reloads.
 uint32 CosmeticSeed(const FString& MapId, const FString& BuildingId, const FString& PieceId);
