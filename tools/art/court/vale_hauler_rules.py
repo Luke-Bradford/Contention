@@ -96,11 +96,29 @@ def private_project(project, script):
     if (root != Path(script).resolve(strict=True).parents[3] or
             root.parent.name != 'Court' or root.parent.parent.name != 'Saved'):
         raise ValueError('Only the private Court staging worktree can run this import')
-    target = root/'Content'/'Units'/'Vehicles'
+    check_targets(root/'Content'/'Units'/'Vehicles', (*PARTS.values(), 'M_ValeHauler'))
+    return root
+
+
+def check_targets(target, names):
     if target.resolve(strict=True) != target or not target.is_dir():
-        raise ValueError('Refusing a linked vehicle folder')
-    for name in (*PARTS.values(), 'M_ValeHauler'):
+        raise ValueError('Refusing a linked destination folder')
+    for name in names:
         path = target/(name+'.uasset')
         if path.exists() or path.is_symlink():
             raise ValueError('Import requires a fresh staging copy')
-    return root
+
+
+def checked_briar(folder, check_record):
+    rows = json.loads((folder/'hedges.json').read_bytes())
+    if (rows != json.loads(Path(__file__).with_name('vale_briar.json').read_bytes()) or
+            [row['name'] for row in rows] != [f'SM_hedge_{i}' for i in range(7)]):
+        raise ValueError('Wrong hedge release')
+    jobs = []
+    for row in rows:
+        path = folder/(row['name']+'.fbx')
+        if (row != json.loads(path.with_suffix('.json').read_bytes()) or
+                row['sha256'] != sha256(path.read_bytes()).hexdigest()):
+            raise ValueError('Mismatched hedge files '+path.name)
+        jobs.append((path, check_record(row)))
+    return jobs

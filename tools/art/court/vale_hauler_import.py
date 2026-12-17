@@ -11,22 +11,25 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[2]/'tools/unreal'))
 import asset_import as api
 import asset_import_rules as rules
-from vale_hauler_rules import checked_kit, private_project
+from vale_hauler_rules import check_targets, checked_briar, checked_kit, private_project
 
 DEST = '/Game/Units/Vehicles'
+BRUSH = '/Game/Environment/Dressing/Meshes'
 LIB = ue.EditorAssetLibrary
 TOOLS = ue.AssetToolsHelpers.get_asset_tools()
 
 
-def material():
-    name = 'M_ValeHauler'
-    mat = TOOLS.create_asset(name, DEST, ue.Material, ue.MaterialFactoryNew())
+def material(name, dest):
+    mat = TOOLS.create_asset(name, dest, ue.Material, ue.MaterialFactoryNew())
+    if dest == BRUSH:
+        mat.set_editor_property('used_with_instanced_static_meshes', True)
+        mat.set_editor_property('two_sided', True)
     mel = ue.MaterialEditingLibrary
     prop = ue.MaterialProperty
     tint = mel.create_material_expression(mat, ue.MaterialExpressionVertexColor, -320, 0)
     if not mel.connect_material_property(tint, '', prop.MP_BASE_COLOR):
         raise RuntimeError('Vertex colour')
-    for i, (target, value) in enumerate(((prop.MP_ROUGHNESS, .72), (prop.MP_METALLIC, .14))):
+    for i, (target, value) in enumerate(((prop.MP_ROUGHNESS, .72), (prop.MP_METALLIC, 0. if dest == BRUSH else .14))):
         node = mel.create_material_expression(mat, ue.MaterialExpressionConstant, -320, 170+i*140)
         node.set_editor_property('r', value)
         if not mel.connect_material_property(node, '', target):
@@ -37,7 +40,7 @@ def material():
     return mat
 
 
-def import_part(path, record, mat):
+def import_part(path, record, mat, dest):
     # The game points a vehicle down local +X. The shared static mesh importer
     # leaves -Y art facing +Y in UE. Rotate the FBX and the sockets together.
     ui = ue.FbxImportUI()
@@ -47,18 +50,18 @@ def import_part(path, record, mat):
         ui.set_editor_property(key, value)
     sm = ui.static_mesh_import_data
     for key, value in dict(combine_meshes=True, generate_lightmap_u_vs=False, auto_generate_collision=False,
-                           import_rotation=ue.Rotator(roll=0., pitch=0., yaw=-90.),
+                           import_rotation=ue.Rotator(roll=0., pitch=0., yaw=-90. if dest == DEST else 0.),
                            normal_import_method=ue.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS,
                            vertex_color_import_option=ue.VertexColorImportOption.REPLACE).items():
         sm.set_editor_property(key, value)
     task = ue.AssetImportTask()
-    for key, value in dict(filename=str(path), destination_path=DEST, destination_name=record['name'],
+    for key, value in dict(filename=str(path), destination_path=dest, destination_name=record['name'],
                            automated=True, replace_existing=False, save=False, options=ui).items():
         task.set_editor_property(key, value)
     TOOLS.import_asset_tasks([task])
     assets = [ue.load_asset(str(p).split('.')[0]) for p in task.get_editor_property('imported_object_paths')]
     mesh, = [obj for obj in assets if isinstance(obj, ue.StaticMesh)]
-    expected = DEST+'/'+record['name']+'.'+record['name']
+    expected = dest+'/'+record['name']+'.'+record['name']
     if mesh.get_path_name() != expected:
         raise ValueError(expected)
     api.check_against_record(mesh, record)
@@ -89,12 +92,24 @@ def run():
     if json.loads((kit/'truck.json').read_bytes()) != json.loads((HERE/'vale_hauler.json').read_bytes()):
         raise ValueError('Wrong truck release')
     jobs = checked_kit(kit, rules.check_record)
-    mat = material()
-    result = [import_part(path, row, mat) for path, row in jobs]
+    brush = None
+    if os.environ.get('CONTENTION_VALE_BRIAR'):
+        brush = checked_briar(Path(os.environ['CONTENTION_VALE_BRIAR']), rules.check_record)
+        names = [row['name'] for _, row in brush]
+        check_targets(root/'Content/Environment/Dressing/Meshes', [*names, 'M_ValeBriar'])
+    mat = material('M_ValeHauler', DEST)
+    result = [import_part(path, row, mat, DEST) for path, row in jobs]
     for actual, expected in zip(result, json.loads((kit/'truck.json').read_bytes())['states']):
         if actual['triangles'] != expected['triangles'] or actual['materials'] != [mat.get_path_name()]:
             raise ValueError('Unexpected import '+expected['name'])
     (root/'Saved/vale_hauler_import.json').write_text(json.dumps(result, indent=2), encoding='utf8')
+    if brush:
+        plant = material('M_ValeBriar', BRUSH)
+        report = [import_part(path, row, plant, BRUSH) for path, row in brush]
+        for actual, (_, expected) in zip(report, brush):
+            if actual['triangles'] != expected['triangles'] or actual['materials'] != [plant.get_path_name()]:
+                raise ValueError('Unexpected import '+expected['name'])
+        (root/'Saved/vale_briar_import.json').write_text(json.dumps(report, indent=2), encoding='utf8')
     ue.log('Vale hauler checked three states on the isolated stage')
 
 
