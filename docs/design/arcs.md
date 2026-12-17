@@ -270,6 +270,16 @@ Per indirect squad whose tube weapon is in `arcs.mortars`: a lay `L` (bearing), 
    player.
 4. **Knowledge firewall** (`opponent-ai.md`): the commander reads its own squads' arcs through the World's read API
    (§9), never an enemy's.
+5. **Support teams move careful (S-ARC-3 #1015, not built; §9.1).** Every `Move` the commander sends a squad with job
+   `Support` (`opponent-ai.md` §5.5) has pace `careful` instead of `normal`. Nothing else changes: the careful pace
+   is the built one (`orders.md` §3: half speed, harder to see, and the halt on contact by sight, "as if it got
+   `Stop`"). After such a halt the squad is halted with the same goal, so R5 sends no new `Move` (the built
+   re-issue test: the goal must move more than `reissue_m`, or the pace change) and the squad counts as arrived:
+   the arrival `Face` (rule 1, §6.4 of that page) turns it to the contact, it sets up (§5.2) and fires; when the
+   plan's stage point moves on, R5 sends the next careful `Move`, and the team packs up (§5.4) and follows.
+   **Realism:** a support-by-fire element moves until it meets the enemy, goes firm and shoots; it does not fire
+   its machine gun walking. **Fun:** the teams the player faces now shoot from somewhere, and a team that halted
+   short of its stage point is a target the player can find. Measured in a scratch build in §9.1.
 
 ## 9. New state, events, reads, hashes
 - **Per vehicle soldier (listed):** gun yaw `Y` (`Vec2`), guard mode (uint8: 0 hull, 1 bearing), `G` (`Vec2`).
@@ -290,12 +300,99 @@ Per indirect squad whose tube weapon is in `arcs.mortars`: a lay `L` (bearing), 
   `docs/determinism-runs.md`. Checked for this PR (worktree build of main `b291787` plus this data): the armed,
   demo, mortar-duel and slice runs give the same hash with and without the block.
 
-**Balance.** Every listed number makes the slice slower for the side that leans on the listed units. EDP fields
-three MG teams to ADC's one, the slower turrets and the slower missile set-up, so the expected first-order effect
-favours ADC. This is not measured yet (the rules do not exist in code). S-ARC-2 measures the slice on 600 seeds
-against main; the band is 44–52 % ADC wins of decided games (`slice.md` §9.10). Outside it, the levers in order:
-(1) `edp_mbt` and `edp_ifv` traverse to ADC's (the flavour costs least to give up); (2) the MG arc 90 → 120°;
-(3) `edp_at_team` `setup_s` 15 → 10. A design follow-up records the soak; no lever is pulled blind.
+**Balance.** Designed expecting ADC to gain (EDP fields three MG teams to ADC's one, the slower turrets and the
+slower missile set-up), with three levers in order: (1) `edp_mbt` and `edp_ifv` traverse to ADC's; (2) the MG arc
+90 → 120°; (3) `edp_at_team` `setup_s` 15 → 10. **Measured after the build (#1010, §9.1): ADC 62.2 % on
+seeds 1–600 (60.4 % on 1–1,800), and none of the three is the lever**; the cause is the no-fire-on-the-move rule
+of §5.2 meeting an AI that walks its teams, and the fix is in the slice's force mix.
+
+### 9.1 Measured after the build (#1010)
+Slice, AI vs AI, `simcli --seed N --data <data> --map-file data/maps/greybox_01/map.json --scenario slice --ticks
+36000 --ai 0,1`, ADC share of decided matches (every match was decided unless a draw is listed). Build: main
+`4ac8f75` (after #929); each variant is a data copy of main on that binary, or a scratch copy of `simcore` with one
+switch, run on the same seeds 1–600 as the sim lane's table. **Reading the numbers:** on one set
+of 600 seeds the share of a variant sits about 2 points (one standard deviation) from its own long-run value, and
+the matches are chaotic (a small change gives a fresh draw on most seeds), so two variants on the same 600 seeds
+differ by up to about 6 points from noise alone. Only bigger gaps, or a gap repeated on disjoint sets, are read as
+effects.
+
+**Where the 12.7 points come from.**
+
+| Build (seeds 1–600) | ADC share | Reading |
+| --- | --- | --- |
+| no `arcs` block (`simcli --arcs 0`) | **49.5 %** | the slice before #928: the same seed-1 hash as main `30cc77d` and `49fd813` (#898), `ff807d5814733c28`. #898 measured 49.5 % on this set too: **no drift from #909, #910 or #999**; everything since is arcs |
+| main `6e85349` (#928, vehicles), sim lane | 55.8 % | |
+| main `4ac8f75` (#929), shipped data | **62.2 %** | 373 / 227 |
+| turrets emptied | 58.8 % | within noise of shipped |
+| every turret 360°/s (traverse all but instant) | 62.3 % | the traverse rate moves nothing |
+| lever 1: `edp_ifv` 60, `edp_mbt` 40 | 61.2 % | inert |
+| mortars emptied | 59.2 % | within noise |
+| teams emptied | 56.3 % | the teams are the largest part |
+| team arcs 360 | 61.0 % | lever 2 (arc 120) gave 60.8 %, sim lane |
+| team `setup_s` and `teardown_s` 0 | 60.8 % | lever 3 (`edp_at_team` 10 s) gave 62.2 %, sim lane |
+| arcs 360 **and** set-up and teardown 0: only §5.2's "no fire on the move" left | **61.3 %** | the cause |
+
+Arc width, set-up, packing, re-aim and the AI re-face cost a point between them. The AI re-face was switched off
+once, in a scratch copy and on the force-19 roster below: 50.3 % against that roster's 50.1 %, with 407 of the 600
+seeds playing differently and 64 winners changed, so it is no lever. Re-aim was not ablated alone (under one a match,
+below). The turrets cost both sides about
+the same (Ardent kills a match 14.5 → 12.2, Kordan 10.8 → 8.6) and move the share by no more than noise. What is
+left with every team number neutral is the rule that **a directed weapon does not fire while its squad is moving**.
+
+**Why that rule favours ADC: the AI walks its teams.** Per team and match (seeds 1–600, shipped data; "ready" =
+halted and set up; times in seconds of the team's life while the match runs):
+
+| Team (count) | Alive | Moving | Packing | Setting up | Ready with a target | Ready, none | Re-aims | AI Faces (arrival and re-face) | Moves | Directed kills |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `adc_mg_team` (1) | 613 | 344 | 6 | 13 | 3 | 248 | 0.06 | 0.90 | 4.1 | 0.50 |
+| `adc_at_team` (1) | 608 | 375 | 0 | 21 | 1 | 211 | 0 | 0.45 | 3.9 | 0.02 |
+| `edp_mg_team` (3) | 536 | 337 | 5 | 11 | 4 | 180 | 0.13 | 0.84 | 4.3 | 0.27 |
+| `edp_at_team` (2) | 546 | 300 | 16 | 45 | 2 | 183 | 0.03 | 0.86 | 4.5 | 0.02 |
+
+- Every team spends **55–63 % of its life moving**: `Support` goes to the plan's stage point and follows it each
+  time the plan moves (`opponent-ai.md` §5.5), at the normal pace. On seeds 1–120, 98 % of that time is walking (the
+  contact pause and bounding, `drills.md` §3–§4, are 2–5 s a match), and for 48–54 s of it an MG team has a spotted
+  enemy inside its arc and range: before arcs it fired then, as a normal-pace mover does; now it may not.
+- Packing up and setting up cost 16–61 s a match; re-aims are 0–0.13 a match and AI Faces under one: small.
+- Kills a match by unit type, no arcs → shipped: EDP's three MG teams **4.34 → 0.81**, ADC's one 1.47 → 0.50; ADC's
+  rifle squads, no longer pinned by three machine guns, 5.76 → 9.90 (EDP's 5.72 → 7.32). EDP lost about 3.5 kills
+  a match of machine-gun fire, ADC about 1: the side with three teams pays three times.
+- **Seed 1, EDP MG team (squad 19)**, for colour: it packs at tick 40, walks to the stage point (583, 827) for 131 s,
+  sits ready 54 s with nobody in sight, packs and follows the stage south to (570, 650) (82 s), sits ready 87 s (enemies
+  its side has spotted are inside its arc from tick 6,800, but its men pick no target), and is walked away again at
+  tick 7,280:
+  one burst all match.
+- **Garrisoned teams fire all round (no window arcs, §5.1):** no team garrisoned in any of the 600 matches (the AI
+  does not garrison on the slice), so it does not matter here.
+
+**The fix: EDP's east MG team becomes a rifle squad** (`scenario_slice.json` force 20 at (760, 990),
+`slice.md` §4 and §9.12). A rifle squad's PKM is not a directed weapon (§2.2: only the teams' listed weapons are),
+so the squad's machine gun fires on the move as the team's did before arcs, and the line squads are six a side
+again.
+Data only, index-stable (squad 20 keeps its place in the file). Stock `simcli` of main `4ac8f75`; the shipped row's
+first set is the sim lane's and this page's 1–600 run, the rest are new; ADC / EDP / draw:
+
+| Variant (data only) | Seeds 1–600 | 601–1,200 | 1,201–1,800 | 1–1,800 |
+| --- | --- | --- | --- | --- |
+| shipped | 373 / 227 / 0, 62.2 % | 366 / 234 / 0, 61.0 % | 349 / 251 / 0, 58.2 % | 1,088 / 712 / 0, **60.4 %** |
+| force 13 (far west MG team) → rifle squad | 321 / 279 / 0, 53.5 % | | | |
+| force 19 (middle MG team) → rifle squad | 300 / 299 / 1, 50.1 % | 332 / 267 / 1, 55.4 % | 323 / 277 / 0, 53.8 % | 955 / 843 / 2, 53.1 % |
+| forces 13 **and** 19 → rifle squads | 251 / 349 / 0, 41.8 % | 254 / 346 / 0, 42.3 % | 266 / 333 / 1, 44.4 % | 771 / 1,028 / 1, 42.9 % |
+| **force 20 (east MG team) → rifle squad** | **303 / 297 / 0, 50.5 %** | 315 / 285 / 0, 52.5 % | 311 / 289 / 0, 51.8 % | **929 / 871 / 0, 51.6 %** |
+
+Force 20 is the one swap inside 44–52 % on 1,800 seeds; it sits near the top of the band (one set at 52.5 %), and
+the next step, two teams, overshoots to 42.9 %. Force 19 looked best on seeds 1–600 alone (50.1 %) and is 53.1 % on
+1,800: the reason this page judges on three sets. Median end tick 19,000 → 18,640; mean dead ADC / EDP 54.0 / 55.8 →
+55.3 / 60.4 (EDP's fourth rifle squad dies in the open more often, and holds the points more often).
+
+**Realism vs fun.** The rule stays: a machine gun on a bipod or tripod is not fired walking, and a team that halts
+to set up is what makes facing a decision (§5). What is wrong is the AI's use of its teams: a support-by-fire
+element moves until it meets the enemy, then goes firm and shoots. A scratch build where every `Support` squad
+moves at the careful pace (half speed, halts on contact by sight, `orders.md` §3) restores EDP's machine guns
+(three teams 0.81 → 3.60 kills a match, nearer the 4.34 before arcs) and gives **50.8 %** on seeds 1–600 with the
+shipped roster; with an MG team swapped as well (force 19, measured before force 20 was chosen) 43.0 %, below the
+band. That is the better rule and a sim change, so it is filed as a follow-up (§12, S-ARC-3 #1015) and the slice is
+balanced by data now; S-ARC-3's PR undoes the swap of force 20 and measures the slice again.
 
 ## 10. What the player sees (Unreal follow-up U-ARC; adds to `hud.md` §7)
 | # | Item | Reads | Done when |
@@ -325,6 +422,7 @@ against main; the band is 44–52 % ADC wins of decided games (`slice.md` §9.10
 | S-ARC-1 #928 | sim | load `arcs` (data structs, deterministic cosines at load); vehicles: gun yaw, traverse, guard, the fire gate (§4); `Face` for wheeled listed vehicles; reads `soldierGunYaw`, `soldierGuard`, `unitArc`; tests T-ARC-1–4, 11, 12 | L-ARC |
 | S-ARC-2 #929 | sim | teams: arc test, set-up, no fire on the move, packing up, re-aim, `ArcReaim` (§5); mortar lay (§6); the AI rules (§8); reads `squadArc`, `squadSetUp`, `squadLay`; tests T-ARC-5–10, 13; the slice soak of §9 | S-ARC-1 |
 | U-ARC #930 | unreal | §10 H-1–H-8 | S-ARC-1 (H-1, H-2), S-ARC-2 (the rest), #911 (H-7) |
+| S-ARC-3 #1015 | sim | AI `Support` squads move careful (§8 rule 5); undo #1010's force-20 swap and re-measure the slice (§9.1); test T-ARC-14 (§13) | S-ARC-2; filed by #1010 in `Post-slice` |
 
 ## 13. Tests the sim must pass (T-ARC)
 Fixtures use an open map (no grid features), combat rules from `data/`, side spotting forced where a test says
@@ -374,5 +472,11 @@ is applied) as the 1st. Counts may be off by one from float rounding: the tests 
   unchanged over 100 ticks.
 - **T-ARC-13 (LT-2, no arc):** an `adc_at_team` halted at `t_h`, an enemy `edp_mbt` spotted behind it (180°), in
   range beyond the missile's arming distance: the LT-2 launches at `t_h + 160` (±1), not before.
+- **T-ARC-14 (careful support, S-ARC-3 #1015):** a commander test on an open map: an AI `Support` `edp_mg_team` with a
+  stage goal 400 m away; every `Move` the commander sends it has pace `careful`. An enemy rifle squad becomes visible
+  to it about 300 m away inside its arc: the team halts (not `moving`) on the tick the careful halt fires, the
+  commander sends it no `Move` while its goal is unchanged, sends the arrival `Face` if the contact is more than 45°
+  off its heading, and the team's first MG `Shot` comes no earlier than the halt + 60 ticks (`setup_s` 3). A
+  `Vehicle` job squad's `Move` keeps pace `normal`.
 - **Determinism:** two runs of the slice to tick 6,000 give the same hash; the snapshot round trip at tick 3,000
   restores `Y`, guard, `packUntil`, `L` and continues to the same hash.
