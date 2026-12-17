@@ -302,9 +302,9 @@ Per indirect squad whose tube weapon is in `arcs.mortars`: a lay `L` (bearing), 
 
 **Balance.** Designed expecting ADC to gain (EDP fields three MG teams to ADC's one, the slower turrets and the
 slower missile set-up), with three levers in order: (1) `edp_mbt` and `edp_ifv` traverse to ADC's; (2) the MG arc
-90 → 120°; (3) `edp_at_team` `setup_s` 15 → 10. **Measured after the build (#1010, §9.1): ADC 62.2 % on seeds 1–600 (60.4 % on 1–1,800), and none of
-the three is the lever**; the cause is the no-fire-on-the-move rule of §5.2 meeting an AI that walks its teams, and
-the fix is in the slice's force mix.
+90 → 120°; (3) `edp_at_team` `setup_s` 15 → 10. **Measured after the build (#1010, §9.1): ADC 62.2 % on
+seeds 1–600 (60.4 % on 1–1,800), and none of the three is the lever**; the cause is the no-fire-on-the-move rule
+of §5.2 meeting an AI that walks its teams, and the fix is in the slice's force mix.
 
 ### 9.1 Measured after the build (#1010)
 Slice, AI vs AI, `simcli --seed N --data <data> --map-file data/maps/greybox_01/map.json --scenario slice --ticks
