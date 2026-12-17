@@ -19,11 +19,11 @@ LIB = ue.EditorAssetLibrary
 TOOLS = ue.AssetToolsHelpers.get_asset_tools()
 
 
-def material(name, dest):
+def material(name, dest, *, two_sided=True):
     mat = TOOLS.create_asset(name, dest, ue.Material, ue.MaterialFactoryNew())
     if dest == BRUSH:
         mat.set_editor_property('used_with_instanced_static_meshes', True)
-        mat.set_editor_property('two_sided', True)
+        mat.set_editor_property('two_sided', two_sided)
     mel = ue.MaterialEditingLibrary
     prop = ue.MaterialProperty
     tint = mel.create_material_expression(mat, ue.MaterialExpressionVertexColor, -320, 0)
