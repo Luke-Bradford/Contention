@@ -136,7 +136,11 @@ burst beginning at 42 seconds. For the side camera begin at 52.9 seconds
 and take 180 frames. Use the seed argument and state hash to identify the
 run. The [startup message](../../Source/Contention/Private/ContentionSimSubsystem.cpp)
 prints a literal seed 1 even when the world receives the override.
-With `-ContentionSeed=14`, check step 1200 against `11d32904f8592254`.
+With `-ContentionSeed=14`, the recordings use the simulation at `441351b`.
+At tick 1200 the recorded hash is `11d32904f8592254`. The replay at
+`65fe546` includes building fire (#1048) in the hash and gives
+`4522b08bf80150ef`. All 13,600 sampled soldier records match the
+earlier trace at the recorded precision.
 
 | Cue | Crossing frame at 30 fps | Wall frame | What to check |
 | --- | ---: | ---: | --- |
