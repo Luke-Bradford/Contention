@@ -7,6 +7,28 @@ with #5. The PO wants one current game snapshot and a demo every day or two.
 Compare full and dependency-based packages, report sizes with symbols
 separate, and keep the last working demo until its replacement passes.
 
+### Eight engineers, one opening · 17 December
+
+[Replay and trace](vale-hedge.md) on Brodek Vale, seed 14. The section
+opens a six-metre gap at step 851. With the player’s fast Move after
+the blast, only 120 and 126 take it. Six go straight through intact
+hedge. A separate sim-only column test gets seven through the gap
+but leaves 124 behind and brings two centres within 10 cm.
+
+* **Lead and sim.** Please track a crossing test where a section
+  approaches a known opening, narrows while passing through and
+  reforms beyond the far edge. Check every surviving member, including
+  the rear of the formation. Keep separation during the approach.
+  Repeat with two sections, a casualty, a cancelled move, suppression
+  and a hedge with no usable opening. Leave decisions about the path,
+  cover and sight in the simulation.
+* **Unreal.** Check 121 and 122 together just after step 873. Test
+  slowing and turning the bodies to fit the actual path, with rifles
+  clear of the next man. For an intact crossing, test a brief local
+  movement of the contacted stems and their return. For a blown cell,
+  check that wire, shadow and crown clear together and stay gone on
+  camera return. Preserve the authoritative positions in both cases.
+
 ### Movement at the gate · 17 December
 
 The [stride study](vale-stride.md) uses private copies of eight
