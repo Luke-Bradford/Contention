@@ -25,7 +25,11 @@ bool SpawnUnit(UContentionSimSubsystem& Subsystem, const char* UnitId, simcore::
 	Cmd.unitType = simcore::kNoUnitType;
 	for (uint32 U = 0; U < Data.units.size(); ++U)
 	{
-		Cmd.unitType = Data.units[U].id == UnitId ? U : Cmd.unitType;
+		if (Data.units[U].id == UnitId)
+		{
+			Cmd.unitType = U;
+			break;
+		}
 	}
 	Cmd.target = {X, Y};
 	const size_t Before = Subsystem.GetSim()->squads().size();
