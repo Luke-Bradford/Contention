@@ -201,7 +201,7 @@ FString DebugText(int32 FirePoints, int32 IgnitePoints, int32 Stage)
 }
 
 TArray<FFireNews> FireNewsOfStep(TConstArrayView<TPair<uint32, int32>> FireEvents, TConstArrayView<uint8> OwnGarrisonBefore,
-	TConstArrayView<FHeld> HeldBefore, TFunctionRef<bool(uint32 Squad, uint32 Building)> IsLeaving)
+	TConstArrayView<FHeld> HeldBefore, TFunctionRef<bool(uint32 Squad, uint32 Building)> HasLeft)
 {
 	TArray<FFireNews> Out;
 	for (const TPair<uint32, int32>& E : FireEvents)
@@ -218,7 +218,7 @@ TArray<FFireNews> FireNewsOfStep(TConstArrayView<TPair<uint32, int32>> FireEvent
 		{
 			for (const FHeld& H : HeldBefore)
 			{
-				if (H.Building == E.Key && IsLeaving(H.Squad, H.Building))
+				if (H.Building == E.Key && HasLeft(H.Squad, H.Building))
 				{
 					News.DrivenOut.AddUnique(H.Squad);
 				}
@@ -228,5 +228,10 @@ TArray<FFireNews> FireNewsOfStep(TConstArrayView<TPair<uint32, int32>> FireEvent
 		Out.Add(MoveTemp(News));
 	}
 	return Out;
+}
+
+bool DrivenOut(bool bStillHolds, bool bAlive)
+{
+	return !bStillHolds && bAlive;
 }
 } // namespace ContentionBuildingFire

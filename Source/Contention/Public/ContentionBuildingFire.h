@@ -147,7 +147,10 @@ struct FHeld
 };
 // The news of one step from its BuildingFire events (Building, Stage), in event order: stage 1 and 2 only (3 and 4 are drawn, not
 // told). OwnGarrisonBefore[b] != 0 when own men were in b before the step; HeldBefore the own squads that held a building then;
-// IsLeaving(Squad, Building) whether that squad is now leaving that building (the sim's drive-out started its exit).
+// HasLeft(Squad, Building) whether that squad was driven out of that building in the step (DrivenOut).
 CONTENTION_API TArray<FFireNews> FireNewsOfStep(TConstArrayView<TPair<uint32, int32>> FireEvents, TConstArrayView<uint8> OwnGarrisonBefore,
-	TConstArrayView<FHeld> HeldBefore, TFunctionRef<bool(uint32 Squad, uint32 Building)> IsLeaving);
+	TConstArrayView<FHeld> HeldBefore, TFunctionRef<bool(uint32 Squad, uint32 Building)> HasLeft);
+// A squad that held a building before the step, after it: driven out when it no longer holds it (Entering or Garrisoned there)
+// and still has a living man. The sim's drive-out starts the exit (Exiting), and a man at the door can be out within the same step.
+CONTENTION_API bool DrivenOut(bool bStillHolds, bool bAlive);
 } // namespace ContentionBuildingFire

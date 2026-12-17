@@ -681,11 +681,17 @@ void UContentionSimSubsystem::TakeFireNews(const TArray<uint8>& OwnGarrisonBefor
 		return;
 	}
 	const std::vector<simcore::Squad>& Squads = Sim->squads();
-	const auto IsLeaving = [&Squads](uint32 Squad, uint32 Building) {
-		return Squad < Squads.size() && Squads[Squad].garrisonBuilding == Building
-			&& Squads[Squad].garrisonState == simcore::GarrisonState::Exiting;
+	const auto HasLeft = [&Squads](uint32 Squad, uint32 Building) {
+		if (Squad >= Squads.size())
+		{
+			return false;
+		}
+		const simcore::Squad& S = Squads[Squad];
+		const bool bHolds = S.garrisonBuilding == Building
+			&& (S.garrisonState == simcore::GarrisonState::Entering || S.garrisonState == simcore::GarrisonState::Garrisoned);
+		return ContentionBuildingFire::DrivenOut(bHolds, S.leader != simcore::kNoSoldier); // the leader is kNoSoldier once all are dead
 	};
-	for (ContentionBuildingFire::FFireNews& News : ContentionBuildingFire::FireNewsOfStep(Fires, OwnGarrisonBefore, HeldBefore, IsLeaving))
+	for (ContentionBuildingFire::FFireNews& News : ContentionBuildingFire::FireNewsOfStep(Fires, OwnGarrisonBefore, HeldBefore, HasLeft))
 	{
 		if (PendingFireNews.Num() >= MaxPendingMatchEvents)
 		{

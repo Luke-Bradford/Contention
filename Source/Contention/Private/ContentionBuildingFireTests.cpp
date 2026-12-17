@@ -184,14 +184,14 @@ bool FContentionBuildingFireNewsTest::RunTest(const FString&)
 	// Own men in building 3 before the step; own squads 5 (in 3), 2 (in 3) and 7 (in 6) held buildings.
 	const TArray<uint8> OwnBefore = {0, 0, 0, 1, 0, 0, 0};
 	const TArray<FHeld> Held = {{5, 3}, {2, 3}, {7, 6}};
-	// The sim's drive-out started the exits of squads 2 and 5 (squad 7's building did not reach stage 2).
-	const auto Leaving = [](uint32 Squad, uint32 Building) { return Building == 3 && (Squad == 2 || Squad == 5); };
+	// The sim's drive-out put squads 2 and 5 out of building 3 (squad 7's building did not reach stage 2).
+	const auto Left = [](uint32 Squad, uint32 Building) { return Building == 3 && (Squad == 2 || Squad == 5); };
 	TArray<TPair<uint32, int32>> Events;
 	Events.Add({6u, 1});
 	Events.Add({3u, 2});
 	Events.Add({1u, 3});
 	Events.Add({2u, 4});
-	const TArray<FFireNews> News = FireNewsOfStep(Events, OwnBefore, Held, Leaving);
+	const TArray<FFireNews> News = FireNewsOfStep(Events, OwnBefore, Held, Left);
 	if (!TestEqual(TEXT("stages 1 and 2 only"), News.Num(), 2))
 	{
 		return false;
@@ -200,15 +200,19 @@ bool FContentionBuildingFireNewsTest::RunTest(const FString&)
 		&& News[0].DrivenOut.IsEmpty());
 	TestTrue(TEXT("building 3 untenable with own men in"), News[1].Building == 3 && News[1].Stage == 2 && News[1].bOwnInside);
 	TestTrue(TEXT("squads 2 and 5 driven out, ascending"), News[1].DrivenOut == TArray<uint32>({2, 5}));
-	// A squad that held the building but is not leaving (already gone, or not the drive-out's) is not news.
+	// A squad that still holds the building is not news.
 	TArray<TPair<uint32, int32>> Untenable;
 	Untenable.Add({3u, 2});
 	const TArray<FFireNews> None = FireNewsOfStep(Untenable, OwnBefore, Held, [](uint32, uint32) { return false; });
-	TestTrue(TEXT("nobody leaving: no squad named"), None.Num() == 1 && None[0].DrivenOut.IsEmpty());
+	TestTrue(TEXT("nobody left: no squad named"), None.Num() == 1 && None[0].DrivenOut.IsEmpty());
 	TArray<TPair<uint32, int32>> Far;
 	Far.Add({40u, 1});
-	const TArray<FFireNews> FarNews = FireNewsOfStep(Far, OwnBefore, Held, Leaving);
+	const TArray<FFireNews> FarNews = FireNewsOfStep(Far, OwnBefore, Held, Left);
 	TestTrue(TEXT("a building index past the flags is not own"), FarNews.Num() == 1 && !FarNews[0].bOwnInside);
+	// Driven out: no longer holding the building and alive, whether still at the door (Exiting) or out in the same step.
+	TestTrue(TEXT("out and alive: driven out"), DrivenOut(false, true));
+	TestFalse(TEXT("still holding: not driven out"), DrivenOut(true, true));
+	TestFalse(TEXT("all dead: not driven out"), DrivenOut(false, false));
 	return true;
 }
 
