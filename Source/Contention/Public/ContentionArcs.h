@@ -66,7 +66,7 @@ CONTENTION_API TArray<float> BandRadii(float MinM, float MaxM, float Ratio, int3
 // mortar would re-lay for it (RelaySecondsAt set).
 CONTENTION_API bool ShowsRelay(bool bInRange, const TOptional<float>& RelaySeconds);
 
-// H-6: the longest re-lay a click at P would cost:the set-up seconds of the selected mortar squads whose laid sector does
+// H-6: the longest re-lay a click at P would cost: the set-up seconds of the selected mortar squads whose laid sector does
 // not hold P, or unset when none of them would re-lay (or none is a laid mortar). Reads the sim's lay, never decides.
 CONTENTION_API TOptional<float> RelaySecondsAt(const simcore::World& World, TConstArrayView<uint32> Selection, simcore::Vec2 P);
 // H-8: the set-up seconds a Face at P would cost the selected listed teams (the longest), or unset when there are none.
