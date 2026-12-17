@@ -184,13 +184,13 @@ BuildingTable BuildingTable::build(const std::vector<MapBuilding>& buildings, co
                   [](CellXY a, CellXY c) { return a.y != c.y ? a.y < c.y : a.x < c.x; });
         info.doors.erase(std::unique(info.doors.begin(), info.doors.end()), info.doors.end());
         buildFaces(info, buildings[b].polygon);
-        // Static broad phase only. Remove ruined buildings in the live query.
+        // Rebuilt with the building table. Mark every original facade regardless of its
+        // initial foot cost. Blasts, ruins, trunks and snapshot restoration change the live
+        // grid, never these base polygons. footRoom reads passability and floors live.
         for (const CellXY c : info.facade) {
-            if (grid.passable(c.x, c.y, Mobility::Foot)) continue;
             for (int y = c.y - 1; y <= c.y + 1; ++y)
                 for (int x = c.x - 1; x <= c.x + 1; ++x)
-                    if (grid.inBounds(x, y))
-                        t.fringe_[std::size_t(y) * t.width_ + std::size_t(x)] = true;
+                    if (grid.inBounds(x, y)) t.fringe_[std::size_t(y) * t.width_ + std::size_t(x)] = true;
         }
     }
     return t;

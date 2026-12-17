@@ -20,19 +20,21 @@ errors and survive a change of camera or animation.
 ## Movement
 
 * A foot soldier near a blocked building cell checks the closest polygon edge of the
-  neighbouring buildings. A static bit per cell skips this work away from facades. Allow 32 cm from the face for the body. An existing overlap
-  may move out. A follower yields beside a facade if a teammate already occupies the
-  space, except during door, ramp or charge work. Between converging followers the
-  lower index has priority. A soldier at his goal keeps his place. The test uses a 60 cm minimum between
-  centres on this specific advance. General crowd avoidance is still separate work.
-* On a straight, contiguous engineer cut crossed by the leader's route, followers narrow
-  by rank, wait if ahead and clear the far edge before spreading out. The approach is local
-  to the cut. Each squad checks up to four waypoints either side of its current one. The grid still controls walkability. A remaining hedge or a low wall can
-  still be crossed where the rules allow it. Corners, disconnected cuts and routes that
-  miss the opening retain existing path following.
-* Settled follower slots on walls, hedges and fences prefer adjacent open ground toward
-  the leader. The halt preview uses the same placement rule. An explicit destination for
-  the leader is still authoritative.
+  neighbouring buildings. A static bit per cell skips this work away from facades. Allow 32
+  cm from the face for the body. An existing overlap may move out. A follower yields beside
+  a facade if a teammate already occupies the space, except during door, ramp or charge
+  work. Between converging followers the lower index has priority. A soldier at his goal
+  keeps his place. The test uses a 60 cm minimum between centres on this specific advance.
+  General crowd avoidance is still separate work.
+* On a straight, contiguous engineer cut crossed by the leader's route, followers narrow by
+  rank, wait if ahead and clear the far edge before spreading out. The approach is local to
+  the cut. Each squad checks up to four waypoints either side of its current one. The grid
+  still controls walkability. A remaining hedge or a low wall can still be crossed where the
+  rules allow it. Corners, disconnected cuts and routes that miss the opening retain
+  existing path following.
+* Settled follower slots on walls, hedges and fences prefer adjacent open ground toward the
+  leader. The halt preview uses the same placement rule. An explicit destination for the
+  leader is still authoritative.
 * Positions and goals can change replay hashes. The rules derive from the current grid,
   static faces, the squad path and existing breach records. No extra saved state or change
   to sight, weapon penetration, garrison capacity, material costs or vehicle paths.

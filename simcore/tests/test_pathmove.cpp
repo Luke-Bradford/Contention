@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <vector>
 
+#include "simcore/building.h"
 #include "simcore/data.h"
 #include "simcore/grid.h"
 #include "simcore/los.h"
@@ -851,5 +852,45 @@ TEST_CASE("pathmove: a passable cell with an odd-metre facade has a safe destina
         w.stepN(10);
         CHECK(lengthSq(w.soldierPosition(1) - goal) < Scalar(0.25) * Scalar(0.25));
         CHECK(w.soldierPosition(2).y >= 25.32f);
+    }
+
+    SUBCASE("the lower index approaches from the other side") {
+        WorldTestAccess::place(w, 1, {29.6f, 25.32f});
+        WorldTestAccess::place(w, 2, {29.6f, 24.68f});
+        for (auto m : {1u, 2u})
+            WorldTestAccess::setGoal(w, m, {29.6f, 25});
+        w.step();
+        CHECK(w.soldierPosition(1).y < 25.32f);
+        CHECK(w.soldierPosition(2).y == 24.68f);
+    }
+    SUBCASE("a stationary higher index or leader holds his place") {
+        std::uint32_t blocker = 2;
+        SUBCASE("higher index") {}
+        SUBCASE("leader") {
+            blocker = 0;
+        }
+        const Vec2 at{29.6f, 25};
+        const Vec2 start{29.6f, 24.35f};
+        WorldTestAccess::place(w, blocker, at);
+        WorldTestAccess::place(w, 1, start);
+        WorldTestAccess::setGoal(w, 1, at);
+        w.stepN(5);
+        CHECK(w.soldierPosition(1) == start);
+        CHECK(w.soldierPosition(blocker) == at);
+    }
+    SUBCASE("separating followers can both leave") {
+        WorldTestAccess::place(w, 1, {29.6f, 24.9f});
+        WorldTestAccess::place(w, 2, {29.6f, 25.1f});
+        WorldTestAccess::setGoal(w, 1, {29.6f, 24});
+        WorldTestAccess::setGoal(w, 2, {29.6f, 26});
+        w.step();
+        CHECK(w.soldierPosition(1).y < 24.9f);
+        CHECK(w.soldierPosition(2).y > 25.1f);
+    }
+    SUBCASE("the fringe includes facades even when their cells begin passable") {
+        grid->rebuildCosts(openRules());
+        const auto table = BuildingTable::build(buildings, *grid, nullptr);
+        CHECK(table.nearFacade({14, 12}));
+        CHECK_FALSE(table.nearFacade({19, 12}));
     }
 }

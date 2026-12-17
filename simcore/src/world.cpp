@@ -1215,7 +1215,7 @@ constexpr Scalar kCutApproach = 12 * kCellSizeM;
 // lives only for the formation step and is populated in blast order.
 void routeCuts(const World& world, const Squad& squad, Vec2 predicted, std::vector<RouteCut>& cuts) {
     cuts.clear();
-    if (squad.path.empty() || world.breaches().empty()) return;
+    if (!world.grid() || squad.path.empty() || world.breaches().empty()) return;
     const auto& grid = *world.grid();
     const bool north = std::abs(squad.heading.y) >= std::abs(squad.heading.x);
     const Vec2 forward =
