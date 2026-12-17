@@ -898,6 +898,24 @@ TEST_CASE("pathmove: a passable cell with an odd-metre facade has a safe destina
     }
 }
 
+TEST_CASE("pathmove: a wall folds a trailing wedge file onto clear frontage only") {
+    auto grid = GameplayGrid::create(64, 64);
+    REQUIRE(grid);
+    for (unsigned k = 0; k < 64; ++k)
+        grid->setFeature(k, 20, Feature::Wall);
+    grid->rebuildCosts(realData().terrain);
+    FormationRow form;
+    form.sideSpacingM = 3;
+    form.wideRanks = 2;
+    const Vec2 end{29, 49}, slot{23, 41};
+    CHECK(wallRank(*grid, slot, end, Formation::Wedge, form, 6) == Vec2{24.5f, 43});
+    CHECK(wallRank(*grid, {35, 39}, end, Formation::Wedge, form, 7) == Vec2{30.5f, 43});
+    CHECK(wallRank(*grid, slot, end, Formation::Wedge, form, 4) == slot);
+    CHECK(wallRank(*grid, slot, end, Formation::Column, form, 6) == slot);
+    grid->setFeature(12, 21, Feature::Building);
+    CHECK(wallRank(*grid, slot, end, Formation::Wedge, form, 6) == slot);
+}
+
 TEST_CASE("pathmove: wall climb plants, lifts straight across and lands on both axes") {
     for (bool vertical : {false, true}) {
         for (int sign : {-1, 1}) {
@@ -945,7 +963,7 @@ TEST_CASE("pathmove: wall climb plants, lifts straight across and lands on both 
                     CHECK(dist > Scalar(0.6));
                     ++lands;
                 }
-                if (c.elapsed == c.duration / 2) {
+                if (c.elapsed == 2 || c.elapsed == c.duration / 2) {
                     const auto save = w.saveSnapshot();
                     loaded = World::loadSnapshot(save, config);
                     REQUIRE(loaded);

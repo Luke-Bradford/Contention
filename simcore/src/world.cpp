@@ -1293,6 +1293,8 @@ Vec2 throughCut(const GameplayGrid& grid, std::span<const RouteCut> cuts, Vec2 f
     return result;
 }
 
+} // namespace
+
 // A deep wedge can straddle a wall even after the leader is well past it.
 // Fold the trailing files into a rear rank on the landing side, half a file
 // in from each flank. Use only clear frontage on the same straight wall.
@@ -1329,6 +1331,7 @@ Vec2 wallRank(const GameplayGrid& grid, Vec2 slot, Vec2 dest, Formation formatio
     return slot;
 }
 
+namespace {
 // A settled follower slot on a line feature belongs beside it, preferably on the leader's
 // side. Keep the coordinate along the line so neighbouring slots do not share a centre.
 Vec2 besideLine(const GameplayGrid& grid, Vec2 slot, Vec2 destination) {
@@ -2191,7 +2194,7 @@ void World::updateFormations() {
             // slots are the ones the whole squad would have.
             if (s.boundPhase != 0 && boundTeam(s.leader, m) == (phaseB ? 0 : 1)) continue;
             Vec2 slot = predicted + offset;
-            if (!s.path.empty() && mobilityOf(m) == Mobility::Foot) {
+            if (config_.grid && !s.path.empty() && mobilityOf(m) == Mobility::Foot) {
                 if (finalRank) {
                     const auto nominal = s.destination + offset;
                     const auto fit = wallRank(*config_.grid, nominal, s.destination, s.formation, form,
@@ -2289,7 +2292,6 @@ void World::updateMovement() {
     }
 }
 
-// One living soldier's movement for this tick: the vehicle mover, or a walk towards its goal.
 // A wall is a line through the middle of its cell. Stop short of the face,
 // plant, transfer weight across the cap, land and recover before stepping off.
 // Hold the point along the wall while climbing, even if the slot moves sideways.
@@ -2370,6 +2372,7 @@ bool World::wallStep(std::uint32_t i, Vec2& to, Scalar baseStep) {
     return true;
 }
 
+// One living soldier's movement for this tick: the vehicle mover, or a walk towards its goal.
 void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
     // Vehicles ignore speedFactor_: it only paces formation followers, and a vehicle squad has a single
     // member, its leader.

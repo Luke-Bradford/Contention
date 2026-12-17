@@ -746,6 +746,9 @@ struct WorldConfig {
 // 1, 2, ... in member order; Line and Wedge alternate right, left, further right, ...
 // `row` is the formation's own row (FormationTable::row(formation)).
 Vec2 formationOffset(Formation formation, std::uint32_t slot, const FormationRow& row);
+// Final placement of a trailing wedge slot beside an intact wall, shared by the move and preview.
+Vec2 wallRank(const GameplayGrid& grid, Vec2 slot, Vec2 dest, Formation formation, const FormationRow& form,
+              std::uint32_t index);
 
 // formations.md 13.2 (#821): soldier `soldier` (World index)'s fixed slot offset in the formation frame, each
 // axis within +/- row.jitterM, from a hash of the index alone (no RNG, no state). Followers only: the leader
@@ -1899,8 +1902,9 @@ class World {
     // Soldiers that fired this tick, ascending. Their lastShotTick_ / lastShotSquad_ are written after every
     // target is picked (orders.md 4.1: return fire reads them as of the start of the tick).
     std::vector<std::uint32_t> shooters_;
-    // Movement scratch: rebuilt at the start of every movement update, so not part of the state hash.
+    // Persistent per-soldier movement state. Saved, hashed when active, kept through a stationary plant.
     std::vector<WallClimb> climbs_;
+    // Movement scratch: rebuilt at the start of every movement update, so not part of the state hash.
     std::vector<Scalar> speedFactor_;
     // 1 if blockedStep() kept the soldier where it was this tick although it wanted to move (#143).
     std::vector<std::uint8_t> blocked_;

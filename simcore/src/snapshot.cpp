@@ -891,6 +891,7 @@ bool World::readSnapshot(SnapshotReader& in) {
     for (auto* v : {&gunX_, &gunY_, &guardX_, &guardY_}) // #928 (version 28)
         in.arrayOf(*v, n);
     in.arrayOf(guardMode_, n);
+    if (!in.ok()) return false;
     climbs_.assign(n, WallClimb{});
     for (auto& climb : climbs_) {
         climb.direction = in.u8();

@@ -48,7 +48,7 @@ cell in about 0.6 s. The presentation lifted him during that run. The back
 slot of the automatic wedge remained on the approach side.
 
 On a path across a standing wall, a foot soldier now slows down, stops before
-the face and turns to the panel normal in Unreal. His centre holds still
+the face and supplies a bearing for the Unreal pose. His centre holds still
 through the plant, advances perpendicular to the wall with an eased start and
 finish, then holds through recovery. The duration uses the cell width and
 twice the wall height at walking speed. Running does not accelerate the lift.
@@ -68,7 +68,8 @@ not reserve space against another squad.
 
 A climb in progress has a direction, takeoff offset, elapsed ticks and
 duration. It contributes to the world hash. Snapshot version 30 stores
-the climb so a loaded game can finish the plant even with zero speed.
+the climb. During a plant the centre is stationary while the underlying
+walking pace is positive. A restored clock advances through that pause.
 As with earlier version changes, the loader rejects version 29 snapshots.
 
 For the seed 14 orders above, run `hedge_trace --vale-gap`. The leader
