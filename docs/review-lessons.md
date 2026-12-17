@@ -233,3 +233,7 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
     deep and asserts the shared tables are unchanged afterwards (#929, PR #1009).
 91. A helper called while a snapshot blob is still being validated bounds every index it reads: a failed
     `in.require` does not stop later reads (#929, PR #1009).
+92. New code that indexes `members[0]` (or any `[0]`) has an `empty()`/`size()` check beside it; grep the diff for
+    `\[0\]` before the first push (#930, PR #1012).
+93. A PR-body claim of the form "every X is guarded/validated" is backed by a grep over the diff, run before writing
+    it (#930, PR #1012).
