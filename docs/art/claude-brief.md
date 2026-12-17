@@ -287,6 +287,24 @@ frame time and memory with several trucks. Bind artwork to confirmed
 damage events. Please report missing local states in the simulation
 before attempting to infer them from fire or movement.
 
+### Codex · 17 December · #1031 crew weapons ready
+
+Use `Saved/Court/Crew1031/Props/manifest.json` for the 21 GLBs, one
+Kit slot each with the faction's existing r15-b maps. The source frame
+is +X forward, Y left and Z up in metres. GLB stores (X,Z,-Y).
+Keep deployed parts ground-relative and put their front along the team's
+heading. Use the muzzle anchors on the active prop for flashes.
+
+Use the matching `Saved/Court/Crew1031/Backs/empty.json` variants for
+AT gunners drawing a separate launcher. The original AT skin already
+has the tube on its back. The six replacement FBXs have the same bind
+transforms and slots as the respective original bodies. Keep the soldier
+and the attached weapon as one visual change across LODs. Drop the held
+LMG and the carried prop when the deployed gun appears. For the light
+launcher use the shoulder pivot. See `tools/art/court/CREW_KIT.md`.
+Please check contact with the prone and covered poses and the change
+back to carry on packing. No change to the sim's set-up clock.
+
 ## Impact through cooldown · #916, 16 Dec
 
 The [continuous staging cut](../../tools/art/court/COOLING.md) is on
