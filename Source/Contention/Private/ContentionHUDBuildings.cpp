@@ -295,11 +295,11 @@ void AContentionHUD::DrawBuildingBadges(const UContentionSimSubsystem& Sim)
 		if (bFlame)
 		{
 			// A kite-shaped flame, point up, with a smaller yellow one in its lower part.
-			auto Kite = [&](float Left, float Top, float W, float H, const FLinearColor& Colour) {
-				const FVector2D Tip(Left + W * 0.5f, Top);
-				const FVector2D L(Left, Top + H * 0.62f);
-				const FVector2D R(Left + W, Top + H * 0.62f);
-				const FVector2D Foot(Left + W * 0.5f, Top + H);
+			auto Kite = [&](float KiteX, float KiteY, float W, float H, const FLinearColor& Colour) {
+				const FVector2D Tip(KiteX + W * 0.5f, KiteY);
+				const FVector2D L(KiteX, KiteY + H * 0.62f);
+				const FVector2D R(KiteX + W, KiteY + H * 0.62f);
+				const FVector2D Foot(KiteX + W * 0.5f, KiteY + H);
 				for (const auto& [A, B2, C] : {TTuple<FVector2D, FVector2D, FVector2D>(Tip, L, R), TTuple<FVector2D, FVector2D, FVector2D>(L, Foot, R)})
 				{
 					FCanvasTriangleItem Tri(A, B2, C, GWhiteTexture);
