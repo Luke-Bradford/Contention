@@ -854,7 +854,7 @@
           "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
           "additionalProperties": {
             "type": "object",
-            "required": ["think_s", "reaction_s", "aggression", "home_guard_squads", "holders_per_point", "reinforce_squads", "min_squads_enemy_point", "contact_memory_s", "fresh_s", "threat_radius_m", "retake_bonus_m", "switch_margin_m", "stage_m", "flank", "frontage_m", "slot_spacing_m", "regroup_s", "max_wait_s", "careful_within_m", "vehicle_standoff_m", "spent_frac", "rest_s", "smoke_throw_m", "discharger_at_m", "discharger_back_m", "face_min_cos", "reissue_m", "second_wave_min_squads", "press_spent_min_men", "stalemate_after_s", "ride_max_m", "ride_min_m", "ride_wait_s", "breach_max_m"],
+            "required": ["think_s", "reaction_s", "aggression", "home_guard_squads", "holders_per_point", "reinforce_squads", "min_squads_enemy_point", "contact_memory_s", "fresh_s", "threat_radius_m", "retake_bonus_m", "switch_margin_m", "stage_m", "flank", "frontage_m", "slot_spacing_m", "regroup_s", "max_wait_s", "careful_within_m", "vehicle_standoff_m", "spent_frac", "rest_s", "smoke_throw_m", "discharger_at_m", "discharger_back_m", "face_min_cos", "reissue_m", "second_wave_min_squads", "press_spent_min_men", "stalemate_after_s", "ride_max_m", "ride_min_m", "ride_wait_s", "breach_max_m", "garrison_roles", "garrison_in_circle_pct", "garrison_leave_state"],
             "additionalProperties": false,
             "properties": {
               "think_s": {"type": "number", "minimum": 0.1, "maximum": 30, "description": "decision cadence"},
@@ -890,7 +890,10 @@
               "ride_max_m": {"type": "number", "minimum": 0, "maximum": 2000, "description": "the AI pairs a line squad with a carrier only if the squad centroid is within this of the carrier (transport.md 12); 0 turns AI riding off. Read by the sim from #401"},
               "ride_min_m": {"type": "number", "minimum": 0, "maximum": 5000, "description": "...and only if the squad's stage goal is at least this far from its centroid (transport.md 12). Read by the sim from #401"},
               "ride_wait_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 600, "description": "a paired squad that has not started boarding this long after pairing is released (transport.md 12). Read by the sim from #401"},
-              "breach_max_m": {"type": "number", "minimum": 0, "maximum": 2000, "description": "the AI sends a Breach against a held building only if the target soldier is within this of the engineer squad's centroid (engineers.md 11); 0 turns AI breaching off. Required with the breach block (validator, #446). Read by the sim from #449; until then the loader ignores it"}
+              "breach_max_m": {"type": "number", "minimum": 0, "maximum": 2000, "description": "the AI sends a Breach against a held building only if the target soldier is within this of the engineer squad's centroid (engineers.md 11); 0 turns AI breaching off. Required with the breach block (validator, #446). Read by the sim from #449; until then the loader ignores it"},
+              "garrison_roles": {"type": "array", "uniqueItems": true, "items": {"enum": ["rifle", "recon", "engineer"]}, "description": "unit roles (line roles only) whose point holders go into a building on their point (opponent-ai.md 5.7, #1051); [] = never. Read by the sim from #1051's build issue; until then the loader ignores it"},
+              "garrison_in_circle_pct": {"type": "integer", "minimum": 0, "maximum": 100, "description": "a building qualifies when at least this share (and at least one) of the n windows the holder's men would take toward the threat lies in the point's circle (opponent-ai.md 5.7 rule 6)"},
+              "garrison_leave_state": {"type": "integer", "minimum": 1, "maximum": 4, "description": "a garrison leaves, and a building is not chosen, from this damage state (buildings.md 19.1; opponent-ai.md 5.7)"}
             }
           }
         }
