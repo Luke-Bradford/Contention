@@ -313,8 +313,9 @@ Commander state per squad: `breachSent`, `sentCharges`, `noBreachUntil`, in `Com
    answer is an opt-in ("this group may use charges"), which is `Post-slice` work, not a default.
    Pinned by T-AI-ENG-1's group-commander case (§15). No sim change, so no issue is filed.
 
-**Measured (as expected: none in AI vs AI).** The AI never garrisons (`buildings.md` §17), so in the slice
-soak (`slice.md` §9) no building ever holds an enemy and R4b never fires: PR #483 gives main `50e2495`'s
+**Measured (as expected: none in AI vs AI; true until #1051's build, `opponent-ai.md` §5.7, after which an AI
+holder garrisons and the other side's engineers may breach it).** The AI never garrisons (`buildings.md` §17),
+so in the slice soak (`slice.md` §9) no building ever holds an enemy and R4b never fires: PR #483 gives main `50e2495`'s
 hash on all 13 reference runs and the same 100-seed slice result (46 / 54), and T-AI-ENG-3 checks seeds 1–5
 command by command. The only change breaching brought to AI vs AI is §8's extra rifle per engineer squad,
 which PR #481 measured on the slice: 50 / 50 on main `9806d21` → 46 / 54 (seeds 1–100; inside the ±5 wins
@@ -490,7 +491,8 @@ same class, posture and cover, and it survives 20,000 trials.
   before. Not pinned by a test yet: that R5's `Move` goes out after the refusal (§11 "As built" 2; noted
   on #486, the open issue for this test file).
 - **T-AI-ENG-3 (AI vs AI unchanged):** `--scenario slice --ai 0,1` seeds 1–5: no `Breach` command is ever
-  sent (no garrisons).
+  sent (no garrisons). **Replaced by v2 with AI garrisons** (`opponent-ai.md` §5.7, §13, #1051): holders now go
+  into buildings, so R4b may breach them in AI vs AI.
 
 ## 16. Edge cases
 | Case | Rule |
