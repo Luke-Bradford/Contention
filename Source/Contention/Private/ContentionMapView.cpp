@@ -1167,6 +1167,12 @@ void AContentionMapView::Tick(float DeltaSeconds)
 	SyncScenery();
 }
 
+namespace
+{
+// Optional Court pieces. Local X follows the standing hedge. Keep the older kit usable.
+const FName CutHedges[] = {TEXT("hedge_cut_0"), TEXT("hedge_cut_1"), TEXT("hedge_cut_2")};
+}
+
 void AContentionMapView::SyncBreaches()
 {
 	const UContentionSimSubsystem* Sim = SimSubsystem();
@@ -1233,6 +1239,22 @@ void AContentionMapView::SyncBreaches()
 		}
 		else if (F == simcore::Feature::Hedge)
 		{
+			const FName Cut = CutHedges[(C.X + 2 * C.Y) % UE_ARRAY_COUNT(CutHedges)];
+			if (TreePieceMeshes.Contains(Cut))
+			{
+				if (UInstancedStaticMeshComponent* Debris = TreePieceIsm(Cut))
+				{
+					// Use the original row for orientation even when all neighbours were breached.
+					const auto Hedge = [Grid](int32 X, int32 Y) {
+						return Grid->inBounds(X, Y) && Grid->featureAt(X, Y) == simcore::Feature::Hedge;
+					};
+					const bool bRow = Hedge(C.X - 1, C.Y) || Hedge(C.X + 1, C.Y);
+					const float Yaw = (bRow ? 0.f : 90.f) + R.FRandRange(-7.f, 7.f);
+					const float Z = GroundM(*Grid, Mid.x, Mid.y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+					Debris->AddInstance(FTransform(FRotator(0, Yaw, 0), ContentionCoords::ToWorld(Mid.x, Mid.y, Z)), true);
+					continue;
+				}
+			}
 			for (int32 K = 0; K < 10; ++K)
 			{
 				const float Len = R.FRandRange(0.8f, 1.6f);
@@ -1268,6 +1290,14 @@ void AContentionMapView::SyncBreaches()
 
 void AContentionMapView::BuildScatter()
 {
+	// Preload once. Never request an asset on the crossing frame.
+	for (FName Name : CutHedges)
+	{
+		if (UStaticMesh* Mesh = LoadTreeMesh(Name))
+		{
+			TreePieceMeshes.Add(Name, Mesh);
+		}
+	}
 	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
 	const simcore::GameplayGrid& Grid = *Sim->GetGrid();
 	// The map's lone trees are the dressing's trees (#641): the sim owns where they stand and what state they are in.

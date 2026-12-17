@@ -6,6 +6,8 @@
 #include "ContentionUnitArt.h"
 #include "UObject/StrongObjectPtr.h"
 #include "simcore/world.h"
+#include "simcore/data.h"
+#include "simcore/grid.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -692,8 +694,63 @@ bool FContentionUnitArtCoverTest::RunTest(const FString&)
 
 	In = FSoldierAnimInput();
 	In.SpeedMps = 1.5f;
-	In.bCrossing = true;
-	TestEqual(TEXT("crossing a hedge: bent low"), ChooseSoldierAnim(In), ESoldierAnim::CrouchWalk);
+	auto Grid = simcore::GameplayGrid::create(32, 32);
+	if (!TestTrue(TEXT("crossing test grid"), Grid.has_value())) return false;
+	for (int32 X = 3; X <= 5; ++X) Grid->setFeature(X, 4, simcore::Feature::Hedge);
+	const FVector2f AcrossStep(0.f, 0.15f);
+	const FVector2f PanelCentre(9.f, 9.f);
+	In.bPushThrough = CrossingAt(*Grid, PanelCentre, AcrossStep).bPushThrough;
+	TestEqual(TEXT("push through an intact hedge"), ChooseSoldierAnim(In), ESoldierAnim::PushThrough);
+	TestFalse(TEXT("running parallel"), CrossingAt(*Grid, PanelCentre, FVector2f(0.1f, 0.f)).bPushThrough);
+	TestEqual(TEXT("older content fallback"), SoldierAnimFallback(ESoldierAnim::PushThrough), ESoldierAnim::CrouchWalk);
+	In.bPinned = true;
+	TestEqual(TEXT("pinned man stays down"), ChooseSoldierAnim(In), ESoldierAnim::Crawl);
+	In.bPinned = false;
+	Grid->setFeature(4, 4, simcore::Feature::None);
+	In.bPushThrough = CrossingAt(*Grid, PanelCentre, AcrossStep).bPushThrough;
+	TestEqual(TEXT("through the cut on the ordinary stride"), ChooseSoldierAnim(In), ESoldierAnim::Walk);
+	for (int32 X = 3; X <= 5; ++X) Grid->setFeature(X, 4, simcore::Feature::Wall);
+	const FVector2f PanelEdge(8.01f, 8.5f);
+	TestEqual(TEXT("approach"), CrossingAt(*Grid, PanelEdge, AcrossStep).VaultPhase, 0.25f);
+	TestEqual(TEXT("reverse"), CrossingAt(*Grid, PanelEdge, -AcrossStep).VaultPhase, 0.75f);
+	TestEqual(TEXT("full lift at a panel seam"), VaultWeight(CrossingAt(*Grid, FVector2f(8.f, 9.f), AcrossStep).VaultPhase), 1.f);
+	TestEqual(TEXT("no lift along wall"), VaultWeight(CrossingAt(*Grid, PanelCentre, FVector2f(0.1f, 0.f)).VaultPhase), 0.f);
+	TestEqual(TEXT("landing"), VaultWeight(1.f), 0.f);
+	Grid->setFeature(4, 4, simcore::Feature::None);
+	TestEqual(TEXT("wall gone"), VaultWeight(CrossingAt(*Grid, PanelCentre, AcrossStep).VaultPhase), 0.f);
+
+	const auto Start = [](uint32 Soldier) { return GaitStart(ESoldierAnim::Idle, ESoldierAnim::Run, Soldier, 0.f); };
+	TestTrue(TEXT("same-role runners separate"), Start(122) != Start(124) && Start(124) != Start(126));
+	TestTrue(TEXT("phase within the first stride"), Start(122) >= 0.f && Start(122) < 1.f / 3.f);
+	TestEqual(TEXT("repeatable start"), Start(122), Start(122));
+	TestEqual(TEXT("run into brush keeps stride"), GaitStart(ESoldierAnim::Run, ESoldierAnim::PushThrough, 122, 0.5f), 0.25f);
+	for (const auto Cue : {ESoldierAnim::Hit, ESoldierAnim::Fire, ESoldierAnim::Dive, ESoldierAnim::TurnLeft})
+	{
+		TestEqual(TEXT("event always starts on cue"), GaitStart(ESoldierAnim::Run, Cue, 122, 0.5f), 0.f);
+	}
+
+	// Damage slots are allocated by the loaded tables. The same crossing must respect
+	// the live row even when its slot number changes between data sets.
+	simcore::DataTables Tables;
+	Tables.featureHeightM[static_cast<size_t>(simcore::Feature::Wall)] = 1.2f;
+	auto& Rules = Tables.combat.emplace().destruction;
+	const auto Damaged = [&](simcore::DestructionClass Class, int32 Slot, float Height) {
+		auto& State = Rules.classes[static_cast<size_t>(Class)].states.emplace_back();
+		State.slot = Slot;
+		State.row.emplace().heightM = Height;
+		Grid->setFeature(4, 4, simcore::destructionFeature(Slot));
+		return CrossingAt(*Grid, PanelCentre, AcrossStep, &Tables);
+	};
+	const FCrossing Rubble = Damaged(simcore::DestructionClass::Wall, 4, 0.4f);
+	TestEqual(TEXT("step at the midpoint of damaged stone"), Rubble.VaultPhase, 0.5f);
+	TestEqual(TEXT("rubble needs a third of full lift"), Rubble.Scale, 1.f / 3.f, 0.001f);
+	TestTrue(TEXT("standing branches"), Damaged(simcore::DestructionClass::Hedge, 1, 1.6f).bPushThrough);
+	const FCrossing Stumps = Damaged(simcore::DestructionClass::Hedge, 3, 0.6f);
+	TestFalse(TEXT("no shoulder push through low stumps"), Stumps.bPushThrough);
+	TestEqual(TEXT("step over stumps"), Stumps.Scale, 0.5f);
+	TestTrue(TEXT("a vehicle is not a low wall"), Damaged(simcore::DestructionClass::Vehicle, 2, 1.5f).VaultPhase < 0.f);
+	Grid->setFeature(4, 4, simcore::Feature::Fence);
+	TestEqual(TEXT("intact fence"), CrossingAt(*Grid, PanelCentre, AcrossStep).VaultPhase, 0.5f);
 	return true;
 }
 

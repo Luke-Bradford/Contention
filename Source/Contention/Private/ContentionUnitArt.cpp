@@ -1,4 +1,5 @@
 #include "ContentionUnitArt.h"
+#include "simcore/data.h"
 
 #include "ContentionCoords.h"
 
@@ -191,6 +192,7 @@ const TCHAR* ContentionUnitArt::SoldierAnimName(ESoldierAnim Anim)
 	case ESoldierAnim::ProneFire: return TEXT("ProneFire");
 	case ESoldierAnim::ProneHit: return TEXT("ProneHit");
 	case ESoldierAnim::Crawl: return TEXT("Crawl");
+	case ESoldierAnim::PushThrough: return TEXT("PushThrough");
 	case ESoldierAnim::CrouchWalk: return TEXT("CrouchWalk");
 	case ESoldierAnim::Dive: return TEXT("Dive");
 	case ESoldierAnim::TurnLeft: return TEXT("TurnLeft");
@@ -203,6 +205,7 @@ ESoldierAnim ContentionUnitArt::SoldierAnimFallback(ESoldierAnim Anim)
 {
 	switch (Anim)
 	{
+	case ESoldierAnim::PushThrough: return ESoldierAnim::CrouchWalk;
 	case ESoldierAnim::Run:
 	case ESoldierAnim::CrouchWalk: return ESoldierAnim::Walk;
 	case ESoldierAnim::Dive: return ESoldierAnim::Prone; // no drop: the long blend down, as before #818
@@ -233,9 +236,9 @@ ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
 		}
 		return In.SpeedMps > WoundedMovingMps && !In.bHauled ? ESoldierAnim::Crawl : ESoldierAnim::Prone;
 	}
-	if (bMoving && In.bCrossing && !In.bPinned)
+	if (bMoving && In.bPushThrough && !In.bPinned && !In.bHauling && !In.bReacting)
 	{
-		return ESoldierAnim::CrouchWalk; // through a hedge or over a wall (#908): bent low. TODO(#908): ESoldierAnim::Vault / PushThrough slots when the Epic Game Animation Sample clips are imported (a PO step: Fab into Perforce)
+		return ESoldierAnim::PushThrough;
 	}
 	if (In.bHauling && bMoving)
 	{
@@ -374,10 +377,85 @@ float ContentionUnitArt::SoldierTurnDegPerSec(float YawBefore, float YawNow, flo
 	return Turned / DeltaSeconds;
 }
 
+ContentionUnitArt::FCrossing ContentionUnitArt::CrossingAt(const simcore::GameplayGrid& Grid,
+	const FVector2f& Point, const FVector2f& Step, const simcore::DataTables* Data)
+{
+	constexpr float Size = simcore::kCellSizeM;
+	const int32 X = FMath::FloorToInt(Point.X / Size);
+	const int32 Y = FMath::FloorToInt(Point.Y / Size);
+	// A damaged feature has a data-assigned slot. Only line rows qualify. A burnt
+	// vehicle, for example, must never trigger the vault just because it has a height.
+	const auto At = [&Grid, Data](int32 I, int32 J, float* Height = nullptr) {
+		using namespace simcore;
+		const Feature Value = Grid.inBounds(I, J) ? Grid.featureAt(I, J) : Feature::None;
+		if (static_cast<size_t>(Value) < kFeatureCount || !Data || !Data->combat) return Value;
+		for (const auto Class : {DestructionClass::Hedge, DestructionClass::Wall, DestructionClass::Fence})
+		{
+			for (const DestructionState& State : Data->combat->destruction.cls(Class).states)
+			{
+				if (State.slot < 0 || destructionFeature(State.slot) != Value || !State.row || State.gone) continue;
+				if (Height) *Height = State.row->heightM;
+				if (Class == DestructionClass::Hedge) return Feature::Hedge;
+				return Class == DestructionClass::Wall ? Feature::Wall : Feature::Fence;
+			}
+		}
+		return Feature::None;
+	};
+	float Height = -1.f;
+	const simcore::Feature F = At(X, Y, &Height);
+	if ((F != simcore::Feature::Hedge && F != simcore::Feature::Wall && F != simcore::Feature::Fence)
+		|| Step.IsNearlyZero())
+	{
+		return {};
+	}
+	// A run along X is crossed along Y. At a pier or isolated panel the step selects the axis.
+	const bool bRow = At(X - 1, Y) == F || At(X + 1, Y) == F;
+	const bool bColumn = At(X, Y - 1) == F || At(X, Y + 1) == F;
+	const bool bAcrossY = bRow == bColumn ? FMath::Abs(Step.Y) >= FMath::Abs(Step.X) : bRow;
+	const float Across = bAcrossY ? Step.Y : Step.X;
+	if (FMath::Abs(Across) < 0.35f * Step.Size())
+	{
+		return {};
+	}
+	const float Full = Data ? Data->featureHeightM[static_cast<size_t>(simcore::Feature::Wall)] : 0.f;
+	if (F == simcore::Feature::Hedge && (Height < 0.f || Height > Full))
+	{
+		return {true, -1.f};
+	}
+	// The phase follows distance normal to the obstacle. A diagonal step close to the end of
+	// a wall therefore reaches the same apex as a perpendicular step through its centre.
+	const float Fraction = bAcrossY ? Point.Y / Size - Y : Point.X / Size - X;
+	const float Scale = Height >= 0.f && Full > 0.f ? FMath::Clamp(Height / Full, 0.f, 1.f) : 1.f;
+	return {false, Across > 0.f ? Fraction : 1.f - Fraction, Scale};
+}
+
+float ContentionUnitArt::VaultWeight(float Phase)
+{
+	return FMath::SmoothStep(0.f, 0.46f, Phase) * FMath::SmoothStep(0.f, 0.46f, 1.f - Phase);
+}
+
+float ContentionUnitArt::GaitStart(ESoldierAnim From, ESoldierAnim To, uint32 Soldier, float PreviousFraction)
+{
+	// The Vale loops carry two walking strides or three running strides. The amount
+	// already travelled within a stride survives a change of pace or shoulder push.
+	const auto Cycles = [](ESoldierAnim A) {
+		if (A == ESoldierAnim::Run) return 3;
+		if (A == ESoldierAnim::Walk || A == ESoldierAnim::PushThrough || A == ESoldierAnim::CrouchWalk) return 2;
+		return 0;
+	};
+	const int32 Next = Cycles(To);
+	if (!Next) return 0.f;
+	const int32 Last = Cycles(From);
+	const float Phase = Last ? FMath::Frac(PreviousFraction * Last)
+		: static_cast<float>((Soldier * 0x9e3779b9u) >> 8) / 16777216.f;
+	return Phase / Next;
+}
+
 float ContentionUnitArt::SoldierAnimRate(ESoldierAnim Anim, float SpeedMps)
 {
 	switch (Anim)
 	{
+	case ESoldierAnim::PushThrough: return FMath::Clamp(SpeedMps / WalkClipMps, 0.25f, 1.5f);
 	case ESoldierAnim::Walk: return FMath::Clamp(SpeedMps / WalkClipMps, 0.6f, 1.2f);
 	case ESoldierAnim::Run: return FMath::Clamp(SpeedMps / RunClipMps, 0.55f, 1.2f);
 	case ESoldierAnim::Crawl: return FMath::Clamp(SpeedMps / CrawlClipMps, 0.6f, 1.5f);

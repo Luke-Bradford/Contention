@@ -265,7 +265,7 @@ private:
 	void BuildLookDev(FVector2f At, int32 Crowd = 0);
 	void PlaceRifle(FSoldierView& V) const;
 	// Infantry: play Anim (cross-fading from the last clip) at the rate for Speed (m/s).
-	void PlaySoldierAnim(FSoldierView& View, ESoldierAnim Anim, float Speed) const;
+	void PlaySoldierAnim(FSoldierView& View, ESoldierAnim Anim, float Speed, uint32 Soldier = 0) const;
 	// The stance soldier Soldier is drawn in, for muzzle and impact heights (the dead: how his body ends up).
 	ESoldierAnim DrawnStance(uint32 Soldier) const;
 	// Infantry: fall dead at time Now: a ragdoll (#818) when his skeleton has the bones for one and Contention.Ragdoll is
