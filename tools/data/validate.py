@@ -409,6 +409,39 @@ def building_damage_errors(doc: dict) -> list[str]:
     return errors
 
 
+def building_fire_errors(doc: dict) -> list[str]:
+    """Cross-checks on combat_rules.json `building_fire` (#1034, building-fire.md §3, §17 item 1), on a
+    schema-valid doc; the schema fixes the class keys and each value's range. Nothing to check without the
+    block. Check 6 (no data/constructions.json, so nothing can burn) is already an error: load_json fails it."""
+    if "building_fire" not in doc:
+        return []
+    bf, where = doc["building_fire"], "combat_rules.json: building_fire"
+    g, smoke = doc["garrison"], bf["smoke"]
+    n_states = len(doc["building_damage"]["states"])
+    max_points = doc["destruction"]["max_points"] if "destruction" in doc else None  # optional block
+    clear_s = g["max_capacity"] * g["door_interval_s"]  # a full garrison through one door (§7)
+    errors: list[str] = []
+    for name, c in bf["classes"].items():
+        at = f"{where}.classes.{name}"
+        if not 0 < c["untenable_s"] < c["fall_s"] < c["burn_s"]:                                       # 1
+            errors.append(f"{at}: needs 0 < untenable_s {c['untenable_s']} < fall_s {c['fall_s']} "
+                          f"< burn_s {c['burn_s']}")
+        if c["fall_s"] - c["untenable_s"] < clear_s:                                                    # 2
+            errors.append(f"{at}: fall_s - untenable_s is {c['fall_s'] - c['untenable_s']} s, under the "
+                          f"{clear_s:g} s a full garrison takes to leave (garrison.max_capacity "
+                          f"{g['max_capacity']} x door_interval_s {g['door_interval_s']})")
+        if smoke["build_s"] + smoke["fade_s"] > c["burn_s"]:                                            # 3
+            errors.append(f"{at}: burn_s {c['burn_s']} is under smoke.build_s {smoke['build_s']} "
+                          f"+ smoke.fade_s {smoke['fade_s']}")
+        if c["burnt_state"] >= n_states:                                                                # 4
+            errors.append(f"{at}.burnt_state {c['burnt_state']} is not a building_damage state "
+                          f"(there are {n_states})")
+        if max_points is not None and c["ignite_points"] > max_points:                                  # 5
+            errors.append(f"{at}.ignite_points {c['ignite_points']} is above destruction.max_points "
+                          f"{max_points}: F is capped there, so it never catches")
+    return errors
+
+
 # construction.md §11 item 1 (#711), check 2: the layers a record's material key may name, per table.
 CONSTRUCTION_LAYERS = (
     ("walls", "structure", ("structure",)),
@@ -1095,6 +1128,7 @@ def main() -> int:
         errors.extend(ai_errors(rules_doc))
         errors.extend(garrison_errors(rules_doc))
         errors.extend(building_damage_errors(rules_doc))
+        errors.extend(building_fire_errors(rules_doc))
         errors.extend(missiles_errors(rules_doc, {w["id"]: w for w in weapons}))
         errors.extend(transport_errors(rules_doc, {u["id"]: u for u in units}))
         errors.extend(optics_errors(rules_doc, {u["id"]: u for u in units}))
