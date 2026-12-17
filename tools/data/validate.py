@@ -378,6 +378,55 @@ def ai_errors(doc: dict) -> list[str]:
     return []
 
 
+def blast_dust_errors(doc: dict, terrain_classes: list[str]) -> list[str]:
+    """Cross-checks on combat_rules.json `blast_dust` (#937, weather.md §5, §11 item 1, checks 3-5), on a
+    schema-valid doc. Nothing to check without the block."""
+    if "blast_dust" not in doc:
+        return []
+    bd, where = doc["blast_dust"], "combat_rules.json: blast_dust"
+    he_weapons = doc["he"]["weapons"]
+    errors: list[str] = []
+    for w, c in bd["weapons"].items():
+        label = f"{where}.weapons.{w}"
+        if w not in he_weapons:                                                                         # 3
+            errors.append(f"{label}: not a he.weapons key")
+        elif he_weapons[w].get("delivery") != "indirect":
+            errors.append(f"{label}: he.weapons delivery is '{he_weapons[w].get('delivery')}', needs 'indirect' "
+                          "(direct HE raises no dust cloud, weather.md §5)")
+        if c["radius_m"] % 2 != 0:                                                                      # 4
+            errors.append(f"{label}: radius_m {c['radius_m']} must be even (whole 2 m cells)")
+        if c["build_s"] + c["fade_s"] > c["life_s"]:
+            errors.append(f"{label}: build_s {c['build_s']} + fade_s {c['fade_s']} is over life_s {c['life_s']}")
+    for t in bd["no_dust_terrain"]:                                                                     # 5
+        if t not in terrain_classes:
+            errors.append(f"{where}.no_dust_terrain: '{t}' is not a terrain.csv class")
+    return errors
+
+
+def scenario_weather_errors(s: dict, label: str, presets: set[str] | None) -> list[str]:
+    """Checks 1-2 of #937 (weather.md §2.3, §3) on a schema-valid scenario. `presets` is the set of
+    combat_rules.json weather.presets keys: empty when combat_rules.json has no `weather` block, None when it is
+    unusable (then the names are unknown, not wrong, and only the order is checked)."""
+    if "weather" not in s:
+        return []
+    wx, where = s["weather"], f"{label}: weather"
+    errors: list[str] = []
+    if presets is not None:                                                                             # 1
+        if not presets:
+            errors.append(f"{where}: combat_rules.json has no weather block to name presets from")
+        else:
+            names = [("start", wx["start"])] + [(f"changes[{i}].to", c["to"])
+                                                for i, c in enumerate(wx.get("changes", []))]
+            errors += [f"{where}.{at}: '{name}' is not a combat_rules.json weather.presets key"
+                       for at, name in names if name not in presets]
+    changes = wx.get("changes", [])
+    for i, (a, b) in enumerate(zip(changes, changes[1:])):                                              # 2
+        if a["at_s"] + a["over_s"] > b["at_s"]:
+            errors.append(f"{where}.changes[{i + 1}]: starts at {b['at_s']} s, before changes[{i}] ends "
+                          f"({a['at_s']} + {a['over_s']} s)")
+    return errors
+
+
 def garrison_errors(doc: dict) -> list[str]:
     """Cross-checks on combat_rules.json `garrison` (#201, buildings.md §18 check 4; #224)."""
     g, where = doc["garrison"], "combat_rules.json: garrison"
@@ -1127,6 +1176,7 @@ def main() -> int:
         errors.extend(smoke_errors(rules_doc, {u["id"]: u.get("class") for u in units}))
         errors.extend(ai_errors(rules_doc))
         errors.extend(garrison_errors(rules_doc))
+        errors.extend(blast_dust_errors(rules_doc, load_schema("terrain.schema.json")["properties"]["class"]["enum"]))
         errors.extend(building_damage_errors(rules_doc))
         errors.extend(building_fire_errors(rules_doc))
         errors.extend(missiles_errors(rules_doc, {w["id"]: w for w in weapons}))
@@ -1170,6 +1220,9 @@ def main() -> int:
     if constructions_ok:
         errors.extend(constructions_errors(constructions_doc))
 
+    # Scenario weather names presets of combat_rules.json (#937): unknown (None) if that file is unusable.
+    weather_presets = (None if rules_schema_errors
+                       else set(rules_doc.get("weather", {}).get("presets", {})))
     # Maps and their scenarios (#73, #92): data/maps/<id>/map.json + scenario_<name>.json.
     map_count = scenario_count = battle_count = 0
     unit_faction = {u["id"]: u.get("faction") for u in units}
@@ -1221,6 +1274,7 @@ def main() -> int:
                     s, sfile.stem.removeprefix("scenario_"), folder.name, m, faction_ids, unit_faction))
                 errors.extend(map_checks.spawn_feature_errors(s, sfile.stem.removeprefix("scenario_"), folder.name,
                                                               cells))
+                errors.extend(scenario_weather_errors(s, f"maps/{folder.name}/{sfile.name}", weather_presets))
         # Campaign battle files (#270): the schema, then of the cross-checks only buildings[] so far (#296);
         # the other battle-file cross-checks (campaign-battles.md §12.2) are #281. `m` is loaded and
         # schema-valid here: a bad map.json `continue`s above, before its scenarios and battles.
