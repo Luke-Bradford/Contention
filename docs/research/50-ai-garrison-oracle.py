@@ -130,6 +130,9 @@ def map01():
         C = tuple(map(float, p["at"]))
         r = float(p["radius_m"])
         for i, b in enumerate(blds):
+            # map.schema.json: vertices are integer metres (map.cpp rule P works on integers); refuse anything else.
+            if not all(isinstance(c, int) and not isinstance(c, bool) for v in b["polygon"] for c in v):
+                raise ValueError(f"building {b['id']}: polygon vertices must be integers")
             poly = [tuple(v) for v in b["polygon"]]
             cs = cells(poly)
             fac = facade(cs)

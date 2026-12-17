@@ -71,10 +71,10 @@ EDP). Winners changed are against main's binary on the same seeds.
 | choice by k, a spent squad stays inside | 50.2 | 396 | 347 / 749 | 10.4 / 31.5 % | 10 |
 
 **The design's games (seeds 1–1,800):**
-- **Garrisons:** ADC in 355 games (625 entries: 206 farm barn, 113 farmhouse, 215 village_house_5, 67 church),
-  EDP in 755 (1,171 entries: 930 village_house_5, 120 shop, 78 church, 27 farmhouse); 1,013 of the 1,800 games
-  have one. ADC's farm is usually held by its engineers (not a holder role here); the ridge has no building in
-  reach.
+- **Garrisons:** ADC in 355 games (625 entries: 215 village_house_5, 206 farm barn, 113 farmhouse, 67 church, 16
+  shop, 8 village_house_2), EDP in 755 (1,171 entries: 930 village_house_5, 120 shop, 78 church, 27 farmhouse, 16
+  farm barn); 1,013 of the 1,800 games have one. ADC's farm is usually held by its engineers (not a holder role
+  here); the ridge has no building in reach.
 - **Time inside:** median 38 s for both; mean ADC 71 s, EDP 137 s (EDP's village garrisons often hold to the end:
   259 entries last until the match ends).
 - **How garrisons end:** broken and run out ADC 164, EDP 357; released by the second wave (design §5.6) ADC 264,
