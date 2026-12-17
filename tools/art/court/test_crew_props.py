@@ -3,10 +3,11 @@ import json
 from pathlib import Path
 import struct
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
-from crew_check import checked, projection
+from crew_check import checked, projection, verify
 from crew_rules import geometry, inspect, MODELS
 
 
@@ -47,6 +48,34 @@ class CrewProps(unittest.TestCase):
     def test_hash_message_names_file(self):
         with self.assertRaisesRegex(ValueError, 'SHA-256 mismatch.*crew_kit.json'):
             checked(Path(__file__).with_name('crew_kit.json'), '0'*64)
+
+    def test_handoff_identifies_mislabelled_models_and_changed_geometry(self):
+        mesh = fixture(self.points)
+        empty = [dict(faction=f, level=i, file='back', original='body', sha256='', original_sha256='')
+                 for f in ('adc', 'edp') for i in range(3)]
+        models = []
+        for f, k, state, pivot in MODELS:
+            lods = [dict(file=f'{f}_{k}_{i}.glb', level=i, sha256='', attach_m=self.links,
+                         **inspect(mesh, 'carried', 'gpmg', i, self.links)) for i in range(3)]
+            models.append(dict(faction=f, family=k, state=state, pivot=pivot, lods=lods))
+        def read(path, pin):
+            if path.name == 'manifest.json':
+                return json.dumps(dict(models=models, textures={}))
+            if path.name == 'empty.json':
+                return json.dumps(empty)
+            return mesh
+
+        with patch('crew_check.checked', side_effect=read):
+            model = models[0]
+            with patch.dict(model, faction='wrong'):
+                with self.assertRaisesRegex(ValueError, 'Expected crew model.*adc.*gpmg'):
+                    verify(Path('root'), Path('original'))
+            with patch.dict(model['lods'][1], triangles=99):
+                with self.assertRaisesRegex(ValueError, 'Geometry or attachment mismatch.*adc_gpmg_1.glb'):
+                    verify(Path('root'), Path('original'))
+            with patch.dict(model['lods'][2], attach_m=dict(self.links, grip=[1, 0, 0])):
+                with self.assertRaisesRegex(ValueError, 'Geometry or attachment mismatch.*adc_gpmg_2.glb'):
+                    verify(Path('root'), Path('original'))
 
     def test_roster(self):
         self.assertEqual(len(set(MODELS)), 7)
