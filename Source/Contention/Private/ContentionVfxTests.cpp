@@ -551,7 +551,7 @@ bool FContentionVfxDustKickTest::RunTest(const FString&)
 	FRandomStream B = CosmeticStream(4210, 3);
 	const FDustKick KA = DustKick(A, PuffCm, Wind);
 	const FDustKick KB = DustKick(B, PuffCm, Wind);
-	TestTrue(TEXT("same impact, same kick"), KA.TileCm == KB.TileCm && KA.FlipX == KB.FlipX && KA.Axis.Equals(KB.Axis, 0.f));
+	TestTrue(TEXT("same impact, same kick"), KA.TileCm == KB.TileCm && KA.FlipX == KB.FlipX && KA.Axis == KB.Axis);
 	return true;
 }
 
@@ -563,6 +563,10 @@ bool FContentionVfxFlipBooksTest::RunTest(const FString&)
 	// #1046: the flipbooks are all or none (UContentionVfxComponent::Init), so a project that has Codex's flips but not the new
 	// dust_burst book (build_vfx.py --flip-only --only dust_burst) would draw every muzzle flash and puff with the old quads.
 	const TArray<FString> Paths = UContentionVfxComponent::FlipMaterialPaths();
+	if (!TestTrue(TEXT("flip table is not empty"), Paths.Num() > 0))
+	{
+		return false;
+	}
 	if (!LoadObject<UMaterialInterface>(nullptr, *Paths[0], nullptr, LOAD_NoWarn | LOAD_Quiet))
 	{
 		AddInfo(TEXT("skipped: no /Game/Fx flipbooks in this project (tools/unreal/build_vfx.py not run here)"));

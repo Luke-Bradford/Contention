@@ -386,6 +386,9 @@ inline constexpr float DustTileX = 2.4f;
 // The lean's tangent is the wind (cm/s) over this, times 0.6-1 per kick (plus a small wobble): a 3 m/s breeze leans a kick
 // 10-17 degrees downwind.
 inline constexpr float DustLeanWindCmps = 1000.f;
+// The kick's colour: the surface colour lifted toward readability.pale_dust by this share of pale_dust.mix. The full mix, lit by
+// the sun, drew as pale grey smoke (#1046 r1); none, the bare soil colour, a faint smear on the grass (r2).
+inline constexpr float DustPaleMixX = 0.5f;
 // One kick's draw, from the impact's cosmetic stream: no two hits the same size, length, side or lean.
 struct FDustKick
 {

@@ -742,9 +742,9 @@ void UContentionVfxComponent::ImpactPuff(const FString& Surface, float Scale, co
 	if (bFlip && bGround)
 	{
 		const FDustKick K = DustKick(R, Size, Wind);
-		// The soil's colour lifted by half of 4.1's pale-dust mix: the full mix, lit by the sun, drew as pale grey smoke (#1046 r1),
-		// the bare soil colour as a faint smear on the grass (r2). The tint cancels the atlas's cream; the material darkens the foot.
-		const FLinearColor Dust = FMath::Lerp(S.Colour, Config.PaleDust, Config.PaleDustMix * 0.5f) * K.Shade;
+		// The soil's colour lifted by part of 4.1's pale-dust mix (DustPaleMixX). The tint cancels the atlas's cream; the material
+		// darkens the foot.
+		const FLinearColor Dust = FMath::Lerp(S.Colour, Config.PaleDust, Config.PaleDustMix * DustPaleMixX) * K.Shade;
 		const FLinearColor Tint(Dust.R / DustAtlasMean.R, Dust.G / DustAtlasMean.G, Dust.B / DustAtlasMean.B);
 		FParticle& P = AddFlip(EBook::DustBurst, At, K.Axis, Time, K.LifeS, K.TileCm, K.TileCm, Tint, Id);
 		P.FlipX = K.FlipX;

@@ -355,10 +355,15 @@ def build_flipbooks(flip_dir, tex_dir, only=None):
         missing = set(only) - {b[0] for b in books}
         if missing:
             sys.exit(f"--only: no such book {sorted(missing)} (books: {sorted(FLIPBOOKS) + sorted(TEX_FLIPBOOKS)})")
+    # Every source (and six-way map) is checked before the first book is deleted: a missing file leaves the project as it was,
+    # never half rebuilt (#1046 review).
+    missing = [p for key, src_dir, (file, *_) in books
+               for p in [os.path.join(src_dir, file)] + [os.path.join(src_dir, f) for f in SIX_WAY.get(key, ())]
+               if not os.path.isfile(p)]
+    if missing:
+        sys.exit(f"missing {[os.path.abspath(p) for p in missing]}: no book built (existing assets kept)")
     for key, src_dir, (file, emissive, round_mask, *foot) in books:
         src = os.path.abspath(os.path.join(src_dir, file))
-        if not os.path.isfile(src):   # checked before anything of this book is deleted
-            sys.exit(f"{src} missing: book {key} not built (existing assets kept)")
         delete_if_exists(f"{ROOT}/M_FxFlip_{key}")   # users first, as in main
         name = f"T_FxFlip_{key}"
         delete_if_exists(f"{ROOT}/Textures/{name}")
@@ -373,7 +378,7 @@ def build_flipbooks(flip_dir, tex_dir, only=None):
             for side, file6 in zip(("RLT", "BBF"), SIX_WAY[key]):
                 name6 = f"{name}_{side}"
                 delete_if_exists(f"{ROOT}/Textures/{name6}")
-                src6 = os.path.abspath(os.path.join(flip_dir, file6))
+                src6 = os.path.abspath(os.path.join(src_dir, file6))
                 call(f"{TEX_TS}.import_file", folder_path=f"{ROOT}/Textures", asset_name=name6, source_file=src6.replace("\\", "/"))
                 set_props(obj(f"{ROOT}/Textures/{name6}"), SRGB=False, NeverStream=True, LODGroup="TEXTUREGROUP_Effects")
                 call(f"{ASSET_TS}.save_assets", asset_paths=[f"{ROOT}/Textures/{name6}"])
