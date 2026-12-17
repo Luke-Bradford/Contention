@@ -3393,6 +3393,103 @@ class DuplicateKeys(unittest.TestCase):
         self.assertIn("  - factions.json: duplicate key 'setting' (JSON keeps only the last one)", lines)
 
 
+class BuildingFireChecks(unittest.TestCase):
+    """validate.building_fire_errors (#1034, building-fire.md §3, §17 item 1)."""
+    W = "combat_rules.json: building_fire"
+    # The block the design PR of #714 ships (branch feature/714-building-fire-data). Until the sim issue brings
+    # it into data/combat_rules.json, the tests put this copy into the repository doc.
+    SHIPPED = {
+        "doc": "docs/design/building-fire.md (#714)",
+        "classes": {
+            "shell": {"ignite_points": 60, "untenable_s": 30, "fall_s": 240, "burn_s": 480,
+                      "burnt_state": 2, "spread_m": 4},
+            "upper": {"ignite_points": 20, "untenable_s": 10, "fall_s": 120, "burn_s": 600,
+                      "burnt_state": 2, "spread_m": 12},
+            "whole": {"ignite_points": 16, "untenable_s": 10, "fall_s": 60, "burn_s": 240,
+                      "burnt_state": 4, "spread_m": 12},
+        },
+        "smoke": {"margin_m": 6, "build_s": 30, "fade_s": 60},
+    }
+
+    def setUp(self):
+        data = Path(__file__).resolve().parents[2] / "data"
+        self.doc = copy.deepcopy(json.loads((data / "combat_rules.json").read_text(encoding="utf-8")))
+        self.doc.setdefault("building_fire", copy.deepcopy(self.SHIPPED))
+        self.bf = self.doc["building_fire"]
+        # Pin the values the expected messages quote, whatever the repository holds.
+        self.doc["garrison"].update(max_capacity=24, door_interval_s=0.5)
+        self.doc.setdefault("destruction", {})["max_points"] = 10000
+
+    def errors(self):
+        return validate.building_fire_errors(self.doc)
+
+    def test_shipped_block_is_clean(self):
+        self.assertEqual(self.errors(), [])
+
+    def test_no_block_no_checks(self):
+        del self.doc["building_fire"]
+        self.assertEqual(self.errors(), [])
+
+    def test_untenable_before_fall_before_burn(self):                       # 1
+        self.bf["classes"]["shell"]["untenable_s"] = 240  # == fall_s
+        self.assertIn(f"{self.W}.classes.shell: needs 0 < untenable_s 240 < fall_s 240 < burn_s 480",
+                      self.errors())
+
+    def test_fall_before_burn_out(self):                                    # 1
+        self.bf["classes"]["whole"]["fall_s"] = 240  # == burn_s
+        self.assertEqual(self.errors(),
+                         [f"{self.W}.classes.whole: needs 0 < untenable_s 10 < fall_s 240 < burn_s 240"])
+
+    def test_garrison_out_before_the_roof_falls(self):                      # 2
+        self.bf["classes"]["upper"]["fall_s"] = 15  # 5 s after untenable, 12 s needed
+        self.assertEqual(self.errors(), [
+            f"{self.W}.classes.upper: fall_s - untenable_s is 5 s, under the 12 s a full garrison takes to "
+            "leave (garrison.max_capacity 24 x door_interval_s 0.5)"])
+
+    def test_exactly_enough_time_to_leave_passes(self):                     # 2, boundary
+        self.bf["classes"]["upper"]["fall_s"] = 22  # 12 s after untenable
+        self.assertEqual(self.errors(), [])
+
+    def test_smoke_cloud_fits_in_the_burn(self):                            # 3
+        self.bf["smoke"].update(build_s=300, fade_s=300)  # 600 > shell 480, whole 240; upper 600 fits
+        self.assertEqual(self.errors(), [
+            f"{self.W}.classes.shell: burn_s 480 is under smoke.build_s 300 + smoke.fade_s 300",
+            f"{self.W}.classes.whole: burn_s 240 is under smoke.build_s 300 + smoke.fade_s 300"])
+
+    def test_burnt_state_is_a_building_damage_state(self):                  # 4
+        del self.doc["building_damage"]["states"][4:]  # four states: 0-3
+        self.assertEqual(self.errors(), [
+            f"{self.W}.classes.whole.burnt_state 4 is not a building_damage state (there are 4)"])
+
+    def test_ignite_points_within_max_points(self):                         # 5
+        self.bf["classes"]["shell"]["ignite_points"] = 10001
+        self.assertEqual(self.errors(), [
+            f"{self.W}.classes.shell.ignite_points 10001 is above destruction.max_points 10000: "
+            "F is capped there, so it never catches"])
+
+    def test_ignite_points_unchecked_without_destruction(self):             # 5, destruction is optional
+        del self.doc["destruction"]
+        self.bf["classes"]["shell"]["ignite_points"] = 10001
+        self.assertEqual(self.errors(), [])
+
+    def test_main_runs_the_checks(self):
+        def edit(data: Path):
+            path = data / "combat_rules.json"
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            doc.setdefault("building_fire", copy.deepcopy(self.SHIPPED))["smoke"].update(build_s=300, fade_s=300)
+            path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+            schema_path = data / "schema" / "combat_rules.schema.json"
+            schema = json.loads(schema_path.read_text(encoding="utf-8"))
+            schema["properties"].setdefault("building_fire", {"type": "object"})  # until the #714 data lands
+            schema_path.write_text(json.dumps(schema, indent=2), encoding="utf-8")
+        validate.load_schema.cache_clear()  # cached by name: else main() reads the repository schema
+        self.addCleanup(validate.load_schema.cache_clear)  # and later tests must not see the temporary one
+        code, lines = run_main_on_copy(edit)
+        self.assertEqual(code, 1)
+        self.assertIn(f"  - {self.W}.classes.whole: burn_s 240 is under smoke.build_s 300 + smoke.fade_s 300",
+                      lines)
+
+
 class RepositoryData(unittest.TestCase):
     def test_repository_data_validates(self):
         self.assertEqual(validate.main(), 0)
