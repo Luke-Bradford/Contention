@@ -322,6 +322,7 @@ std::uint64_t levelFingerprint(const AiLevel& l) {
     for (const std::int32_t x : {l.homeGuardSquads, l.holdersPerPoint, l.reinforceSquads,
                                  l.minSquadsEnemyPoint, l.secondWaveMinSquads, l.pressSpentMinMen})
         h.add(x);
+    if (!l.supportCareful) h.add(std::uint8_t(0xC5)); // #1015: as Commander::stateHash()
     return h.value();
 }
 

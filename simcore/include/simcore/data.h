@@ -400,6 +400,10 @@ struct AiLevel {
     Scalar breachMaxM = 0;
     std::array<Scalar, 2> assaultRatioCurve{}; // [at aggression 0, at aggression 1]
     std::array<Scalar, 2> threatCostCurve{};
+    // arcs.md 8.5 (#1015): every Move to a Support team is careful. Not in the data: the rule always holds in
+    // play; only a test turns it off, to pin a soak to the rules before it (T-AI-12). Hashed only when off.
+    // Last, so no positional initialiser of the fields above moves (none exists today).
+    bool supportCareful = true;
 };
 
 struct AiRules {
