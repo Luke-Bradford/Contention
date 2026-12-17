@@ -274,7 +274,7 @@ body:has(#battleFrame:not([hidden])) #categories a{display:none}
 #battleFrame video{display:block;width:100%;max-height:calc(100svh - 250px);aspect-ratio:16/9;background:#090c0a}
 #battleFrame .choices{margin:6px 0 10px;align-items:center;gap:4px 14px;min-height:42px}
 #battleFrame .notes{gap:0 18px;font-size:14px}
-#gameClips{height:42px;gap:clamp(12px,2.5vw,36px)}
+#gameClips{min-height:42px;flex-wrap:wrap;gap:clamp(12px,2.5vw,36px)}
 #matchView{padding:7px 14px;font:600 14px "Segoe UI",sans-serif;color:var(--gold);border:1px solid var(--gold)}
 #packPair{display:grid;grid-template-columns:repeat(2,minmax(0,360px));justify-content:center;gap:clamp(6px,2vw,24px);padding:12px 0}
 #packPair figure{margin:0}
@@ -306,20 +306,20 @@ body:has(#battleFrame:not([hidden])) #categories a{display:none}
 <section id="battleFrame" aria-label="Battle snapshot" hidden>
  <div>
   <h1>Brodek Vale</h1>
-  <span id="shotDate">17 Dec 2026 · 12:52 UTC · Unreal staging · 40 m</span>
+  <span id="shotDate">17 Dec 2026 · 14:39 UTC · Unreal staging · 40 m</span>
  </div>
  <div class="choices">
   <nav id="gameClips" aria-label="Game footage"></nav>
   <button type="button" id="matchView" hidden></button>
  </div>
- <a id="gamePhoto" href="battle-e879ba572a560fa9.png"><img width="1920" height="1080" alt="The first engineer clears the churchyard wall as the rear pair leave the opening in Brodek Vale. Open the original 1920 × 1080 capture."></a>
+ <a id="gamePhoto" href="battle-f1fa9218d6bd6e59.png"><img width="1920" height="1080" alt="An engineer folds over the churchyard wall while his section crosses the track in Brodek Vale. Open the original 1920 × 1080 capture."></a>
  <section id="packPair" aria-label="Pack comparison" hidden>
   <figure><figcaption>Standard equipment</figcaption><div class="detail"><img data-still="playback/PackBase.webp" alt="Two kneeling soldiers with the same pack"></div></figure>
   <figure><figcaption>Extra equipment</figcaption><div class="detail"><img data-still="playback/PackFitted.webp" alt="The same pair with a dark dry bag above and a rolled blanket below"></div></figure>
  </section>
  <video id="gamePlayback" aria-label="Unreal battle test" tabindex="0" controls playsinline preload="none" hidden></video>
  <div class="notes">
-  <p id="shotCaption" aria-live="polite">Eight engineers use the opening. The ground and churchyard wall still use the existing game materials.</p>
+  <p id="shotCaption" aria-live="polite">Eight engineers clear the churchyard wall. Choose Wall for a side view of the climb at 12 m.</p>
   <a id="stagedExchange" href="vale.html" hidden>Blender study</a>
  </div>
  <p id="switches" hidden>Pause at <span></span> <button type="button" id="resumeSquad" hidden>Resume</button></p>
@@ -829,11 +829,14 @@ window.artNow=({template,data,revision})=>{
   const stamp=date.textContent;
   let description=caption.textContent;
   const breakup='Breakup';
-  const crossing='Crossing', truck='Truck hit';
+  const crossing='Crossing', wall='Wall', truck='Truck hit';
   const shots={
    [crossing]:[
-    ['Crossing40','12:52',40,'View at 150 m','Eight use the opening. Seven clear the wall. At Halt, one man remains on the near side.'],
-    ['Crossing150','12:58',150,'View at 40 m','Same 20 seconds · Watch the ranks narrow through the opening and the gap that remains at the halt.']
+    ['Plant40','14:39',40,'View at 150 m','All eight use the opening and climb the wall. At Halt, the last two have joined the section.'],
+    ['Plant150','14:43',150,'View at 40 m','Same 20 seconds · Watch the section narrow at the gap and spread out beyond the wall.']
+   ],
+   [wall]:[
+    ['PlantRight','14:32',12,'','Side view · 6 s · Watch the supporting hand, the turn over the wall and the first step after landing.']
    ],
    [truck]:[
     ['Contact40','06:12',40,'View at 150 m','Autocannon hit · The wreck exposes bent supports in one swap. The muzzle flash is misplaced.'],
@@ -845,7 +848,8 @@ window.artNow=({template,data,revision})=>{
    ]
   };
   const cues={
-   [crossing]:[['Blast',68],['House',225],['Gap',367],['Wall',413],['Halt',576]],
+   [crossing]:[['Blast',23],['House',180],['Gap',322],['Plant',368],['Top',392],['Land',414],['Halt',580]],
+   [wall]:[['Plant',41],['Brace',50],['Top',65],['Land',87]],
    [truck]:[['First flash',68],['Hit',74],['Wreck',120]],
    [breakup]:[['Glass',31],['Door',46],['Fire',146],['Cold wreck',155]]
   };
@@ -973,11 +977,11 @@ window.artNow=({template,data,revision})=>{
     stop();request++;panel.hidden=true;$('main').hidden=false;
    }
   },initial);
-  const direct=location.search==='?crossing'?crossing:location.search==='?breakup'?breakup:null;
+  const direct=location.search==='?crossing'?crossing:location.search==='?wall'?wall:location.search==='?breakup'?breakup:null;
   if(!shot.hidden&&direct&&shots[direct].length){
    // A direct review link opens a paused frame and never starts sound.
    for(const button of clips.children)button.setAttribute('aria-pressed',String(button.textContent===direct));
-   showClip(direct,0,direct===crossing?367/30:1/30,true);
+   showClip(direct,0,(direct===crossing?392:direct===wall?65:1)/30,true);
   }
  }else{
   $('#library').hidden=true;

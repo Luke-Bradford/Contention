@@ -69,12 +69,12 @@ function readRelease(){
   const recent=page.getByRole('link',{name:'Compare wreck fire',exact:true})
   if(process.argv.includes('--require-wreck'))assert.ok(wreck,'missing Vale wreck release')
   if(process.argv.includes('--require-junction'))assert.ok(junction,'missing Vale junction release')
-  const still='battle-e879ba572a560fa9.png'
+  const still='battle-f1fa9218d6bd6e59.png'
   const hasSnapshot=reviews.includes(still)
   if(process.argv.includes('--require-infantry')){
    assert.ok(hasSnapshot,'missing Vale capture')
    for(const name of ['Base','Fitted'])assert.ok(reviews.includes('playback/Pack'+name+'.webp'),'missing pack view')
-   for(const name of ['Crossing40','Crossing150'])
+   for(const name of ['Plant40','Plant150','PlantRight'])
     assert.ok(reviews.includes('playback/'+name+'.mp4'),'missing '+name)
   }
   if(process.argv.includes('--require-contact')){
@@ -337,7 +337,7 @@ function readRelease(){
    await snapshot.goto(url)
    if(hasSnapshot){
     await snapshot.waitForFunction(()=>document.querySelector('#battleFrame img').naturalWidth===1920)
-    assert.match(await snapshot.locator('#shotDate').innerText(),/17 Dec 2026.*12:52.*Unreal staging.*40 m/)
+    assert.match(await snapshot.locator('#shotDate').innerText(),/17 Dec 2026.*14:39.*Unreal staging.*40 m/)
     assert.equal(await snapshot.locator('#changes').isVisible(),false)
     assert.equal(await snapshot.locator('#categories a:visible').count(),0)
     assert.ok(fetched[0].endsWith('/'+still))
@@ -392,32 +392,44 @@ function readRelease(){
      assert.equal(await snapshot.locator('#gamePhoto').isVisible(),true)
      await match.click()
     }
-    if(available('Crossing40')&&available('Crossing150')){
+    if(available('Plant40')&&available('Plant150')){
      await choose('Crossing')
      assert.equal(await snapshot.locator('#packPair').isVisible(),false)
-     await loaded('Crossing40',20)
-     await cue('Blast',68)
-     await cue('House',225)
-     await cue('Gap',367)
+     await loaded('Plant40',20)
+     await cue('Blast',23)
+     await cue('House',180)
+     await cue('Gap',322)
      await match.click()
-     await loaded('Crossing150',20)
-     await paused(367/30)
-     await cue('Wall',413)
+     await loaded('Plant150',20)
+     await paused(322/30)
+     await cue('Plant',368)
+     await cue('Top',392)
      await match.click()
-     await loaded('Crossing40',20)
-     await paused(413/30)
+     await loaded('Plant40',20)
+     await paused(392/30)
      await player.press('Space')
-     await resumed(413/30)
-     await cue('Halt',576)
+     await resumed(392/30)
+     await cue('Halt',580)
      await switches.getByRole('button',{name:'Resume'}).click()
-     await resumed(576/30)
-     await cue('Gap',367)
+     await resumed(580/30)
+     await cue('Gap',322)
      await player.evaluate(v=>{v.preload='metadata';v.load()})
      await snapshot.waitForFunction(()=>{
       const v=document.querySelector('#gamePlayback')
       return v.controls&&v.readyState>=1&&v.currentTime===0&&document.querySelector('#resumeSquad').hidden
      })
      await switches.waitFor({state:'visible'})
+    }
+    if(available('PlantRight')){
+     await choose('Wall')
+     await loaded('PlantRight',6)
+     assert.equal(await match.isVisible(),false)
+     await cue('Plant',41)
+     await cue('Brace',50)
+     await cue('Top',65)
+     await cue('Land',87)
+     await player.press('Enter')
+     await resumed(87/30)
     }
     if(available('Break40')&&available('Break150')){
      await choose('Breakup')
@@ -485,16 +497,26 @@ function readRelease(){
     await snapshot.getByRole('button',{name:'Snapshot',exact:true}).click()
     assert.equal(await snapshot.locator('#gamePlayback').getAttribute('src'),null)
    }
-   if(hasSnapshot&&['Crossing40','Crossing150'].every(name=>reviews.includes('playback/'+name+'.mp4'))){
+   if(hasSnapshot&&['Plant40','Plant150'].every(name=>reviews.includes('playback/'+name+'.mp4'))){
     await snapshot.goto(home+'?crossing')
     await snapshot.waitForFunction(()=>{
      const v=document.querySelector('#gamePlayback')
-     return v.readyState>=2&&v.currentSrc.endsWith('/Crossing40.mp4')&&v.paused&&!v.seeking&&!v.controls&&Math.abs(v.currentTime-367/30)<.015
+     return v.readyState>=2&&v.currentSrc.endsWith('/Plant40.mp4')&&v.paused&&!v.seeking&&!v.controls&&Math.abs(v.currentTime-392/30)<.015
     })
     assert.equal(await snapshot.locator('#gameClips [aria-pressed=true]').innerText(),'Crossing')
     await snapshot.getByRole('button',{name:'Snapshot',exact:true}).click()
     assert.equal(await snapshot.locator('#gamePlayback').getAttribute('src'),null)
     assert.equal(await snapshot.locator('#gamePhoto').isVisible(),true)
+   }
+   if(hasSnapshot&&reviews.includes('playback/PlantRight.mp4')){
+    await snapshot.goto(home+'?wall')
+    await snapshot.waitForFunction(()=>{
+     const v=document.querySelector('#gamePlayback')
+     return v.readyState>=2&&v.currentSrc.endsWith('/PlantRight.mp4')&&v.paused&&!v.seeking&&!v.controls&&Math.abs(v.currentTime-65/30)<.015
+    })
+    assert.equal(await snapshot.locator('#gameClips [aria-pressed=true]').innerText(),'Wall')
+    await snapshot.getByRole('button',{name:'Snapshot',exact:true}).click()
+    assert.equal(await snapshot.locator('#gamePlayback').getAttribute('src'),null)
    }
   }finally{await snapshot.close()}
   console.log('Initial picture requests',images)

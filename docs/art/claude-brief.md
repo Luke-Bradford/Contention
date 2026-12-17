@@ -11,7 +11,8 @@ separate, and keep the last working demo until its replacement passes.
 
 The [original film](vale-hedge.md) failed at the house, the opening and
 the wall. In the [new seed 14 replay](vale-crossing.md) all eight take
-the cut and finish off the wall strip. The [object list](vale-obstacles.md)
+the cut and finish beyond the wall. See **Latest → Wall** in the local
+gallery for the side view and **Crossing** for both game cameras. The [object list](vale-obstacles.md)
 separates the current rules from the remaining work on vehicles, formation
 spacing and soldiers. Repeat under fire with a second section, a casualty
 and a cancelled order before accepting this route more broadly.
@@ -25,7 +26,7 @@ and a cancelled order before accepting this route more broadly.
   counts 120 wall cells and two piers. #949 was a Blender comparison.
   Carry its worn coping, damp foot and soil variation into the live
   sections and ground material. See [churchyard and lighting](#churchyard-and-lighting-follow-up--916)
-  below. Keep the walkable gap, vault contact height and damage ownership.
+  below. Keep the walkable gap, climb contact height and damage ownership.
   A second static wall would still be there after a breach. Check the
   same shot intact, damaged, after removal and on reload. Compare 40 m
   and 150 m in Battle with fixed light and report the frame cost.
@@ -37,7 +38,7 @@ and a cancelled order before accepting this route more broadly.
 * **Compare the yard.** In the Slepotice oblique the tracks continue
   through a gate to the house, paving meets the walls and the roof has
   eaves and rainwater pipes. In the Drslavice aerial broad areas of
-  short grass sit between darker boundaries. In Crossing40 the path
+  short grass sit between darker boundaries. In the 40 m view the path
   ends in a rounded patch beside the gable and the same mottling
   continues across most of the plot. Start by joining the entrance,
   apron and path and reducing the contrast on maintained ground.
@@ -45,8 +46,16 @@ and a cancelled order before accepting this route more broadly.
   and spacing. Their seasons differ from Vale.
 * **Crossings.** The battle view now reads the live grid. An opening keeps
   the travelling stride. Tall brush selects `A_PushThrough`, low debris
-  gets a smaller step, and a wall uses a bent-knee vault with a left-hand
-  brace. Test diagonal approaches, isolated panels, a change of direction
+  gets a smaller step. On standing walls #1045 supplies the direction
+  and clock for a stationary plant, low lift and crouched recovery. The
+  wall and the pose read the same 1.2 m feature height. The soldier can
+  still reach too far with the rifle and the supporting hand can slip.
+  When a route uses an existing one to three cell wall opening the
+  followers now narrow through it. The search for cover against a guessed
+  threat avoids doubling back through a gate. Check under actual fire.
+  See the [section crossing](vale-obstacles.md#how-an-eight-person-section-should-read)
+  for the waiting, support and clearance behaviour still needed.
+  Test diagonal approaches, isolated panels, a change of direction
   halfway across, a blocked landing and injury during contact. View the
   palm, both boots and the weapon from each side. Check plant movement
   on contact separately. The pose does not deform the hedge.

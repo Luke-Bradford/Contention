@@ -87,53 +87,122 @@ the feature clears. Check [props](../../simcore/src/destruction.cpp),
    detailed limb solving close to the camera and avoid a physics body for
    every splinter.
 
+## How an eight-person section should read
+
+In the seed 14 trace the first three enter the two-metre wall strip
+within 0.85 seconds. Five are inside that strip at step 1119. The stagger
+comes from their travel time. Nobody claims a landing or waits for a
+teammate to cover the crossing. At 150 m this is the larger problem.
+
+For an ordinary move, test this sequence next.
+
+1. **Approach.** Use the opening on the route. If the order stops at
+   the near face, stay there. For an order across a standing panel,
+   break the wedge near the wall. Slow and turn before contact.
+2. **Wait.** On a clear stretch let a first pair use separate supports.
+   The others should stay low, off the approaches, with some looking
+   away from the wall. At a single opening allow only as many bodies
+   as fit. A fixed pair count would give the wrong result at a narrow gate.
+3. **Cross.** On the 1.2 m wall, look for the supporting palm taking
+   weight, the opposite hip turning, the weapon close to the chest and
+   the legs passing to one side. Check the silhouette from both sides
+   before accepting the 40 m view. A taller wall would need a different
+   action with the chest and hip resting along the top, assistance, or
+   another route. Do not stretch the same action vertically.
+4. **Release.** Have the first men land low and move clear. Release the
+   next man on space becoming free. No one should land on a casualty.
+   The far side takes over watching while the rear pair cross. Re-form
+   once the last man is clear and there is enough room.
+
+These are acceptance criteria. Only the route, individual crossing and
+adjustment of trailing slots are implemented here. Waiting, changing
+responsibilities, and clearing a blocked landing need simulation decisions
+that survive a new order, casualty, breach, save and replay. Test two
+sections meeting, reverse movement and an interrupted crossing. Compare
+a fast move with a cautious move. A render-only delay would separate
+a soldier from the position used for shooting.
+
 ## Inspect the latest crossing
 
-In the local art gallery choose **Latest → Crossing**. The two silent
-20-second clips follow the same section with the HUD hidden and motion blur
-off. Use **View at 150 m** or **View at 40 m** while paused to keep the same
-moment. **Changes** holds 15 December comparisons. The churchyard finish
-from #949 is a separate Blender study.
+In the local gallery choose **Latest → Crossing**. The two silent 20-second
+clips show the same section in the Unreal Battle map with the HUD and motion
+blur off. Switch heights while paused to compare the same instant. Choose
+**Wall** for six seconds from the other side at the 12 m zoom setting
+(12.83 m above local ground). **Changes** holds 15 December comparisons.
+The weathered churchyard from #949 is a separate Blender study.
 
 Repeat the [original orders](vale-hedge.md#reproduce) with a 600-frame
-burst beginning at 40.5 seconds. Use the seed argument and the state hash
-to identify the run. The [startup message](../../Source/Contention/Private/ContentionSimSubsystem.cpp)
+burst beginning at 42 seconds. For the side camera begin at 52.9 seconds
+and take 180 frames. Use the seed argument and state hash to identify the
+run. The [startup message](../../Source/Contention/Private/ContentionSimSubsystem.cpp)
 prints a literal seed 1 even when the world receives the override.
-With `-ContentionSeed=14`, the expected step 1200 hash for the new run
-is `db89d6709f38b586`. Keep the old hashes for reproducing the failure
-on its original revision.
+With `-ContentionSeed=14`, check step 1200 against `11d32904f8592254`.
 
-| Cue | Frame at 30 fps | What to check |
-| --- | ---: | --- |
-| Blast | 68 | The hedge opens before the move. Dust then obscures part of the line. |
-| House | 225 | Watch the last man at the near corner and along the gable. |
-| Gap | 367 | The leading men have reached the track. The rear pair approach the cut. |
-| Wall | 413 | The first man crosses. Check for sliding hands and a trailing boot. |
-| Halt | 576 | The section has stopped. One man is still on the near side. |
+| Cue | Crossing frame at 30 fps | Wall frame | What to check |
+| --- | ---: | ---: | --- |
+| Blast | 23 | | The hedge opens before the move. |
+| House | 180 | | Watch the last man at the gable. |
+| Gap | 322 | | The rear pair approach the cut. |
+| Plant | 368 | 41 | Check for forward travel while the man takes his weight. |
+| Brace | | 50 | Look for the supporting hand on the near edge. |
+| Top | 392 | 65 | Check the folded knees, rifle clearance and exposed silhouette. |
+| Land | 414 | 87 | Watch the lead man crouch before he sets off. |
+| Halt | 580 | | Check the trailing pair on the far side. |
 
-The matching simulation trace from #1042, steps 873–1799, has all eight
-through row 248 in breached cells and no sampled centres strictly within
-west_4. Seven cross row 254. Soldier 127 ends at (498.96, 506.18), on
-the approach side. Members 121 and 124 finish just 0.61 m apart beyond
-the wall. By step 1151 all eight are at their last recorded positions.
-Repeat this check with `hedge_trace --vale-gap`. Inspect bodies too.
+In the [simulation replay](vale-crossing.md) from #1045, all eight use the
+breached cells in row 248. No sampled centre enters west_4. All eight cross
+row 254. The leader stays on y = 508.22 m during the plant and y = 509.78 m
+during recovery. The last man leaves the wall row on step 1203 and reaches
+his final position on step 1210. Repeat with `hedge_trace --vale-gap`.
 A centre clear of a house does not guarantee room for a shoulder or pack.
 
-**Formation follow-up.** A command to stop near cover needs a distinct
-test from a command to get everyone past it. A wedge slot can remain on
-the approach side despite the leader reaching open ground. Test a shorter
-and a longer move on each side of a wall, then reverse them. Where the
-intent is to clear the wall, fit the rear ranks on the far side, spread
-them along free frontage and keep the halt preview in agreement. Preserve
-a real covering team when the order calls for one. A man left behind by a
-formation offset is not evidence that he is watching the entrance.
+**Formation follow-up.** In the rejected run a rear slot remained on the
+approach side. The simulation now adjusts trailing wedge slots at the
+wall when the leader has moved well beyond it. Test a shorter and longer
+move on each side and reverse them. A move to shelter beside a wall should
+let the squad stay in cover. Give a real covering team its own orders.
+
+## Checks for a low wall crossing
+
+Use the uninterrupted six seconds at normal speed before stepping through
+the contact. Follow the lead soldier from his last running step to his first
+stride after the landing, then watch the next two. The high angle can hide a
+boot in the wall behind the pack. Check the view from each side. Pause on
+the same simulation tick at the two game zooms.
+
+* **Approach.** The last running foot must stop before the near edge.
+  Watch for a rifle snapping up when the run blends into the brace.
+* **Support.** The shoulders lower, the wrist settles and one foot stays
+  down while the opposite knee rises. Check the forearm from below the
+  line of the shoulder. It must stay clear of the stone.
+* **Weight transfer.** The pack rolls with the chest. The hips turn and
+  the boots pass on one side. An abrupt change in bend, or both knees
+  drawing up under a standing trunk, fails the motion check.
+* **Recovery.** The supporting hand clears the far edge. One boot takes
+  weight first, then the knees compress. Check that the next step leads
+  away without an immediate turn back into the face.
+
+For the local diagnostic, record the final bone positions on the animation
+worker in mesh centimetres. Add the signed wall offset to Y and the body
+lift to Z. Compare the ankles, toe joints, knees, forearm and wrist with
+the 120 cm height wherever they pass over the 70 cm cap. Check successive
+positions and distances between parent and child joints. This test can
+spot a missed contact. It cannot certify the surface of a skinned sleeve,
+the weapon, or a different skeleton. Keep the recording out of the build.
+Near the camera a climber evaluates a fresh pose each frame. Beyond 85 m
+of camera distance the existing animation budget applies.
 
 ## Current review boundary
 
-The [seed 14 regression](vale-crossing.md) covers a specific opening,
-a house edge, spacing and the final halt. Separate simulation tests cover
-a vertical cut, an elbow and a short order. The battle view reads live cells
-and stages a shoulder push on standing brush, a lower step on remnants and
-a vault on intact walls or fences. It does not identify a low part of a car,
-guarantee a handhold on irregular masonry, implement formation doctrine,
-or replace the soldier models. Those remain explicit acceptance items.
+The timed climb uses the standing wall's 1.2 m feature height. The soldier
+faces across it, pauses, braces, tucks his legs and drops low. The boots and
+supporting hand aim at the cap. They can still slip, and the rifle can swing
+out. Check both sides. Test a nearby gate, a destroyed panel, another squad
+at the landing and an injured man. Stationary cover and the passage through
+an open cell need different poses.
+
+The battle view also shows a shoulder push on tall brush and a shorter
+step on low debris. The test does not establish that soldiers can climb
+over a car, that each short wall has a valid handhold, or that teams take
+turns covering one another. Soldier models and tactical movement still need
+separate work.
