@@ -1,5 +1,44 @@
 # Art handoff for Brodek Vale
 
+## Landing visibility · #916, 16 Dec
+
+The [revised comparison](../../tools/art/court/SHEAR.md) keeps the
+earlier landing sounds and tread poses. Please test the folded upper
+trim, local soot and separate wind-carried clouds against the stopped
+case below. The optional private files live in
+`Saved/Court/Organic/Shear/Kit`. See `shear_kit.json` for the hashes
+and `shear_budget.json` for the reduced layer bounds. Keep the earlier
+packages intact. The trim indices refer to the original Blender mesh.
+Map the poses to the matching geometry before any runtime vertex splits.
+
+Please compare both sides at 40 m and 150 m with the HUD off. Include the
+instant of landing and a return after culling. Try the reduced four
+layers at distance. Check which parts of the body remain legible through
+the smoke, which contact sounds survive the mix, and whether the dust
+starts at the ground. Compare deployment off, full and cropped on the
+same replay, both alone and alongside road dust, the roof and cab fire.
+Capture frame time on CPU and GPU, translucency cost, retained memory,
+visible counts and spikes at camera changes. The 30-cloud projection
+counts overlap but omits occlusion, other effects and the cost of shading.
+Keep visibility, contact, damage, fire and movement sim-owned.
+The staged marks and debris add no cover, sight block or damage.
+
+### Fire continuity check for the next recording
+
+In the 15 December Map 01 captures under `904/combo1`, the lower-left
+wreck still has a bright flame in both `vd_04_burning.png` and
+`vd_06_burnt_out.png`. The clocks read 28:40 and 27:50. Its outline
+is almost the same. The two frames could share a loop phase. They
+cannot establish a frozen animation or the actual state of that wreck.
+The crew view in between uses another camera.
+
+Please follow one visible wreck continuously through the transition
+with its actual state and effect age recorded. Include a camera move
+away and back, plus an uninterrupted control. Check the flame behind
+the broken edges, changes in reflected light and how the smoke thins
+after the flame dies. A true cold wreck should keep its scorched shape
+and marks on return without restarting the fire or playing the hit again.
+
 ## Stopped vehicle comparison · #916, 16 Dec
 
 The [aftermath study](../../tools/art/court/AFTERMATH.md) has a separate

@@ -37,11 +37,11 @@ def balance(rgb):
     return np.rint(np.clip(lut, 0, 1) * 255).astype("u1")[rgb, np.arange(3)]
 
 
-def stills(root, h):
+def stills(root, h, *, revision=False):
     from grit_ground import surface, mark, EDGE
     from grit_kit import check
 
-    folder = root / f"still{h}"
+    folder = root / (f"finalstill{h}" if revision else f"still{h}")
     grit = root.parent / "Grit"
     check(grit)
     dust = {}
@@ -54,9 +54,9 @@ def stills(root, h):
         for angle in ANGLES:
             stem = sky + "_" + angle
             view = viewpoint(folder, stem, h, angle)
-            for case in CASES:
+            for case in ("aftermath",) if revision else CASES:
                 label = stem + "_" + case
-                rgb, view.depth = read(folder, label, SIZE)
+                rgb, view.depth = read(folder, stem if revision else label, SIZE)
                 linear = (rgb.astype("f") / 255) ** 2.2
                 for cue, mask in dust.items():
                     mark(linear, surface(view, cue, mask), 200, cue == "verge")
@@ -138,11 +138,11 @@ def guide(root, h):
     return pcm[START * RATE // FPS : END * RATE // FPS]
 
 
-def clip(root, h, ff):
+def encode(root, h, ff, source, audio_folder):
     from slate_encode import save_movie
     from junction_review import decode_movie
 
-    pcm = guide(root, h)
+    pcm = guide(audio_folder, h)
     dest = root / "light" / f"{h}.mp4"
     cmd = [
         ff,
@@ -165,7 +165,7 @@ def clip(root, h, ff):
         "-t",
         str((END - START) / FPS),
         "-i",
-        root / f"{h}.wav",
+        audio_folder / f"{h}.wav",
         "-threads",
         "4",
         "-c:v",
@@ -185,8 +185,12 @@ def clip(root, h, ff):
         "-movflags",
         "+faststart",
     ]
-    save_movie(cmd, Revised(root, h).frames(), dest)
+    save_movie(cmd, source.frames(), dest)
     print(decode_movie(dest, ff, pcm, END - START)[1])
+
+
+def clip(root, h, ff):
+    encode(root, h, ff, Revised(root, h), root)
 
 
 if __name__ == "__main__":

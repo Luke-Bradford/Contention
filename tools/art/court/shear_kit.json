@@ -1,0 +1,48 @@
+{
+  "fps": 24,
+  "grid": [
+    128,
+    128,
+    16
+  ],
+  "cell_m": [
+    0.125,
+    0.125,
+    0.45
+  ],
+  "far_cuts": [
+    0,
+    2,
+    6,
+    10,
+    16
+  ],
+  "frames": 64,
+  "paint_span_m": 8,
+  "first": 82,
+  "last": 96,
+  "smoke": [
+    {
+      "cue": "wake",
+      "anchor_height_m": 2.56,
+      "peak_age": 4,
+      "peak_m2": 3.39619,
+      "max_delta_over_peak": 0.001928
+    },
+    {
+      "cue": "soot",
+      "anchor_height_m": 1.25,
+      "peak_age": 4,
+      "peak_m2": 2.4639,
+      "max_delta_over_peak": 0.002159
+    }
+  ],
+  "sha256": {
+    "paint.png": "cd835a900ce201ab48db1ddb51dba3a8af29f0166d8fc3e6fc9f53e750733fcc",
+    "soot.png": "4b1759668573b0e37a537ea81e0a104323e73f91fd277ca5ce2ddf8ff5db13fd",
+    "soot_far.png": "3c25528d6e4a1d7e66da6e245e3328d85cf3fbc61d4d999c8798a09efb2e0326",
+    "trim.json": "4d3f1691f6d1bccaafc08289b4c7272bf11b62e1d641c242e1b97777cec7d39c",
+    "wake.png": "de95d3ef3db2382d6a107a692c74fbfaf97504206d5f06b357cf7558603825a2",
+    "wake_far.png": "aee9c78c9c0880d100e85961079392349130e8498aa2d20dc0bb7f756ee4645e"
+  }
+}

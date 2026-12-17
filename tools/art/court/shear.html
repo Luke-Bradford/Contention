@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vehicle damage · Brodek Vale · Contention</title>
+<style>
+__STYLE__
+#cue{margin-right:auto}
+#cue button,#slow{white-space:nowrap}
+#options .group:not([hidden]){max-width:100%}
+#outcomes button{white-space:nowrap}
+#outcomes .group button{min-width:83px}
+#outcomes .group+.group button{min-width:77px}
+#frame{isolation:isolate}
+#failure{z-index:2}
+#caption{font-variant-numeric:tabular-nums}
+#angles{margin-inline:0}
+@media(max-width:540px){#outcomes .group{width:calc(50% - 3px)}#outcomes .group button,#outcomes .group+.group button{min-width:0;padding-inline:4px}#outcomes .group+.group button{flex:auto}#cue{flex:auto}#cue button{flex:1}#outcomes:has(#controls[hidden]) .group{width:auto}}
+@media(max-width:400px){#outcomes>.group:not([hidden]){width:100%}#outcomes:has(#controls[hidden]) .group{width:auto;flex:1}}
+</style>
+</head>
+<body>
+<header><a href="index.html">Back to Latest</a><span>Brodek Vale · Staging · 16 Dec 2026</span></header>
+<main>
+<div class="row">
+<h1>Vehicle damage</h1>
+<div id="outcomes">
+<div class="group" role="group" aria-label="Stranded vehicle"><button data-case="earlier">Earlier</button><button data-case="revised">Revised</button></div>
+<div class="group" id="controls" role="group" aria-label="Other outcomes"><button data-case="parked">Parked</button><button data-case="burnt">Burnt out</button></div>
+<button id="replay"><svg aria-hidden="true" viewBox="0 0 11 13"><path d="M0 0 11 6.5 0 13Z" fill="currentColor"/></svg><span>Replay · 3 s</span></button>
+</div>
+</div>
+<div id="frame">
+<img alt="Stranded vehicle on the road" width="1280" height="720">
+<video hidden controls playsinline preload="none" aria-label="The hit and the landing, with stereo sound"></video>
+<button id="enlarge" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9V2H9M15 2H22V9M22 15V22H15M9 22H2V15" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
+<div role="alert" id="failure" hidden>Couldn’t load this view. <a href="index.html">Back to Latest</a></div>
+</div>
+<div class="options" id="options">
+<div class="group" role="group" aria-label="Camera height"><button data-height="40">40 m</button><button data-height="150">150 m</button></div>
+<div class="group" id="angles" role="group" aria-label="Viewpoint"><button data-view="bend">Bend</button><button data-view="street">Street</button><button data-view="reverse">Other side</button></div>
+<div class="group" id="light" role="group" aria-label="Light"><button data-sky="sun">Low sun</button><button data-sky="cloud">Overcast</button></div>
+<div class="group" id="cue" role="group" aria-label="Pause at a moment" hidden><button data-frame="10">At impact</button><button data-frame="24">At landing</button></div>
+<button id="slow" hidden aria-pressed="false">Half speed</button>
+<button id="reveal" aria-expanded="false" aria-controls="key">Review notes</button>
+</div>
+<p id="caption" role="status"></p>
+<p id="key" hidden>Both cuts follow the same staged hit. The sound is a timing guide. At 150 m the dark paint is easier to pick out than the folded panels. The vehicle still hides the tread from the other side. Parked and Burnt out show separate outcomes.</p>
+</main>
+<footer><span>Blender staging · Live battle check pending</span><a href="index.html">Back to Latest ↑</a></footer>
+<script>
+'use strict';
+const shearMedia=__SHEAR__;
+const afterMedia=__MEDIA__;
+const q=s=>document.querySelector(s);
+const img=q('img'),v=q('video'),frame=q('#frame'),failure=q('#failure');
+const state={height:'40',case:'revised',sky:'sun',view:'bend'};
+const selection=location.hash.match(/^#landing-(40|150)-(earlier|revised)$/);
+if(selection){
+ state.height=selection[1];
+ state.case=selection[2];
+ for(const back of document.querySelectorAll('a[href="index.html"]'))back.hash=location.hash;
+}
+const labels={
+ earlier:'Earlier · Stranded. Look along the top of the vehicle, above the loose tread.',
+ revised:'Revised · Stranded. The upper panels fold and blacken. Switch to Earlier to compare.',
+ parked:'Parked · Compare the unbroken side and the clear pavement.',
+ burnt:'Burnt out · The body is charred and the road is stained.'
+};
+let film=false,serial=0,pending=null;
+function asset(file){
+ const revised=state.case==='revised';
+ if(!Object.hasOwn(revised?shearMedia:afterMedia,file))throw Error('Unverified file');
+ return '../Court/Organic/'+(revised?'Shear':'Aftermath')+'/review/'+file;
+}
+function controls(){
+ for(const [key,value] of Object.entries(state)){
+  for(const button of document.querySelectorAll('[data-'+key+']')){
+   button.setAttribute('aria-pressed',String(button.dataset[key]===value));
+  }
+ }
+ img.hidden=q('#enlarge').hidden=q('#angles').hidden=q('#light').hidden=q('#controls').hidden=film;
+ v.hidden=q('#cue').hidden=q('#slow').hidden=!film;
+ q('#replay span').textContent=film?'Back to still':'Replay · 3 s';
+ q('#replay svg').style.display=film?'none':'block';
+ q('#caption').textContent=film?
+  (state.case==='earlier'?'Earlier':'Revised')+' · Street · Low sun. Pause at landing and switch versions to compare the same frame.':
+  labels[state.case];
+ failure.hidden=true;
+}
+function still(){
+ ++serial;
+ pending=null;
+ film=false;
+ v.pause();
+ if(v.hasAttribute('src')){v.removeAttribute('src');v.load()}
+ controls();
+ const outcome=['revised','earlier'].includes(state.case)?'aftermath':state.case;
+ img.alt=labels[state.case]+' Camera at '+state.height+' m.';
+ img.src=asset([state.height,state.sky,state.view,outcome].join('_')+'.webp');
+}
+function position(){
+ return pending||{time:v.currentTime,paused:v.paused,rate:v.playbackRate};
+}
+function seek(p){
+ v.currentTime=Math.min(p.time,v.duration-.002);
+ v.playbackRate=p.rate;
+ if(p.paused)v.pause();
+}
+function replay(p={time:0,paused:false,rate:1}){
+ const ticket=++serial;
+ pending=p;
+ film=true;
+ if(!['earlier','revised'].includes(state.case))state.case='revised';
+ controls();
+ v.onloadedmetadata=()=>{
+  if(ticket!==serial||!pending)return;
+  seek(pending);
+  pending=null;
+ };
+ v.src=asset(state.height+'.mp4');
+ v.preload='auto';
+ v.load();
+ if(!p.paused)v.play().catch(err=>{
+  if(ticket===serial&&err.name!=='AbortError'&&err.name!=='NotAllowedError')failure.hidden=false;
+ });
+}
+for(const key of Object.keys(state)){
+ for(const button of document.querySelectorAll('[data-'+key+']')){
+  button.onclick=()=>{
+   if(state[key]===button.dataset[key])return;
+   state[key]=button.dataset[key];
+   if(film)replay(position());
+   else still();
+  };
+ }
+}
+q('#replay').onclick=()=>film?still():replay();
+for(const button of document.querySelectorAll('[data-frame]')){
+ button.onclick=()=>{
+  v.pause();
+  const p={...position(),paused:true,time:(Number(button.dataset.frame)+.5)/24};
+  if(pending)pending=p;
+  else seek(p);
+ };
+}
+q('#slow').onclick=()=>{
+ const rate=position().rate===.5?1:.5;
+ if(pending)pending.rate=rate;
+ v.playbackRate=rate;
+};
+v.onratechange=()=>q('#slow').setAttribute('aria-pressed',String(position().rate===.5));
+q('#reveal').onclick=()=>{
+ const key=q('#key'),toggle=q('#reveal');
+ key.hidden=!key.hidden;
+ toggle.textContent=key.hidden?'Review notes':'Hide notes';
+ toggle.setAttribute('aria-expanded',String(!key.hidden));
+ if(!key.hidden)key.scrollIntoView({block:'nearest'});
+};
+img.onerror=()=>{if(!film)failure.hidden=false};
+v.onerror=()=>{if(film)failure.hidden=false};
+q('#enlarge').onclick=img.onclick=async()=>{
+ if(document.fullscreenElement)await document.exitFullscreen();
+ else if(document.fullscreenEnabled)await frame.requestFullscreen();
+ else frame.classList.toggle('expanded');
+};
+still();
+</script>
+</body>
+</html>
