@@ -4,6 +4,7 @@
 
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
+#include "ContentionBuildingFire.h"
 #include "ContentionBuildingHud.h"
 #include "ContentionSections.h"
 #include "ContentionCoords.h"
@@ -36,6 +37,11 @@ const FLinearColor Backing(0.06f, 0.07f, 0.08f, 0.72f);
 const FLinearColor HoleFill(0.f, 0.f, 0.f, 0.9f);
 const FLinearColor HoleLine(1.f, 0.55f, 0.15f, 1.f);
 const FLinearColor Dim(0.8f, 0.8f, 0.78f, 1.f);
+// The badge's flame (building-fire.md 12, #1035): an orange flame with a yellow heart.
+const FLinearColor FlameOuter(1.f, 0.38f, 0.06f, 1.f);
+const FLinearColor FlameInner(1.f, 0.85f, 0.3f, 1.f);
+constexpr float FlameWidthPixels = 9.f;
+constexpr float FlameHeightPixels = 12.f;
 
 FLinearColor Lin(const FColor& C)
 {
@@ -100,6 +106,18 @@ FAutoConsoleCommandWithWorldAndArgs BadgeTestCommand(TEXT("Contention.BadgeTest"
 			UE_LOG(LogTemp, Warning, TEXT("usage: Contention.BadgeTest <building> <state 0..4> <inside> <capacity> <holed> | <building> off | off"));
 		}
 	}));
+
+// The untenable age of Building's fire class in seconds (building_fire.<class>.untenable_s), 0 when it cannot burn.
+int32 UntenableS(const simcore::World& World, const simcore::DataTables* Data, uint32 Building)
+{
+	const int32 Class = World.buildingFireClass(Building);
+	if (!Data || !Data->combat || !Data->combat->buildingFire.enabled || Class <= 0
+		|| Class > static_cast<int32>(simcore::kFireClassCount))
+	{
+		return 0;
+	}
+	return Data->combat->buildingFire.cls(static_cast<simcore::FireClass>(Class)).untenableS;
+}
 
 int32 HoledFaces(const simcore::World& World, uint32 Building)
 {
@@ -169,9 +187,17 @@ void AContentionHUD::DrawBuildingBadges(const UContentionSimSubsystem& Sim)
 		}
 		const ContentionBuildingHud::EMarker Marker = ContentionBuildingHud::MarkerOf(Inside, EnemySpotted[static_cast<int32>(B)]);
 		const bool bEnemyMarker = Marker == ContentionBuildingHud::EMarker::EnemySpotted && State < ContentionBuildingHud::RuinState;
-		if (!ContentionBuildingHud::HasBadge(State, Inside, Holed) && !bEnemyMarker)
+		// Fire (building-fire.md 12): a flame on a building on fire, seen by both sides like smoke (a burning ruin too: the
+		// fire is news even where there is no door); on an own garrison's building the countdown to stage 2.
+		const int32 FireStage = World.buildingFireStage(B);
+		const bool bFlame = ContentionBuildingFire::ShowsFlame(FireStage);
+		const FString Countdown = ContentionBuildingFire::ShowsCountdown(FireStage, Inside)
+			? ContentionBuildingFire::CountdownText(ContentionBuildingFire::SecondsToUntenable(World.tick(), World.buildingFireTick(B),
+				  UntenableS(World, Sim.GetData(), B), static_cast<int32>(simcore::kTicksPerSecond)))
+			: FString();
+		if (!ContentionBuildingHud::HasBadge(State, Inside, Holed) && !bEnemyMarker && !bFlame)
 		{
-			continue; // intact and empty, or a ruin
+			continue; // intact, empty and not burning, or a ruin that is not burning
 		}
 		FVector Roof;
 		if (!RoofPoint(Sim, B, AboveRoofM, Roof))
@@ -210,8 +236,22 @@ void AContentionHUD::DrawBuildingBadges(const UContentionSimSubsystem& Sim)
 			Width += Hole; // the marker's diamond: the enemy's colour, no count (fog of war)
 			++Parts;
 		}
+		const float FlameW = Px(FlameWidthPixels * BadgeScale);
+		const float FlameH = Px(FlameHeightPixels * BadgeScale);
+		const FVector2D CountdownSize = Countdown.IsEmpty() ? FVector2D::ZeroVector : TextSizePx(Countdown, TextPx);
+		if (bFlame)
+		{
+			Width += FlameW;
+			++Parts;
+		}
+		if (!Countdown.IsEmpty())
+		{
+			Width += CountdownSize.X;
+			++Parts;
+		}
 		Width += Gap * (Parts - 1);
-		const float Height = FMath::Max(CrackH, FMath::Max(static_cast<float>(CountSize.Y), Hole)) + 2.f * Pad;
+		const float Height = FMath::Max(FMath::Max(CrackH, bFlame ? FlameH : 0.f), FMath::Max(static_cast<float>(FMath::Max(CountSize.Y, CountdownSize.Y)), Hole))
+			+ 2.f * Pad;
 		const float Left = S.X - Width * 0.5f;
 		const float Top = S.Y - Height;
 		DrawRect(Backing, Left, Top, Width, Height);
@@ -250,6 +290,32 @@ void AContentionHUD::DrawBuildingBadges(const UContentionSimSubsystem& Sim)
 				? PlayerColours[EnemyPlayer[static_cast<int32>(B)]]
 				: Lin(HudSettings->NoFactionColour);
 			DrawDiamond(FBox2D(FVector2D(X, MidY - Hole * 0.5f), FVector2D(X + Hole, MidY + Hole * 0.5f)), EnemyColour, White, Stroke);
+			X += Hole + Gap;
+		}
+		if (bFlame)
+		{
+			// A kite-shaped flame, point up, with a smaller yellow one in its lower part.
+			auto Kite = [&](float KiteX, float KiteY, float W, float H, const FLinearColor& Colour) {
+				const FVector2D Tip(KiteX + W * 0.5f, KiteY);
+				const FVector2D L(KiteX, KiteY + H * 0.62f);
+				const FVector2D R(KiteX + W, KiteY + H * 0.62f);
+				const FVector2D Foot(KiteX + W * 0.5f, KiteY + H);
+				for (const auto& [A, B2, C] : {TTuple<FVector2D, FVector2D, FVector2D>(Tip, L, R), TTuple<FVector2D, FVector2D, FVector2D>(L, Foot, R)})
+				{
+					FCanvasTriangleItem Tri(A, B2, C, GWhiteTexture);
+					Tri.SetColor(Colour);
+					Tri.BlendMode = SE_BLEND_Translucent;
+					Canvas->DrawItem(Tri);
+				}
+			};
+			const float FlameTop = MidY - FlameH * 0.5f;
+			Kite(X, FlameTop, FlameW, FlameH, FlameOuter);
+			Kite(X + FlameW * 0.25f, FlameTop + FlameH * 0.4f, FlameW * 0.5f, FlameH * 0.6f, FlameInner);
+			X += FlameW + Gap;
+		}
+		if (!Countdown.IsEmpty())
+		{
+			DrawTextPx(Countdown, X, MidY - CountdownSize.Y * 0.5f, TextPx, Lin(HudSettings->EngageColour));
 		}
 	}
 }
@@ -277,6 +343,13 @@ void AContentionHUD::DrawBuildingOverlay()
 		if (!Points.IsEmpty())
 		{
 			Line += TEXT("  ") + Points;
+		}
+		// Fire (building-fire.md 12): fire points over the class's ignite_points, and the stage.
+		const FString Fire = ContentionBuildingFire::DebugText(World.buildingFirePoints(B), World.buildingFireIgnitePoints(B),
+			World.buildingFireStage(B));
+		if (!Fire.IsEmpty())
+		{
+			Line += TEXT("  ") + Fire;
 		}
 		// Dim while untouched, then the badge's colours: yellow, orange, red; a ruin grey.
 		const FLinearColor Colour = State == 0 ? Dim

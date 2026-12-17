@@ -5,6 +5,7 @@
 #include "Components/DecalComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "ContentionAppearance.h"
+#include "ContentionBuildingFire.h"
 #include "ContentionBuildingModel.h"
 #include "ContentionRuinKit.h"
 #include "Contention.h"
@@ -603,6 +604,7 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 		BuildingMeshes[Index] = nullptr;
 	}
 	Draw.Drawn = State;
+	Draw.bCharred = false; // every part below is drawn anew
 	if (UStaticMeshComponent* OldModel = Draw.Model.Get())
 	{
 		OldModel->DestroyComponent();
@@ -944,7 +946,89 @@ void AContentionMapView::SyncBuildings()
 		{
 			DrawBuilding(I, State);
 		}
+		// The burnt look from fire stage 3 (building-fire.md 8, #1035); a fire that is gone (a new battle, a load) draws it fresh.
+		const bool bBurnt = ContentionBuildingFire::RoofGone(SimWorld->buildingFireStage(static_cast<uint32>(I)));
+		if (bBurnt && !BuildingDraws[I].bCharred)
+		{
+			const int32 Slots = CharBuilding(I);
+			UE_LOG(LogContention, Display, TEXT("Map view: building %s burnt (fire stage %d): %d material slots charred"),
+				*BuildingDraws[I].Spec.Id, SimWorld->buildingFireStage(static_cast<uint32>(I)), Slots);
+		}
+		else if (!bBurnt && BuildingDraws[I].bCharred)
+		{
+			DrawBuilding(I, State);
+		}
 	}
+}
+
+int32 AContentionMapView::CharBuilding(int32 Index)
+{
+	if (!BuildingDraws.IsValidIndex(Index))
+	{
+		return 0;
+	}
+	FBuildingDraw& Draw = BuildingDraws[Index];
+	Draw.bCharred = true;
+	TArray<UMeshComponent*> Parts;
+	if (BuildingMeshes.IsValidIndex(Index) && BuildingMeshes[Index])
+	{
+		Parts.Add(BuildingMeshes[Index]);
+	}
+	if (UStaticMeshComponent* Model = Draw.Model.Get())
+	{
+		Parts.Add(Model);
+	}
+	for (const TArray<TWeakObjectPtr<UActorComponent>>* List : {&Draw.KitParts, &Draw.SectionParts})
+	{
+		for (const TWeakObjectPtr<UActorComponent>& Part : *List)
+		{
+			if (UMeshComponent* Mesh = Cast<UMeshComponent>(Part.Get()))
+			{
+				Parts.Add(Mesh);
+			}
+		}
+	}
+	const ContentionBuildingFire::FLook Look;
+	const FLinearColor Char = Look.CharTint;
+	UMaterialInterface* Flat = nullptr; // one flat char material for every untinted slot of this building, made when first needed
+	int32 Charred = 0;
+	for (UMeshComponent* Mesh : Parts)
+	{
+		for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)
+		{
+			UMaterialInterface* Material = Mesh->GetMaterial(Slot);
+			if (!Material)
+			{
+				continue;
+			}
+			// M_Surface's and the models' "Tint", the grey box's "Color" (BasicShapeMaterial): the first the material has.
+			bool bTinted = false;
+			for (const TCHAR* Name : {TEXT("Tint"), TEXT("Color")})
+			{
+				FLinearColor Base;
+				if (Material->GetVectorParameterValue(FHashedMaterialParameterInfo(Name), Base))
+				{
+					UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Material, this);
+					Mid->SetVectorParameterValue(Name, FLinearColor(Base.R * Char.R, Base.G * Char.G, Base.B * Char.B, Base.A));
+					Mesh->SetMaterial(Slot, Mid);
+					bTinted = true;
+					break;
+				}
+			}
+			// The ruin kit's M_Ruin_* wire their textures straight in (no tint to scale): flat char until the burnt kit exists.
+			if (!bTinted && ShapeMaterial)
+			{
+				if (!Flat)
+				{
+					Flat = Tinted(Look.CharColour);
+				}
+				Mesh->SetMaterial(Slot, Flat);
+				bTinted = true;
+			}
+			Charred += bTinted ? 1 : 0;
+		}
+	}
+	return Charred;
 }
 
 void AContentionMapView::BuildStartZones()

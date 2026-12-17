@@ -139,6 +139,10 @@ private:
 	void BuildValePlants(); // Brodek Vale only (#935): Codex's supplemental planting as hierarchical instances, cosmetic
 	void BuildValeStreet(); // Brodek Vale only (#915): the one street mesh with its footway, signs and churchyard path
 	void DrawBuilding(int32 Index, int32 State); // (re)draws one building in a damage state
+	// The grey-box burnt look (#1035, building-fire.md 8 and 12): from fire stage 3 every material slot of the building's drawn
+	// parts that has a tint (M_Surface's Tint, the grey box's Color) is multiplied by ContentionBuildingFire::FLook::CharTint, until
+	// Codex's burnt kit exists. Returns the slots charred.
+	int32 CharBuilding(int32 Index);
 	// The ruin kit's pieces and decals of a building in its drawn state (#633): false if the kit is not imported
 	// (tools/unreal/setup_ruins.py), when the caller draws the procedural ruin instead. Nothing is added then.
 	// The state per face of building `Index` drawn in `State` into Out (FBuildingSpec::FaceState, #614): the sim's fallen half
@@ -193,6 +197,7 @@ private:
 		ContentionDestructionFx::FSectionMarks Marks;
 		TMap<uint32, ContentionDestructionFx::FSection> MarkedAt; // FSection::Key -> where
 		TArray<TWeakObjectPtr<UActorComponent>> SectionParts;
+		bool bCharred = false; // CharBuilding ran on what is drawn now (DrawBuilding draws it fresh, uncharred)
 	};
 	// Buildings by section (#852): the ledger of the sim's events, the grey-box pieces by section key, and what was last read.
 	void SyncSections();

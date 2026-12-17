@@ -37,7 +37,8 @@ struct FEnterCursor
 	bool bFull = false;
 };
 CONTENTION_API int32 FreeRoom(int32 Capacity, int32 OwnOccupants);
-CONTENTION_API TOptional<FEnterCursor> EnterCursor(int32 State, int32 Capacity, int32 OwnOccupants, int32 SelectedLiving);
+// bOnFire (building-fire.md 12, #1035): the building is on fire (stages 1-3): the cursor reads "ON FIRE" in red instead.
+CONTENTION_API TOptional<FEnterCursor> EnterCursor(int32 State, int32 Capacity, int32 OwnOccupants, int32 SelectedLiving, bool bOnFire = false);
 
 // Toasts (buildings.md 19.11): "village_house_1 collapsed" (yellow) and "Rifle Squad 2 lost 3 men in the collapse" (red).
 CONTENTION_API FString CollapsedText(const FString& Building);

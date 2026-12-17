@@ -6,11 +6,14 @@
 #include "Components/PointLightComponent.h"
 #include "Contention.h"
 #include "ContentionBattleView.h"
+#include "ContentionBuildingMesh.h"
 #include "ContentionCameraPawn.h"
 #include "ContentionCoords.h"
 #include "ContentionFactions.h"
 #include "ContentionFog.h"
 #include "ContentionHudSettings.h"
+#include "ContentionMapMesh.h"
+#include "ContentionMapView.h"
 #include "ContentionSimSubsystem.h"
 #include "ContentionSmoke.h"
 #include "Engine/GameViewportClient.h"
@@ -313,6 +316,11 @@ FAutoConsoleCommandWithWorldAndArgs FxWreckCommand(TEXT("Contention.FxWreck"),
 
 TAutoConsoleVariable<int32> CVarVfx(TEXT("Contention.Vfx"), 1,
 	TEXT("Combat effects (#223): 1 draws them (default), 0 hides them. The debug lines are `Contention.Overlay shots`."));
+
+// #1035: 1 draws the burning buildings' flames, smoke, column, embers and light (default); 0 hides them (the frame-time A/B of
+// the slice's fire budget). The sim's fire and its ground-level smoke cloud are not affected.
+TAutoConsoleVariable<int32> CVarBuildingFireFx(TEXT("Contention.BuildingFireFx"), 1,
+	TEXT("Building fire (#1035): 1 draws the flames, smoke, column, embers and light of burning buildings; 0 hides them (frame-time A/B)."));
 } // namespace
 
 UContentionVfxComponent::UContentionVfxComponent()
@@ -2085,10 +2093,21 @@ void UContentionVfxComponent::DrawSmoke(float Now, float DeltaSeconds, TArray<FT
 		{
 			Key = UTF8_TO_TCHAR(Tables.weapons[C.weapon].id.c_str());
 		}
+		// A burning building's cloud (#1035, building-fire.md 12): drawn over exactly its cells like the rest, darker. vfx.json
+		// smoke.fire when the design lane adds it, else ContentionBuildingFire::FLook's.
+		FSmokeLook FireSmoke;
+		FireSmoke.Colour = FireLook.GroundSmokeColour;
+		FireSmoke.TopM = FireLook.GroundSmokeTopM;
+		FireSmoke.MaxAlpha = FireLook.GroundSmokeMaxAlpha;
+		const bool bFire = C.source == simcore::SmokeSource::Fire;
+		if (bFire)
+		{
+			Key = TEXT("fire");
+		}
 		const FSmokeLook* Look = Config.Smoke.Find(Key);
 		if (!Look)
 		{
-			Look = Config.Smoke.Find(TEXT("grenade"));
+			Look = bFire ? &FireSmoke : Config.Smoke.Find(TEXT("grenade"));
 		}
 		const FSmokeLook L = Look ? *Look : FSmokeLook();
 		const simcore::Vec2 Centre = simcore::GameplayGrid::cellCentre(static_cast<uint32>(FMath::Max(0, C.centre.x)),
@@ -2290,23 +2309,34 @@ void UContentionVfxComponent::UpdateLights(float Now)
 		Light(MuzzleLightPool + I, *BlastLights[I], 1.f);
 	}
 	// #907: the burning wrecks nearest the focus light the hull and the ground round it, flickering (at dusk and night most).
-	TArray<TPair<const FBurning*, float>> Fires;
-	for (const FBurning& W : Burning)
+	// #1035: burning buildings share the pool, their light over the fire cloud's centre, stronger as the fire grows.
+	TArray<TPair<FVector, float>> Fires;
+	if (CVarVfx.GetValueOnGameThread() != 0)
 	{
-		const float Fire = CVarVfx.GetValueOnGameThread() != 0 ? WreckLevels(Now - W.Start, W.FireFromS, Config.BrewUp).Fire : 0.f;
-		if (Fire > 0.f)
+		for (const FBurning& W : Burning)
 		{
-			Fires.Add({&W, Fire});
+			const float Fire = WreckLevels(Now - W.Start, W.FireFromS, Config.BrewUp).Fire;
+			if (Fire > 0.f)
+			{
+				Fires.Add({W.At, Fire});
+			}
+		}
+		for (const FBuildingFireFx& F : BuildingFires)
+		{
+			if (F.Light > 0.f)
+			{
+				Fires.Add({F.Column, F.Light * FireLook.LightScale});
+			}
 		}
 	}
-	Fires.Sort([&Focus](const TPair<const FBurning*, float>& A, const TPair<const FBurning*, float>& B) {
-		return FVector::DistSquared(A.Key->At, Focus) < FVector::DistSquared(B.Key->At, Focus);
+	Fires.Sort([&Focus](const TPair<FVector, float>& A, const TPair<FVector, float>& B) {
+		return FVector::DistSquared(A.Key, Focus) < FVector::DistSquared(B.Key, Focus);
 	});
 	const int32 UseFire = FMath::Min(Fires.Num(), FireLightPool);
 	for (int32 I = 0; I < UseFire; ++I)
 	{
 		UPointLightComponent* C = Lights[MuzzleLightPool + BlastLightPool + I];
-		C->SetWorldLocation(Fires[I].Key->At + FVector(0, 0, 150.f));
+		C->SetWorldLocation(Fires[I].Key + FVector(0, 0, 150.f));
 		C->SetAttenuationRadius(FireLightRadiusCm);
 		C->SetIntensity(FireLightCandela * Fires[I].Value * CVarGlowScale.GetValueOnGameThread() * FMath::FRandRange(0.75f, 1.f));
 		C->SetVisibility(true);
@@ -2379,6 +2409,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	}
 	UpdateView();
 	EmitBurning(Now);
+	EmitBuildingFires(Now);
 	SpawnPendingFx(Now);
 	const float GlowScale = CVarGlowScale.GetValueOnGameThread();
 	TArray<FTransform> PuffXf, GlowXf, FlashXf, StreakXf;
@@ -2638,7 +2669,11 @@ FString UContentionVfxComponent::Summary() const
 {
 	return FString::Printf(TEXT("Combat effects: %d tracers, %d muzzle flashes, %d impacts, %d blasts, %d dropped (caps), "
 								"peak %d particles, up to %d smoke clouds; armour: %d bounces, %d penetrations, %d brewed up, %d knocked out; "
-								"missiles: %d launched, %d struck, %d lost, %d missed; %d fireballs, peak %d lingering smoke puffs"),
+								"missiles: %d launched, %d struck, %d lost, %d missed; %d fireballs, peak %d lingering smoke puffs; "
+								"buildings: up to %d burning at once, %d roofs fell in"),
 		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds, NumBounces, NumPenetrations,
-		NumBrewUps, NumKnockouts, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger);
+		NumBrewUps, NumKnockouts, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger,
+		PeakBuildingFires, NumRoofFalls);
 }
+
+#include "ContentionVfxBuildingFire.inl"
