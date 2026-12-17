@@ -291,6 +291,18 @@ and GPU, overdraw, resident memory and any culled effects. Repeat with a
 busy map beyond this junction. The 82.7% lower peak projected dust area
 in the 40 m staging test says nothing about actual frame-time savings.
 
+### Thirty overlapping contacts · optional four-band trial
+
+Compare full quads against the [trimmed areas](../../tools/art/court/GRIT.md#thirty-overlapping-contacts--projection-test-only)
+with the same two textures and UVs. Skip empty channels in both trials.
+In a synthetic 30-contact projection the smaller shapes still cover
+11.99 times the viewport at 40 m at peak and 1.35 times at 150 m.
+The trimmed maximum was late, around 1.88 s. Capture the whole interval
+from before contact to clear air and include the creation frame.
+Measure GPU work, CPU setup and the effect on batching. Compare
+visibility of thin edges during zoom and motion before adopting a cut.
+The stress layout supplies no gameplay positions or event requests.
+
 ## Cab breakage test for #916 and #907
 
 Please use the [bodywork handoff](../../tools/art/court/BODYWORK.md) on
