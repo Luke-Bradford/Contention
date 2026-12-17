@@ -62,7 +62,7 @@ def hedge(index):
     return np.asarray(verts), np.asarray(faces), np.asarray(colors)
 
 
-def export(dest):
+def export(dest, builder=hedge):
     import bpy
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from combat_export import array_mesh
@@ -74,7 +74,7 @@ def export(dest):
     for index in range(7):
         name = 'SM_hedge_'+str(index)
         bpy.ops.wm.read_factory_settings(use_empty=True)
-        obj = array_mesh(name, [hedge(index)], 'Thorn')
+        obj = array_mesh(name, [builder(index)], 'Thorn')
         rec = write_fbx(obj, dest)
         load(dest/(name+'.fbx'), rec)
         records.append(rec)

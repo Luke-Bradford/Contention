@@ -91,12 +91,16 @@ def checked_kit(folder, check_record):
     return jobs
 
 
-def private_project(project, script, include_briar=False):
-    """The stage is an isolated worktree in Saved/Court, with a physical Units directory."""
+def stage_root(project, script):
     root = Path(project).resolve(strict=True)
     if (root != Path(script).resolve(strict=True).parents[3] or
             root.parent.name != 'Court' or root.parent.parent.name != 'Saved'):
         raise ValueError('Only the private Court staging worktree can run this import')
+    return root
+
+
+def private_project(project, script, include_briar=False):
+    root = stage_root(project, script)
     check_targets(root/'Content'/'Units'/'Vehicles', (*PARTS.values(), 'M_ValeHauler'))
     if include_briar:
         check_targets(root/'Content/Environment/Dressing/Meshes', [*BRIAR_NAMES, 'M_ValeBriar'])
@@ -113,8 +117,12 @@ def check_targets(target, names):
 
 
 def checked_briar(folder, check_record):
+    return checked_hedges(folder, check_record, 'vale_briar.json')
+
+
+def checked_hedges(folder, check_record, manifest):
     rows = json.loads((folder/'hedges.json').read_bytes())
-    if (rows != json.loads(Path(__file__).with_name('vale_briar.json').read_bytes()) or
+    if (rows != json.loads(Path(__file__).with_name(manifest).read_bytes()) or
             [row['name'] for row in rows] != BRIAR_NAMES):
         raise ValueError('Wrong hedge release')
     jobs = []
