@@ -19,11 +19,20 @@ def unpack(sheet):
     return sheet.reshape(z//16, y, 16, x, 4).transpose(3, 1, 0, 2, 4).reshape(x, y, z, 4)
 
 
-def check(kit, contacts, pack):
+def check(kit, contacts, pack, project=None):
     index = json.loads((pack/'hearth.json').read_bytes())
     base = json.loads((HERE/'ruin_fire_release.json').read_bytes())
     if index['ruin_fire_sha256'] != base['index_sha256'] or index['fps'] != FPS or index['frame_xyz'] != list(SIZE):
         raise ValueError('Unexpected release')
+    if project is not None:
+        release = json.loads((HERE/'hearth_release.json').read_bytes())
+        if len(release['sha256']) != 11 or len(base['dependency_sha256']) != 9:
+            raise ValueError('Incomplete pack or dependency list')
+        for p, digest in release['sha256'].items():
+            checked(pack/p, digest)
+        for p, digest in base['dependency_sha256'].items():
+            checked(project/p, digest)
+        print('11 release files and 9 shared dependencies verified')
     table = json.loads(checked(contacts/'ruin_fire.json', base['index_sha256']))['pieces']
     manifest = json.loads(checked(kit/'manifest.json', SOURCE))
     for name in ('T_Embers.png', 'T_Streak.png'):

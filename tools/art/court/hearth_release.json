@@ -1,0 +1,17 @@
+{
+  "path": "Saved/Court/Soot1035",
+  "sha256": {
+    "hearth.json": "c244d81ce4e6f9b193855f7922d9aa89da233c725e45861e96a2fa370f49a349",
+    "Install/Content/Bench/Court/Hearth/M_Hearth.uasset": "6123b8496e2d8867e0fa9634f6a0964b1d937ae3ea6d885029a34d3151a75b46",
+    "Install/Content/Bench/Court/Hearth/M_HearthPane.uasset": "c4935673c502112d2f1b07e162974d3a5ce6615b64e45bfdbc08070377dd598c",
+    "Install/Content/Bench/Court/Hearth/M_Streak_brick.uasset": "cebfab7f6d6efca6096d0b25f4ec5c9b7647c0ccf29a9ed8371b1debd7421a7b",
+    "Install/Content/Bench/Court/Hearth/M_Streak_render.uasset": "127c05d79685e490232e55f1450753fb845c936ff932c1a4ec9657b4316b524f",
+    "Install/Content/Bench/Court/Hearth/M_Streak_stone.uasset": "96673f7c2ae85d8c745229a49dbfe78bf307d02e8f7049e71feef057c6864e30",
+    "Install/Content/Bench/Court/Hearth/T_Embers.uasset": "c80536b465eb3eb234574d67c8a5730bb10dd3e0d0f36eaedf2f09520a216a0e",
+    "Install/Content/Bench/Court/Hearth/T_Streak.uasset": "94d0304d7e0aecc0ef3377baf60e3037e8022ce6136dee44f0da7cce317432d2",
+    "Install/Content/Bench/Court/Hearth/V_Hearth.uasset": "a05d26ce20dd68627025345ab0ce9cbec30cd8eaae0f206bd499201f6870c2bf",
+    "T_Embers.png": "985b05cffcd6e723e0387dc8647639c9a5fbfee48cc2e5c661b8df1b8581eaf9",
+    "T_Streak.png": "78ef4f1300db00d9d0931693cf3255f46b1be92159e5026f03762b83ebe45021"
+  },
+  "dependencies": "ruin_fire_release.json"
+}
