@@ -234,7 +234,9 @@ struct HeRules {
 // Shell (#196, 6.5) is a cloud's source only: a mortar smoke round. It has no smoke.sources row and no
 // carrier spelling (its numbers are smoke.shells, by weapon), so kSmokeSourceCount counts None..Discharger:
 // the sources that index SmokeRules::sources and that a squad can carry.
-enum class SmokeSource : std::uint8_t { None = 0, Grenade = 1, Discharger = 2, Shell = 3 };
+// Fire (#1036, building-fire.md 9): the cloud of a burning building. Like Shell it has no sources row (its
+// numbers are building_fire.smoke and the building's class); no squad carries it.
+enum class SmokeSource : std::uint8_t { None = 0, Grenade = 1, Discharger = 2, Shell = 3, Fire = 4 };
 inline constexpr std::size_t kSmokeSourceCount = 3;
 
 // One smoke.sources row (6.1). Seconds stay seconds here; the World turns them into ticks. throwRangeM is the
@@ -630,6 +632,8 @@ inline constexpr std::uint32_t kNoWall = UINT32_MAX; // 'no wall': no constructi
 struct WallRule {
     std::string id;
     bool hasSim = false; // the wall has a `sim` block; a wall a building reads must have one
+    // #1036 (building-fire.md 4): materials[structure].burns (false without a `structure` key).
+    bool burns = false;
     std::int32_t thicknessCm =
         0; // `thickness_cm` (0 = absent): the ram refuses a wall thicker than max_wall_cm
     Scalar blockChance = 0;
@@ -644,6 +648,10 @@ struct MapConstruction {
     std::string walls;
     std::optional<std::string> upperWalls;
     std::optional<Scalar> upperFromM;
+    // #1036 (building-fire.md 4): the roof and floors records, ids as written; absent = none (the schema
+    // requires `roof` in a file; a key built in code may leave it out: no roof record, nothing of it burns).
+    std::optional<std::string> roof;
+    std::optional<std::string> floors;
     // Empty when the key was well formed. Otherwise the first thing wrong with it, as resolveConstruction's
     // error ("construction.upper_from_m: ..."): the map loader keeps a malformed key instead of dropping it,
     // so a World given the table refuses the map (resolveConstruction fails on it).
@@ -655,20 +663,42 @@ struct ConstructionSpec {
     std::uint32_t walls = 0;
     std::optional<std::uint32_t> upperWalls;
     Scalar upperFromM = 0; // the course change height; meaningful with upperWalls
+    // #1036 (building-fire.md 4): indices into ConstructionRules::roofs / floors; nullopt = none.
+    std::optional<std::uint32_t> roof;
+    std::optional<std::uint32_t> floors;
     friend bool operator==(const ConstructionSpec&, const ConstructionSpec&) = default;
 };
 
+// #1036 (building-fire.md 4): a roofs or floors record as the fire rules read it: whether its `structure`
+// material burns (false without a `structure` key). Its art keys are not read.
+struct PartRule {
+    std::string id;
+    bool burns = false;
+};
+
+// What of a building burns (building-fire.md 4), derived at load from its construction. Stored value (the
+// read API's 0..3 and the index + 1 of BuildingFireRules::classes); append only.
+enum class FireClass : std::uint8_t { None = 0, Shell = 1, Upper = 2, Whole = 3 };
+inline constexpr std::size_t kFireClassCount = 3; // the classes with a row: Shell, Upper, Whole
+
 struct ConstructionRules {
-    Scalar aimHeightM = 1;       // the height above his floor at which a garrisoned man fires (5.1)
-    std::vector<WallRule> walls; // file order
+    Scalar aimHeightM = 1;               // the height above his floor at which a garrisoned man fires (5.1)
+    std::vector<WallRule> walls;         // file order
+    std::vector<PartRule> roofs, floors; // #1036: file order
     std::vector<std::pair<std::string, ConstructionSpec>> defaults; // by building kind; file order
 
     std::optional<std::uint32_t> wallIndex(std::string_view id) const;
+    std::optional<std::uint32_t> roofIndex(std::string_view id) const;
+    std::optional<std::uint32_t> floorIndex(std::string_view id) const;
     const ConstructionSpec* defaultFor(std::string_view kind) const;
     // 5.1 wallAt(b, h): the course of `spec` at height h m above the ground (the wall's index).
     static std::uint32_t wallAt(const ConstructionSpec& spec, Scalar heightM) {
         return spec.upperWalls && heightM >= spec.upperFromM ? *spec.upperWalls : spec.walls;
     }
+    // building-fire.md 4, the first that holds: whole (the structure wall's structure burns), upper
+    // (upper_walls whose structure burns), shell (the roof's structure burns, or the floors'), else none.
+    // Coverings and skins are never read.
+    FireClass fireClass(const ConstructionSpec& spec) const;
 };
 
 // Resolves one building: its map key (nullptr = absent: defaults[kind]) against `rules`. On failure returns
@@ -752,6 +782,24 @@ struct ArcRules {
     }
 };
 
+// Building fire (combat_rules.json -> building_fire, docs/design/building-fire.md 3; #1036). One row per fire
+// class with a row (Shell, Upper, Whole: index = FireClass - 1). Seconds stay seconds here (whole numbers by
+// the schema); the World turns them into ticks. The block is optional: without it, or without
+// constructions.json, no building ever burns and tables and worlds hash as before (building-fire.md 15).
+struct FireClassRule {
+    std::int32_t ignitePoints = 0;                     // F(b) at or above which the building catches (5)
+    std::int32_t untenableS = 0, fallS = 0, burnS = 0; // ages at which stages 2, 3 and 4 begin (6)
+    std::int32_t burntState = 0;                       // the building_damage state the fall raises D to (8)
+    Scalar spreadM = 0; // a building of this class catches when a building within this gap falls (10)
+};
+struct BuildingFireRules {
+    bool enabled = false; // the block was loaded
+    std::array<FireClassRule, kFireClassCount> classes{};
+    std::int32_t smokeMarginM = 0, smokeBuildS = 0, smokeFadeS = 0; // the fire cloud (9)
+    // c is Shell, Upper or Whole (None has no row).
+    const FireClassRule& cls(FireClass c) const { return classes[static_cast<std::size_t>(c) - 1]; }
+};
+
 struct CombatRules {
     // los
     std::int32_t peekCells = 0;
@@ -800,6 +848,7 @@ struct CombatRules {
     MissileRules missiles;              // #384 (vehicles.md 10.5); not enabled = every weapon is instant
     DestructionRules destruction;       // #612 (destruction.md 3); not enabled = nothing wears
     DestructionV2Rules destructionV2;   // #848 (destruction-v2.md 3); not enabled = destruction v1 exactly
+    BuildingFireRules buildingFire;     // #1036 (building-fire.md 3); not enabled = no building burns
     // #207 (opponent-ai.md 8). Deliberately not in DataTables::contentHash(): the World never reads it, and
     // replays carry the AI's commands, not its settings. Commander::stateHash() covers the level's numbers.
     AiRules ai;
@@ -942,8 +991,10 @@ void checkDestructionV2(std::string_view fileLabel, DataLoadResult& out);
 // constructions.json (construction.md 3, #712): aim_height_m, each wall's `sim` block (block_chance,
 // stops_pen, points_pct.{bullet, shaped, blast, charge}) and `defaults` by building kind. A wall without
 // `sim` is kept (hasSim false); a default must name a wall with one, and upper_walls comes with
-// upper_from_m. Everything else (the art keys) is not read. Sets DataTables::constructions only when the
-// whole file is good.
+// upper_from_m. #1036 (building-fire.md 4): each material's optional `burns`; the roofs and floors records;
+// a wall's, roof's or floor's `structure`, which when given must be a material (it burns when that material
+// does; no structure: it does not burn); and a default's roof and floors ids. Everything else (the art keys) is not read. Sets DataTables::constructions only when the whole
+// file is good.
 void parseConstructionsJson(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 
 // Enum spellings used by the data and map files ("open", "road", ...; "hedge", "wall", ..., "vehicle",

@@ -849,6 +849,11 @@ int main(int argc, char** argv) {
     // #150 (vehicles.md 8.6): vehicles whose crew drew a bail-out, crew squads made and the men in them.
     std::size_t crewBails = 0, crewSquads = 0, crewMen = 0;
     std::size_t grenadesThrown = 0, grenadesIn = 0; // #850
+    // #1036 (building-fire.md 16 T-FIRE-12): fires lit (index@tick, <cause for a spread), spreads, and the
+    // squads driven out (Entering or Garrisoned in b just before the step in which b became untenable).
+    std::size_t firesLit = 0, fireSpreads = 0, firesDriven = 0;
+    std::string fireLog;
+    std::vector<std::pair<GarrisonState, std::uint32_t>> preGarrison;
     std::array<std::size_t, kMissileLostReasonCount> missileLost{};
     std::vector<std::pair<Tick, std::uint32_t>> mbtDeaths;
     const auto isMbt = [&](std::uint32_t soldier) {
@@ -1050,6 +1055,11 @@ int main(int argc, char** argv) {
             for (std::size_t k = 0; k < boundRushers.size(); ++k)
                 boundRushers[k] = w.soldierRushing(w.squads()[0].members[k]);
         }
+        if (w.fireOn()) {
+            preGarrison.clear();
+            for (const Squad& q : w.squads())
+                preGarrison.emplace_back(q.garrisonState, q.garrisonBuilding);
+        }
         w.step();
         if (moveStats) sampleMoveStats(moveStatsAcc, w, w.tick() % 20 == 0);
         if (reversalTicks && w.tick() <= *reversalTicks && !lastPos.empty())
@@ -1232,7 +1242,17 @@ int main(int argc, char** argv) {
             chargeBlasts += e.type == CombatEventType::Impact && tables->combat &&
                             tables->weapons[e.weapon].id == tables->combat->breach.weapon;
             gaps += e.type == CombatEventType::Breached;
-            grenadesThrown += e.type == CombatEventType::GrenadeThrown; // #850
+            grenadesThrown += e.type == CombatEventType::GrenadeThrown;        // #850
+            if (e.type == CombatEventType::BuildingFire && e.fireStage == 1) { // #1036
+                ++firesLit;
+                fireSpreads += e.fireCause >= 0;
+                fireLog += " " + std::to_string(e.building) + "@" + std::to_string(w.tick() - 1) +
+                           (e.fireCause >= 0 ? "<" + std::to_string(e.fireCause) : "");
+            }
+            if (e.type == CombatEventType::BuildingFire && e.fireStage == 2)
+                for (const auto& [state, b] : preGarrison)
+                    firesDriven += b == e.building &&
+                                   (state == GarrisonState::Entering || state == GarrisonState::Garrisoned);
             grenadesIn += e.type == CombatEventType::GrenadeThrown && e.interior;
             // #384: a Shot or Hit by a weapon with a missiles row (weaponMissile is nullptr for any other
             // index). A Kill's shooter is kNoTarget when nobody is credited (isMbt checks the range).
@@ -1353,6 +1373,10 @@ int main(int argc, char** argv) {
         // #850: only when a hand grenade was thrown, so runs without one print what they did before.
         if (grenadesThrown > 0)
             std::printf("grenades thrown %zu in the window %zu\n", grenadesThrown, grenadesIn);
+        // #1036: only when a building caught fire, so runs without one print what they did before.
+        if (firesLit > 0)
+            std::printf("fires %zu spreads %zu driven %zu lit%s\n", firesLit, fireSpreads, firesDriven,
+                        fireLog.c_str());
         // #150: only when a vehicle died, so runs without one print what they did before.
         if (crewBails > 0)
             std::printf("crew bail-outs %zu squads %zu men %zu\n", crewBails, crewSquads, crewMen);

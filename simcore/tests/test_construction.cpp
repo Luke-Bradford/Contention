@@ -725,12 +725,14 @@ TEST_CASE("T-CON-7: the data hash") {
     SUBCASE("the file's words (materials, steps) do not: they are not read") {
         DataTables d = tables();
         DataLoadResult r;
-        // The same numbers with different art text: the table that results hashes the same.
+        // The same numbers with different art text: the table that results hashes the same. Since #1036 the
+        // roof is a record the fire rules read (building-fire.md 4), so both name the same one, with other
+        // words.
         parseConstructionsJson(
             R"({"aim_height_m": 1.0, "materials": {"x": {"what": "other words"}}, "walls": {"w": {"what": "words",
             "steps": {"struck": "other"}, "sim": {"block_chance": 0.6, "stops_pen": 2,
             "points_pct": {"bullet": 100, "shaped": 100, "blast": 100, "charge": 100}}}},
-            "defaults": {"house": {"walls": "w", "roof": "anything"}}})",
+            "roofs": {"r": {"what": "a roof"}}, "defaults": {"house": {"walls": "w", "roof": "r"}}})",
             "c.json", r);
         REQUIRE(r.ok());
         DataTables a = tables(), b = tables();
@@ -740,7 +742,7 @@ TEST_CASE("T-CON-7: the data hash") {
             R"({"aim_height_m": 1.0, "materials": {}, "walls": {"w": {"what": "different",
             "steps": {"struck": "again"}, "sim": {"block_chance": 0.6, "stops_pen": 2,
             "points_pct": {"bullet": 100, "shaped": 100, "blast": 100, "charge": 100}}}},
-            "defaults": {"house": {"walls": "w", "roof": "else"}}})",
+            "roofs": {"r": {"what": "another roof"}}, "defaults": {"house": {"walls": "w", "roof": "r"}}})",
             "c.json", r2);
         REQUIRE(r2.ok());
         b.constructions = r2.tables.constructions;
@@ -757,7 +759,14 @@ TEST_CASE("T-CON-7: the data hash") {
             return r->world->stateHash();
         };
         CHECK(hashOf(key("brick_380")) == hashOf(key("brick_380")));
-        CHECK(hashOf(key("brick_380")) == hashOf(std::nullopt)); // the same resolved walls
+        // The house default as a key: the same resolved walls, roof and floors. Since #1036 the roof and
+        // floors records set the fire class, which is hashed: a key without them (built in code) burns
+        // nowhere.
+        MapConstruction house = key("brick_380");
+        house.roof = "pantile_on_timber";
+        house.floors = "timber_joists";
+        CHECK(hashOf(house) == hashOf(std::nullopt));
+        CHECK(hashOf(key("brick_380")) != hashOf(std::nullopt));
         CHECK(hashOf(key("brick_250")) != hashOf(key("brick_380")));
         CHECK(hashOf(key("brick_250", "boards_on_frame", Scalar(2.5))) != hashOf(key("brick_250")));
         // Commands only (a replay carries no test hooks): a squad garrisons B0 and is shot at.

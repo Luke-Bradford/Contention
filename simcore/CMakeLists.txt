@@ -22,6 +22,7 @@ add_library(simcore
     src/destruction.cpp
     src/destruction_cells.cpp
     src/destruction_trees.cpp
+    src/fire.cpp
     src/garrison.cpp
     src/grenade.cpp
     src/grid.cpp
@@ -116,6 +117,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_transport.cpp
         tests/test_building_damage.cpp
         tests/test_construction.cpp
+        tests/test_fire.cpp
         tests/test_vehicle.cpp
         tests/test_vehicle_damage.cpp
         tests/test_vpath.cpp

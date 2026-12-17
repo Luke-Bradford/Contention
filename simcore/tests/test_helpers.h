@@ -232,6 +232,18 @@ struct WorldTestAccess {
     // indirect-fire.md 1 "observed" for `side` at P (#227: elevated observers, buildings.md 7.2).
     static bool observed(const World& w, PlayerId side, Vec2 p) { return w.observed(side, p); }
     static std::size_t cloudCount(const World& w) { return w.clouds_.size(); }
+    static const std::vector<SmokeCloud>& clouds(const World& w) { return w.clouds_; }
+    // Building fire (#1036, building-fire.md 16 "hook F"): add F fire points to building b through the same
+    // World::addFirePoints an HE impact uses (capped, nothing on a ruin). Called between steps, it acts as an
+    // impact in step 5 of the next tick: ignition only in that tick's fire step. setFire writes the fire
+    // state directly (the hash and snapshot tests).
+    static void addFirePoints(World& w, std::uint32_t b, std::int32_t points) { w.addFirePoints(b, points); }
+    static void setFire(World& w, std::uint32_t b, std::int32_t points, std::int32_t tick,
+                        std::int32_t cause) {
+        w.fireF_[b] = points;
+        w.fireT_[b] = tick;
+        w.fireCause_[b] = cause;
+    }
     // Building damage (#295, buildings.md 19.13 "hook P"): add P damage points to building b for firer F and
     // weapon W through the same World::addBuildingDamage an HE impact uses. Called between steps, it acts as
     // an impact in step 5 of the next tick: the state changes only in that tick's damage step.

@@ -466,6 +466,7 @@ World::World(const WorldConfig& config)
             BuildingTable::build(*config.buildings, *config.grid, rules_ ? &rules_->garrison : nullptr);
     initConstructions();  // #712 (construction.md 5.1), after the table
     initBuildingDamage(); // #295 (buildings.md 19.3, 19.10), after the table
+    initFire();           // #1036 (building-fire.md 4, 9, 10), after the constructions and damage
     if (config.victory) {
         // scenarios.md 2: the starting owner sets the meter to +C (A), -C (B) or 0 (none).
         const VictoryConfig& v = *config.victory;
@@ -2175,6 +2176,8 @@ void World::updateFormations() {
         // between him and D cannot hold him outside for ever.
         if (s.garrisonState == GarrisonState::Entering) {
             if (tick_ < s.packUntil) continue; // arcs.md 5.4: nobody walks until the team has packed up
+            // building-fire.md 5, 7 (#1036): once b is on fire its men outside hold where they are.
+            if (fireOn_ && onFire(s.garrisonBuilding)) continue;
             const Vec2 d = GameplayGrid::cellCentre(std::uint32_t(s.door.x), std::uint32_t(s.door.y));
             for (const auto m : s.members)
                 if (hp_[m] > 0 && !inside(m)) {
@@ -2861,6 +2864,7 @@ void World::updateCombat() {
     landRams();       // destruction-v2.md 12 step 5: then the rams queued last tick
     launchRounds();   // step 5c
     applyDamage();
+    updateBuildingFire();   // building-fire.md 11: the fire step, before the building damage step
     updateBuildingDamage(); // buildings.md 19.5: end of step 6, after the hits and casualty points
     updateDestruction();    // destruction.md 12: then the props (thresholds, flip, timers)
     openGaps();             // engineers.md 7: then the gaps of this tick's blasts
@@ -4236,6 +4240,24 @@ std::uint64_t World::stateHash() const {
             for (const std::uint32_t wall : bldSlotWall_[b])
                 h.add(wall);
             h.add(bldStructWall_[b]);
+        }
+    }
+    // Building fire (#1036, building-fire.md 11): per building F(b), t_i and the cause (state), then its
+    // class, cloud centre and rc and its neighbour list (static, derived at load: a map and tables that burn
+    // differently must not look equal), only when fire is on, so worlds without it keep their hash.
+    if (fireOn_) {
+        h.add(static_cast<std::uint64_t>(fireF_.size()));
+        for (std::size_t b = 0; b < fireF_.size(); ++b) {
+            h.add(fireF_[b]);
+            h.add(fireT_[b]);
+            h.add(fireCause_[b]);
+            h.add(static_cast<std::uint8_t>(fireClass_[b]));
+            h.add(fireCentre_[b].x);
+            h.add(fireCentre_[b].y);
+            h.add(fireRc_[b]);
+            h.add(static_cast<std::uint64_t>(fireNbrs_[b].size()));
+            for (const std::uint32_t o : fireNbrs_[b])
+                h.add(o);
         }
     }
     // Breaching (#448, engineers.md 12): hashed with the breach rules, so every --data hash moves once and

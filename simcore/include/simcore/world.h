@@ -574,7 +574,11 @@ enum class CombatEventType : std::uint8_t {
     // Firing arcs (#929, arcs.md 5.3): ArcReaim (`squad`, `at` = the threat point Qr) once when a halted,
     // set-up directed team shot at from outside its arc turns to face the shooter by itself, in the drills
     // step. Output only, never read by the sim.
-    ArcReaim
+    ArcReaim,
+    // Building fire (#1036, building-fire.md 11): BuildingFire (`building`, `fireStage` 1..4, and on stage 1
+    // `fireCause`: -1 = HE, else the building it spread from) once on the tick b reaches each stage, in the
+    // fire step (step 6, before BuildingDamaged). Output only, never read by the sim.
+    BuildingFire
 };
 
 enum class HitKind : std::uint8_t { Wall = 0, Roof = 1 };
@@ -630,6 +634,9 @@ struct CombatEvent {
     // Hand grenades (#850, 11.2): Impact (a grenade that went in a window: a room blast) and GrenadeThrown
     // (the throw goes in the window).
     bool interior = false;
+    // BuildingFire (#1036): the stage reached and, on stage 1 only, the cause (-1 = HE; stages 2-4 carry -1).
+    std::int32_t fireStage = 0;
+    std::int32_t fireCause = -1;
 };
 
 // A hand grenade in the air (#850, destruction-v2.md 7.2, 12). Sim state, hashed and saved with the
@@ -1078,6 +1085,28 @@ class World {
     std::int32_t buildingState(std::uint32_t b) const { return bldState_[b]; }
     std::int32_t buildingDamage(std::uint32_t b) const { return bldDamage_[b]; }
     std::int32_t buildingStructure(std::uint32_t b) const { return bldSP_[b]; }
+    // Building fire (#1036, building-fire.md 11), pure reads; fire is on with building_fire,
+    // constructions.json and damageable buildings (fireOn()). Off: class 0, points 0, stage 0, tick -1, cause
+    // -1, no neighbours. buildingFireClass(b): 0 none, 1 shell, 2 upper, 3 whole (FireClass);
+    // buildingFirePoints(b): F(b); buildingFireIgnitePoints(b): its class's ignite_points (0 for none);
+    // buildingFireStage(b): 0 not ignited, then 1 burning, 2 untenable, 3 fallen, 4 out, derived from the age
+    // tick() - t_i (the stage the rules read during tick()); buildingFireTick(b): t_i (-1 = not ignited);
+    // buildingFireCause(b): -1 HE (or not ignited), else the building it spread from; buildingOnFire(b):
+    // stage 1, 2 or 3; fireNeighbours(b): the static list of 10 (every o != b of class != none within o's
+    // spread_m of b), in index order.
+    bool fireOn() const { return fireOn_; }
+    std::int32_t buildingFireClass(std::uint32_t b) const {
+        return fireOn_ ? static_cast<std::int32_t>(fireClass_[b]) : 0;
+    }
+    std::int32_t buildingFirePoints(std::uint32_t b) const { return fireOn_ ? fireF_[b] : 0; }
+    std::int32_t buildingFireIgnitePoints(std::uint32_t b) const;
+    std::int32_t buildingFireStage(std::uint32_t b) const { return fireOn_ ? fireStage(b) : 0; }
+    std::int32_t buildingFireTick(std::uint32_t b) const { return fireOn_ ? fireT_[b] : -1; }
+    std::int32_t buildingFireCause(std::uint32_t b) const { return fireOn_ ? fireCause_[b] : -1; }
+    bool buildingOnFire(std::uint32_t b) const { return fireOn_ && onFire(b); }
+    std::vector<std::uint32_t> fireNeighbours(std::uint32_t b) const {
+        return fireOn_ ? fireNbrs_[b] : std::vector<std::uint32_t>{};
+    }
     bool isRuinCell(CellXY c) const;
     // Faces (#614, destruction.md 8): buildingFaceCount(b) = the polygon's edges (buildingInfo(b).faces);
     // buildingFacePoints(b, f) = F(b, f); buildingFaceHoled(b, f): F reached face_holed_points as of the last
@@ -1742,6 +1771,26 @@ class World {
     bool facesOn() const { return facesOn_; }
     void updateBuildingDamage();      // 19.5, end of step 6
     void ruinSquads(std::uint32_t b); // 19.6: slots cleared, squads of b out
+    // Building fire (#1036, building-fire.md); in fire.cpp. initFire() derives the static data (class, cloud,
+    // neighbours) once, after the constructions and building damage. fireStage(b): 0..4 at tick_ (6); onFire:
+    // stage 1-3. addFirePoints: 5, the points of one blast impact with cell(I) in b (its weapon's matrix
+    // building column), F capped at max_points; nothing on a ruin. updateBuildingFire(): the fire step (11 step 6,
+    // before the damage step). igniteBuilding: 5's ignition and its actions (event, cloud, approaches
+    // dropped, stragglers held); driveOut: 7's stage 2; fallBuilding: 8's raise then 10's spread.
+    // farthestDoor: 7's X.
+    void initFire();
+    std::int32_t fireStage(std::uint32_t b) const;
+    bool onFire(std::uint32_t b) const {
+        const std::int32_t s = fireStage(b);
+        return s >= 1 && s <= 3;
+    }
+    void addFirePoints(std::uint32_t b, std::int32_t points);
+    void updateBuildingFire();
+    void igniteBuilding(std::uint32_t b, std::int32_t cause);
+    void driveOut(std::uint32_t b);
+    void fallBuilding(std::uint32_t b);
+    CellXY farthestDoor(std::uint32_t b, CellXY qc) const;
+    void emitFire(std::uint32_t b, std::int32_t stage, std::int32_t cause);
     // Victory (#128, scenarios.md 6, steps 9-11): points, tickets, end check, after movement and the tick
     // counter. In victory.cpp; a no-op without WorldConfig::victory or once the outcome is set.
     void updateVictory();
@@ -1776,6 +1825,8 @@ class World {
     void addCloud(SmokeSource source, CellXY centre, Tick startTick);
     // 6.5: the cloud of a smoke round of `weapon` (rule `r`), source Shell.
     void addShellCloud(std::uint32_t weapon, const SmokeShellRule& r, CellXY centre, Tick startTick);
+    // building-fire.md 9: building b's fire cloud (source Fire), active from t_i + 1; outside the cap.
+    void addFireCloud(std::uint32_t b);
     void pushCloud(SmokeCloud c); // 6.2's cap, then append with the next id (addCloud and addShellCloud)
     void updateSmoke();           // step 1b: drop expired clouds, rebuild smokeLayer_ for tick_
     // los(a, b) as gameplay reads it: the grid and this tick's smoke (6.6). Taking cover ignores smoke and
@@ -1983,6 +2034,17 @@ class World {
     // blast() hit (7.1).
     std::vector<std::uint8_t> bldTouched_;
     BlastBuilding blast_;
+    // Building fire (#1036, building-fire.md 11). fireOn_: the building_fire block, constructions.json and
+    // damageable buildings; every vector below is empty otherwise. State (hashed, saved), per building:
+    // fireF_ F(b), fireT_ t_i (-1 = not ignited), fireCause_ (-1 HE, else the building it spread from).
+    // Static (derived at construction from the map and the tables, hashed with the state): fireClass_,
+    // fireCentre_ and fireRc_ (the cloud, 9), fireNbrs_ (10).
+    bool fireOn_ = false;
+    std::vector<std::int32_t> fireF_, fireT_, fireCause_;
+    std::vector<FireClass> fireClass_;
+    std::vector<CellXY> fireCentre_;
+    std::vector<std::uint32_t> fireRc_;
+    std::vector<std::vector<std::uint32_t>> fireNbrs_;
     // The grid the rules read when buildings can be damaged or breaching is on (#448): a copy of
     // WorldConfig::grid (config_.grid then points here), so a ruin can change its cells (19.6-19.7) and a
     // charge can open a gap (engineers.md 7). Heap-held so its address survives a move of

@@ -351,7 +351,10 @@ World::BlastBuilding World::blastBuilding(std::uint32_t weapon, const HeWeaponRu
     } else if (w.delivery == HeDelivery::Indirect) { // a roof hit: bursts above the top storey
         r.hitStorey = top;
         const std::uint32_t rank = cellRank(info, cellOf(at));
-        if (rank != kNoFace && roofs_[*b][rank].state == 0 && bldFloors_[*b] == info.floors)
+        // building-fire.md 8 (#1036): every roof cell of a building whose fire reached stage 3 reads as not
+        // intact (derived; the roof cells keep their states).
+        if (rank != kNoFace && roofs_[*b][rank].state == 0 && bldFloors_[*b] == info.floors &&
+            !(fireOn_ && fireStage(*b) >= 3))
             r.base = rules_->destructionV2.roofIntactBurstMult;
     } else { // a direct hit: the storey of the section it lands on
         CellXY c{};
@@ -390,6 +393,10 @@ void World::landImpactOnBuilding(std::uint32_t firer, std::uint32_t weapon, cons
     h.firer = firer;
     h.group = impactGroup(weapon);
     h.points = buildingPointsOf(weapon, slotWallOf(b, 0), h.group); // 5.3: the structure wall
+    // building-fire.md 5 (#1036): an impact of group blast (not the breach charge, not a hand grenade) adds
+    // M[W].building to F(b), before the wall's points_pct; nothing on a ruin (addFirePoints).
+    if (fireOn_ && h.group == WallGroup::Blast && weapon != grenadeWeapon_)
+        addFirePoints(b, buildingPointsOf(weapon));
     h.at = at;
     h.atKnown = true;
     if (!sectionsOn_ || bldFloors_[b] < 1) { // v1: D(b) and the face nearest I

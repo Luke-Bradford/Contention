@@ -106,7 +106,8 @@ void World::orderGarrison(const Command& cmd) {
     const BuildingInfo& info = buildings_[*b];
     // 2 (no rules: capacity 0; a ruin, 19.6: capacity 0)
     if (bldCapacity_[*b] <= 0 || info.doors.empty()) return dropOrder(cmd);
-    for (const auto m : s.members) // 3: vehicles cannot go in
+    if (fireOn_ && onFire(*b)) return dropOrder(cmd); // 2b (building-fire.md 7): on fire, stages 1-3
+    for (const auto m : s.members)                    // 3: vehicles cannot go in
         if (hp_[m] > 0 && !rules_->classSight(classOf(m)).usesCover) return dropOrder(cmd);
     if (s.broken) return dropOrder(cmd); // 4
     // 5, and 6.4's "Garrison (the same building)": inside it, entering it, approaching it or leaving it.
@@ -335,8 +336,18 @@ void World::finishExit(std::uint32_t si) {
         // Validated when ordered (a building cell of a building that can hold this squad's kind). A target
         // ruined since (19.6) has no room: the squad halts instead (as the first-entry check would refuse
         // it).
+        // building-fire.md 7: a target on fire now (stages 1-3) drops the stored Garrison (OrderDropped) and
+        // the squad halts.
         const auto target = buildings_.at(cellOf(s.exitTarget));
-        if (target && bldCapacity_[*target] <= 0)
+        if (target && fireOn_ && onFire(*target)) {
+            events_.push_back({.type = CombatEventType::OrderDropped,
+                               .shooter = kNoSoldier,
+                               .target = kNoSoldier,
+                               .weapon = kNoWeapon,
+                               .squad = si,
+                               .order = CommandType::Garrison});
+            stopSquad(si);
+        } else if (target && bldCapacity_[*target] <= 0)
             stopSquad(si);
         else if (target && hasLivingMember(s))
             beginApproach(si, *target, s.exitPace, s.exitTarget);
@@ -363,6 +374,10 @@ void World::entryStep(std::uint32_t si) {
     const GarrisonRules& g = rules_->garrison;
     const Vec2 d = centreOf(s.door);
     const Scalar radiusSq = g.doorRadiusM * g.doorRadiusM;
+    // building-fire.md 7: the door step lets nobody into a building on fire; an Entering squad's men outside
+    // hold where they are (stage 2 drives the squad out). No squad is Approaching one: rule 2b refuses the
+    // order, finishExit drops a stored one, and ignition drops every approach.
+    if (fireOn_ && onFire(b) && s.garrisonState == GarrisonState::Entering) return;
     for (const auto m : s.members) {
         if (tick_ < s.nextDoorTick) break;
         if (hp_[m] <= 0 || inside(m) || lengthSq(soldierPosition(m) - d) > radiusSq) continue;

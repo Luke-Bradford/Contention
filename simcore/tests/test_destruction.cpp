@@ -262,8 +262,9 @@ TEST_CASE("T-DESTR-1: the destruction block loads, and each bad shape fails nami
     // lasts_s without then, and then without lasts_s.
     fails(swap("\"lasts_s\": 120, \"then\": \"husk\",", "\"lasts_s\": 120,"), "needs a 'then' state");
     fails(swap("\"lasts_s\": 120, \"then\": \"husk\",", "\"then\": \"husk\","), "'then' needs lasts_s");
-    // An unknown class.
-    fails(swap("\"classes\": {", "\"classes\": {\"grass\": {\"states\": []},"),
+    // An unknown class. Anchored on its first class: building_fire (#1036) has a "classes" key too.
+    fails(swap("\"classes\": {\n      \"vehicle\": {",
+               "\"classes\": {\"grass\": {\"states\": []},\n      \"vehicle\": {"),
           "destruction.classes: unknown class 'grass'");
     // A splash_cells key that is not an HE weapon.
     fails(swap("\"mortar_81\": 0, \"mortar_120\": 1,", "\"rifle_556\": 0, \"mortar_120\": 1,"),
