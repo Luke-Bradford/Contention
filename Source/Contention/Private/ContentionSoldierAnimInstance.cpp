@@ -124,6 +124,7 @@ void FContentionSoldierAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float
 	// Game thread, before NativeUpdateAnimation: move the clocks on here so this frame's pose uses this frame's times.
 	UContentionSoldierAnimInstance* Instance = CastChecked<UContentionSoldierAnimInstance>(InAnimInstance);
 	Instance->AdvanceClips(DeltaSeconds);
+	Wall = Instance->Wall;
 	VaultPhase = Instance->VaultPhase;
 	VaultScale = Instance->VaultScale;
 	Current = Instance->Current;
@@ -208,6 +209,49 @@ void ClearWall(FCompactPose& Pose, bool bLead, float Phase, float Weight, float 
 		FVector(bLead ? -0.65 : 0.65, 1., 0.), Contact);
 }
 
+// The bracing palm and leading boot aim at fixed places on the wall. Subtract
+// the root's actual travel from their targets so a stopped climber doesn't pedal.
+void ClimbWall(FCompactPose& Pose, const ContentionUnitArt::FWallPose& Wall)
+{
+	const float T = Wall.Phase;
+	const auto Ease = [T](float Start, float End) { return FMath::SmoothStep(Start, End, T); };
+	const float Body = Ease(0.f, 0.24f) - Ease(0.65f, 1.f);
+	const float Swing = Ease(0.19f, 0.45f) - Ease(0.54f, 0.84f);
+	const auto Spine = Bone(Pose, TEXT("spine_01"));
+	if (Spine.GetInt() != INDEX_NONE)
+	{
+		const float Lean = 0.68f * Body + 0.42f * Swing + 0.48f * (Ease(0.65f, 0.84f) - Ease(0.84f, 1.f));
+		RotateBone(Pose, Spine, FQuat(FVector::UpVector, 0.79 * Swing) *
+			FQuat(FVector::RightVector, 0.49 * Swing) * FQuat(FVector::ForwardVector, -Lean));
+	}
+	const float Contact = Ease(0.f, 0.13f) - Ease(0.90f, 1.f);
+	const float High = Wall.HeightCm + 14.f;
+	const float Lift = Wall.LiftCm;
+	const float D = Wall.OffsetCm;
+	// Right boot goes onto the coping, bears weight, and reaches down the far side.
+	const float LeadY = -64.f + 52.f * Ease(0.17f, 0.39f) + 98.f * Ease(0.48f, 0.75f);
+	const float LeadZ = 10.f + (High - 10.f) * (Ease(0.12f, 0.36f) - Ease(0.71f, 0.86f));
+	PlaceLimb(Pose, Bone(Pose, TEXT("foot_r")), FVector(-18. - 11. * Swing, LeadY - D, LeadZ - Lift),
+		FVector(-0.65, 1., 0.), Contact);
+	// Left boot pushes off later. It must clear the near edge before following the hips.
+	const float RearY = -94.f + 157.f * Ease(0.29f, 0.78f);
+	const float RearZ = 10.f + (High + 1.f) * (Ease(0.23f, 0.43f) - Ease(0.70f, 0.91f));
+	PlaceLimb(Pose, Bone(Pose, TEXT("foot_l")), FVector(17. - 9. * Swing, RearY - D, RearZ - Lift),
+		FVector(0.85, 1., 0.), Contact);
+	// Bring the rifle in beside the chest and keep the muzzle clear of the coping.
+	const auto Grip = Bone(Pose, TEXT("hand_r"));
+	if (Grip.GetInt() != INDEX_NONE)
+	{
+		const float Fold = Ease(0.f, 0.16f) - Ease(0.83f, 1.f);
+		PlaceLimb(Pose, Grip, FVector(-29., 27., 124. - 14. * Swing), FVector(-1., -0.2, 0.), Fold);
+		RotateBone(Pose, Grip, FQuat(FVector::ForwardVector, 0.43 * Fold) * FQuat(FVector::UpVector, -0.82 * Swing));
+	}
+	// The right hand retains the weapon. Take the left hand off the fore-end
+	// during the plant, brace on the near half, release before the drop.
+	PlaceLimb(Pose, Bone(Pose, TEXT("hand_l")), FVector(31., -13.f - D, Wall.HeightCm + 5.f - Lift),
+		FVector(1., -0.45, 0.20), Ease(0.f, 0.19f) - Ease(0.53f, 0.75f));
+}
+
 void Vault(FCompactPose& Pose, float Phase, float Scale)
 {
 	const float Weight = ContentionUnitArt::VaultWeight(Phase) * Scale;
@@ -270,6 +314,7 @@ bool FContentionSoldierAnimProxy::Evaluate(FPoseContext& Output)
 		// Smooth in and out of the change (a linear weight starts and stops abruptly).
 		FAnimationRuntime::BlendTwoPosesTogetherInPlace(To, FromData, FMath::SmoothStep(0.f, 1.f, CurrentWeight));
 	}
-	if (VaultPhase >= 0.f) Vault(Output.Pose, VaultPhase, VaultScale);
+	if (Wall.Phase >= 0.f) ClimbWall(Output.Pose, Wall);
+	else if (VaultPhase >= 0.f) Vault(Output.Pose, VaultPhase, VaultScale);
 	return true;
 }

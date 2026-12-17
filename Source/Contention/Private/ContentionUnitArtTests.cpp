@@ -719,6 +719,11 @@ bool FContentionUnitArtCoverTest::RunTest(const FString&)
 	Grid->setFeature(4, 4, simcore::Feature::None);
 	TestEqual(TEXT("wall gone"), VaultWeight(CrossingAt(*Grid, PanelCentre, AcrossStep).VaultPhase), 0.f);
 
+	TestEqual(TEXT("plant starts on ground"), WallPose(0.f, -78.f, 120.f).LiftCm, 0.f);
+	TestTrue(TEXT("compression before lift"), WallPose(0.14f, -78.f, 120.f).LiftCm < 0.f);
+	TestTrue(TEXT("taller wall takes more lift"), WallPose(0.5f, 0.f, 120.f).LiftCm > WallPose(0.5f, 0.f, 90.f).LiftCm);
+	TestTrue(TEXT("absorb landing"), WallPose(0.87f, 78.f, 120.f).LiftCm < 0.f);
+	TestEqual(TEXT("stride resumes on ground"), WallPose(1.f, 78.f, 120.f).LiftCm, 0.f);
 	const auto Start = [](uint32 Soldier) { return GaitStart(ESoldierAnim::Idle, ESoldierAnim::Run, Soldier, 0.f); };
 	TestTrue(TEXT("same-role runners separate"), Start(122) != Start(124) && Start(124) != Start(126));
 	TestTrue(TEXT("phase within the first stride"), Start(122) >= 0.f && Start(122) < 1.f / 3.f);

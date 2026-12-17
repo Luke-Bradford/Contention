@@ -1294,6 +1294,9 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		}
 	}
 	const bool bSnap = V.bInWindow || bWasInWindow;
+	const simcore::WallClimb& Climb = Sim->soldierClimb(S);
+	const bool bClimbing = Alive && Climb.active() && !bSnap && !bHauling && !Sim->soldierAboard(S);
+	const FVector2f Normal(Climb.normal().x, Climb.normal().y);
 	const FVector2f Prev = bSnap ? FVector2f(Cur.x, Cur.y) : Subsystem->GetPrevPosition(S);
 	const float Alpha = Subsystem->GetAlpha();
 	const FVector2f P = V.bInWindow ? V.WindowAt : FMath::Lerp(Prev, FVector2f(Cur.x, Cur.y), Alpha);
@@ -1369,6 +1372,11 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		{
 			// Behind cover each man looks over it a little off Q, his own way (#908), so neighbours do not point alike.
 			WantYaw += ContentionUnitArt::CoverYawSpreadDeg(S);
+		}
+		if (bClimbing)
+		{
+			// Square up during the plant and stay on that bearing through the stationary recovery.
+			WantYaw = ContentionUnitArt::SoldierWantYaw(V.Yaw, {}, true, Normal, CurAt, {});
 		}
 		V.Yaw = FMath::FixedTurn(V.Yaw, WantYaw, TurnDegPerSec * DeltaSeconds);
 	}
@@ -1458,6 +1466,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	}
 	// Sample the live grid under the interpolated feet. A demolished panel is open on this tick.
 	ContentionUnitArt::FCrossing Crossing;
+	ContentionUnitArt::FWallPose Wall;
 	FVector2f CoverShiftTarget = FVector2f::ZeroVector;
 	if (const simcore::GameplayGrid* Grid = Sim->grid(); Grid && Alive && V.Body && !V.bInWindow && !Aboard &&
 		V.CrewWeight <= 0.f && !V.bCrewWanted)
@@ -1471,9 +1480,16 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		constexpr float CellM = static_cast<float>(simcore::kCellSizeM);
 		const int32 Cx = FMath::FloorToInt(Cur.x / CellM);
 		const int32 Cy = FMath::FloorToInt(Cur.y / CellM);
-		if (DrawnSpeed > ContentionUnitArt::MovingMps)
+		if (bClimbing && FeatureAt(Cx, Cy) == simcore::Feature::Wall && Subsystem->GetData())
 		{
-			if (!bHauling && Sim->soldierSuppressionState(S) != simcore::SuppressionState::Pinned &&
+			const float Phase = (static_cast<float>(Climb.elapsed) - 1.f + Alpha) / Climb.duration;
+			const FVector2f Centre((Cx + 0.5f) * CellM, (Cy + 0.5f) * CellM);
+			const float Height = Subsystem->GetData()->featureHeightM[static_cast<size_t>(simcore::Feature::Wall)];
+			Wall = ContentionUnitArt::WallPose(Phase, FVector2f::DotProduct(Drawn - Centre, Normal) * CmPerMetre, Height * CmPerMetre);
+		}
+		else if (DrawnSpeed > ContentionUnitArt::MovingMps)
+		{
+			if (FeatureAt(Cx, Cy) != simcore::Feature::Wall && !bHauling && Sim->soldierSuppressionState(S) != simcore::SuppressionState::Pinned &&
 				!Sim->squadReacting(Sim->soldierSquad(S)))
 			{
 				Crossing = ContentionUnitArt::CrossingAt(*Grid, Drawn, CurAt - Prev, Subsystem->GetData());
@@ -1518,12 +1534,12 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		V.CoverShift = ToGo.Size() <= MaxStep ? CoverShiftTarget : V.CoverShift + ToGo.GetSafeNormal() * MaxStep;
 	}
 	// Drive the root and the knees from exactly the same distance, even on fast-forward or pause.
-	V.CrossLiftCm = Crossing.Scale * ContentionUnitArt::VaultLiftCm * ContentionUnitArt::VaultWeight(Crossing.VaultPhase);
+	V.CrossLiftCm = Wall.LiftCm + Crossing.Scale * ContentionUnitArt::VaultLiftCm * ContentionUnitArt::VaultWeight(Crossing.VaultPhase);
 	if (V.Body)
 	{
 		if (UContentionSoldierAnimInstance* Instance = Cast<UContentionSoldierAnimInstance>(V.Body->GetAnimInstance()))
 		{
-			Instance->SetVaultPhase(Crossing.VaultPhase, Crossing.Scale);
+			Instance->SetCrossing(Crossing.VaultPhase, Crossing.Scale, Wall);
 		}
 	}
 	if (!V.CoverShift.IsZero())
@@ -1673,7 +1689,9 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 				}
 			}
 			const ESoldierAnim Was = V.Anim;
-			PlaySoldierAnim(V, ContentionUnitArt::ChooseSoldierAnim(In), DrawnSpeed, S);
+			// Blend out of running before lifting. Do not cycle the legs during a plant or a landing.
+			const ESoldierAnim Action = Wall.Phase >= 0.f ? ESoldierAnim::Idle : ContentionUnitArt::ChooseSoldierAnim(In);
+			PlaySoldierAnim(V, Action, DrawnSpeed, S);
 			if (V.bHitAgain && V.Anim == Was && !ContentionUnitArt::SoldierAnimLoops(V.Anim))
 			{
 				// Hit again mid-flinch: the flinch starts over (a new clip, chosen above, already starts at 0).

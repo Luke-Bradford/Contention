@@ -429,6 +429,18 @@ ContentionUnitArt::FCrossing ContentionUnitArt::CrossingAt(const simcore::Gamepl
 	return {false, Across > 0.f ? Fraction : 1.f - Fraction, Scale};
 }
 
+ContentionUnitArt::FWallPose ContentionUnitArt::WallPose(float Phase, float OffsetCm, float HeightCm)
+{
+	if (Phase < 0.f || Phase > 1.f || HeightCm <= 0.f) return {};
+	const float Plant = FMath::SmoothStep(0.f, 0.14f, Phase);
+	const float Up = FMath::SmoothStep(0.14f, 0.45f, Phase);
+	const float Drop = FMath::SmoothStep(0.58f, 0.87f, Phase);
+	const float Recover = FMath::SmoothStep(0.87f, 1.f, Phase);
+	// Dip into the plant, let the arms take weight, clear the cap, then absorb the landing.
+	const float Lift = -22.f * (Plant - Up) + 0.41f * HeightCm * (Up - Drop) - 29.f * (Drop - Recover);
+	return {Phase, OffsetCm, HeightCm, Lift};
+}
+
 float ContentionUnitArt::VaultWeight(float Phase)
 {
 	return FMath::SmoothStep(0.f, 0.46f, Phase) * FMath::SmoothStep(0.f, 0.46f, 1.f - Phase);
