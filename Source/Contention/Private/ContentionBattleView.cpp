@@ -1,4 +1,5 @@
 #include "ContentionBattleView.h"
+#include "ContentionArcs.h"
 
 #include "Animation/AnimSequence.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -1316,7 +1317,28 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		V.Yaw = FMath::FixedTurn(V.Yaw, ContentionCoords::YawOf(H.x, H.y), VehicleTurnDegPerSec * DeltaSeconds);
 		if (Alive) // a dead turret stays where it was
 		{
-			V.TurretYaw = ContentionUnitArt::TurretYaw(V.TurretYaw, V.Yaw, TargetYaw, TurretDegPerSec * DeltaSeconds);
+			if (const std::optional<simcore::Vec2> Gun = Sim->soldierGunYaw(S))
+			{
+				// A listed vehicle (arcs.md 4, 10 H-1): the sim's gun yaw, drawn between the last two ticks like the hull's
+				// position. No aiming of its own: the sim already turned it at the traverse rate.
+				const float ToYaw = ContentionCoords::YawOf(Gun->x, Gun->y);
+				const uint32 Tick = static_cast<uint32>(Sim->tick());
+				if (V.GunTick == UINT32_MAX)
+				{
+					V.GunFromYaw = V.GunToYaw = ToYaw;
+				}
+				else if (Tick != V.GunTick)
+				{
+					V.GunFromYaw = V.GunToYaw;
+					V.GunToYaw = ToYaw;
+				}
+				V.GunTick = Tick;
+				V.TurretYaw = FRotator::NormalizeAxis(ContentionArcs::LerpBearingDeg(V.GunFromYaw, V.GunToYaw, Alpha));
+			}
+			else
+			{
+				V.TurretYaw = ContentionUnitArt::TurretYaw(V.TurretYaw, V.Yaw, TargetYaw, TurretDegPerSec * DeltaSeconds);
+			}
 		}
 	}
 	else
