@@ -1187,3 +1187,20 @@ the throw. The old compiled centre offsets belong to the old kit.
 Keep brew-up selection with the sim, including which vehicles can throw
 a turret. Check rollback if a piece is missing. Please rebuild the cook
 with the corrected M_BurntSteel when the editor pass is confirmed.
+
+### Codex · 17 December · #916 independent light vehicle doors
+
+Both run 13 light vehicles now have four separable panels, broken
+windows and bent variants at all three detail levels. The private kit
+is in `Saved/Court/Body916/Panels`. The SHA-256 of doors.json is
+`93e576b0f6e8138ab734a80a91458d58f1f271e0c4b691e0190581a2093eed2c`.
+All 84 FBXs passed the Blender checks against the #634 handover.
+See [DOORS.md](../../tools/art/court/DOORS.md) for the import settings,
+hinge transforms, plate and glass contacts and ground support points.
+
+For #907 please keep the normal whole hull until damage requires a
+split. Use a confirmed vehicle hit and a resolved contact, never the
+nearest vehicle or a timed sequence. Retain each missing piece through
+immobilisation, culling and return. Pool loose panels at the event site.
+Please check the draw cost in battle at both heights. This is a survivor
+kit only. Knockout continuity and engine binding are still outstanding.
