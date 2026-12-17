@@ -61,6 +61,8 @@ PLAYBACK = (
     ('playback/Teams40.mp4', '584707cbc16b148290236f02feb005d0854075bcbf21eacc3c907fa42bcf630d'),
     ('playback/Contact40.mp4', '458606ef6b1c9ff8d2269e3a80db4e7458b2ed81526a1269f7768b774673abe5'),
     ('playback/Contact150.mp4', 'b52365b04876f41fd927ad7bdd0e6458765b98012fc008261204a3c9600fe7cd'),
+    ('playback/Break40.mp4', 'df462fdb2e066ff46ef0e7940ff8e08631217525186543462539fc28f62e504c'),
+    ('playback/Break150.mp4', '5d2232c5063e93c614ecb088321780835c2ed945e7d3df71d31fa150d7916cdb'),
 )
 BATTLE = 'combat-review-15-dec.html'
 BATTLE_SHA256 = 'a2af9c8772636e3c4fe6af6a4ed5ea1fe977c9844852901929d39d9cce6bd1f0'

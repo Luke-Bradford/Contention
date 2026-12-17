@@ -7,6 +7,34 @@ with #5. The PO wants one current game snapshot and a demo every day or two.
 Compare full and dependency-based packages, report sizes with symbols
 separate, and keep the last working demo until its replacement passes.
 
+### EDP truck breakup · #907 and #916 · 17 December
+
+Open **Latest → Breakup** for the [staged sequence and export](vale-breakup.md).
+**Truck hit** remains the silent Unreal control with the one-step wreck.
+The two clips show different engagements. Please keep the existing hull
+and other combat deliveries intact. Test this EDP cab on an isolated copy.
+
+* **Unreal.** Check local axes against the door, mirror and pane points
+  in `Saved/Court/ValeBreak/contact.json`. The old shot endpoint uses
+  `VehicleHalfCm` and `AimUpCm` in `ContentionVfxComponent.cpp`.
+  Compare a visible side hit against the registered surface and the
+  posed muzzle. Use one event for the incoming streak, hit, material
+  response and the local damage. Confirm the fire starts inside the
+  missing window. Check a survivor separately before adding heat.
+* **Lead.** The `VehicleDamaged` emitters in `simcore/src/world.cpp`
+  provide a target and outcome but can use `kNoSoldier` and
+  `kNoWeapon`. They do not specify a door strike. Please confirm how
+  a visible shot can be associated reliably with that consequence.
+  Ambiguous hits keep the whole-hull response. Do not infer hits from
+  the closest projectile in a burst, reveal a hidden shooter, or add
+  simulation damage based on the geometry.
+* **Playback and cost.** Film the same shot with the local treatment
+  on and off at both heights. Include the actual game mix. Check the
+  tyre line, ground fit, debris retention and any reappearing panels
+  after zoom or a visibility change. Compare whole and separate parts
+  in the existing volley profile. Keep this off wider deployments until
+  the game comparison, timing and PO review pass.
+
 ### Findings from the 17 December Battle tests
 
 Use the [fixed shots, paths, mesh records and timings](vale-contact.md).
