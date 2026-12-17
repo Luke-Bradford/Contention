@@ -359,7 +359,8 @@ halted and set up; times in seconds of the team's life while the match runs):
   a match of machine-gun fire, ADC about 1: the side with three teams pays three times.
 - **Seed 1, EDP MG team (squad 19)**, for colour: it packs at tick 40, walks to the stage point (583, 827) for 131 s,
   sits ready 54 s with nobody in sight, packs and follows the stage south to (570, 650) (82 s), sits ready 87 s (enemies
-  its side has spotted are inside its arc from tick 6,800, but its men pick no target), and is walked away again at tick 7,280:
+  its side has spotted are inside its arc from tick 6,800, but its men pick no target), and is walked away again at
+  tick 7,280:
   one burst all match.
 - **Garrisoned teams fire all round (no window arcs, §5.1):** no team garrisoned in any of the 600 matches (the AI
   does not garrison on the slice), so it does not matter here.
