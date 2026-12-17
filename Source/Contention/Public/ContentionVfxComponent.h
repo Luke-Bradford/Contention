@@ -66,6 +66,10 @@ public:
 	FString Summary() const;
 	// Live particles now (the `Contention.FrameWindow` measurement, #819).
 	int32 LiveParticles() const { return Particles.Num(); }
+	// The flipbook materials Init loads, in book order (#1046 test): all or none, so one missing turns every flip off.
+	static TArray<FString> FlipMaterialPaths();
+	// The book an open-ground round's dust kick plays (#1046): mirrored on half the hits, so its material is two-sided.
+	static FString DustKickMaterialPath();
 
 private:
 	enum class EKind : uint8 { Puff, Glow, Flash, Streak, Flip };
@@ -74,7 +78,7 @@ private:
 	enum class EBook : uint8
 	{
 		FlashRifle, FlashMg, FlashTank, PuffDirt, PuffBrick, PuffWood, PuffMetal, CookoffJet, WreckFire, OilColumn, GreySmoke,
-		PuffDust, BlastDust, Num
+		PuffDust, BlastDust, DustBurst, Num
 	};
 	enum class EPool : uint8 { Tracers, Flashes, Impacts, Blasts, None };
 
@@ -102,6 +106,7 @@ private:
 		bool bFastStart = false; // EKind::Flip: the clip runs ahead early and slows later (age 1 - (1 - t)^2): a blast's burst (#904)
 		EBook Book = EBook::PuffDirt; // EKind::Flip: which flipbook
 		FVector Axis = FVector::UpVector; // EKind::Flip: the world direction the clip grows along (its tile's up), from its foot at Pos
+		float FlipX = 1.f; // EKind::Flip: the quad's width over its height; negative mirrors the clip left to right (#1046)
 	};
 
 	struct FTracer
