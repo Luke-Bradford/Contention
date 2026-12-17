@@ -110,7 +110,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionBuildingFireRoofTest, "Contention.Bu
 bool FContentionBuildingFireRoofTest::RunTest(const FString&)
 {
 	using namespace ContentionSections;
-	// building-fire.md 8: from stage 3 every roof cell is drawn open, whatever roofState says; before, the sim's state.
+	// building-fire.md 8: from stage 3 every roof cell reads open, whatever roofState says; before, the sim's state.
 	TestTrue(TEXT("stages 0-2 keep the roof"), !RoofGone(0) && !RoofGone(1) && !RoofGone(2));
 	TestTrue(TEXT("stages 3-4: gone"), RoofGone(3) && RoofGone(4));
 	TestTrue(TEXT("an intact cell of a fallen fire is open"), DrawnRoof(ERoofState::Intact, StageFallen) == ERoofState::Open);

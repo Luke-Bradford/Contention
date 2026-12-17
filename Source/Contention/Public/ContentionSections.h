@@ -62,8 +62,9 @@ struct FBuildingSections
 	bool operator==(const FBuildingSections& O) const; // the pieces, state and storeys (not the revision)
 };
 
-// building-fire.md 8, the roof contract: from fire stage 3 every roof cell of the building is drawn open, whatever roofState says
-// (later roof hits still emit RoofDamaged, for the marks only).
+// building-fire.md 8, the roof contract: from fire stage 3 every roof cell of the building reads open, whatever roofState says
+// (later roof hits still emit RoofDamaged, for the marks only). The whole roof is then gone, so the grey box lays no hole marker
+// on any cell (RoofMarkerM).
 ERoofState DrawnRoof(ERoofState Sim, int32 FireStage);
 
 // 11.3: the building's state as the read API reports it right now, every section and roof cell (each roof cell as DrawnRoof draws
