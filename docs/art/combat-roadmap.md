@@ -19,8 +19,10 @@ unchanged.
 
 ## Where to look · 17 December
 
-Open the private `Saved/Art/index.html`. **Latest** shows the team
-firing beside the parked cars in Vale. **Firefight** changes height
+Open the private `Saved/Art/index.html`. **Latest** shows the 150 m
+[hedge study](vale-hedge.md). The PO rejected the infantry footage.
+Keep the breach replay off the front page until the section clears
+the building, hedge and wall and reforms. **Firefight** changes height
 on the same frame. **Stride** compares [movement at the gate](vale-stride.md).
 Both use the private `144da88` stage with motion blur off. **Compare packs**
 on the snapshot opens the earlier [equipment comparison](vale-rifle-contact.md).

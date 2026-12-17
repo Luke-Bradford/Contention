@@ -7,6 +7,72 @@ with #5. The PO wants one current game snapshot and a demo every day or two.
 Compare full and dependency-based packages, report sizes with symbols
 separate, and keep the last working demo until its replacement passes.
 
+### Crossing and reactions · 17 December
+
+PO has rejected the current movement. Please reopen the movement
+checks from #908. The [engineer test](vale-hedge.md) splits gap use
+from intact crossings. The player order puts six of eight into
+standing plants. Please give this replay to the sim lane.
+
+* **Unreal, first.** The crossing block in
+  [BattleView](../../Source/Contention/Private/ContentionBattleView.cpp)
+  uses [GetGrid](../../Source/Contention/Public/ContentionSimSubsystem.h).
+  This is the map grid. The [world](../../simcore/src/world.cpp) owns
+  a copy for destruction. Check the feature under 120 and 126 after
+  the breach against the current world and log both values alongside
+  the selected animation. Test destroyed walls and fences as well.
+  A cleared opening should preserve ordinary travel without lifting
+  the body or starting a contact animation.
+* **Animation.** The current fallback selects CrouchWalk for intact
+  hedge, fence and wall crossings. A wall adds up to 45 cm of lift.
+  Reserve separate actions for pushing foliage aside, stepping over
+  low obstacles and a supported vault. Test approach, planted takeoff,
+  hand support, clearance for both boots and the weapon, landing and
+  recovery. Key the contact to actual approach direction and speed.
+  A high or impassable wall needs a route decision from sim. Keep
+  ordinary crouch walk available for careful movement.
+* **Unreal and art.** A hit, a near miss and a team taking cover
+  should read differently. Test a running hit, a pinned drop and a
+  change of direction midway through a rush. The current animation
+  selector can return Run or CrouchWalk before testing a hit for a
+  moving man. Check the hit event against the actual body on that
+  frame. Preserve weapon direction, follow-through and the support
+  foot across the reaction. Check staggered starts from sim events,
+  shared foot phase, and one man interrupting a crossing on injury.
+  Keep shot, impact and audio on their event clocks. Compare at
+  40 and 150 m with a closer diagnostic shot for contact.
+
+### Eight engineers, one opening · 17 December
+
+[Replay and trace](vale-hedge.md) on Brodek Vale, seed 14. The section
+opens a six-metre gap at step 851. With the player’s fast Move after
+the blast, only 120 and 126 take it. Six go straight through intact
+hedge. A separate sim-only column test gets seven through the gap
+but leaves 124 behind and brings two centres within 10 cm.
+
+* **Lead and sim.** Please track a crossing test where a section
+  approaches a known opening, narrows while passing through and
+  reforms beyond the far edge. Check every surviving member, including
+  the rear of the formation. Keep separation during the approach.
+  Repeat with two sections, a casualty, a cancelled move, suppression
+  and a hedge with no usable opening. Leave decisions about the path,
+  cover and sight in the simulation.
+* **Unreal.** Check 121 and 122 together just after step 873. Test
+  slowing and turning the bodies to fit the actual path, with rifles
+  clear of the next man. For an intact crossing, test a brief local
+  movement of the contacted stems and their return. For a blown cell,
+  check that wire, shadow and crown clear together and stay gone on
+  camera return. Preserve the authoritative positions in both cases.
+* **Unreal scenery.** The [three ground patches](vale-hedge.md)
+  are in `Saved/Court/ValeThorn/Cut`. Test one `SM_hedge_cut_0`, `_1`
+  or `_2` per fully removed hedge cell in place of the blocks. Use
+  the common, copper or evergreen palette respectively. Centre on the
+  cell at ground level, local X along the original row, unit scale.
+  Check slopes and gaps beside roads. Keep partial damage separate,
+  preserve the fallback and use one owner for each cell across
+  `SyncBreaches`, other damage and replay. Check that reloading
+  restores the same opening and debris without another explosion.
+
 ### Movement at the gate · 17 December
 
 The [stride study](vale-stride.md) uses private copies of eight
