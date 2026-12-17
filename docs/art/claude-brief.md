@@ -240,6 +240,35 @@ under Saved/Court/Organic/HouseFire. The first delivery stays in place.
   identify which ground and planting masks survive the live import before
   the next terrain pass. The photographs are for comparison only.
 
+## Follow the two falls at west_6 · 16 December 2026 · #916
+
+The [roof comparison and handoff](../../tools/art/court/SLATE.md) adds
+`Saved/Court/Organic/Slate/{Kit,Fall,Rest}` beside the earlier deliveries.
+Please trial this one house in the same Vale replay. Preserve the plot
+pivot, damage order, visibility and event age from the simulation.
+Keep the first debris when the corner goes. Only show scorch for a
+recorded burn. If the necessary event state is missing, please identify
+which transitions cannot be expressed. This staged roof supplies no
+collision, cover or sight decisions.
+
+- **Unreal and audio** — Check each event once at normal speed with
+  sound, after a seek and on returning to the plot. Compare the fixed
+  40 m and 150 m HUD-free views, an orbit and the cold state. Check
+  bounds, signed motion, the UV3 mask, leaks around the remaining
+  wall and sound alignment. Keep both earlier studies available.
+- **Performance** — On the same quiet and busy replay compare the
+  prior house, both complete falls and the far static substitution
+  after settlement. Record visible instances, batch counts, streaming
+  memory, overdraw, GPU and game/render thread timings at contact and
+  during sustained fire. Include p50, p95 and p99 and a cold return.
+  Test several streets at once. The geometry comparison retained 812
+  of 824 settled debris pixels at 150 m. Please check for a visible
+  jump in shadow, colour or silhouette before adopting that option.
+- **Review** — Please return build, map, seed, event ticks, captures and
+  profiles for the gallery. The films use a locked staging camera, a
+  separate upper smoke treatment and the older surrounding terrain.
+  Lighting in a live moving view and PO acceptance are still open.
+
 ## Cab breakage test for #916 and #907
 
 Please use the [bodywork handoff](../../tools/art/court/BODYWORK.md) on
