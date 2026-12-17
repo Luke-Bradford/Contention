@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
+#include "ContentionUnitArt.h"
 #include "ContentionVfx.h"
 
 #include "ContentionVfxComponent.generated.h"
@@ -170,7 +171,9 @@ private:
 	// A wreck (#151, #907): a brewed-up or knocked-out vehicle, its fire and smoke from Start until WreckEndS.
 	struct FBurning
 	{
-		FVector At = FVector::ZeroVector; // the hull's roof
+		FVector At = FVector::ZeroVector; // where the fire burns: the kit body's Fire socket (#907 step 2), else the hull's roof
+		FVector SmokeAt = FVector::ZeroVector; // where a knocked-out deck smokes grey: the Smoke socket, else At
+		TArray<FVector, TInlineAllocator<ContentionUnitArt::MaxWreckHatches>> Hatches; // the cook-off jets' mouths; none: about At
 		float Start = 0.f;
 		float EmittedTo = 0.f; // age up to which flames and smoke have been emitted
 		float FireFromS = 0.f; // ContentionVfx::WreckLevels: 0 brewed up, later a knocked-out vehicle that catches, < 0 never
@@ -225,6 +228,8 @@ private:
 	void EmitBurning(float Now);
 	// A wreck from now: its fire, smoke and light (look-dev, and the sim's VehicleDamaged events).
 	FBurning& AddWreck(const FVector& Roof, float Start, bool bBrewUp, uint32 Seed);
+	// The wreck's anchors from the battle view (#907 step 2), if its kit body has them.
+	void Anchor(FBurning& B, const ContentionUnitArt::FWreckAnchors& A) const;
 	// The cosmetic drift of wreck smoke (cm/s), FBrewUp.WindMps toward WindToDeg.
 	FVector WindCmps() const;
 	void Sparks(const FVector& At, int32 Count, float SpeedCm, float SizeCm, float Time, uint32 Effect, FRandomStream& R);
