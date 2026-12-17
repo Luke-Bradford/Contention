@@ -49,10 +49,12 @@ def check_viewer(page):
 
 
 # Keep the dated diagnostic discoverable on every build of this collection.
-# 17 Dec 09:50 UTC, Pace40 frame 119, private Unreal Battle stage.
-SNAPSHOT = 'battle-01fcbb27ebfe42e0.png'
-SNAPSHOT_SHA256 = '01fcbb27ebfe42e093c3b8cbc8b097f4655ea63a2d01d97cdac1d1671610e51c'
-RETIRED = {'battle-5fa6bb71db624e38.png', 'playback/Brush40.mp4', 'playback/Cross40.mp4',
+# 17 Dec 11:34 UTC, Gap150 before the cut, private Unreal Battle stage.
+SNAPSHOT = 'battle-ff966945e54d417f.png'
+SNAPSHOT_SHA256 = 'ff966945e54d417f4fb48badf91610f80bfdb81af0fd910b3b01ba28d039ff63'
+RETIRED = {'battle-01fcbb27ebfe42e0.png', 'battle-df9e78b4b50ba738.png',
+           'playback/Gap40.mp4', 'playback/Gap150.mp4',
+           'battle-5fa6bb71db624e38.png', 'playback/Brush40.mp4', 'playback/Cross40.mp4',
            'playback/Rush40.mp4', 'playback/Rush150.mp4',
            'battle-fadc3db72f7fa1eb.png', 'playback/Teams40.mp4',
            'battle-b00b2099aa2d8ca0.png', 'battle-74ae15f58bd66d2f.png', 'battle-f6922c33d7ef0a41.png',
