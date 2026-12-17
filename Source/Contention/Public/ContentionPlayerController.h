@@ -76,6 +76,10 @@ public:
 	// The ground point (sim metres) under the pointer, false if it is off the window or over no ground (#930: the Face cursor's fan).
 	bool GetPointerGround(FVector2f& OutMetres) const;
 	void SetVirtualPointer(TOptional<FVector2D> Pixel) { VirtualPointer = Pixel; }
+	// The virtual pointer on the pixel that shows this ground point (sim metres) from the camera now (Contention.CursorAtGround,
+	// #930: a capture puts the cursor on a named map point, whatever the camera). False, pointer unchanged, without a battle
+	// or when the point is behind the camera or off the window.
+	bool SetVirtualPointerAtGround(FVector2f Metres);
 
 	// A left click at Pixel as the mouse gives it: on the player HUD (cards, buttons, icons) it acts there, else it
 	// selects in the world (SelectAt). bAdd: the add key is held.

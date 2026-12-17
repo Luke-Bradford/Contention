@@ -1155,6 +1155,27 @@ void AContentionPlayerController::ArmFace()
 	PressButton(ContentionHud::EOrderButton::Face);
 }
 
+bool AContentionPlayerController::SetVirtualPointerAtGround(FVector2f Metres)
+{
+	const UContentionSimSubsystem* Sim = GetSim();
+	const AContentionBattleView* View = Sim ? Sim->GetBattleView() : nullptr;
+	int32 W = 0;
+	int32 H = 0;
+	FVector2D Pixel;
+	if (!View || !FMath::IsFinite(Metres.X) || !FMath::IsFinite(Metres.Y)
+		|| !ProjectWorldLocationToScreen(ContentionCoords::ToWorld(Metres, View->GroundAt(Metres)), Pixel, false))
+	{
+		return false;
+	}
+	GetViewportSize(W, H);
+	if (Pixel.X < 0.0 || Pixel.Y < 0.0 || Pixel.X >= W || Pixel.Y >= H)
+	{
+		return false;
+	}
+	SetVirtualPointer(Pixel);
+	return true;
+}
+
 bool AContentionPlayerController::GetPointerGround(FVector2f& OutMetres) const
 {
 	float X = 0.f;
@@ -2423,6 +2444,20 @@ FAutoConsoleCommandWithWorldAndArgs CursorAtCommand(TEXT("Contention.CursorAt"),
 		else
 		{
 			UE_LOG(LogContention, Warning, TEXT("usage: Contention.CursorAt <x> <y> | off (viewport pixels, in a game)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs CursorAtGroundCommand(TEXT("Contention.CursorAtGround"),
+	TEXT("Contention.CursorAtGround <x> <y>: put the pointer on the pixel that shows this sim point (metres) from the camera "
+		 "now, so a capture's cursor lands on a named map point (#930). The pixel stays put if the camera then moves."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		TArray<float> P;
+		bool bAdd = false;
+		if (!PC || !ParsePixels(Args, 2, P, bAdd) || bAdd || !PC->SetVirtualPointerAtGround(FVector2f(P[0], P[1])))
+		{
+			UE_LOG(LogContention, Warning,
+				TEXT("usage: Contention.CursorAtGround <x> <y> (sim metres, in a battle, a point the camera shows)"));
 		}
 	}));
 

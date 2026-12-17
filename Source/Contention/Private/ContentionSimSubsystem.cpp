@@ -484,6 +484,13 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 																	  : TEXT("dropped the drag of"),
 					E.target, Stepped);
 				break;
+			// Re-aim (arcs.md 5.3, 10 H-5): a halted directed team turned to face a shooter outside its arc. Logged so a run
+			// can time its capture of the icon flash; the HUD flashes the icon.
+			case simcore::CombatEventType::ArcReaim:
+				UE_LOG(LogContention, Display, TEXT("ArcReaim: squad %u turns to (%.0f, %.0f) (tick %u)"), E.squad,
+					static_cast<double>(E.at.x), static_cast<double>(E.at.y), Stepped);
+				AddMatchEvent(E);
+				break;
 			case simcore::CombatEventType::SmokeLaunched:
 				if (E.drill)
 				{

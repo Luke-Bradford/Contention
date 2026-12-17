@@ -124,6 +124,58 @@ void AContentionHUD::DrawGuardChevron(const AContentionBattleView& View, FVector
 	DrawWorldLine(Up(Tip), Up(Tip - B * 1.6f - Side * 1.3f), Line, 0.f, 0.f, 3.f);
 }
 
+void AContentionHUD::DrawLaySector(const AContentionBattleView& View, FVector2f Tube, FVector2f Lay, float HalfDeg, float MinM,
+	float MaxM, const FLinearColor& Colour)
+{
+	const TArray<float> Radii = ContentionArcs::BandRadii(MinM, MaxM, ContentionArcs::LayBandRatio, ContentionArcs::LayBandMaxRings);
+	if (!Canvas || Radii.IsEmpty() || !(Lay.SizeSquared() > 1e-12f) || !(HalfDeg > 0.f))
+	{
+		return;
+	}
+	// The tint: quads between neighbouring rings, two triangles each. A quad with a corner behind the camera is left out
+	// (its projection would fold), so a sector reaching behind the eye loses only those far pieces.
+	constexpr int32 Steps = 8;
+	TArray<FVector> Prev;
+	TArray<FCanvasUVTri> Tris;
+	const FLinearColor Fill(Colour.R, Colour.G, Colour.B, ContentionArcs::LayFillAlpha);
+	for (const float R : Radii)
+	{
+		TArray<FVector> Row;
+		for (const FVector2f& P : ContentionArcs::ArcPoints(Tube, Lay, 2.f * HalfDeg, R, Steps))
+		{
+			Row.Add(Project(ContentionCoords::ToWorld(P, View.GroundAt(P) + LiftCm), false));
+		}
+		for (int32 I = 0; Prev.Num() == Row.Num() && I + 1 < Row.Num(); ++I)
+		{
+			if (Prev[I].Z <= 0.f || Prev[I + 1].Z <= 0.f || Row[I].Z <= 0.f || Row[I + 1].Z <= 0.f)
+			{
+				continue;
+			}
+			FCanvasUVTri A;
+			A.V0_Pos = FVector2D(Prev[I].X, Prev[I].Y);
+			A.V1_Pos = FVector2D(Row[I].X, Row[I].Y);
+			A.V2_Pos = FVector2D(Row[I + 1].X, Row[I + 1].Y);
+			A.V0_Color = A.V1_Color = A.V2_Color = Fill;
+			FCanvasUVTri B = A;
+			B.V1_Pos = FVector2D(Row[I + 1].X, Row[I + 1].Y);
+			B.V2_Pos = FVector2D(Prev[I + 1].X, Prev[I + 1].Y);
+			Tris.Add(A);
+			Tris.Add(B);
+		}
+		Prev = MoveTemp(Row);
+	}
+	if (!Tris.IsEmpty())
+	{
+		FCanvasTriangleItem Item(Tris, GWhiteTexture);
+		Item.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(Item);
+	}
+	// The edges, dashed from the tube to the range, so the sector's apex sits on the tube.
+	const FLinearColor Line = Dim(Colour, 0.85f);
+	DrawDashedGroundRay(View, Tube, ContentionArcs::Turned(Lay, -HalfDeg), MaxM, Line, 1.5f);
+	DrawDashedGroundRay(View, Tube, ContentionArcs::Turned(Lay, HalfDeg), MaxM, Line, 1.5f);
+}
+
 void AContentionHUD::DrawSetUpRing(const FBox2D& Rect, float Fill, const FLinearColor& Colour)
 {
 	const FVector2D C = Rect.GetCenter();
@@ -184,30 +236,23 @@ void AContentionHUD::DrawArcs(const AContentionPlayerController& PC, const ACont
 				DrawGuardChevron(View, FVector2f(P.x, P.y), FVector2f(G->x, G->y), Colour);
 			}
 		}
-	}
-	FVector2f Cursor;
-	if (PC.IsFireMissionArmed())
-	{
-		// H-6: each selected mortar's laid sector, its edges dashed to the weapon's range.
-		for (const uint32 Q : PC.GetSelection())
+		// H-6: a selected mortar's laid sector, whether or not the fire-mission cursor is up, so the player sees where a re-lay
+		// starts before choosing a target. Its own test, not part of the chain above: a squad with a team arc and a lay would
+		// show both (squadLay is bounds-checked by the sim too).
+		if (const std::optional<simcore::SquadLay> Lay = World.squadLay(Q))
 		{
 			ContentionFireMission::FBand Band;
-			const std::optional<simcore::SquadLay> Lay = Q < World.squads().size() ? World.squadLay(Q) : std::nullopt;
 			const uint32 Tube = ContentionFireMission::TubeOf(World, Q);
-			if (!Lay || Tube == simcore::kNoSoldier || !ContentionFireMission::BandOf(World, *Data, Q, Band))
+			if (Tube != simcore::kNoSoldier && ContentionFireMission::BandOf(World, *Data, Q, Band))
 			{
-				continue;
+				const simcore::Vec2 At = World.soldierPosition(Tube);
+				DrawLaySector(View, FVector2f(At.x, At.y), FVector2f(Lay->bearing.x, Lay->bearing.y),
+					static_cast<float>(Lay->layHalfDeg), Band.MinM, Band.MaxM, Colour);
 			}
-			const simcore::Vec2 At = World.soldierPosition(Tube);
-			const FVector2f From(At.x, At.y);
-			const FVector2f L(Lay->bearing.x, Lay->bearing.y);
-			const float Half = static_cast<float>(Lay->layHalfDeg);
-			const FLinearColor Line = Dim(SideColour(World.squads()[Q].owner), 0.85f);
-			DrawDashedGroundRay(View, From, ContentionArcs::Turned(L, -Half), Band.MaxM, Line, 1.5f);
-			DrawDashedGroundRay(View, From, ContentionArcs::Turned(L, Half), Band.MaxM, Line, 1.5f);
 		}
 	}
-	else if (PC.IsFaceArmed() && PC.GetPointerGround(Cursor))
+	FVector2f Cursor;
+	if (!PC.IsFireMissionArmed() && PC.IsFaceArmed() && PC.GetPointerGround(Cursor))
 	{
 		// H-8: the fan each selected directed team would get, and SET UP n s by the cursor.
 		for (const uint32 Q : PC.GetSelection())
@@ -244,10 +289,12 @@ void AContentionHUD::DrawArcCursorText(const AContentionPlayerController& PC, co
 	const simcore::World& World = *Sim.GetSim();
 	FString Text;
 	FVector2f Cursor;
-	if (PC.IsFireMissionArmed() && PC.GetFireMissionHover())
+	if (PC.IsFireMissionArmed() && PC.GetFireMissionHover() && Sim.GetData())
 	{
-		const FVector2f H = *PC.GetFireMissionHover();
-		if (const TOptional<float> Relay = ContentionArcs::RelaySecondsAt(World, PC.GetSelection(), simcore::Vec2{H.X, H.Y}))
+		// RE-LAY only for a click the tubes would take: out of range the cursor is red and the click is refused.
+		const simcore::Vec2 H{PC.GetFireMissionHover()->X, PC.GetFireMissionHover()->Y};
+		const TOptional<float> Relay = ContentionArcs::RelaySecondsAt(World, PC.GetSelection(), H);
+		if (ContentionArcs::ShowsRelay(ContentionFireMission::CursorFor(World, *Sim.GetData(), PC.GetSelection(), H).bInRange, Relay))
 		{
 			Text = ContentionArcs::RelayText(Relay.GetValue());
 		}
