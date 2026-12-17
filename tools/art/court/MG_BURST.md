@@ -16,7 +16,8 @@ The gunner and vehicle renderers, sound routing and simulation are unchanged.
   muzzle seed and round number. Use the front view near end-on, for example when the
   length of the projected unit firing direction in the camera plane is below 0.45.
   Hold both choices for that pulse. Draw for 60 ms with no extra fade or slow motion.
-  Index the six exposures by `floor(elapsed_ms / 10)` for `0 <= elapsed_ms < 60`.
+  Exposures 0–5 start at 0, 10, 20, 30, 40 and 50 ms. Use `floor(elapsed_ms / 10)`
+  for `0 <= elapsed_ms < 60`.
   The cell is `12 * take + (front ? 6 : 0) + exposure`. A whole-sheet age sweep
   would play unrelated takes and tracer masks.
 * Use `/Game/Bench/Court/Combat/M_MG_Burst` with its sibling

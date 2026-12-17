@@ -53,9 +53,14 @@ def measure(samples):
         lo = sample(n*GAP_MS)
         hi = lo+sample(20)
         peaks.append(lo+int(envelope[lo:hi].argmax()))
-    if (max(abs(samples)) >= 1 or samples[0] or samples[-1]
-            or min(envelope[peaks]) < .35*max(envelope) or max(envelope[sample(320):]) > .3*max(envelope)):
-        raise ValueError('Lost transient, loud tail or clipped edit')
+    if np.abs(samples).max() >= 1:
+        raise ValueError('Clipped edit')
+    if samples[0] or samples[-1]:
+        raise ValueError('Nonzero edit boundary')
+    if min(envelope[peaks]) < .35*envelope.max():
+        raise ValueError('Lost transient')
+    if envelope[sample(320):].max() > .3*envelope.max():
+        raise ValueError('Loud tail')
     return [round(1000*(p+window/2)/RATE, 2) for p in peaks]
 
 

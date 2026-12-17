@@ -44,21 +44,23 @@ def make(sheet):
         if not MEL.connect_material_expressions(src, '', dst, key):
             raise ValueError(key)
 
-    sources = dict(Sheet=node(ue.MaterialExpressionTextureObject, -920, -330, texture=sheet,
-                              sampler_type=ue.MaterialSamplerType.SAMPLERTYPE_MASKS),
-                   LocalUV=node(ue.MaterialExpressionTextureCoordinate, -920, -120))
+    sources = [
+        ('Sheet', node(ue.MaterialExpressionTextureObject, -920, -330, texture=sheet,
+                       sampler_type=ue.MaterialSamplerType.SAMPLERTYPE_MASKS)),
+        ('LocalUV', node(ue.MaterialExpressionTextureCoordinate, -920, -120)),
+    ]
     for i, name in enumerate(('GainR', 'GainG', 'GainB', 'Strength', 'Pick')):
-        sources[name] = node(ue.MaterialExpressionPerInstanceCustomData, -920, i*120, data_index=i,
-                             const_default_value=1.0 if i < 4 else 0.)
+        sources.append((name, node(ue.MaterialExpressionPerInstanceCustomData, -920, i*120, data_index=i,
+                                   const_default_value=1.0 if i < 4 else 0.)))
     expr = node(ue.MaterialExpressionCustom, -550, -110, code=SAMPLE, description='MG flash and trace',
                 output_type=ue.CustomMaterialOutputType.CMOT_FLOAT4)
     pins = []
-    for name in sources:
+    for name, _ in sources:
         pin = ue.CustomInput()
         pin.set_editor_property('input_name', name)
         pins.append(pin)
     expr.set_editor_property('inputs', pins)
-    for name, src in sources.items():
+    for name, src in sources:
         link(src, expr, name)
     for rgb, prop in ((True, ue.MaterialProperty.MP_EMISSIVE_COLOR), (False, ue.MaterialProperty.MP_OPACITY)):
         mask = node(ue.MaterialExpressionComponentMask, -260, 0 if rgb else 230, r=rgb, g=rgb, b=rgb, a=not rgb)
@@ -90,6 +92,9 @@ def run(root, verify):
             raise RuntimeError(target)
         make(sheet)
     sheet, mat = LIB.load_asset(target), LIB.load_asset(path)
+    # GPU-enabled commandlets can see the placeholder size while Oodle is encoding the atlas.
+    world = ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world()
+    ue.SystemLibrary.execute_console_command(world, 'Editor.AsyncTextureCompilationFinishAll')
     if (not sheet or sheet.blueprint_get_size_x() != 2048 or sheet.blueprint_get_size_y() != 2048
             or sheet.get_editor_property('srgb') or not sheet.get_editor_property('never_stream')
             or sheet.get_editor_property('compression_settings') != ue.TextureCompressionSettings.TC_MASKS

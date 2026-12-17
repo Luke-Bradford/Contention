@@ -2,6 +2,7 @@
 import tempfile
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -25,6 +26,12 @@ class Burst(unittest.TestCase):
         self.assertEqual(doc['duration_s'], .060)
         self.assertLess(doc['duration_s']*1000, sound.GAP_MS)
 
+    def test_existing_release_rejected_before_baking(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(mg, 'eddies') as build:
+            with self.assertRaises(FileExistsError):
+                mg.render(Path(tmp))
+            build.assert_not_called()
+
     def test_paired_views_and_fade(self):
         field = mg.eddies(mg.SEEDS[0])
         pulse = mg.gas(0, 0, field)
@@ -44,6 +51,8 @@ class Burst(unittest.TestCase):
         self.assertGreater(response(streaks[:3], 3, 8).min(), .35)
         self.assertGreater(response(streaks[3:], 3, 3).min(), .15)
         self.assertEqual(response(streaks[:1]*0, 7.04, 7.04).max(), 0)
+        # A one-pixel quad can miss a pixel centre. Its taps must still be in range.
+        self.assertTrue(np.isfinite(response(streaks, 1, 1)).all())
 
     def test_crossfades_keep_three_attacks_and_decay(self):
         tracks = np.zeros((2, sound.RATE*2))
@@ -54,6 +63,10 @@ class Burst(unittest.TestCase):
         np.testing.assert_allclose(sound.measure(x), [6, 76, 146], atol=.05)
         with self.assertRaises(ValueError):
             sound.measure(np.zeros_like(x))
+        full = x.copy()
+        full[sound.sample(10)] = 1.
+        with self.assertRaisesRegex(ValueError, 'Clipped'):
+            sound.measure(full)
         for index in (0, sound.sample(500)):
             y = x.copy()
             y[index:index+sound.sample(4)] = .95

@@ -3,6 +3,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sys
+import tempfile
 
 import numpy as np
 
@@ -126,6 +127,9 @@ def layout():
 
 
 def render(out):
+    if out.exists():
+        raise FileExistsError(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
     doc = layout()
     sheet = np.zeros((8*N, 8*N, 4), 'u1')
 
@@ -142,12 +146,14 @@ def render(out):
                 put(clip['start']+frame, project(density, axis, frame))
     for key, record in doc['streaks'].items():
         put(record['cell'], streak(key))
-    out.mkdir(parents=True, exist_ok=False)
-    path = out/FILE
-    png(path, sheet)
-    doc['sha256'] = sha256(path.read_bytes()).hexdigest()
-    (out/'burst.json').write_text(json.dumps(doc, indent=2)+'\n', encoding='utf8')
-    print(doc['sha256'], path)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        stage = Path(tmp)/'ready'
+        stage.mkdir()
+        png(stage/FILE, sheet)
+        doc['sha256'] = sha256((stage/FILE).read_bytes()).hexdigest()
+        (stage/'burst.json').write_text(json.dumps(doc, indent=2)+'\n', encoding='utf8')
+        stage.rename(out)
+    print(doc['sha256'], out/FILE)
 
 
 if __name__ == '__main__':
