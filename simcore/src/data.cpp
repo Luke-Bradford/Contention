@@ -2522,6 +2522,97 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
             }
         }
     }
+    // building_fire (#1036, building-fire.md 3): exactly the keys doc, classes (exactly shell, upper, whole,
+    // each with exactly its six keys) and smoke (exactly margin_m, build_s, fade_s), ranges as the schema's.
+    // The schema cannot compare two keys: untenable_s < fall_s < burn_s per class and build_s + fade_s <=
+    // every class's burn_s are refused here (the cross-block checks are the validator's, #1034).
+    if (const JsonValue* bf = doc->find("building_fire")) {
+        constexpr std::string_view p = "building_fire";
+        if (bf->kind != JsonValue::Kind::Object) {
+            r.fail(p, "must be an object");
+        } else {
+            BuildingFireRules& f = c.buildingFire;
+            f.enabled = true;
+            const auto exactKeys = [&](const JsonValue& obj, const std::string& path,
+                                       std::initializer_list<std::string_view> keys) {
+                for (const auto& member : obj.members)
+                    if (std::find(keys.begin(), keys.end(), member.first) == keys.end())
+                        r.fail(path, "unknown key '" + member.first + "'");
+                for (const std::string_view key : keys)
+                    r.member(obj, key, path);
+            };
+            const auto intIn = [&](const JsonValue& obj, std::string_view key, const std::string& path,
+                                   std::int32_t lo, std::int32_t hi) {
+                if (!obj.find(key)) return std::int32_t(0); // exactKeys reported it
+                const std::int32_t v = r.integer(obj, key, path);
+                if (v < lo || v > hi)
+                    r.fail(JsonReader::join(path, key),
+                           "must be between " + std::to_string(lo) + " and " + std::to_string(hi));
+                return v;
+            };
+            exactKeys(*bf, std::string(p), {"doc", "classes", "smoke"});
+            if (const JsonValue* d = bf->find("doc"); d && d->kind != JsonValue::Kind::String)
+                r.fail("building_fire.doc", "must be a string");
+            constexpr std::array<std::pair<std::string_view, FireClass>, kFireClassCount> kClasses = {
+                {{"shell", FireClass::Shell}, {"upper", FireClass::Upper}, {"whole", FireClass::Whole}}};
+            if (const JsonValue* cl = bf->find("classes")) {
+                const std::string cp = "building_fire.classes";
+                if (cl->kind != JsonValue::Kind::Object) {
+                    r.fail(cp, "must be an object");
+                } else {
+                    exactKeys(*cl, cp, {"shell", "upper", "whole"});
+                    for (const auto& [name, fc] : kClasses) {
+                        const JsonValue* row = cl->find(name);
+                        if (!row) continue;
+                        const std::string rp = JsonReader::join(cp, name);
+                        if (row->kind != JsonValue::Kind::Object) {
+                            r.fail(rp, "must be an object");
+                            continue;
+                        }
+                        exactKeys(
+                            *row, rp,
+                            {"ignite_points", "untenable_s", "fall_s", "burn_s", "burnt_state", "spread_m"});
+                        FireClassRule& k = f.classes[static_cast<std::size_t>(fc) - 1];
+                        k.ignitePoints = intIn(*row, "ignite_points", rp, 1, 10000);
+                        k.untenableS = intIn(*row, "untenable_s", rp, 1, 3600);
+                        k.fallS = intIn(*row, "fall_s", rp, 1, 3600);
+                        k.burnS = intIn(*row, "burn_s", rp, 1, 3600);
+                        k.burntState = intIn(*row, "burnt_state", rp, 2, 4);
+                        if (row->find("spread_m")) {
+                            k.spreadM = r.number(*row, "spread_m", rp);
+                            if (!(k.spreadM >= 0 && k.spreadM <= 50))
+                                r.fail(rp + ".spread_m", "must be between 0 and 50");
+                        }
+                        if (row->find("untenable_s") && row->find("fall_s") && k.untenableS >= k.fallS)
+                            r.fail(rp + ".untenable_s", "must be less than fall_s");
+                        if (row->find("fall_s") && row->find("burn_s") && k.fallS >= k.burnS)
+                            r.fail(rp + ".fall_s", "must be less than burn_s");
+                    }
+                }
+            }
+            if (const JsonValue* sm = bf->find("smoke")) {
+                const std::string sp = "building_fire.smoke";
+                if (sm->kind != JsonValue::Kind::Object) {
+                    r.fail(sp, "must be an object");
+                } else {
+                    exactKeys(*sm, sp, {"margin_m", "build_s", "fade_s"});
+                    f.smokeMarginM = intIn(*sm, "margin_m", sp, 0, 40);
+                    if (f.smokeMarginM % 2 != 0) r.fail(sp + ".margin_m", "must be even (whole cells)");
+                    f.smokeBuildS = intIn(*sm, "build_s", sp, 1, 600);
+                    f.smokeFadeS = intIn(*sm, "fade_s", sp, 1, 600);
+                    // 9: the cloud grows and fades within the shortest fire.
+                    if (const JsonValue* cl = bf->find("classes"); cl && cl->kind == JsonValue::Kind::Object)
+                        for (const auto& [name, fc] : kClasses)
+                            if (const JsonValue* row = cl->find(name);
+                                row && row->kind == JsonValue::Kind::Object && row->find("burn_s") &&
+                                std::int64_t(f.smokeBuildS) + f.smokeFadeS >
+                                    f.classes[static_cast<std::size_t>(fc) - 1].burnS)
+                                r.fail(sp, "build_s + fade_s must be at most building_fire.classes." +
+                                               std::string(name) + ".burn_s");
+                }
+            }
+        }
+    }
     // destruction (#612): after he and breach, whose weapon ids splash_cells keys must be.
     if (const JsonValue* ds = doc->find("destruction")) parseDestruction(*ds, r, c);
     if (const JsonValue* d2 = doc->find("destruction_v2")) parseDestructionV2(*d2, r, c); // #848
@@ -2659,6 +2750,32 @@ std::optional<std::uint32_t> ConstructionRules::wallIndex(std::string_view id) c
     return std::nullopt;
 }
 
+namespace {
+std::optional<std::uint32_t> partIndex(const std::vector<PartRule>& parts, std::string_view id) {
+    for (std::uint32_t i = 0; i < parts.size(); ++i)
+        if (parts[i].id == id) return i;
+    return std::nullopt;
+}
+} // namespace
+
+std::optional<std::uint32_t> ConstructionRules::roofIndex(std::string_view id) const {
+    return partIndex(roofs, id);
+}
+
+std::optional<std::uint32_t> ConstructionRules::floorIndex(std::string_view id) const {
+    return partIndex(floors, id);
+}
+
+FireClass ConstructionRules::fireClass(const ConstructionSpec& spec) const {
+    const auto wallBurns = [&](std::uint32_t w) { return w < walls.size() && walls[w].burns; };
+    if (wallBurns(wallAt(spec, aimHeightM))) return FireClass::Whole; // sw = wallAt(b, aim_height_m)
+    if (spec.upperWalls && wallBurns(*spec.upperWalls)) return FireClass::Upper;
+    if ((spec.roof && *spec.roof < roofs.size() && roofs[*spec.roof].burns) ||
+        (spec.floors && *spec.floors < floors.size() && floors[*spec.floors].burns))
+        return FireClass::Shell;
+    return FireClass::None;
+}
+
 const ConstructionSpec* ConstructionRules::defaultFor(std::string_view kind) const {
     for (const auto& [k, spec] : defaults)
         if (k == kind) return &spec;
@@ -2709,6 +2826,22 @@ bool resolveConstruction(const ConstructionRules& rules, std::string_view kind, 
         error = "construction.upper_from_m: needs upper_walls";
         return false;
     }
+    // #1036 (building-fire.md 4): roof and floors, each a record of its own kind when given.
+    if (key->roof) {
+        spec.roof = rules.roofIndex(*key->roof);
+        if (!spec.roof) {
+            error = "construction.roof: '" + *key->roof + "' is not a roof of constructions.json";
+            return false;
+        }
+    }
+    if (key->floors) {
+        spec.floors = rules.floorIndex(*key->floors);
+        if (!spec.floors) {
+            error =
+                "construction.floors: '" + *key->floors + "' is not a floors record of constructions.json";
+            return false;
+        }
+    }
     out = spec;
     return true;
 }
@@ -2731,6 +2864,51 @@ void parseConstructionsJson(std::string_view text, std::string_view file, DataLo
     rules.aimHeightM = r.number(*doc, "aim_height_m", "");
     if (!(rules.aimHeightM > 0 && rules.aimHeightM <= 3))
         r.fail("aim_height_m", "must be above 0 and at most 3");
+    // #1036 (building-fire.md 4): each material's `burns` (a boolean; absent reads false, the schema requires
+    // it), then whether the `structure` of each wall, roof and floors record burns. A `structure` that is not
+    // a material is an error naming the record.
+    std::vector<std::pair<std::string, bool>> materials;
+    if (const JsonValue* mats = doc->find("materials")) {
+        if (mats->kind != JsonValue::Kind::Object) {
+            r.fail("materials", "must be an object");
+        } else {
+            for (const auto& [id, m] : mats->members) {
+                bool burns = false;
+                if (m.kind == JsonValue::Kind::Object && m.find("burns"))
+                    burns = r.boolean(m, "burns", JsonReader::join("materials", id));
+                materials.emplace_back(id, burns);
+            }
+        }
+    }
+    const auto structureBurns = [&](const JsonValue& record, const std::string& path) {
+        const JsonValue* s = record.find("structure");
+        if (!s) return false;
+        if (s->kind == JsonValue::Kind::String)
+            for (const auto& [id, burns] : materials)
+                if (id == s->text) return burns;
+        r.fail(JsonReader::join(path, "structure"),
+               (s->kind == JsonValue::Kind::String ? "'" + s->text + "' is not a material"
+                                                   : "must be a material id"));
+        return false;
+    };
+    for (const auto& [key, parts] :
+         {std::pair<std::string_view, std::vector<PartRule>*>{"roofs", &rules.roofs},
+          std::pair<std::string_view, std::vector<PartRule>*>{"floors", &rules.floors}}) {
+        const JsonValue* recs = doc->find(key);
+        if (!recs) continue;
+        if (recs->kind != JsonValue::Kind::Object) {
+            r.fail(key, "must be an object");
+            continue;
+        }
+        for (const auto& [id, rec] : recs->members) {
+            const std::string path = JsonReader::join(key, id);
+            if (rec.kind != JsonValue::Kind::Object) {
+                r.fail(path, "must be an object");
+                continue;
+            }
+            parts->push_back({id, structureBurns(rec, path)});
+        }
+    }
     if (const JsonValue* walls = r.object(*doc, "walls", "")) {
         for (const auto& [id, w] : walls->members) {
             const std::string path = JsonReader::join("walls", id);
@@ -2740,6 +2918,7 @@ void parseConstructionsJson(std::string_view text, std::string_view file, DataLo
             }
             WallRule rule;
             rule.id = id;
+            rule.burns = structureBurns(w, path); // #1036
             if (w.find("thickness_cm")) {
                 rule.thicknessCm = r.integer(w, "thickness_cm", path);
                 if (rule.thicknessCm < 1 || rule.thicknessCm > 200)
@@ -2798,6 +2977,16 @@ void parseConstructionsJson(std::string_view text, std::string_view file, DataLo
                     r.fail(JsonReader::join(path, "upper_walls"), "must be a wall id");
             }
             if (d.find("upper_from_m")) key.upperFromM = r.number(d, "upper_from_m", path);
+            // #1036: roof and floors (each a record of its kind, checked by resolveConstruction).
+            for (const auto& [name, field] :
+                 {std::pair<std::string_view, std::optional<std::string>*>{"roof", &key.roof},
+                  std::pair<std::string_view, std::optional<std::string>*>{"floors", &key.floors}})
+                if (const JsonValue* v = d.find(name)) {
+                    if (v->kind == JsonValue::Kind::String)
+                        *field = v->text;
+                    else
+                        r.fail(JsonReader::join(path, name), "must be a record id");
+                }
             ConstructionSpec spec;
             std::string why;
             if (!resolveConstruction(rules, kind, &key, spec, why)) {
@@ -3327,6 +3516,37 @@ std::uint64_t DataTables::contentHash() const {
                 h.add(*spec.upperWalls);
                 h.add(spec.upperFromM);
             }
+        }
+    }
+    // #1036 (building-fire.md 11): the building_fire block and what the fire classes are derived from (each
+    // wall's, roof's and floors record's `burns`, each default's roof and floors), only when fire is on (the
+    // block and constructions.json), so tables without either keep their hash.
+    if (combat && combat->buildingFire.enabled && constructions) {
+        const BuildingFireRules& f = combat->buildingFire;
+        for (const FireClassRule& k : f.classes) {
+            h.add(k.ignitePoints);
+            h.add(k.untenableS);
+            h.add(k.fallS);
+            h.add(k.burnS);
+            h.add(k.burntState);
+            h.add(k.spreadM);
+        }
+        h.add(f.smokeMarginM);
+        h.add(f.smokeBuildS);
+        h.add(f.smokeFadeS);
+        const ConstructionRules& k = *constructions;
+        for (const WallRule& w : k.walls)
+            h.add(static_cast<std::uint8_t>(w.burns));
+        for (const std::vector<PartRule>* parts : {&k.roofs, &k.floors}) {
+            h.add(static_cast<std::uint64_t>(parts->size()));
+            for (const PartRule& p : *parts) {
+                hashString(h, p.id);
+                h.add(static_cast<std::uint8_t>(p.burns));
+            }
+        }
+        for (const auto& [kind, spec] : k.defaults) {
+            h.add(spec.roof.value_or(kNoWall));
+            h.add(spec.floors.value_or(kNoWall));
         }
     }
     // #104: formations.csv, every value of the three rows. Nothing for tables without it (hand-built).

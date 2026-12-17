@@ -429,6 +429,8 @@ void readConstruction(Reader& r, const JsonValue& entry, const std::string& path
             else if (!c->find("walls"))
                 bad("walls", "is missing");
             k.upperWalls = id("upper_walls");
+            k.roof = id("roof");     // #1036 (building-fire.md 4)
+            k.floors = id("floors"); // #1036
             if (const JsonValue* v = c->find("upper_from_m")) {
                 double d = 0;
                 const auto [p, ec] = std::from_chars(v->text.data(), v->text.data() + v->text.size(), d);

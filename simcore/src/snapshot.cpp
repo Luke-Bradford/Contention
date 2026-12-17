@@ -682,6 +682,14 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
             out.u32(g.landTick);
         }
     }
+    // Building fire (#1036, version 31): F, t_i and the cause per building, only when fire is on (the config
+    // decides). Class, cloud and neighbours are derived from the config again.
+    out.boolean(fireOn_);
+    if (fireOn_) {
+        out.array(fireF_);
+        out.array(fireT_);
+        out.array(fireCause_);
+    }
     // Breaching (#448, version 8), also before paths: loading a gap refreshes the path finder's costs.
     out.count(charges_.size());
     for (const PlacedCharge& c : charges_) {
@@ -1273,6 +1281,35 @@ bool World::readSnapshot(SnapshotReader& in) {
         }
     }
 
+    // Building fire (#1036): the flag must match the config. Per building F within 0..max_points, and below
+    // ignite_points while a building that burns is not lit (the fire step lights it on the tick F gets
+    // there); t_i -1 or a tick before the saved one, -1 for a class that never burns; the cause -1, or (lit
+    // by spread) another building that was lit before it, and -1 while not ignited.
+    if (!in.require(in.boolean() == fireOn_)) return false;
+    if (fireOn_) {
+        const std::size_t nb = fireF_.size();
+        std::vector<std::int32_t> f, t, cause;
+        in.arrayOf(f, nb);
+        in.arrayOf(t, nb);
+        in.arrayOf(cause, nb);
+        if (!in.ok()) return false;
+        for (std::size_t b = 0; b < nb; ++b) {
+            const bool lit = t[b] >= 0;
+            if (!in.require(f[b] >= 0 && f[b] <= rules_->destruction.maxPoints && t[b] >= -1 &&
+                            std::int64_t(t[b]) < std::int64_t(tick_) &&
+                            (!lit || fireClass_[b] != FireClass::None) &&
+                            (lit || fireClass_[b] == FireClass::None ||
+                             f[b] < rules_->buildingFire.cls(fireClass_[b]).ignitePoints) &&
+                            cause[b] >= -1 && cause[b] < std::int32_t(nb) && (lit || cause[b] == -1) &&
+                            (cause[b] == -1 || (std::size_t(cause[b]) != b && t[std::size_t(cause[b])] >= 0 &&
+                                                t[std::size_t(cause[b])] < t[b]))))
+                return false;
+        }
+        fireF_ = std::move(f);
+        fireT_ = std::move(t);
+        fireCause_ = std::move(cause);
+    }
+
     // Breaching (#448, engineers.md 12): the charge list, then the breach list, whose gaps are re-applied to
     // the World's own grid (each gap cell: no feature, costs from its terrain; one cost refresh) before the
     // path queue or anything else reads it. A gap cell must still be a wall or a hedge of the map as built:
@@ -1507,7 +1544,7 @@ bool World::readSnapshot(SnapshotReader& in) {
     clouds_.assign(nClouds, SmokeCloud{});
     for (SmokeCloud& c : clouds_) {
         c.id = in.u32();
-        c.source = in.enumU8<SmokeSource>(static_cast<std::uint8_t>(SmokeSource::Shell));
+        c.source = in.enumU8<SmokeSource>(static_cast<std::uint8_t>(SmokeSource::Fire)); // #1036
         c.weapon = in.u32();
         c.centre = readCell(in);
         c.startTick = in.u32();
