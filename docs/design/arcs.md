@@ -270,8 +270,9 @@ Per indirect squad whose tube weapon is in `arcs.mortars`: a lay `L` (bearing), 
    player.
 4. **Knowledge firewall** (`opponent-ai.md`): the commander reads its own squads' arcs through the World's read API
    (§9), never an enemy's.
-5. **Support teams move careful (S-ARC-3 #1015, not built; §9.1).** Every `Move` the commander sends a squad with job
-   `Support` (`opponent-ai.md` §5.5) has pace `careful` instead of `normal`. Nothing else changes: the careful pace
+5. **Support teams move careful (S-ARC-3 #1015, built; §9.2).** Every `Move` the commander sends a squad with job
+   `Support` (`opponent-ai.md` §5.5) has pace `careful` instead of `normal`, a delegated group's too (Take and Hold,
+   `delegation.md` §4.2: the same commander). Nothing else changes: the careful pace
    is the built one (`orders.md` §3: half speed, harder to see, and the halt on contact by sight, "as if it got
    `Stop`"). After such a halt the squad is halted with the same goal, so R5 sends no new `Move` (the built
    re-issue test: the goal must move more than `reissue_m`, or the pace change) and the squad counts as arrived:
@@ -279,7 +280,8 @@ Per indirect squad whose tube weapon is in `arcs.mortars`: a lay `L` (bearing), 
    plan's stage point moves on, R5 sends the next careful `Move`, and the team packs up (§5.4) and follows.
    **Realism:** a support-by-fire element moves until it meets the enemy, goes firm and shoots; it does not fire
    its machine gun walking. **Fun:** the teams the player faces now shoot from somewhere, and a team that halted
-   short of its stage point is a target the player can find. Measured in a scratch build in §9.1.
+   short of its stage point is a target the player can find. Measured in a scratch build in §9.1 and after the
+   build in §9.2.
 
 ## 9. New state, events, reads, hashes
 - **Per vehicle soldier (listed):** gun yaw `Y` (`Vec2`), guard mode (uint8: 0 hull, 1 bearing), `G` (`Vec2`).
@@ -394,6 +396,32 @@ shipped roster; with an MG team swapped as well (force 19, measured before force
 band. That is the better rule and a sim change, so it is filed as a follow-up (§12, S-ARC-3 #1015) and the slice is
 balanced by data now; S-ARC-3's PR undoes the swap of force 20 and measures the slice again.
 
+### 9.2 Measured after S-ARC-3 (#1015)
+Rule 5 of §8 built (every `Move` to a `Support` team is careful). Slice, AI vs AI, the command of §9.1, on one
+binary of the PR's code on main `6dad95c` (after #1010's data; a scratch copy that also prints kills by unit type,
+with the PR's own seed-1 hashes); each row is a data copy. The scratch build of §9.1 had the same rule: its 50.8 % on seeds 1–600 with the MG roster is reproduced exactly. ADC / EDP / draw and
+ADC share of decided matches:
+
+| Roster (data) | Seeds 1–600 | 601–1,200 | 1,201–1,800 | 1–1,800 | Median end tick | Mean dead ADC / EDP | EDP MG teams' kills a match |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| #1010's (force 20 a rifle squad) | 254 / 346 / 0, 42.3 % | 256 / 344 / 0, 42.7 % | 282 / 318 / 0, 47.0 % | 792 / 1,008 / 0, 44.0 % | 18,720 | 54.7 / 57.2 | 1.98 (two teams) |
+| **force 20 an MG team again (shipped)** | **305 / 295 / 0, 50.8 %** | 291 / 309 / 0, 48.5 % | 295 / 305 / 0, 49.2 % | **891 / 909 / 0, 49.5 %** | 19,120 | 54.1 / 51.4 | 3.48 (three teams) |
+
+Without the rule (§9.1, main `4ac8f75`): #1010's roster 51.6 % on seeds 1–1,800, the MG roster 60.4 %.
+**Decision: force 20 is an `edp_mg_team` again** (`scenario_slice.json`, `slice.md` §4 v5, §9.13): inside 44–52 %
+on every set and 49.5 % pooled; #1010's swap with the rule is 44.0 % pooled with two of the three sets below the
+band. Kills a match by the shooter's unit type, seeds 1–1,800 (a scratch `simcli` that counts `Kill` events; the
+shipped one does not print them): EDP's three MG teams 3.48 (§9.1: 4.34 before arcs, 0.81 with arcs and the
+normal pace), ADC's one MG team 0.41 (0.50); EDP's rifle squads 7.33 and ADC's 7.94 (§9.1, arcs at the normal pace: 7.32 and 9.90).
+
+**The map 01 demo soak (T-AI-12).** The rule shifts the 40-seed skirmish on map 01 that T-AI-12 judges (one MG
+and one AT team a side) from ADC 16 / EDP 22 / 2 draws to ADC 27 / EDP 11 / 2 draws, below its 35 % floor for
+EDP. On the shipped tables (`simcli` of main and of the PR, `--scenario demo --ai 0,1`, seeds 1–400) the demo goes
+from ADC 297 / EDP 102 / 1 draw (74.4 %) to 312 / 86 / 2 (78.4 %): already outside 40–60 on main.
+T-AI-12 already runs pinned to older rules (#821's formations, #816's fire at men; balance is judged on the slice,
+`opponent-ai.md` §14.8), so it now also runs with the rule off (`AiLevel::supportCareful`, which only a test sets);
+re-balancing that skirmish under the rule is #1026 (Post-slice, design).
+
 ## 10. What the player sees (Unreal follow-up U-ARC; adds to `hud.md` §7)
 | # | Item | Reads | Done when |
 | --- | --- | --- | --- |
@@ -422,7 +450,7 @@ balanced by data now; S-ARC-3's PR undoes the swap of force 20 and measures the 
 | S-ARC-1 #928 | sim | load `arcs` (data structs, deterministic cosines at load); vehicles: gun yaw, traverse, guard, the fire gate (§4); `Face` for wheeled listed vehicles; reads `soldierGunYaw`, `soldierGuard`, `unitArc`; tests T-ARC-1–4, 11, 12 | L-ARC |
 | S-ARC-2 #929 | sim | teams: arc test, set-up, no fire on the move, packing up, re-aim, `ArcReaim` (§5); mortar lay (§6); the AI rules (§8); reads `squadArc`, `squadSetUp`, `squadLay`; tests T-ARC-5–10, 13; the slice soak of §9 | S-ARC-1 |
 | U-ARC #930 | unreal | §10 H-1–H-8 | S-ARC-1 (H-1, H-2), S-ARC-2 (the rest), #911 (H-7) |
-| S-ARC-3 #1015 | sim | AI `Support` squads move careful (§8 rule 5); undo #1010's force-20 swap and re-measure the slice (§9.1); test T-ARC-14 (§13) | S-ARC-2; filed by #1010 in `Post-slice` |
+| S-ARC-3 #1015 | sim | **done**: AI `Support` squads move careful (§8 rule 5); undo #1010's force-20 swap and re-measure the slice (§9.2); test T-ARC-14 (§13) | S-ARC-2; filed by #1010 in `Post-slice`, moved to M5 by the lead |
 
 ## 13. Tests the sim must pass (T-ARC)
 Fixtures use an open map (no grid features), combat rules from `data/`, side spotting forced where a test says
@@ -472,8 +500,10 @@ is applied) as the 1st. Counts may be off by one from float rounding: the tests 
   unchanged over 100 ticks.
 - **T-ARC-13 (LT-2, no arc):** an `adc_at_team` halted at `t_h`, an enemy `edp_mbt` spotted behind it (180°), in
   range beyond the missile's arming distance: the LT-2 launches at `t_h + 160` (±1), not before.
-- **T-ARC-14 (careful support, S-ARC-3 #1015):** a commander test on an open map: an AI `Support` `edp_mg_team` with a
-  stage goal 400 m away; every `Move` the commander sends it has pace `careful`. An enemy rifle squad becomes visible
+- **T-ARC-14 (careful support, S-ARC-3 #1015; built in `test_arcs_teams.cpp`; the goal there is its side's point, which
+  takes the same branch of the commander as a stage point):** a commander test on an open map: an AI `Support`
+  `edp_mg_team` with a stage goal 400 m away; every `Move` the commander sends it has pace `careful`. An enemy
+  rifle squad becomes visible
   to it about 300 m away inside its arc: the team halts (not `moving`) on the tick the careful halt fires, the
   commander sends it no `Move` while its goal is unchanged, sends the arrival `Face` if the contact is more than 45°
   off its heading, and the team's first MG `Shot` comes no earlier than the halt + 60 ticks (`setup_s` 3). A

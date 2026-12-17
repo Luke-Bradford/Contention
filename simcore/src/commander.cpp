@@ -673,6 +673,7 @@ void Commander::holdGoals(const World& w) {
         case AiJob::Support:
             v.hasGoal = true;
             v.goal = C;
+            if (level_.supportCareful) v.pace = MovePace::Careful; // arcs.md 8.5, as in computeGoals
             break;
         case AiJob::Vehicle:
             v.hasGoal = true;
@@ -814,6 +815,9 @@ void Commander::computeGoals(const World& w, bool vehiclesWait) {
                 v.hasGoal = true;
                 v.goal = vc->points[p].centre;
             }
+            // arcs.md 8.5: a Support team moves careful, so it halts on contact by sight, counts as arrived,
+            // faces, sets up and fires (its directed weapon does not fire on the move, arcs.md 5.2).
+            if (m.job == AiJob::Support && level_.supportCareful) v.pace = MovePace::Careful;
             if (m.job != AiJob::Vehicle || !v.hasGoal) break;
             v.goal = standOff(w, v.goal);
             break;
@@ -1486,6 +1490,7 @@ std::uint64_t Commander::stateHash() const {
          {level_.homeGuardSquads, level_.holdersPerPoint, level_.reinforceSquads, level_.minSquadsEnemyPoint,
           level_.secondWaveMinSquads, level_.pressSpentMinMen})
         h.add(x);
+    if (!level_.supportCareful) h.add(std::uint8_t(0xC5)); // #1015: only a test pin turns the rule off
     for (int k = 0; k < 4; ++k)
         h.add(rng_.state()[k]);
     // Only P's own squads: another player's squads (present or not) leave no trace (3.3, T-AI-5).
