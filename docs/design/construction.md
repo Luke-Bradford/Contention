@@ -268,9 +268,12 @@ A layer burns when its material has `burns: true` (`tar_coat`, `timber_boards`, 
 | board sheds, privies, hen houses, lean-tos | all | a black patch and a few posts |
 
 ### 8.2 In v1
-There is no building fire in the sim (`destruction.md` §18). The art draws the `ruined` mound of a building
-whose roof or floor structure burns with charred timbers and soot, as most such ruins are. A sim fire rule for
-buildings (what lights it, how long it burns, what it takes away) is filed for after the slice (#714, §11 item 4).
+The art draws the `ruined` mound of a building whose roof or floor structure burns with charred timbers and soot,
+as most such ruins are. **The sim fire rule is designed** in `building-fire.md` (#714, not built): HE lights a
+building whose roof, floors or walls burn, the fire class comes from these records (its §4), and the fall raises
+the building to a burnt state: a shell (state 2) for brick and block buildings, the brick base (state 2) for the
+barns, a ruin (state 4) for the farm shed, whose 0.6 m base is all that is left (the table above lists it with
+the barns for its materials).
 
 ## 9. Map 01
 ### 9.1 The 15 buildings (`map.json` → `construction`)
@@ -387,8 +390,8 @@ All four are in `Post-slice`, not `ai-ready`: nothing in the slice waits on them
    pieces with reveals, rubble by materials, the charred ruin, part overrides, the prop, wall and fence assets of
    §9.2; captures of one brick house, the barn and the workshop at states 0-4 beside photos, accepted by the PO
    (ADR-0012).
-4. **#714, later, `role:design`:** a sim fire rule for buildings (§8.2): ignition, burning time, what burning takes away
-   (floors, the roof: a state-2 equivalent), smoke from a burning building.
+4. **#714, `role:design`:** a sim fire rule for buildings (§8.2): designed in `building-fire.md`; its build issues are
+   in that page's §17.
 
 ## 12. Tests the sim must pass (T-CON)
 B0 of `buildings.md` §15 (60 cells, floors 2, SP 120, states at D = 18 / 48 / 84 / 120; the man of T-BLD-2 on
@@ -438,6 +441,6 @@ construction named in each test. Impacts use the T-HE hook (`indirect-fire.md` �
 
 ## 13. Not yet
 Per-part sim walls (the sim reads one construction per building, the art reads parts); blast exposure by wall
-(`he_inside` by construction); building fire (§8.2); wall cells (line features) by construction, e.g. a railing
+(`he_inside` by construction); wall cells (line features) by construction, e.g. a railing
 that is light cover; interior partitions; rubble volume by construction in the sim (a ruin row per material);
 repair.
