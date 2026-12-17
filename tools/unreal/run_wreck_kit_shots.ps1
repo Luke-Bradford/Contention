@@ -24,6 +24,7 @@
 #     brew_40     BrewAt + 15 s   the same, turret on the ground, fire on the turret ring and the oil column
 #     ko_40       KoAt + 15 s     the knocked-out tank from 40 m (grey smoke from its engine deck, or alight if it caught)
 #     both_150    after both      both lines from 150 m
+#   -Exec "<console command>" (battle and scorch): run at 1 s, before the fight; #1046's before shots used "Contention.FxDust 0".
 # -Set scorch (#1041, the battle map as -Set battle, same staging and cameras; pass the #907 step 2 staging above, the defaults
 #   roll no brew-up): the ground scorch under each kit wreck, before and after on one frame state (Contention.WreckScorch 0
 #   hides every scorch at once; the fight is not touched). Views:
@@ -39,6 +40,9 @@ param(
     [ValidateRange(0, 1000)][int]$EnemyY = 190,   # battle: the EDP line's y (ADC is at 140; a spawned hull faces north)
     [ValidateRange(0, 1000)][double]$BrewX = 378, [ValidateRange(0, 1000)][double]$BrewY = 140, [ValidateRange(51, 200)][double]$BrewAt = 60,
     [ValidateRange(0, 1000)][double]$KoX = 378, [ValidateRange(0, 1000)][double]$KoY = 190, [ValidateRange(51, 200)][double]$KoAt = 51,
+    # battle and scorch: console commands run at 1 s, e.g. "Contention.FxDust 0" for #1046's before shots. The launcher's
+    # -ContentionAt list splits on ';' and its entries on '=', so a command is letters, digits, '_', '.', '-' and spaces only.
+    [ValidatePattern('^[A-Za-z][A-Za-z0-9_. \-]*\z')][string[]]$Exec = @(),
     [string]$Engine = "D:\UE\5.8"
 )
 $ErrorActionPreference = "Stop"
@@ -65,7 +69,7 @@ if ($Set -eq "lineup") {
 }
 elseif ($Set -eq "battle" -or $Set -eq "scorch") {
     $spacing = 28; $west = 378; $ownY = 140; $enemyY = $EnemyY
-    $at = @()
+    $at = @($Exec | ForEach-Object { "1=$_" })
     for ($i = 0; $i -lt $Tanks; $i++) {
         $x = $west + $i * $spacing
         $at += "$(50 + $i * 0.1)=Contention.Order spawn adc_mbt 0 $x $ownY"

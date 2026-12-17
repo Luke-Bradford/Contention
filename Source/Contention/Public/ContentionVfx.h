@@ -247,9 +247,16 @@ CONTENTION_API FRandomStream CosmeticStream(uint32 Step, int32 EventIndex);
 CONTENTION_API bool DrawsTracer(const FWeaponClass& Class, int32 ShotCounter);
 // t_f = min(d / speed, max_flight) (2.1). Never negative.
 CONTENTION_API float ArrivalTime(const FWeaponClass& Class, float DistanceM);
-// The miss point M of a Shot from S at T (2.2), 2D sim metres; RangeM is the weapon's range (weapons.csv).
+// The miss point M of a Shot from S at T (2.2), 2D sim metres; RangeM is the weapon's range (weapons.csv). ClearM is added
+// to `over` (#1046): a round that misses a vehicle lands past its hull, not under it (MissClearM). The random draws are
+// the same whatever ClearM is, so the effects and the audio, which both call this, still agree.
 CONTENTION_API FVector2f MissPoint(FRandomStream& Random, FVector2f Shooter, FVector2f Target, float ImpactScale,
-	float RangeM);
+	float RangeM, float ClearM = 0.f);
+// #1046: how far past a target's centre a miss starts: VehicleMissClearM for a vehicle (any unit class but infantry and
+// engineers), 0 for a man or no unit. A main battle tank's hull with its gun is some 10 m long: 2.2's 2 m `over` put the
+// dust of a round that missed it under the tank (the #907 duel frames).
+inline constexpr float VehicleMissClearM = 4.5f;
+CONTENTION_API float MissClearM(const simcore::UnitDef* Target);
 
 // --- #388: guided missiles (vehicles.md 10.5, 10.6) ---
 // How long a missile launched on LaunchTick flies before the sim resolves it on ImpactTick, in seconds: the sim's own
@@ -368,6 +375,39 @@ CONTENTION_API float ReadSize(float SizeCm, float Scale, float Weight);
 CONTENTION_API FLinearColor ImpactDust(const FLinearColor& SurfaceColour, const FConfig& Config);
 // A blast column's soil: the impact dust shaded by pale_dust.column_shade (a building: its colour x building_column_shade).
 CONTENTION_API FLinearColor ColumnSoil(const FLinearColor& SurfaceColour, bool bBuilding, const FConfig& Config);
+
+// --- #1046: a round's dust kick on open ground ---
+// Codex's dust_burst clip (tools/art/court/COMBAT.md): 2 s, a low, wide, soft kick that thins out; played by
+// ContentionVfxComponent::ImpactPuff on soil, mud and dirt tracks in place of the dense puff_dirt ball.
+inline constexpr float DustClipS = 2.f;
+// The clip's tile is this many puff sizes (vfx.json surfaces.<s>.puff_m) across: the kick fills about 0.6 of its tile at
+// its widest, so a tile of 2.4 puffs gives dust some 1.4 puffs wide.
+inline constexpr float DustTileX = 2.4f;
+// The lean's tangent is the wind (cm/s) over this, times 0.6-1 per kick (plus a small wobble): a 3 m/s breeze leans a kick
+// 10-17 degrees downwind.
+inline constexpr float DustLeanWindCmps = 1000.f;
+// The kick's colour: the surface colour lifted toward readability.pale_dust by this share of pale_dust.mix. The full mix, lit by
+// the sun, drew as pale grey smoke (#1046 r1); none, the bare soil colour, a faint smear on the grass (r2).
+inline constexpr float DustPaleMixX = 0.5f;
+// Codex's dust_burst atlas, linear mean colour over alpha > 0.5 (a pale cream, measured from dust_burst.png).
+inline const FLinearColor DustAtlasMean(0.793f, 0.694f, 0.517f);
+// The per-instance tint of a kick: the surface colour lifted by DustPaleMixX of pale_dust.mix, times Shade, divided by
+// DustAtlasMean, so the cream clip comes out the soil's colour on average. Each channel is clamped to 0..1, so the drawn base
+// colour (atlas x tint) never passes the atlas's own: a pale soil cannot blow the dust out. The shipped ground surfaces stay
+// well inside (largest channel about 0.56, a dirt track at shade 1.1).
+CONTENTION_API FLinearColor DustKickTint(const FLinearColor& SurfaceColour, float Shade, const FConfig& Config);
+// One kick's draw, from the impact's cosmetic stream: no two hits the same size, length, side or lean.
+struct FDustKick
+{
+	float TileCm = 100.f; // the clip's tile, across and high (cm)
+	float LifeS = 1.f;    // the whole clip is played in this time
+	float FlipX = 1.f;    // the tile's width over its height; negative = mirrored left to right
+	FVector Axis = FVector::UpVector; // the direction the kick rises along (world): up, leaned downwind
+	FVector Drift = FVector::ZeroVector; // cm/s: the dust carried off by the wind
+	float Shade = 1.f;    // brightness of this kick, around the surface's dust colour
+};
+// PuffCm: the surface's puff size x the weapon's impact_scale, in cm. WindCmps: the presentation wind (brew_up.wind_*).
+CONTENTION_API FDustKick DustKick(FRandomStream& Random, float PuffCm, const FVector& WindCmps);
 
 // --- 7.4: drop ladder (first dropped first) ---
 enum class ERung : uint8
