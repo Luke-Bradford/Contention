@@ -982,6 +982,57 @@ TEST_CASE("pathmove: wall climb plants, lifts straight across and lands on both 
     }
 }
 
+TEST_CASE("pathmove: a section follows its leader through a wall gate and stays across after a halt") {
+    for (bool vertical : {false, true}) {
+        for (int sign : {-1, 1}) {
+            for (unsigned width : {1u, 3u}) {
+                CAPTURE(vertical);
+                CAPTURE(sign);
+                CAPTURE(width);
+                auto grid = GameplayGrid::create(64, 64);
+                REQUIRE(grid);
+                // The narrow gate is on the direct line. The wider one needs a short detour.
+                const unsigned first = width == 1 ? 23 : 25;
+                for (unsigned k = 0; k < 64; ++k)
+                    if (k < first || k >= first + width)
+                        grid->setFeature(vertical ? 26 : k, vertical ? k : 26, Feature::Wall);
+                grid->rebuildCosts(realData().terrain);
+                World w(WorldConfig{.data = &realData(), .grid = &*grid});
+                const auto point = [&](Scalar dist) {
+                    return vertical ? Vec2{53 + sign * dist, 47} : Vec2{47, 53 + sign * dist};
+                };
+                w.submit(spawnGeneric(point(-14), 8));
+                auto order = move(0, point(18));
+                order.pace = MovePace::Fast;
+                w.submit(order);
+                bool passed[8]{};
+                for (unsigned k = 0; k < 500; ++k) {
+                    w.step();
+                    for (unsigned i = 0; i < 8; ++i) {
+                        REQUIRE_FALSE(w.soldierClimb(i).active());
+                        const auto p = w.soldierPosition(i);
+                        // A panel runs down the centre of the two-metre cell.
+                        // Check the body at the face, including room for a pack.
+                        if (std::abs((vertical ? p.x : p.y) - 53) > Scalar(0.4)) continue;
+                        const auto across = vertical ? p.y : p.x;
+                        CAPTURE(i);
+                        CAPTURE(k);
+                        REQUIRE(across >= first * kCellSizeM + Scalar(0.32));
+                        REQUIRE(across <= (first + width) * kCellSizeM - Scalar(0.32));
+                        passed[i] = true;
+                    }
+                }
+                CHECK_FALSE(w.squads()[0].moving);
+                for (unsigned i = 0; i < 8; ++i) {
+                    CHECK(passed[i]);
+                    const auto p = w.soldierPosition(i);
+                    CHECK(((vertical ? p.x : p.y) - 53) * sign > 1);
+                }
+            }
+        }
+    }
+}
+
 TEST_CASE("pathmove: a soldier killed halfway over a wall stops there and loses the climb clock") {
     auto grid = GameplayGrid::create(64, 64);
     REQUIRE(grid);

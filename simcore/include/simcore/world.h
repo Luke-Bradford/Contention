@@ -1463,7 +1463,7 @@ class World {
     // 11.3 rule 3: Q toward the nearest enemy start-zone cell, or nullopt when the rule gives nothing.
     std::optional<Vec2> zoneThreat(PlayerId owner, Vec2 centroid) const;
     // 11.4 step 3: the straight walk from `at` to `c` is clear on foot and visits no feature cell.
-    bool coverWalkClear(CellXY at, CellXY c) const;
+    bool coverWalkClear(CellXY at, CellXY c, bool holdSide = false) const;
     void releaseCover(const Squad& s); // 11.5: a move order gives cover up
     // 11.3 rules 1-2 (the most suppressed member's lastThreat; the nearest spotted enemy), or nullopt.
     std::optional<Vec2> seenThreat(const Squad& s, Vec2 centroid) const;

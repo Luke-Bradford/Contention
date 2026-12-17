@@ -79,6 +79,28 @@ All eight reach the far side by the halt. The tick 1200 and 1800 hashes
 are `11d32904f8592254` and `b6c37617c986c173`. This is a single route
 with no opposing orders.
 
+## Follow a gate the leader uses
+
+The leader's normal path costs still decide whether to cross a wall or
+walk through an opening. When that route passes between two standing wall
+ends one to three clear cells apart, the followers narrow through the
+opening. This works without an explosive breach record. The scan uses
+the same local waypoint window and 24 m reach as the engineered cut. It
+does not search the whole map or find an alternative gate for each man.
+
+One unopposed example used a 2 m opening directly ahead of eight soldiers.
+The leader walked through but seven followers started climbs. After fixing
+the route, two men still turned back. With no known opponent the squad
+had guessed a threat ahead and chosen shelter on the approach side.
+The automatic search against a guessed threat now avoids walking back
+through such a gate. Orders to move back through it still work. The cover
+search against a known threat and the rules for dragging remain unchanged.
+
+Use the wall gate test in `test_pathmove.cpp` to check both axes, opposing
+directions, a single open cell, and a wider opening reached by a detour.
+Check all eight positions through the passage and after the halt.
+This test does not exercise a queue under fire or a blocked gate.
+
 ## Visual check
 
 Use the actual battle at 40 m and 150 m. Keep the charge, movement through the gap,

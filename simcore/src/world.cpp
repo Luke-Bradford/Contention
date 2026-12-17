@@ -1212,11 +1212,76 @@ struct RouteCut {
 constexpr Scalar kCutLip = kCellSizeM / 2 + kFootRoom;
 constexpr Scalar kCutApproach = 12 * kCellSizeM;
 
+// A gate has wall ends on both sides of one to three walkable cells.
+// The centre and width use the same frame as an engineered cut.
+std::optional<RouteCut> wallGateAt(const GameplayGrid& grid, CellXY c, Vec2 forward) {
+    const Vec2 across{forward.y, -forward.x};
+    const auto edge = [&](int side) {
+        for (int i = 1; i <= 3; ++i) {
+            const int x = c.x + int(across.x) * side * i;
+            const int y = c.y + int(across.y) * side * i;
+            if (!grid.inBounds(x, y)) break;
+            const auto feature = grid.featureAt(x, y);
+            if (feature == Feature::Wall) return i;
+            if (feature != Feature::None || !grid.passable(x, y, Mobility::Foot)) break;
+        }
+        return 0;
+    };
+    const int left = edge(-1);
+    if (!left) return std::nullopt;
+    const int right = edge(1);
+    if (!right || left + right > 4) return std::nullopt;
+    const auto centre = GameplayGrid::cellCentre(c.x, c.y) + across * ((right - left) * (kCellSizeM / 2));
+    const Scalar r = (left + right - 2) * (kCellSizeM / 2);
+    return RouteCut{forward, centre, -r, r};
+}
+
+// A path can go through a gap in an existing wall without a breach record.
+// Sample only the nearby part of the leader's route, once per moving squad.
+// Require two wall ends and one to three clear cells between them. An open
+// flank or a path over an intact panel must not pull men into a different gap.
+void wallGates(const GameplayGrid& grid, const Squad& squad, Vec2 predicted, std::size_t first,
+               std::size_t last, std::vector<RouteCut>& cuts) {
+    if (squad.members.size() < 2) return;
+    for (std::size_t k = first; k < last; ++k) {
+        const auto a = squad.path[k], b = squad.path[k + 1];
+        const auto delta = b - a;
+        for (bool y : {true, false}) {
+            const Scalar axis = y ? delta.y : delta.x;
+            if (axis == 0 || std::abs(axis) < std::abs(y ? delta.x : delta.y)) continue;
+            const int sign = axis > 0 ? 1 : -1;
+            const Vec2 forward = y ? Vec2{0, Scalar(sign)} : Vec2{Scalar(sign), 0};
+            const Vec2 across{forward.y, -forward.x};
+            const Scalar origin = dot(a, forward);
+            const Scalar reach = dot(predicted, forward);
+            const Scalar end = std::min({dot(b, forward), reach + kCutApproach,
+                                         dot(squad.destination, forward) - kCutLip});
+            const Scalar start = std::max(origin, reach - kCutApproach);
+            if (start > end) continue;
+            const Scalar half = kCellSizeM / 2;
+            for (Scalar d = std::ceil((start - half) / kCellSizeM) * kCellSizeM + half; d <= end;
+                 d += kCellSizeM) {
+                const Vec2 p = a + delta * ((d - origin) / std::abs(axis));
+                const auto c = cellOf(p);
+                if (!grid.inBounds(c.x, c.y) || grid.featureAt(c.x, c.y) != Feature::None) continue;
+                const auto centre = GameplayGrid::cellCentre(c.x, c.y);
+                if (std::abs(dot(centre - predicted, across)) > kCutApproach ||
+                    !grid.passable(c.x, c.y, Mobility::Foot)) continue;
+                const auto gate = wallGateAt(grid, c, forward);
+                if (gate && std::none_of(cuts.begin(), cuts.end(), [&](const RouteCut& cut) {
+                        return cut.forward == forward && cut.centre == gate->centre;
+                    }))
+                    cuts.push_back(*gate);
+            }
+        }
+    }
+}
+
 // One bounded waypoint window per squad, shared by all followers. The scratch list
-// lives only for the formation step and is populated in blast order.
+// lives only for the formation step. Gates use path order, then cuts use blast order.
 void routeCuts(const World& world, const Squad& squad, Vec2 predicted, std::vector<RouteCut>& cuts) {
     cuts.clear();
-    if (!world.grid() || squad.path.empty() || world.breaches().empty()) return;
+    if (!world.grid() || squad.path.empty()) return;
     const auto& grid = *world.grid();
     const bool north = std::abs(squad.heading.y) >= std::abs(squad.heading.x);
     const Vec2 forward =
@@ -1225,6 +1290,7 @@ void routeCuts(const World& world, const Squad& squad, Vec2 predicted, std::vect
     const std::size_t next = std::min<std::size_t>(squad.pathNext, squad.path.size() - 1);
     const std::size_t first = next > kBreadcrumbReach ? next - kBreadcrumbReach : 0;
     const std::size_t last = std::min(next + kBreadcrumbReach, squad.path.size() - 1);
+    wallGates(grid, squad, predicted, first, last, cuts);
     for (const auto& gap : world.breaches()) {
         if (gap.cells.empty()) continue;
         const auto centre = GameplayGrid::cellCentre(gap.aim.x, gap.aim.y);
@@ -1718,13 +1784,21 @@ std::optional<Vec2> World::zoneThreat(PlayerId owner, Vec2 centroid) const {
 
 // formations.md 11.4 step 3: walkClear on foot, and (#219) no visited cell holds a feature (`at` is not
 // visited; the end cell and both side cells at an exact corner are), so men never cross a wall to cover.
-bool World::coverWalkClear(CellXY at, CellXY c) const {
+bool World::coverWalkClear(CellXY at, CellXY c, bool holdSide) const {
     const GameplayGrid& grid = *config_.grid;
     bool clear = true;
     walkRay(at, c, [&](CellXY v) {
         clear = grid.inBounds(v.x, v.y) &&
                 grid.passable(std::uint32_t(v.x), std::uint32_t(v.y), Mobility::Foot) &&
                 featureOfCell(config_.grid, v) == Feature::None;
+        // A guessed threat must not pull the section back through a gate
+        // after a halt. A known threat keeps the normal choice of cover.
+        if (clear && holdSide) {
+            const auto between = [](int a, int b, int p) { return std::min(a, b) < p && p < std::max(a, b); };
+            if ((between(at.x, c.x, v.x) && wallGateAt(grid, v, {1, 0})) ||
+                (between(at.y, c.y, v.y) && wallGateAt(grid, v, {0, 1})))
+                clear = false;
+        }
         return clear;
     });
     return clear;
@@ -1858,7 +1932,7 @@ CellXY World::chooseCoverCell(CellXY at, CellXY q, bool guessed, const std::vect
             std::binary_search(reserved.begin(), reserved.end(), cellKey(c)))
             continue;
         const std::uint32_t rank = coverRank(c, q);
-        if (rank <= bestRank || !coverWalkClear(at, c)) continue;
+        if (rank <= bestRank || !coverWalkClear(at, c, guessed)) continue;
         chosen = c;
         bestRank = rank;
         if (rank == 2) break;
