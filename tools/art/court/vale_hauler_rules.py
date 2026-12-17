@@ -3,6 +3,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
+BRIAR_NAMES = [f'SM_hedge_{i}' for i in range(7)]
 UNIT = 'edp_logistics'
 HULL = 'SM_edp_logistics_Hull'
 PARTS = {'sound': HULL, 'immobilised': HULL + '_Damaged', 'wreck': HULL + '_Wreck'}
@@ -90,13 +91,15 @@ def checked_kit(folder, check_record):
     return jobs
 
 
-def private_project(project, script):
+def private_project(project, script, include_briar=False):
     """The stage is an isolated worktree in Saved/Court, with a physical Units directory."""
     root = Path(project).resolve(strict=True)
     if (root != Path(script).resolve(strict=True).parents[3] or
             root.parent.name != 'Court' or root.parent.parent.name != 'Saved'):
         raise ValueError('Only the private Court staging worktree can run this import')
     check_targets(root/'Content'/'Units'/'Vehicles', (*PARTS.values(), 'M_ValeHauler'))
+    if include_briar:
+        check_targets(root/'Content/Environment/Dressing/Meshes', [*BRIAR_NAMES, 'M_ValeBriar'])
     return root
 
 
@@ -112,7 +115,7 @@ def check_targets(target, names):
 def checked_briar(folder, check_record):
     rows = json.loads((folder/'hedges.json').read_bytes())
     if (rows != json.loads(Path(__file__).with_name('vale_briar.json').read_bytes()) or
-            [row['name'] for row in rows] != [f'SM_hedge_{i}' for i in range(7)]):
+            [row['name'] for row in rows] != BRIAR_NAMES):
         raise ValueError('Wrong hedge release')
     jobs = []
     for row in rows:

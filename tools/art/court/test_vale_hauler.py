@@ -74,6 +74,16 @@ class ValeTruck(unittest.TestCase):
             self.assertEqual(private_project(stage, script), stage.resolve())
             with self.assertRaises(ValueError):
                 private_project(temp, script)
+            briar = stage/'Content/Environment/Dressing/Meshes'
+            briar.mkdir(parents=True)
+            self.assertEqual(private_project(stage, script, include_briar=True), stage.resolve())
+            for stale in ('SM_hedge_6.uasset', 'M_ValeBriar.uasset'):
+                existing = briar/stale
+                existing.touch()
+                with self.assertRaisesRegex(ValueError, 'fresh staging copy'):
+                    private_project(stage, script, include_briar=True)
+                self.assertEqual(list(target.iterdir()), [])
+                existing.unlink()
             (target/(PARTS['wreck']+'.uasset')).touch()
             with self.assertRaises(ValueError):
                 private_project(stage, script)

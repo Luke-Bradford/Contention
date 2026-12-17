@@ -16,8 +16,8 @@ from wreck_shape import cluster
 from vale_hauler_rules import strip_canvas
 
 UNIT = 'edp_logistics'
-PARTS = {'Axle 1', 'Axle 2', 'Axle 3', 'Hauler | Cab and bed', 'Freight | Tilt',
-         'Fleet numeral 093', 'Fleet numeral 093.001', 'Field finish'}
+SOURCE_OBJECTS = {'Axle 1', 'Axle 2', 'Axle 3', 'Hauler | Cab and bed', 'Freight | Tilt',
+                  'Fleet numeral 093', 'Fleet numeral 093.001', 'Field finish'}
 
 
 def exterior(path):
@@ -32,7 +32,7 @@ def exterior(path):
     bpy.ops.object.select_all(action='DESELECT')
     deps = bpy.context.evaluated_depsgraph_get()
     pieces = []
-    for name in sorted(PARTS):
+    for name in sorted(SOURCE_OBJECTS):
         source = scene.objects[name]
         mesh = bpy.data.meshes.new_from_object(source.evaluated_get(deps), preserve_all_data_layers=True,
                                               depsgraph=deps)

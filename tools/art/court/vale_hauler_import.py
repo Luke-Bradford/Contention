@@ -11,7 +11,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[2]/'tools/unreal'))
 import asset_import as api
 import asset_import_rules as rules
-from vale_hauler_rules import check_targets, checked_briar, checked_kit, private_project
+from vale_hauler_rules import checked_briar, checked_kit, private_project
 
 DEST = '/Game/Units/Vehicles'
 BRUSH = '/Game/Environment/Dressing/Meshes'
@@ -87,16 +87,14 @@ def import_part(path, record, mat, dest):
 
 
 def run():
-    root = private_project(ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()), __file__)
+    briar = os.environ.get('CONTENTION_VALE_BRIAR')
+    project = ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir())
+    root = private_project(project, __file__, include_briar=bool(briar))
     kit = Path(os.environ['CONTENTION_VALE_HAULER']).resolve(strict=True)
     if json.loads((kit/'truck.json').read_bytes()) != json.loads((HERE/'vale_hauler.json').read_bytes()):
         raise ValueError('Wrong truck release')
     jobs = checked_kit(kit, rules.check_record)
-    brush = None
-    if os.environ.get('CONTENTION_VALE_BRIAR'):
-        brush = checked_briar(Path(os.environ['CONTENTION_VALE_BRIAR']), rules.check_record)
-        names = [row['name'] for _, row in brush]
-        check_targets(root/'Content/Environment/Dressing/Meshes', [*names, 'M_ValeBriar'])
+    brush = checked_briar(Path(briar), rules.check_record) if briar else None
     mat = material('M_ValeHauler', DEST)
     result = [import_part(path, row, mat, DEST) for path, row in jobs]
     for actual, expected in zip(result, json.loads((kit/'truck.json').read_bytes())['states']):

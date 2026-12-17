@@ -35,7 +35,9 @@ the earlier footage has PO acceptance.
 Build [hedge_trace.cpp](../../tools/art/court/hedge_trace.cpp) as a C++20
 executable with the public simcore include path and simcore library.
 Run from the project root. It writes CSV to stdout and the phase changes
-and tick 1200 hashes to stderr. For these exact results use the data
+and tick 1200 hashes to stderr. Check that the exit code is zero.
+Each seed runs independently. The trace follows the spawned squad
+and retains casualties with `alive=0`. For these exact results use the data
 and simcore from `3158b9b`. Recheck member indices and hashes after
 scenario changes such as #1018. The console launch argument and hash
 identify seed 11. The battle startup message prints a literal seed 1.
@@ -76,7 +78,8 @@ the end of the move. Living soldiers 129 and 133 pass within 7 cm
 of each other. At seed 1 their centres are under 0.5 m apart on steps
 1032–1041 with a minimum at 1036. At seed 11 the interval is
 1043–1052 with a minimum at 1048. Look at the drawn bodies as well.
-The 24 cm case above is specific to the earlier capture.
+The 24 cm separation in the **Spacing** entry is specific to the
+earlier capture.
 
 For a current rush and hold replay use seed 6. At step 310 the moving
 members are 125, 126, 128, 130 and 132. At 401 the other four move.

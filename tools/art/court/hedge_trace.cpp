@@ -6,6 +6,7 @@
 #include "simcore/scenario.h"
 #include "simcore/world.h"
 
+#include <clocale>
 #include <cstdio>
 
 namespace {
@@ -30,30 +31,48 @@ bool run(std::uint64_t seed) {
                             .props = &field.props,
                             .trees = &field.trees});
     submitScenario(world, slice);
-    constexpr unsigned squad = 28;
+    auto squad = kNoSquad;
     unsigned phase = 0;
     for (Tick tick = 0; tick < 1200; ++tick) {
         // Same three order ticks as the #899 shot. No AI.
-        if (tick == 99 || tick == 109) {
-            const bool enemy = tick == 109;
+        const bool spawning = tick == 99 || tick == 109;
+        const auto before = world.squads().size();
+        const auto side = static_cast<PlayerId>(tick == 109);
+        const auto unit = side ? *mg : *rifles;
+        if (spawning)
             world.submit(Command{.tick = tick + 1,
-                                 .player = static_cast<PlayerId>(enemy),
+                                 .player = side,
                                  .type = CommandType::SpawnSquad,
-                                 .target = {300, enemy ? 420.f : 300.f},
-                                 .unitType = enemy ? *mg : *rifles});
-        }
+                                 .target = {300, side ? 420.f : 300.f},
+                                 .unitType = unit});
         if (tick == 166)
             world.submit(
                 Command{.tick = 167, .type = CommandType::Move, .squad = squad, .target = {300, 380}});
         world.step();
         if (world.tick() != tick + 1) return false;
         if (tick < 100) continue;
-        if (world.squads().size() <= squad || world.squads()[squad].members.size() != 9) return false;
+        // The spawn command submitted above takes effect on the next step.
+        if (tick == 100 || tick == 110) {
+            if (world.squads().size() != before + 1) return false;
+            const auto& added = world.squads().back();
+            const bool enemy = tick == 110;
+            if (added.owner != static_cast<PlayerId>(enemy) || added.members.empty()) return false;
+            for (auto id : added.members)
+                if (id >= world.soldierCount() || world.soldierUnitType(id) != (enemy ? *mg : *rifles))
+                    return false;
+            if (!enemy) {
+                squad = static_cast<std::uint32_t>(before);
+                std::fprintf(stderr, "seed %u squad %u members %zu\n", unsigned(seed), squad,
+                             added.members.size());
+            }
+        }
+        if (squad >= world.squads().size()) return false;
         if (phase != world.squadBoundPhase(squad)) {
             phase = world.squadBoundPhase(squad);
             std::fprintf(stderr, "seed %u tick %u phase %u\n", unsigned(seed), unsigned(tick), phase);
         }
         for (auto id : world.squads()[squad].members) {
+            if (id >= world.soldierCount()) return false;
             auto p = world.soldierPosition(id);
             auto cell = cellOf(p);
             if (!world.grid()->inBounds(cell.x, cell.y)) return false;
@@ -72,7 +91,15 @@ bool run(std::uint64_t seed) {
 } // namespace
 
 int main() {
+    if (!std::setlocale(LC_NUMERIC, "C")) return 1;
     std::puts("seed,step,id,x,y,hedge,field_south,phase,rushing,alive");
     // First two seeds correspond to the films. The last exercises the drill after #1018.
-    return run(1) && run(11) && run(6) ? 0 : 1;
+    int status = 0;
+    for (unsigned seed : {1u, 11u, 6u}) {
+        if (!run(seed)) {
+            std::fprintf(stderr, "seed %u trace incomplete\n", seed);
+            status = 1;
+        }
+    }
+    return status;
 }
