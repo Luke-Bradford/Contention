@@ -35,7 +35,12 @@ def sample(index, phase):
 
 def payload(index, age, stage, sources):
     """Use ignition age, never component age. Keep the original slot order, with None for gaps."""
-    if not isfinite(age) or age < 0 or type(stage) is not int or stage not in range(5) or len(sources) > 5:
+    if type(stage) is not int or stage not in range(5):
+        raise ValueError('Invalid fire stage')
+    if stage in (0, 4):
+        # Reset may already have released the old ignition clock and opening table.
+        return [0.]*10, []
+    if not isfinite(age) or age < 0 or len(sources) > 5:
         raise ValueError('Invalid window group')
     coats = [0.]*5
     lights = [0.]*5
@@ -50,8 +55,6 @@ def payload(index, age, stage, sources):
         if elapsed > age + CLOCK_EPSILON_S:
             raise ValueError('Window predates ignition. Restore the original fire clock on rebuild')
         elapsed = min(elapsed, age)
-        if stage in (0, 4):
-            continue
         phase = (offset + age*(index['fps']/len(index['flux']))) % 1
         if stage in (1, 2):
             # Smoke starts at every opening. Flames deepen the mark over that opening only.

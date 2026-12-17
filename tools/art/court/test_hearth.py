@@ -92,6 +92,11 @@ class WindowFire(unittest.TestCase):
             with self.assertRaises(ValueError):
                 payload(CLOCK, 8., 2, [(.3, .6, elapsed)])
 
+    def test_reset_clears_windows_even_after_the_clock_is_released(self):
+        for stage in (0, 4):
+            self.assertEqual(payload(CLOCK, 0., stage, [(.3, .9, 9.)]), ([0.]*10, []))
+            self.assertEqual(payload(CLOCK, None, stage, None), ([0.]*10, []))
+
     def test_camera_separates_the_two_volumes(self):
         right = dict(HOLE, xz_m=[3., 1.4])
         check_pair([HOLE, right], 200)

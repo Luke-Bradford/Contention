@@ -98,8 +98,9 @@ phase drives the edge light. Update the batch once after all writes.
 At stage 1 the deposits start faintly at smoking windows. A burning
 window develops the deeper stain over its own first 12 seconds. This
 avoids instantly blackening every window at the stage 2 transition.
-On reset remove the active overrides and clear the batches. The
-damage and fire clocks belong to the simulation.
+Stages 0 and 4 clear the window data without consulting the old fire
+clock or slots. On reset remove the active overrides and clear the
+batches. The damage and fire clocks belong to the simulation.
 
 ## Verification
 
@@ -126,7 +127,22 @@ All 255 masks reached surviving material above their own lintels in
 the offline area estimate. The minimum estimated area at 150 m and
 45° was 9.13 px². This estimate ignores compression and occluders.
 
-A second local test used 12 kit walls, 60 active window volumes and
+A separate probe put the procedural sill, head, jambs, pane and
+optional centre bar in front of the effect using the dimensions in
+FFacadeWriter. It tried seven configurations at each height, with
+25 front views from −60° to 60° and five reverse views. All front
+views showed fire. The reverse views showed none.
+
+Keep the edge light when a small window is burning at range. In a
+64-frame orbit from 55° to 61° at 150 m, the 0.6 × 1.2 m opening
+nearly lost its flame between the jambs. With heat on, the minimum
+summed red difference against the cold pane increased from 0.106
+to 2.634. The largest single-frame change divided by the median
+signal fell from 1.369 to 0.465. This was a linear buffer test with
+an 8 lux sun, no sky or fog and a solid backing. Check for flicker
+on narrow windows with battle antialiasing and exposure.
+
+A separate timing test used 12 kit walls, 60 active window volumes and
 three roof plumes in a 1920 × 1080 target. It alternated hidden,
 windows and windows with smoke using the same updates and a centre
 pixel readback. Each pass used 12 warmups and 48 matched sets.
@@ -165,9 +181,11 @@ python -B -m unittest discover -s tools/art/court -p test_hearth.py
 The final check with a project root verifies the actual delivery and
 its nine shared dependencies. A new solve or encoder may change the
 release pin. Keep the old delivery and inspect the new one before
-updating hearth_release.json. In a fresh private project with Interchange, Python and
-a copy of Environment/Ruins, set CONTENTION_HEARTH to the absolute
-pack path. Run hearth_import.py as a D3D12 SM6 rendering commandlet.
+updating hearth_release.json.
+
+Use a fresh private project with Interchange, Python and a copy of
+Environment/Ruins. Set CONTENTION_HEARTH to the absolute pack path.
+Run hearth_import.py as a D3D12 SM6 rendering commandlet.
 Respect the shared editor lock and 60 s gap. Reopen in a blank level
 with the court tools on sys.path. Use pathlib Paths for pack and
 contacts, the latter pointing to Saved/Court/Fire1035. Call
