@@ -52,6 +52,9 @@ source and intensity, both readings and the ratio.
   project setting, unreal lane), the fog's inscattering and directional inscattering colours black [doc].
 - Starting values [estimate]: fog density 0.006, height falloff 0.20, start 50 m; Aerial Perspective Start Depth 0.1
   km; Mie Scattering Scale 1.0. Overcast street fog density 0.015-0.025.
+- Height fog units [shader, #940]: extinction per metre (base e) = (ln 2)^2 x 0.1 x FogDensity, about 48 x
+  FogDensity per km, not FogDensity x 100 per km. 1/e height = 10 / (Height Falloff x ln 2) m. To aim at a
+  visibility, port the shader's line integral into a test rather than deriving it by hand.
 - The main lever against the clean-air miniature look is the Sky Atmosphere's aerial perspective distance scale
   [doc]. The engine spells it `AerialPespectiveViewDistanceScale` (C++ setter
   `SetAerialPespectiveViewDistanceScale`; Python `aerial_pespective_view_distance_scale`) [disk]. Start at 1, try 2
