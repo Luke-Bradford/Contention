@@ -2,9 +2,8 @@
 import json
 import numpy as np
 
-from ruin_burn import SOURCE, checked, surface
-
 from gable import ROOFS, box, sources
+from ruin_burn import SOURCE, checked, surface
 
 N = 64
 
@@ -46,10 +45,12 @@ def profiles(root):
 def contact(lods):
     # Use a common height across LOD changes. Extend the envelope locally over
     # sub-texel cracks. The depth test still cuts the fire at actual timbers.
+    if np.isnan(lods).any() or np.isposinf(lods).any():
+        raise ValueError('Invalid roof height')
     z = np.median(lods, axis=0)
     if not np.isfinite(z).any():
         raise ValueError('No contact surface')
-    while not np.isfinite(z).all():
+    while np.isneginf(z).any():
         extended = np.pad(z, 1, constant_values=-np.inf)
         taps = np.lib.stride_tricks.sliding_window_view(extended, (3, 3))
         z = np.where(np.isfinite(z), z, taps.max((2, 3)))

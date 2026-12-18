@@ -11,12 +11,13 @@ from column_bake import frames, FRAMES, smooth
 from hearth_bake import encode
 from mg_output import release
 
-SIZE = (64, 48, 64)
+SIZE = (64, 48, 32)
+DOMAIN = (64, 48, 64)
 FPS = 24
 
 
 def downsample(d):
-    nx, ny, nz = SIZE
+    nx, ny, nz = DOMAIN
     if d.shape != (nx*2, ny*2, nz*2) or not np.isfinite(d).all():
         raise ValueError('Invalid fire field')
     return d.reshape(nx, 2, ny, 2, nz, 2).mean((1, 3, 5))
@@ -25,7 +26,7 @@ def downsample(d):
 def read(path, step):
     import openvdb
 
-    shape = tuple(2*n for n in SIZE)
+    shape = tuple(2*n for n in DOMAIN)
     result = []
     for name in ('flame', 'temperature', 'density'):
         field = openvdb.read(str(path), name)
@@ -34,7 +35,7 @@ def read(path, step):
             raise ValueError(f'Unexpected domain {path}')
         a = np.zeros(shape, 'f')
         field.copyToArray(a)
-        result.append(downsample(a))
+        result.append(downsample(a)[:, :, :SIZE[2]])
     return np.stack(result, axis=-1)
 
 
@@ -44,7 +45,7 @@ def transfer(d):
     nx, ny, nz = SIZE
     x, y, z = np.ogrid[:nx, :ny, :nz]
     pad = smooth(np.minimum(x, nx-1-x)/4.)*smooth(np.minimum(y, ny-1-y)/4.)
-    pad = pad*smooth(z/5.)*smooth((nz-1-z)/15.)
+    pad = pad*smooth(z/5.)*smooth((nz-1-z)/5.)
     fire = pad*smooth(f*1.33)*(.36+.64*smooth(t*.43))
     core = fire*smooth((f-.36)*1.65)
     haze = pad*smooth(t*.37)*np.clip(5*smoke, 0, 1)
@@ -62,7 +63,7 @@ def solve(folder, out):
     """Run in Blender with OpenVDB, using the output of gable_gas.py."""
     from gable_gas import LAST, SHAPE, STEP, FPS as rate
 
-    if rate != FPS or FRAMES != 64 or SHAPE != tuple(n*2 for n in SIZE):
+    if rate != FPS or FRAMES != 64 or SHAPE != tuple(n*2 for n in DOMAIN):
         raise ValueError('Unexpected timeline or grid')
     field = np.zeros(tuple(n*4 for n in SIZE)+(4,), 'u1')
     peak = 0.

@@ -11,8 +11,8 @@ def box(piece):
     if piece not in ROOFS:
         raise ValueError(piece)
     if piece.endswith('sagged'):
-        return (-1.04, 0., .9), (1.2, 2.944, 4.2)
-    return (1.18, -1.32, .9), (1.536, 1.104, 2.8)
+        return (-1.04, 0., .45), (1.2, 2.944, 3.3)
+    return (1.18, -1.32, .65), (1.536, 1.104, 2.4)
 
 
 def sources(piece, mirror):
