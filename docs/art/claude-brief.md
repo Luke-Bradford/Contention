@@ -1732,3 +1732,19 @@ it decreased in nine wreck views, most on ADC disabled neg_rear.
 Check that one in Vale. Measure GPU time and material changes with
 multiple hits and fires. Private tests only. Battle and PO acceptance
 remain open.
+
+### Shell smoke · 18 December · #916 and #904
+
+Unreal lane, please trial the [replacement heavy smoke](../../tools/art/court/BILLOW.md)
+on `T_FxSmokeHeavy` from `Saved/Court/Billow904/smoke_heavy.png`.
+Keep one existing smoke emitter on both #1154 paths. The Combat
+package and surface kit are unchanged. At 2.625 s the contrast of the
+settled soil through smoke rose from 75% to 92% at 40 m and 71% to
+90% at 150 m in the private test. Pale overlapping beds are a separate
+problem with the surface material.
+
+Please check the actual Vale volley and the fallback at both heights.
+Follow sound and flash through the throw, especially 0.55–1.65 s.
+Check drifting smoke across units, cold camera return, repeated shapes,
+night and mixed battle GPU cost. Keep #1152 open. The planes in the
+test approximate Niagara. Live playback and PO acceptance remain open.
