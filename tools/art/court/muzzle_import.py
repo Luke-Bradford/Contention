@@ -49,7 +49,7 @@ def volume(tex, name, *, root=ROOT, dims=DIMS):
     return field
 
 
-def make(name, tex, *, root=ROOT, slots=PARAMS, shaders=CODE, fallout=None):
+def make(name, tex, *, root=ROOT, slots=PARAMS, shaders=CODE, fallout=None, surface=None):
     mat = TOOLS.create_asset('M_'+name, root, ue.Material, ue.MaterialFactoryNew())
     mat.set_editor_property('used_with_instanced_static_meshes', True)
     mat.set_editor_property('blend_mode', ue.BlendMode.BLEND_TRANSLUCENT)
@@ -95,6 +95,10 @@ def make(name, tex, *, root=ROOT, slots=PARAMS, shaders=CODE, fallout=None):
         inputs['Bed'] = node(ue.MaterialExpressionTextureObjectParameter, -1150, -1490,
                              parameter_name='GroundAtlas', texture=asset(ROOT+'/T_Bed'),
                              sampler_type=KIND.SAMPLERTYPE_LINEAR_GRAYSCALE)
+    if surface is not None:
+        label, atlas = surface
+        inputs['Bed'] = node(ue.MaterialExpressionTextureObjectParameter, -1150, -1490,
+                             parameter_name=label, texture=atlas, sampler_type=KIND.SAMPLERTYPE_LINEAR_COLOR)
     if fallout is not None:
         inputs['Fallout'] = node(ue.MaterialExpressionTextureObject, -1150, -1490,
                                  texture=fallout, sampler_type=masks)
