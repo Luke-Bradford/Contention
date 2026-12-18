@@ -408,7 +408,7 @@ private:
 	int32 PeakBuildingFires = 0, NumRoofFalls = 0;
 	// #1075: MG rounds drawn from the burst atlas, and of them those anchored to a crew weapon's muzzle; MG tracers drawn with it.
 	int32 NumMgPulses = 0, NumMgAnchored = 0, NumMgTracers = 0;
-	// #1081: tank gun blasts laid (of them from a drawn barrel's lip), on rough ground with a profile, rough with no free atlas slot
-	// (the nine heights instead), on water (gas only); the most live at once.
+	// #1081: tank gun blasts laid (of them from a drawn barrel's lip), on rough ground with a profile, rough without one
+	// (no free atlas slot, or heights a profile could not pack: the nine heights instead), on water (gas only); the most live at once.
 	int32 NumBore = 0, NumBoreBarrel = 0, NumBoreProfiles = 0, NumBoreNoSlot = 0, NumBoreWater = 0, PeakBoreLive = 0;
 };

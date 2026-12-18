@@ -190,9 +190,11 @@ bool TickFrameWindow(float)
 	float Mean, P95, Worst, GpuMean, GpuP95, GpuWorst;
 	FrameStats(W.Ms, Mean, P95, Worst);
 	FrameStats(W.GpuMs, GpuMean, GpuP95, GpuWorst);
-	UE_LOG(LogContention, Display, TEXT("Frame window %s: %d frames, mean %.2f ms (%.1f fps), p95 %.2f ms, worst %.2f ms; GPU mean %.2f ms, "
-		"p95 %.2f ms; peak %d effect particles, %d tank gun blasts"),
-		*W.Label, W.Ms.Num(), Mean, Mean > 0.f ? 1000.f / Mean : 0.f, P95, Worst, GpuMean, GpuP95, W.PeakParticles, W.PeakBore);
+	// No GPU timing (-nullrhi, or an RHI without timestamps): every sample is 0, logged as n/a rather than a 0 ms mean.
+	const FString Gpu = GpuWorst > 0.f ? FString::Printf(TEXT("GPU mean %.2f ms, p95 %.2f ms"), GpuMean, GpuP95) : FString(TEXT("GPU n/a"));
+	UE_LOG(LogContention, Display, TEXT("Frame window %s: %d frames, mean %.2f ms (%.1f fps), p95 %.2f ms, worst %.2f ms; %s; peak %d effect "
+		"particles, %d tank gun blasts"),
+		*W.Label, W.Ms.Num(), Mean, Mean > 0.f ? 1000.f / Mean : 0.f, P95, Worst, *Gpu, W.PeakParticles, W.PeakBore);
 	W.bActive = false;
 	return false;
 }
@@ -2984,7 +2986,7 @@ FString UContentionVfxComponent::Summary() const
 								"peak %d particles, up to %d smoke clouds; armour: %d bounces, %d penetrations, %d brewed up, %d knocked out; "
 								"missiles: %d launched, %d struck, %d lost, %d missed; %d fireballs, peak %d lingering smoke puffs; "
 								"buildings: up to %d burning at once, %d roofs fell in; MG burst: %d rounds (%d on a crew gun's muzzle), %d tracers; "
-								"tank gun blasts: %d (%d from a drawn barrel; %d on rough ground with a profile, %d rough with no slot, %d on "
+								"tank gun blasts: %d (%d from a drawn barrel; %d on rough ground with a profile, %d rough without one, %d on "
 								"water), up to %d at once"),
 		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds, NumBounces, NumPenetrations,
 		NumBrewUps, NumKnockouts, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger,
