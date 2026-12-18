@@ -98,7 +98,8 @@ public:
 	// The drawn ground's height under a point (sim metres), world cm. For markers placed where nobody stands (ghosts).
 	float GroundAt(FVector2f Metres) const;
 	// Where vehicle Soldier's wreck burns, smokes and cooks off (world cm, #907 step 2): its kit body's Fire, Smoke and Hatch_N
-	// sockets for that fate, on the vehicle as drawn now. False without a kit body or sockets (the effects then use the roof).
+	// sockets for that fate (and, #907 step 3, whether the sim immobilised it first), on the vehicle as drawn now; a wreck
+	// already drawn uses the body it draws. False without a kit body or sockets (the effects then use the roof).
 	bool WreckAnchors(uint32 Soldier, bool bBrewedUp, ContentionUnitArt::FWreckAnchors& Out) const;
 	// Look-dev (Contention.FxWreck): the anchors of a wreck already drawn within 3 m of a sim point, the look-dev lineup's
 	// included, for its own fate. False with none there.
@@ -160,8 +161,16 @@ private:
 		UStaticMesh* WreckTurretOff = nullptr;
 		UStaticMesh* WreckTurret = nullptr;
 		FVector TurretMount = FVector::ZeroVector;
-		// The kit body a wreck of this vehicle draws for a fate; null: none (HullWreck is drawn).
-		UStaticMesh* WreckBodyMesh(bool bBrewedUp) const;
+		// Codex's Wreck13 kit (#907 step 3, ContentionUnitArt::EWreck13Part), each null where it has none; Wreck13Pairs: the
+		// complete pairs (ContentionUnitArt::Wreck13Bit), the only ones drawn.
+		UStaticMesh* Wreck13[static_cast<int32>(ContentionUnitArt::EWreck13Part::Count)] = {};
+		uint8 Wreck13Pairs = 0;
+		// What a wreck of this vehicle draws for a fate (ContentionUnitArt::ChooseWreck).
+		ContentionUnitArt::EWreckSet WreckSet(bool bBrewedUp, bool bImmobilised) const;
+		// The kit body a set draws; null: none (HullWreck is drawn).
+		UStaticMesh* WreckBodyMesh(ContentionUnitArt::EWreckSet Set) const;
+		// The set's separate turret: the Wreck13 top (seated or thrown) or the step-2 kit's thrown one; null for the others.
+		UStaticMesh* WreckTopMesh(ContentionUnitArt::EWreckSet Set) const;
 	};
 
 	struct FSoldierView
@@ -193,6 +202,13 @@ private:
 		// (the kit's detached piece, under Vehicle), its throw, when, from where (hull frame, cm) and how far below that it
 		// comes to rest.
 		bool bBrewedUp = false;
+		// Vehicles (#907 step 3): the sim had immobilised it when it died (World::soldierImmobilised); the wreck set drawn; a
+		// Wreck13 seated turret (on the body's Turret socket, at the last bearing); the thrown turret's rotation at launch
+		// (hull frame).
+		bool bImmobilisedWreck = false;
+		ContentionUnitArt::EWreckSet WreckSet = ContentionUnitArt::EWreckSet::Hull;
+		UStaticMeshComponent* Seated = nullptr;
+		FQuat ThrownStart = FQuat::Identity;
 		UStaticMeshComponent* Thrown = nullptr;
 		ContentionUnitArt::FTurretThrow Throw;
 		float ThrownAt = 0.f;
@@ -346,12 +362,13 @@ private:
 	void ApplySideTint(FSoldierView& V) const;
 	// A destroyed vehicle (#379): the model burnt out (M_Vehicle Burnt), its turret knocked askew and gun drooped
 	// (WreckPose by Seed); a placeholder goes black. With Codex's wreck kit (#907 step 2) the burnt exterior instead, and a
-	// brew-up's turret thrown from Now (TurretThrow by Seed).
+	// brew-up's turret thrown from Now (TurretThrow by Seed). With Codex's Wreck13 kit (#907 step 3) the pair for the fate:
+	// its turret seated on the body, or thrown, from the turret's last bearing (V.TurretYaw against V.Yaw).
 	void Wreck(FSoldierView& V, uint32 Seed, float Now);
 	// The thrown turret's flight (#907 step 2): placed for Now until it lands, then left lying.
 	void UpdateThrownTurret(FSoldierView& V, float Now) const;
-	// WreckAnchors for one view, drawn now.
-	bool AnchorsOf(const FSoldierView& V, bool bBrewedUp, ContentionUnitArt::FWreckAnchors& Out) const;
+	// WreckAnchors for one view, drawn now, with the body of Set.
+	bool AnchorsOf(const FSoldierView& V, ContentionUnitArt::EWreckSet Set, ContentionUnitArt::FWreckAnchors& Out) const;
 	// The ground scorch under a wreck drawn with a kit body (#1041): Codex's wreck_scorch decal sized to the body's footprint,
 	// seeded by Seed. Each one laid draws over those laid before it (a fixed sort order, so two that overlap never flicker).
 	void LayWreckScorch(FSoldierView& V, const FVehicleArt& Art, uint32 Seed);

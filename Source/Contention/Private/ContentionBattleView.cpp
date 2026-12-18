@@ -255,11 +255,15 @@ bool GRagdoll = true;
 FAutoConsoleVariableRef RagdollVar(TEXT("Contention.Ragdoll"), GRagdoll,
 	TEXT("1 (default): dead soldiers fall as ragdolls (#818); 0: they play the authored death clips."));
 
-// Wrecks draw Codex's wreck kit (#907 step 2); Contention.WreckKit 0 draws the older Hull_Wreck instead, for before/after
-// shots and frame time in one run. Read when a vehicle is wrecked: wrecks already drawn stay as they are.
-bool GWreckKit = true;
+// Wrecks draw Codex's Wreck13 pairs (#907 step 3) where complete, else the step-2 kit; Contention.WreckKit 1 draws the step-2
+// kit only and 0 the older Hull_Wreck, for before/after shots and frame time in one run. Read when a vehicle is wrecked: wrecks
+// already drawn stay as they are.
+int32 GWreckKit = 2;
 FAutoConsoleVariableRef WreckKitVar(TEXT("Contention.WreckKit"), GWreckKit,
-	TEXT("1 (default): wrecks draw Codex's burnt models and a brew-up throws its turret (#907); 0: the older wreck hull."));
+	TEXT("2 (default): wrecks draw Codex's Wreck13 pairs, turret seated at its last bearing or thrown (#907 step 3), else the "
+		 "step-2 kit; 1: the step-2 kit only; 0: the older wreck hull."));
+// The Wreck13 pairs a wreck may draw under Contention.WreckKit.
+uint8 Wreck13PairsAllowed(uint8 Pairs) { return GWreckKit >= 2 ? Pairs : 0; }
 
 // The ground scorch under kit wrecks (#1041); Contention.WreckScorch 0 hides it (battle wrecks at once, the look-dev lineup when
 // rebuilt), for before/after shots of one frame. Laid either way, so turning it back on shows every battle wreck's again.
@@ -553,6 +557,29 @@ const AContentionBattleView::FVehicleArt& AContentionBattleView::VehicleArtFor(c
 		Art.WreckTurret = Art.WreckTurretOff ? LoadKit(ContentionUnitArt::EWreckPiece::Detached) : nullptr;
 		Art.TurretMount = *Mount;
 	}
+	// Codex's Wreck13 pairs (#907 step 3), cut from the run-13 bodies drawn alive: referenced like the step-2 kit. A pair is
+	// bound only when both pieces load and both carry the Turret socket the seat and the throw are placed from (WRECK_KIT.md:
+	// "bind only complete pairs"); a missing one leaves that outcome on the step-2 kit.
+	using ContentionUnitArt::EWreck13Pair;
+	using ContentionUnitArt::EWreck13Part;
+	for (int32 P = 0; Art.Hull && P < static_cast<int32>(EWreck13Part::Count); ++P)
+	{
+		const FString Path = ContentionUnitArt::Wreck13Path(UnitId, static_cast<EWreck13Part>(P));
+		Art.Wreck13[P] = Path.IsEmpty() ? nullptr : LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+	FString Pairs;
+	for (int32 P = 0; P < static_cast<int32>(EWreck13Pair::Count); ++P)
+	{
+		const EWreck13Pair Pair = static_cast<EWreck13Pair>(P);
+		const UStaticMesh* Body = Art.Wreck13[static_cast<int32>(ContentionUnitArt::Wreck13Body(Pair))];
+		const UStaticMesh* Top = Art.Wreck13[static_cast<int32>(ContentionUnitArt::Wreck13Top(Pair))];
+		if (Body && Top && Body->FindSocket(ContentionUnitArt::TurretSocket) && Top->FindSocket(ContentionUnitArt::TurretSocket))
+		{
+			Art.Wreck13Pairs |= ContentionUnitArt::Wreck13Bit(Pair);
+			Pairs += Pairs.IsEmpty() ? TEXT("") : TEXT(", ");
+			Pairs += Pair == EWreck13Pair::Burnt ? TEXT("burnt") : Pair == EWreck13Pair::Disabled ? TEXT("disabled") : TEXT("thrown");
+		}
+	}
 	for (UStaticMesh* Mesh : {Art.Hull, Art.Turret, Art.HullImmobilised, Art.TurretImmobilised, Art.HullWreck, Art.WreckBurnt,
 			 Art.WreckTurretOff, Art.WreckTurret})
 	{
@@ -561,24 +588,62 @@ const AContentionBattleView::FVehicleArt& AContentionBattleView::VehicleArtFor(c
 			Loaded.Add(Mesh);
 		}
 	}
-	UE_LOG(LogContention, Display, TEXT("Battle view: vehicle %s drawn with %s (immobilised model %s, wreck model %s, wreck kit %s)"),
+	for (UStaticMesh* Mesh : Art.Wreck13)
+	{
+		if (Mesh)
+		{
+			Loaded.Add(Mesh);
+		}
+	}
+	UE_LOG(LogContention, Display, TEXT("Battle view: vehicle %s drawn with %s (immobilised model %s, wreck model %s, wreck kit %s, Wreck13 %s)"),
 		*UnitId, Art.Hull ? (Art.Turret ? TEXT("its hull and turret models") : TEXT("its hull model")) : TEXT("placeholder boxes"),
 		Art.HullImmobilised ? TEXT("yes") : TEXT("no"), Art.HullWreck ? TEXT("yes") : TEXT("no"),
-		!Art.WreckBurnt ? TEXT("none") : Art.WreckTurret ? TEXT("burnt, turret off and thrown turret") : TEXT("burnt"));
+		!Art.WreckBurnt ? TEXT("none") : Art.WreckTurret ? TEXT("burnt, turret off and thrown turret") : TEXT("burnt"),
+		Pairs.IsEmpty() ? TEXT("none") : *Pairs);
 	return Art;
 }
 
-UStaticMesh* AContentionBattleView::FVehicleArt::WreckBodyMesh(bool bBrewedUp) const
+ContentionUnitArt::EWreckSet AContentionBattleView::FVehicleArt::WreckSet(bool bBrewedUp, bool bImmobilised) const
 {
-	const TOptional<ContentionUnitArt::EWreckPiece> Body =
-		ContentionUnitArt::WreckBody(bBrewedUp, WreckBurnt != nullptr, WreckTurretOff != nullptr, WreckTurret != nullptr);
-	return !Body ? nullptr : *Body == ContentionUnitArt::EWreckPiece::TurretOff ? WreckTurretOff : WreckBurnt;
+	return ContentionUnitArt::ChooseWreck(bBrewedUp, bImmobilised, Wreck13PairsAllowed(Wreck13Pairs),
+		ContentionUnitArt::WreckBody(bBrewedUp, WreckBurnt != nullptr, WreckTurretOff != nullptr, WreckTurret != nullptr));
+}
+
+UStaticMesh* AContentionBattleView::FVehicleArt::WreckBodyMesh(ContentionUnitArt::EWreckSet Set) const
+{
+	using ContentionUnitArt::EWreckSet;
+	if (const TOptional<ContentionUnitArt::EWreck13Pair> Pair = ContentionUnitArt::Wreck13PairOf(Set))
+	{
+		return Wreck13[static_cast<int32>(ContentionUnitArt::Wreck13Body(*Pair))];
+	}
+	return Set == EWreckSet::KitThrown ? WreckTurretOff : Set == EWreckSet::KitBurnt ? WreckBurnt : nullptr;
+}
+
+UStaticMesh* AContentionBattleView::FVehicleArt::WreckTopMesh(ContentionUnitArt::EWreckSet Set) const
+{
+	if (const TOptional<ContentionUnitArt::EWreck13Pair> Pair = ContentionUnitArt::Wreck13PairOf(Set))
+	{
+		return Wreck13[static_cast<int32>(ContentionUnitArt::Wreck13Top(*Pair))];
+	}
+	return Set == ContentionUnitArt::EWreckSet::KitThrown ? WreckTurret : nullptr;
 }
 
 bool AContentionBattleView::WreckAnchors(uint32 Soldier, bool bBrewedUp, ContentionUnitArt::FWreckAnchors& Out) const
 {
 	const FSoldierView* V = Views.IsValidIndex(static_cast<int32>(Soldier)) ? &Views[Soldier] : nullptr;
-	return V && V->bPlaced && AnchorsOf(*V, bBrewedUp, Out);
+	if (!V || !V->bPlaced)
+	{
+		return false;
+	}
+	if (V->Pose == EPose::Dead)
+	{
+		return AnchorsOf(*V, V->WreckSet, Out); // the body it draws
+	}
+	// Not drawn dead yet (the effects start on the fate's event): the body its death will draw (Wreck reads the same flag).
+	const FVehicleArt* Art = !V->UnitId.IsEmpty() ? VehicleArts.Find(V->UnitId) : nullptr;
+	const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
+	const bool bImmobilised = Sim && Soldier < Sim->soldierCount() && Sim->soldierImmobilised(Soldier);
+	return Art && GWreckKit > 0 && AnchorsOf(*V, Art->WreckSet(bBrewedUp, bImmobilised), Out);
 }
 
 bool AContentionBattleView::WreckAnchorsNear(FVector2f Metres, ContentionUnitArt::FWreckAnchors& Out) const
@@ -589,7 +654,7 @@ bool AContentionBattleView::WreckAnchorsNear(FVector2f Metres, ContentionUnitArt
 		{
 			if (V.Vehicle && V.Pose == EPose::Dead
 				&& FVector2f::Distance(ContentionCoords::ToSim(V.Vehicle->GetComponentLocation()), Metres) < 3.f
-				&& AnchorsOf(V, V.bBrewedUp, Out))
+				&& AnchorsOf(V, V.WreckSet, Out))
 			{
 				return true;
 			}
@@ -598,10 +663,10 @@ bool AContentionBattleView::WreckAnchorsNear(FVector2f Metres, ContentionUnitArt
 	return false;
 }
 
-bool AContentionBattleView::AnchorsOf(const FSoldierView& V, bool bBrewedUp, ContentionUnitArt::FWreckAnchors& Out) const
+bool AContentionBattleView::AnchorsOf(const FSoldierView& V, ContentionUnitArt::EWreckSet Set, ContentionUnitArt::FWreckAnchors& Out) const
 {
 	const FVehicleArt* Art = V.Vehicle && !V.UnitId.IsEmpty() ? VehicleArts.Find(V.UnitId) : nullptr;
-	const UStaticMesh* Body = Art && GWreckKit ? Art->WreckBodyMesh(bBrewedUp) : nullptr;
+	const UStaticMesh* Body = Art ? Art->WreckBodyMesh(Set) : nullptr;
 	const UStaticMeshSocket* Fire = Body ? Body->FindSocket(ContentionUnitArt::WreckFireSocket) : nullptr;
 	if (!Fire)
 	{
@@ -1012,8 +1077,10 @@ void AContentionBattleView::BuildLookDev(FVector2f At, int32 Crowd)
 		MakeVehicle(V, Wrecks[I].Value, Wrecks[I].Key);
 		const FVector2f P(At.X + 12.f * I, At.Y + 10.f + 14.f * Rows);
 		V.Vehicle->SetWorldLocationAndRotation(ContentionCoords::ToWorld(P, GroundAt(P)), FRotator(0, South, 0));
+		V.Yaw = South;
 		V.TurretYaw = South + 30.f * (I % 4 + 1);
 		V.bBrewedUp = I % 2 == 1; // every other one brewed up: its turret lies where the throw put it
+		V.bImmobilisedWreck = I % 4 == 2; // every fourth knocked out after its tracks went (Wreck13's disabled body)
 		Wreck(V, static_cast<uint32>(I), 0.f);
 		UpdateThrownTurret(V, 1e4f); // already landed
 		if (V.Turret)
@@ -1981,6 +2048,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		V.Vehicle->SetWorldLocationAndRotation(Location, FRotator(0, V.Yaw, 0));
 		if (!Alive && Now >= V.DieAt && V.Pose != EPose::Dead)
 		{
+			V.bImmobilisedWreck = Sim->soldierImmobilised(S); // the sim never clears it: set if its tracks went before it died
 			Wreck(V, S, Now);
 		}
 		else if (V.Pose != EPose::Dead)
@@ -2035,8 +2103,9 @@ void AContentionBattleView::SetVehicleLook(FSoldierView& V, ContentionUnitArt::E
 	{
 		return;
 	}
-	// A wreck draws Codex's kit body for its fate where there is one (#907 step 2), turned from the kit's +Y to the hull's +X.
-	UStaticMesh* Kit = Look == EVehicleLook::Wreck && GWreckKit ? Art->WreckBodyMesh(V.bBrewedUp) : nullptr;
+	// A wreck draws Codex's kit body for its set where there is one (#907 steps 2-3, chosen by Wreck), turned from the kit's +Y
+	// to the hull's +X.
+	UStaticMesh* Kit = Look == EVehicleLook::Wreck ? Art->WreckBodyMesh(V.WreckSet) : nullptr;
 	UStaticMesh* Hull = Kit						 ? Kit
 		: Look == EVehicleLook::Wreck		 ? Art->HullWreck
 		: Look == EVehicleLook::Immobilised ? Art->HullImmobilised
@@ -2053,7 +2122,7 @@ void AContentionBattleView::SetVehicleLook(FSoldierView& V, ContentionUnitArt::E
 	{
 		if (V.Turret)
 		{
-			V.Turret->DestroyComponent(); // the wreck hull carries its thrown turret
+			V.Turret->DestroyComponent(); // the wreck draws its own turret: in its hull, seated or thrown (Wreck)
 			V.Turret = nullptr;
 		}
 	}
@@ -2084,8 +2153,8 @@ void AContentionBattleView::UpdateThrownTurret(FSoldierView& V, float Now) const
 		return;
 	}
 	const ContentionUnitArt::FThrownPose P = ContentionUnitArt::ThrownTurretPose(V.Throw, Now - V.ThrownAt, V.ThrowDropCm);
-	// The kit piece faces +Y like its body: turned onto the hull first, then spun by the throw.
-	const FQuat Spin = P.Rotation.Quaternion() * FRotator(0.f, ContentionUnitArt::WreckKitYawDeg, 0.f).Quaternion();
+	// The kit piece faces +Y like its body: turned onto the hull (and, Wreck13, to its last bearing) first, then spun by the throw.
+	const FQuat Spin = P.Rotation.Quaternion() * V.ThrownStart;
 	V.Thrown->SetRelativeLocationAndRotation(V.ThrownFrom + P.OffsetCm, Spin);
 	V.bThrownLanded = P.bLanded;
 }
@@ -2108,8 +2177,16 @@ void AContentionBattleView::LayWreckScorch(FSoldierView& V, const FVehicleArt& A
 		}
 	}
 	// The footprint: the body without its turret where the kit has one (the burnt body's gun would stretch the burn forward),
-	// so a vehicle's scorch is the same size whether it brewed up or was knocked out.
-	const UStaticMesh* Footprint = Art.WreckTurretOff ? Art.WreckTurretOff : Art.WreckBurnt;
+	// so a vehicle's scorch is the same size whether it brewed up or was knocked out. Wreck13 (#907 step 3): its turret_off
+	// body, else the body drawn (Wreck13 bodies have no gun: the top is separate).
+	using ContentionUnitArt::EWreckSet;
+	const bool b13 = ContentionUnitArt::Wreck13PairOf(V.WreckSet).IsSet();
+	const UStaticMesh* Thrown13 = Art.WreckBodyMesh(EWreckSet::Thrown13);
+	const UStaticMesh* Footprint = b13 ? ((Art.Wreck13Pairs & ContentionUnitArt::Wreck13Bit(ContentionUnitArt::EWreck13Pair::Thrown)) && Thrown13
+												 ? Thrown13
+												 : Art.WreckBodyMesh(V.WreckSet))
+		: Art.WreckTurretOff ? Art.WreckTurretOff
+							 : Art.WreckBurnt;
 	if (!WreckScorchMaterial || !Footprint)
 	{
 		return;
@@ -2131,7 +2208,7 @@ void AContentionBattleView::LayWreckScorch(FSoldierView& V, const FVehicleArt& A
 	V.Scorch = D;
 	// The wreck and its pieces stand inside the box: the burn is on the ground, not projected down their sides.
 	for (UPrimitiveComponent* P : {static_cast<UPrimitiveComponent*>(V.Hull), Cast<UPrimitiveComponent>(V.Turret),
-			 static_cast<UPrimitiveComponent*>(V.Thrown)})
+			 static_cast<UPrimitiveComponent*>(V.Thrown), static_cast<UPrimitiveComponent*>(V.Seated)})
 	{
 		if (P)
 		{
@@ -2147,28 +2224,62 @@ void AContentionBattleView::LayWreckScorch(FSoldierView& V, const FVehicleArt& A
 
 void AContentionBattleView::Wreck(FSoldierView& V, uint32 Seed, float Now)
 {
+	using ContentionUnitArt::EWreckSet;
 	V.Pose = EPose::Dead;
 	V.Wreck = ContentionUnitArt::WreckPose(Seed);
-	SetVehicleLook(V, ContentionUnitArt::EVehicleLook::Wreck);
-	// A brew-up with the kit's turret_off body (#907 step 2): the cook-off throws the turret, from its mount on the body.
 	const FVehicleArt* Art = V.Hull ? VehicleArts.Find(V.UnitId) : nullptr;
-	if (Art && Art->WreckTurret && !V.Thrown && V.Hull->GetStaticMesh() == Art->WreckTurretOff)
+	// The set for the sim's fate (#907 steps 2-3): read once, so Contention.WreckKit changes only wrecks to come.
+	V.WreckSet = Art && GWreckKit > 0 ? Art->WreckSet(V.bBrewedUp, V.bImmobilisedWreck) : EWreckSet::Hull;
+	SetVehicleLook(V, ContentionUnitArt::EVehicleLook::Wreck);
+	UStaticMesh* Body = Art ? Art->WreckBodyMesh(V.WreckSet) : nullptr;
+	UStaticMesh* Top = Art ? Art->WreckTopMesh(V.WreckSet) : nullptr;
+	const bool bBodyDrawn = Body && V.Hull->GetStaticMesh() == Body;
+	// The turret's last bearing off the hull's heading: a Wreck13 top keeps it, seated or at the throw's start (WRECK_KIT.md).
+	const float RelYaw = FRotator::NormalizeAxis(V.TurretYaw - V.Yaw);
+	if (bBodyDrawn && Top && !V.Seated && (V.WreckSet == EWreckSet::Burnt13 || V.WreckSet == EWreckSet::Disabled13))
+	{
+		// Seated on the body's Turret socket (its origin is on the ring), turned once to the last bearing. Under the hull, so it
+		// keeps the kit yaw and any slump of the disabled body; owned by this actor like the hull (BuildLookDev destroys every
+		// component under a look-dev V.Vehicle, children's children included).
+		UStaticMeshComponent* Seated = NewObject<UStaticMeshComponent>(this);
+		Seated->SetStaticMesh(Top);
+		Seated->SetCollisionEnabled(ECollisionEnabled::NoCollision); // presentation only (rule 3)
+		Seated->SetupAttachment(V.Hull, ContentionUnitArt::TurretSocket);
+		Seated->SetRelativeRotation(FRotator(0.f, RelYaw, 0.f));
+		Seated->RegisterComponent();
+		V.Seated = Seated;
+	}
+	// A brew-up with a turret_off body (#907 steps 2-3): the cook-off throws the turret, from its place on the body.
+	if (bBodyDrawn && Top && !V.Thrown && (V.WreckSet == EWreckSet::Thrown13 || V.WreckSet == EWreckSet::KitThrown))
 	{
 		// Owned by this actor and attached under V.Vehicle like the hull and turret: a battle view lives as long as the actor
 		// (CreateViews only adds), and BuildLookDev destroys every component under a look-dev V.Vehicle before rebuilding.
 		UStaticMeshComponent* Thrown = NewObject<UStaticMeshComponent>(this);
-		Thrown->SetStaticMesh(Art->WreckTurret);
+		Thrown->SetStaticMesh(Top);
 		Thrown->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Thrown->SetupAttachment(V.Vehicle);
 		Thrown->RegisterComponent();
 		V.Thrown = Thrown;
 		V.Throw = ContentionUnitArt::TurretThrow(Seed);
 		V.ThrownAt = Now;
-		V.ThrownFrom = ContentionUnitArt::KitToHull(Art->TurretMount);
+		if (V.WreckSet == EWreckSet::Thrown13)
+		{
+			// Its Turret socket laid on the body's at the last bearing (both sockets checked when the pair was bound).
+			V.ThrownStart = ContentionUnitArt::Wreck13TopRotation(RelYaw);
+			V.ThrownFrom = ContentionUnitArt::Wreck13ThrowStart(
+				ContentionUnitArt::KitToHull(Body->FindSocket(ContentionUnitArt::TurretSocket)->RelativeLocation),
+				Top->FindSocket(ContentionUnitArt::TurretSocket)->RelativeLocation, V.ThrownStart);
+		}
+		else
+		{
+			// The step-2 kit: its centre on the committed mount, unturned (that kit's turret is drawn forward).
+			V.ThrownStart = FRotator(0.f, ContentionUnitArt::WreckKitYawDeg, 0.f).Quaternion();
+			V.ThrownFrom = ContentionUnitArt::KitToHull(Art->TurretMount);
+		}
 		V.bThrownLanded = false;
 		// It rests with its centre half its height above the ground: the drop from the mount, corrected once for the ground's
 		// height where it lands (the vehicle's origin is on the ground under it).
-		const float HalfCm = static_cast<float>(Art->WreckTurret->GetBounds().BoxExtent.Z);
+		const float HalfCm = static_cast<float>(Top->GetBounds().BoxExtent.Z);
 		V.ThrowDropCm = FMath::Max(0.f, static_cast<float>(V.ThrownFrom.Z) - HalfCm);
 		const FVector Landing = V.Vehicle->GetComponentTransform().TransformPosition(
 			V.ThrownFrom + ContentionUnitArt::ThrownTurretPose(V.Throw, 1e4f, V.ThrowDropCm).OffsetCm);
@@ -2177,8 +2288,7 @@ void AContentionBattleView::Wreck(FSoldierView& V, uint32 Seed, float Now)
 		UpdateThrownTurret(V, Now);
 	}
 	// The ground scorch (#1041), under a kit body only: the older Hull_Wreck carries its own residue quad.
-	const UStaticMesh* Body = Art ? Art->WreckBodyMesh(V.bBrewedUp) : nullptr;
-	if (Body && !V.Scorch && V.Hull->GetStaticMesh() == Body)
+	if (bBodyDrawn && !V.Scorch)
 	{
 		LayWreckScorch(V, *Art, Seed);
 	}

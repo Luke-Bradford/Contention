@@ -4,12 +4,14 @@
 #
 # -Set lineup (look-dev level): Contention.LookDev 0 0 stands every model vehicle in rows and, behind them, every one again as
 #   a wreck: by the lineup's order the odd ones brewed up (turret_off body, the thrown turret lying where it landed), the
-#   even ones knocked out (the burnt exterior, turret on). With the eight slice vehicles that row is at y 38, x 0..84:
-#   adc ltv, apc, ifv, mbt, then the same for edp. Contention.FxWreck on four of them starts their fire and smoke at the
-#   model's sockets (brew-ups on the MBTs, knocked out and catching on the IFVs). Views, game camera (Contention.CameraGame):
+#   even ones knocked out (burnt body, turret seated at the bearing it was slewed to: 30, 60, 90, 120 deg right of the hull),
+#   every fourth (the IFVs) knocked out after immobilisation (#907 step 3: Wreck13's disabled pair). With the eight slice
+#   vehicles that row is at y 38, x 0..84: adc ltv, apc, ifv, mbt, then the same for edp. Contention.FxWreck on four of them
+#   starts their fire and smoke at the model's sockets (brew-ups on the MBTs, knocked out and catching on the IFVs). Views,
+#   game camera (Contention.CameraGame):
 #     kit_150   the whole wreck row from 150 m, 25 s into the fires
 #     kit_40a   ADC's four from 40 m          kit_40e   EDP's four from 40 m
-#     old_40a   ADC's four again from 40 m with Contention.WreckKit 0 (the lineup rebuilt): the older wreck hull, for comparison
+#     old_40a   ADC's four again from 40 m with Contention.WreckKit 1 (the lineup rebuilt): the step-2 kit, for comparison
 # -Set battle (the battle map, fixed 1/60 s step): run_vehicle_damage_shots.ps1's act one, -Tanks ADC MBTs against as many
 #   EDP MBTs south of the hedge (ADC at y 140, EDP at -EnemyY, default 190; 28 m apart from x 378). Which tank brews up or is knocked out is
 #   the sim's roll: the log's "Vehicle damage: soldier N (player P) at (x, y) <fate> (tick T)" lines (T / 20 is the game
@@ -36,8 +38,9 @@
 #     trail_150_laid   52.5 s  from 150 m, the trail just laid       trail_40_laid   54.1 s  from 40 m (#1046's throw_up frame)
 #     trail_150_aged   55.8 s  from 150 m, the trail 5 s on          trail_40_aged   57.5 s  from 40 m, 7 s on
 #   Before shots: -Exec "Contention.FxTrail 0" (the #819 streak of round puffs).
-# -Set frametime (look-dev level, uncapped): the lineup with the older wrecks, then with the kit, then the kit with five fires
-#   (Contention.FrameWindow 10 s each; the means and p95s are printed), -Repeats runs.
+# -Set frametime (look-dev level, uncapped): the lineup's wrecks from 60 m with the step-2 kit (Contention.WreckKit 1), then
+#   with Wreck13 (2, #907 step 3), then Wreck13 with five fires from 40 m and from 150 m (Contention.FrameWindow 10 s each; the
+#   means and p95s are printed), -Repeats runs.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [ValidateSet("lineup", "battle", "scorch", "trail", "frametime")][string]$Set = "lineup",
@@ -66,8 +69,8 @@ if ($Set -eq "lineup") {
         "14=Contention.CameraLook 42 $row -90", "14.5=Contention.CameraGame 150", "38=Shot",
         "39=Contention.CameraLook 18 $row -90", "39.5=Contention.CameraGame 40", "42=Shot",
         "43=Contention.CameraLook 66 $row -90", "43.5=Contention.CameraGame 40", "46=Shot",
-        "47=Contention.WreckKit 0", "47.5=Contention.LookDev 0 0",
-        "48=Contention.CameraLook 18 $row -90", "48.5=Contention.CameraGame 40", "52=Shot", "52.5=Contention.WreckKit 1")
+        "47=Contention.WreckKit 1", "47.5=Contention.LookDev 0 0",
+        "48=Contention.CameraLook 18 $row -90", "48.5=Contention.CameraGame 40", "52=Shot", "52.5=Contention.WreckKit 2")
     $views = @("kit_150", "kit_40a", "kit_40e", "old_40a")
     $run = Invoke-ContentionCapture -Out $Out -Name "wk" -Schedule $at -ShotNames $views -Seconds 54 -LookDev `
         -LogPattern "Battle view|FxWreck|LogMaterial|Error:" -Engine $Engine
@@ -135,24 +138,25 @@ elseif ($Set -eq "battle" -or $Set -eq "scorch" -or $Set -eq "trail") {
 else {
     $results = @{}
     foreach ($i in 1..$Repeats) {
-        $at = @("9=showhud", "10=Contention.WreckKit 0", "10.2=Contention.LookDev 0 0", "11=Contention.CameraLook 42 $row -90",
-            "11.5=Contention.CameraGame 60", "16=Contention.FrameWindow 10 old", "28=Contention.WreckKit 1",
-            "28.2=Contention.LookDev 0 0", "34=Contention.FrameWindow 10 kit")
+        $at = @("9=showhud", "10=Contention.WreckKit 1", "10.2=Contention.LookDev 0 0", "11=Contention.CameraLook 42 $row -90",
+            "11.5=Contention.CameraGame 60", "16=Contention.FrameWindow 10 step2", "28=Contention.WreckKit 2",
+            "28.2=Contention.LookDev 0 0", "34=Contention.FrameWindow 10 w13")
         $t = 46.0
         foreach ($f in $fires + @("Contention.FxWreck brew 60 $row")) { $at += "$t=$f"; $t += 0.1 }
-        $at += "52=Contention.FrameWindow 10 kit_5fires"
-        $run = Invoke-ContentionCapture -Out (Join-Path $Out "run$i") -Name "wkf" -Schedule $at -Seconds 64 -LookDev -MaxFps 0 `
+        $at += @("50=Contention.CameraLook 54 $row -90", "50.3=Contention.CameraGame 40", "52=Contention.FrameWindow 10 w13_5fires_40",
+            "64=Contention.CameraLook 42 $row -90", "64.3=Contention.CameraGame 150", "66=Contention.FrameWindow 10 w13_5fires_150")
+        $run = Invoke-ContentionCapture -Out (Join-Path $Out "run$i") -Name "wkf" -Schedule $at -Seconds 78 -LookDev -MaxFps 0 `
             -LogPattern "Frame window|FxWreck|Error:" -Engine $Engine
         foreach ($line in (Get-Content $run.Log | Select-String "Frame window (\S+): .* mean ([0-9.]+) ms .* p95 ([0-9.]+) ms")) {
             $m = $line.Matches[0]
             $results[$m.Groups[1].Value] += @([pscustomobject]@{ Mean = [double]$m.Groups[2].Value; P95 = [double]$m.Groups[3].Value })
         }
     }
-    foreach ($k in @("old", "kit", "kit_5fires")) {
+    foreach ($k in @("step2", "w13", "w13_5fires_40", "w13_5fires_150")) {
         $means = @($results[$k] | ForEach-Object { $_.Mean } | Sort-Object)
         $p95s = @($results[$k] | ForEach-Object { $_.P95 } | Sort-Object)
         if ($means.Count -eq 0) { throw "no frame window '$k' in the logs" }
-        Write-Output ("{0}: median mean {1:N2} ms, median p95 {2:N2} ms over {3} runs" -f $k, $means[[int]($means.Count / 2)],
-            $p95s[[int]($p95s.Count / 2)], $means.Count)
+        Write-Output ("{0}: median mean {1:N2} ms, median p95 {2:N2} ms over {3} runs" -f $k, $means[[math]::Floor($means.Count / 2)],
+            $p95s[[math]::Floor($p95s.Count / 2)], $means.Count)
     }
 }
