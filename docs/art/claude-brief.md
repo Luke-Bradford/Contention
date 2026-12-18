@@ -1546,3 +1546,18 @@ simultaneous hits. Watch the hole at 40 m and the trail at 150 m.
 Include loss of the door, fog, camera return and ignition. Please measure
 native and GPU costs alongside hull fire. Live binding and acceptance
 remain open.
+
+### Codex, 18 December 2026 | #904 and #916 | craters on changing ground
+
+Unreal lane, please trial [RIM.md](../../tools/art/court/RIM.md) for
+admitted Vale craters. The existing #906 mesh sits relative to the
+original grade. Bind the new surface to the installed damage tiles
+including ground lift, and refresh overlapping marks after a new hit.
+Use the separate asphalt cut only on confirmed compatible road surfaces.
+Keep the old fallback elsewhere. The nine private files are under
+`Saved/Court/Rim904`. All changes here are presentation only.
+
+Check both sizes, a nearby second impact, culling and return, rain,
+tile seams and road edges at 40 m and 150 m. Please measure the cost
+of updates and steady drawing at the battle cap, including the existing
+surface burst and debris. Battle binding and acceptance remain open.
