@@ -55,6 +55,10 @@ struct FLook
 // - AtgmLight: on his shoulder, and he wears the body without it on his back; his rifle is put away.
 // Missing art: as carried (an AT man then keeps the original body with the tube on his back, the brief's fallback).
 CONTENTION_API FLook ChooseLook(EFamily Family, ContentionUnitArt::ECrewSetUp SetUp, bool bDown, const FHave& Have);
+// The look once the man on the weapon is hit (killed or wounded): a deployed weapon stays where it stands, and his hands
+// stay empty (his gun is on the ground); a shouldered launcher goes with his fall, and his own weapon is drawn again (in his
+// hands, or dropped beside him as any dead man's is). The body he wears stays.
+CONTENTION_API FLook LeftBehind(const FLook& Look);
 // Lying or dropping to lie: the clips a machine gunner is drawn behind his bipod in.
 CONTENTION_API bool IsDown(ContentionUnitArt::ESoldierAnim Anim);
 

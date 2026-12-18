@@ -95,6 +95,14 @@ ContentionCrewKit::FLook ContentionCrewKit::ChooseLook(EFamily Family, Contentio
 	return L;
 }
 
+ContentionCrewKit::FLook ContentionCrewKit::LeftBehind(const FLook& Look)
+{
+	FLook L = Look;
+	L.bShoulder = false;
+	L.bHandsEmpty = Look.bDeployed;
+	return L;
+}
+
 bool ContentionCrewKit::IsDown(ContentionUnitArt::ESoldierAnim Anim)
 {
 	using ContentionUnitArt::ESoldierAnim;

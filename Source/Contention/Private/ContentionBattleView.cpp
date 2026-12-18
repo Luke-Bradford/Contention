@@ -1436,24 +1436,18 @@ void AContentionBattleView::UpdateCrewKit(FSoldierView& V, uint32 Soldier, Conte
 	{
 		return;
 	}
-	FLook Want = K.Look;
-	if (bAlive)
-	{
-		Want = ChooseLook(K.Family, SetUp, IsDown(V.Anim), FHave{K.Carried != nullptr, K.Deployed != nullptr, K.EmptyBack != nullptr});
-	}
-	else
-	{
-		Want.bShoulder = false; // the launcher goes down with him; a deployed weapon stays where it stands
-	}
+	const FLook Want = bAlive
+		? ChooseLook(K.Family, SetUp, IsDown(V.Anim), FHave{K.Carried != nullptr, K.Deployed != nullptr, K.EmptyBack != nullptr})
+		: LeftBehind(K.Look);
 	if (!(Want == K.Look))
 	{
 		if (Want.bEmptyBack != K.Look.bEmptyBack)
 		{
 			V.Body->SetSkeletalMesh(Want.bEmptyBack ? K.EmptyBack : V.Art->Mesh, false); // false: the clip plays on
 		}
-		if (V.Rifle && !V.bRifleDown)
+		if (V.Rifle)
 		{
-			V.Rifle->SetHiddenInGame(Want.bHandsEmpty);
+			V.Rifle->SetHiddenInGame(Want.bHandsEmpty); // in his hand or, once he is dead, on the ground (DropRifle)
 		}
 		if ((Want.bDeployed || Want.bShoulder) && !K.Prop)
 		{
@@ -1476,6 +1470,8 @@ void AContentionBattleView::UpdateCrewKit(FSoldierView& V, uint32 Soldier, Conte
 		return;
 	}
 	const bool bOut = K.Look.bDeployed || K.Look.bShoulder;
+	// Fog (hud.md 8.1): shown with his body, a weapon left behind too, so the ground never shows a man the fog hides; the
+	// mortar tube does the same (PlaceTubes).
 	K.Prop->SetVisibility(bOut && V.bShown);
 	if (!bOut || !bAlive)
 	{

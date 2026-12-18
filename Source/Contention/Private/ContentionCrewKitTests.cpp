@@ -74,6 +74,14 @@ bool FContentionCrewKitLookTest::RunTest(const FString&)
 		ChooseLook(EFamily::AtgmCommand, ECrewSetUp::Ready, false, FHave{true, true, false}) == Carried);
 	TestTrue(TEXT("no light launcher"), ChooseLook(EFamily::AtgmLight, ECrewSetUp::Ready, false, FHave{false, false, true}) == Carried);
 	TestTrue(TEXT("no family"), ChooseLook(EFamily::Count, ECrewSetUp::Ready, true, All) == Carried);
+	// Hit (killed or wounded): a deployed weapon stays with his hands empty; a shouldered launcher goes and his own weapon is back.
+	const FLook GunHit = LeftBehind(ChooseLook(EFamily::Gpmg, ECrewSetUp::Ready, true, All));
+	TestTrue(TEXT("gun left on its bipod"), GunHit.bDeployed && GunHit.bHandsEmpty && !GunHit.bShoulder);
+	const FLook TripodHit = LeftBehind(ChooseLook(EFamily::AtgmCommand, ECrewSetUp::Ready, false, All));
+	TestTrue(TEXT("tripod left standing, body kept"), TripodHit.bDeployed && TripodHit.bEmptyBack && TripodHit.bHandsEmpty);
+	const FLook LightHit = LeftBehind(ChooseLook(EFamily::AtgmLight, ECrewSetUp::Ready, false, All));
+	TestTrue(TEXT("launcher gone, rifle back, body kept"), !LightHit.bShoulder && !LightHit.bHandsEmpty && LightHit.bEmptyBack);
+	TestTrue(TEXT("carried stays carried"), LeftBehind(Carried) == Carried);
 	// The clips that count as lying behind the gun.
 	TestTrue(TEXT("prone"), IsDown(ESoldierAnim::Prone) && IsDown(ESoldierAnim::ProneFire) && IsDown(ESoldierAnim::ProneHit));
 	TestTrue(TEXT("diving there"), IsDown(ESoldierAnim::Dive));
