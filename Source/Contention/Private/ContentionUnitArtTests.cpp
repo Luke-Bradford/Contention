@@ -642,6 +642,86 @@ bool FContentionUnitArtWreckKitTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtWreck13Test, "Contention.Units.Wreck13",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #907 step 3: Codex's Wreck13 pairs: paths, which set a wreck draws, the seated and thrown turret's start, and the kit itself.
+bool FContentionUnitArtWreck13Test::RunTest(const FString&)
+{
+	TestEqual(TEXT("seated path"), Wreck13Path(TEXT("ADC_MBT"), EWreck13Part::Seated),
+		FString(TEXT("/Game/Bench/Court/Combat/Wreck13/SM_adc_mbt_seated.SM_adc_mbt_seated")));
+	TestEqual(TEXT("disabled_seated path"), Wreck13Path(TEXT("edp_apc"), EWreck13Part::DisabledSeated),
+		FString(TEXT("/Game/Bench/Court/Combat/Wreck13/SM_edp_apc_disabled_seated.SM_edp_apc_disabled_seated")));
+	TestTrue(TEXT("nothing usable: no path"), Wreck13Path(TEXT("../.."), EWreck13Part::Burnt).IsEmpty());
+	TestTrue(TEXT("out of range part: no path"), Wreck13Path(TEXT("adc_mbt"), EWreck13Part::Count).IsEmpty());
+	TestEqual(TEXT("thrown pair body"), Wreck13Body(EWreck13Pair::Thrown), EWreck13Part::TurretOff);
+	TestEqual(TEXT("thrown pair top"), Wreck13Top(EWreck13Pair::Thrown), EWreck13Part::Detached);
+	TestEqual(TEXT("disabled pair top"), Wreck13Top(EWreck13Pair::Disabled), EWreck13Part::DisabledSeated);
+	TestEqual(TEXT("burnt pair body"), Wreck13Body(EWreck13Pair::Burnt), EWreck13Part::Burnt);
+
+	// Which set: the sim's fate first, then the nearest complete set.
+	const uint8 All = Wreck13Bit(EWreck13Pair::Burnt) | Wreck13Bit(EWreck13Pair::Disabled) | Wreck13Bit(EWreck13Pair::Thrown);
+	const TOptional<EWreckPiece> KitThrow(EWreckPiece::TurretOff), KitBurnt(EWreckPiece::Burnt), NoKit;
+	TestEqual(TEXT("brew-up throws (Wreck13)"), ChooseWreck(true, false, All, KitThrow), EWreckSet::Thrown13);
+	TestEqual(TEXT("brew-up after immobilisation still throws"), ChooseWreck(true, true, All, KitThrow), EWreckSet::Thrown13);
+	TestEqual(TEXT("knock-out"), ChooseWreck(false, false, All, KitBurnt), EWreckSet::Burnt13);
+	TestEqual(TEXT("knock-out after immobilisation"), ChooseWreck(false, true, All, KitBurnt), EWreckSet::Disabled13);
+	const uint8 NoThrow = All & ~Wreck13Bit(EWreck13Pair::Thrown);
+	TestEqual(TEXT("no Wreck13 throw: the step-2 kit throws"), ChooseWreck(true, false, NoThrow, KitThrow), EWreckSet::KitThrown);
+	TestEqual(TEXT("no throw anywhere: burnt"), ChooseWreck(true, true, NoThrow, KitBurnt), EWreckSet::Burnt13);
+	const uint8 NoDisabled = All & ~Wreck13Bit(EWreck13Pair::Disabled);
+	TestEqual(TEXT("no disabled pair: burnt"), ChooseWreck(false, true, NoDisabled, KitBurnt), EWreckSet::Burnt13);
+	TestEqual(TEXT("only the disabled pair, not immobilised: step-2 burnt"),
+		ChooseWreck(false, false, Wreck13Bit(EWreck13Pair::Disabled), KitBurnt), EWreckSet::KitBurnt);
+	TestEqual(TEXT("no Wreck13: step-2 burnt"), ChooseWreck(false, true, 0, KitBurnt), EWreckSet::KitBurnt);
+	TestEqual(TEXT("nothing: the old hull"), ChooseWreck(true, true, 0, NoKit), EWreckSet::Hull);
+	TestFalse(TEXT("step-2 sets have no Wreck13 pair"), Wreck13PairOf(EWreckSet::KitThrown).IsSet() || Wreck13PairOf(EWreckSet::Hull).IsSet());
+	TestEqual(TEXT("disabled set's pair"), Wreck13PairOf(EWreckSet::Disabled13).Get(EWreck13Pair::Burnt), EWreck13Pair::Disabled);
+
+	// The top's rotation on the hull: the kit's +Y onto the hull's +X, then the last bearing (UE yaw, to the right).
+	TestTrue(TEXT("bearing 0: faces forward"), Wreck13TopRotation(0.f).RotateVector(FVector(0, 1, 0)).Equals(FVector(1, 0, 0), 1e-4));
+	TestTrue(TEXT("bearing 90: faces right"), Wreck13TopRotation(90.f).RotateVector(FVector(0, 1, 0)).Equals(FVector(0, 1, 0), 1e-4));
+	TestTrue(TEXT("bearing -135"), Wreck13TopRotation(-135.f).RotateVector(FVector(0, 1, 0)).Equals(FVector(-0.70711, -0.70711, 0), 1e-4));
+	// The throw starts with the two Turret sockets on each other, at any bearing.
+	for (const float Rel : {0.f, 29.f, 135.f, -89.f})
+	{
+		const FVector BodySocket(120.f, -3.f, 205.f), DetachedSocket(4.f, -60.f, -40.f);
+		const FQuat Start = Wreck13TopRotation(Rel);
+		const FVector Centre = Wreck13ThrowStart(BodySocket, DetachedSocket, Start);
+		TestTrue(FString::Printf(TEXT("sockets meet at %.0f deg"), Rel), (Centre + Start.RotateVector(DetachedSocket)).Equals(BodySocket, 1e-3));
+	}
+
+	// Against the installed kit (Content/ linked): the eight run-13 units, six parts each, every part with its Turret socket and
+	// every body with the effect sockets.
+	// Skipped only when Content/ is not linked at all (the step-2 kit missing too); with it linked, a missing Wreck13 fails.
+	if (!LoadObject<UStaticMesh>(nullptr, *WreckKitPath(TEXT("adc_mbt"), EWreckPiece::Burnt), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		AddWarning(TEXT("wreck kits missing (Content/ not linked): Wreck13 pieces and sockets not checked"));
+		return true;
+	}
+	for (const TCHAR* Unit : {TEXT("adc_ltv"), TEXT("adc_apc"), TEXT("adc_ifv"), TEXT("adc_mbt"), TEXT("edp_ltv"), TEXT("edp_apc"),
+			 TEXT("edp_ifv"), TEXT("edp_mbt")})
+	{
+		for (int32 P = 0; P < static_cast<int32>(EWreck13Part::Count); ++P)
+		{
+			const EWreck13Part Part = static_cast<EWreck13Part>(P);
+			const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Wreck13Path(Unit, Part), nullptr, LOAD_NoWarn);
+			if (!TestNotNull(FString::Printf(TEXT("%s part %d"), Unit, P), Mesh))
+			{
+				continue;
+			}
+			TestNotNull(FString::Printf(TEXT("%s part %d Turret socket"), Unit, P), Mesh->FindSocket(TurretSocket));
+			if (Part == EWreck13Part::Burnt || Part == EWreck13Part::Disabled || Part == EWreck13Part::TurretOff)
+			{
+				TestNotNull(FString::Printf(TEXT("%s part %d Fire socket"), Unit, P), Mesh->FindSocket(WreckFireSocket));
+				TestNotNull(FString::Printf(TEXT("%s part %d Smoke socket"), Unit, P), Mesh->FindSocket(WreckSmokeSocket));
+				TestNotNull(FString::Printf(TEXT("%s part %d Hatch_0 socket"), Unit, P), Mesh->FindSocket(WreckHatchSocket(0)));
+			}
+		}
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtWreckScorchTest, "Contention.Units.WreckScorch",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
