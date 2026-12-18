@@ -17,8 +17,9 @@
 #   still of the first round (S1 + 0.02: 20 ms into its 60 ms clip; no second still 0.14 s later: a Shot holds its frame
 #   for about 0.4 s of real time, so the next one runs a frame late, between rounds), at S2 the 150 m camera the first
 #   round, at S3 a 12 degree close view from the 40 m camera (contact with the muzzle) the first round.
-#   -Lag L (default 0.02, 0..0.25 s): each still is taken L after its shot instead, e.g. -Lag 0.1 for the tracers in mid
-#   flight (#1098: an MG tracer is a 15 m streak moving down range, about 85 m out after 0.1 s).
+#   -Lag L (default 0.02, 0..0.2 s): each still is taken L after its shot instead, e.g. -Lag 0.05 for the tracers in flight
+#   (#1098: an MG tracer is a 15 m streak moving down range, about 42 m out after 0.05 s, inside the 150 m view). At most
+#   0.2 s, so each still comes before the next view's camera move (1 s before its shot, shots at least 1.2 s apart).
 # -Burst on (default) / off: Contention.FxMgBurst for the whole run (off: the #950 flipbook flash, the old streaks and
 #   MS_shot_mg: before shots, and the audio summary's voice counts without the pack). -Burst ab (fight only): the windows
 #   alternate.
@@ -68,7 +69,7 @@ if ($Set -eq "shots") {
     if ($FireAt[0] -lt 42 -or $FireAt[1] - $FireAt[0] -lt 1.2 -or $FireAt[2] - $FireAt[1] -lt 1.2) {
         throw "-FireAt: ascending, from 42 s (the truck lands), at least 1.2 s apart (each view is aimed 1 s before its still)"
     }
-    if (-not ($Lag -ge 0 -and $Lag -le 0.25)) { throw "-Lag: 0 to 0.25 s (the next Shot of the burst comes 0.3 s later)" }
+    if (-not ($Lag -ge 0 -and $Lag -le 0.2)) { throw "-Lag: 0 to 0.2 s (each still before the next view's camera move)" }
     $s1, $s2, $s3 = $FireAt
     $schedule = $team + @("42=Contention.Order spawn edp_logistics 1 915 720",
         "$(F ($s1 + $Lag))=Shot showui",
