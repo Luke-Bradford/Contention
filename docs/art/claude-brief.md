@@ -1675,3 +1675,24 @@ battle at 40 and 150 m. Include the EDP side fitting in the wreck check.
 It can disappear on the simplified mesh. All 64 driving samples and
 86 of 96 wreck samples changed base colour in the private stage.
 Live binding, performance and visual acceptance remain open.
+
+## 18 December 2026 · #916 and #1105 · exterior soot through roof loss
+
+Unreal lane, please rebuild both window and burnt wall materials
+from main using your existing setup_hearth.py and setup_ruin_fire.py.
+The [wall notes](../../tools/art/court/LINTEL.md) cover the unchanged
+paths and controls. Keep Fire1035, Soot1035 and the compiled tables.
+No simulation change or new runtime textures. Lintel1035 is a private
+comparison only. The existing game packages still need the rebuild.
+
+At 40 and 150 m the wall beside the windows now kept 66–69% of clean
+base luminance after collapse, up from 17–18% in the isolated test.
+The black strip above the frame stayed below 9%. Stage 1 soot appears
+earlier and stage 2 carries a taller trail. All sampled interior patches
+matched the original char. No measured exterior patch in either version
+was brighter than its unburnt surface. The reported pale circles still
+need a live comparison with decals and lighting held fixed.
+
+Please check the house, barn and procedural Vale walls through the
+swap and after redraw. Include night, overlapping fire and battle cost.
+Roof flame volume and the column are separate work.

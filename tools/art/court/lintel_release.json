@@ -1,0 +1,16 @@
+{
+  "path": "Saved/Court/Lintel1035",
+  "sha256": {
+    "Install/Content/Bench/Court/Lintel/M_BurntRuin_brick.uasset": "b55ffeef6cc16dc2530d671d11c01ecbf06b10a3c170d74bb2d2a22f5190664a",
+    "Install/Content/Bench/Court/Lintel/M_BurntRuin_render.uasset": "8d21ba8b107e1032f609779a4bceb2228e2c10577f0dfc62baf23c0c7c380aa5",
+    "Install/Content/Bench/Court/Lintel/M_BurntRuin_stone.uasset": "3351dd7f95e58b5d41a2cc79eb55b915080981d311fc22f02ad0300d54d429c6",
+    "Install/Content/Bench/Court/Lintel/M_HearthPane.uasset": "b9d4efd58abcc0169376f5b3279cf08911f01a13899a659e205340fcb1e4da49",
+    "Install/Content/Bench/Court/Lintel/M_Streak_brick.uasset": "b707d2f487c1b956f8fabbcfce071fe68242519da3e4d92e2349b837cd1e2425",
+    "Install/Content/Bench/Court/Lintel/M_Streak_render.uasset": "eb882b97c2c1a109b8a559e13ca76a8093eaa948d3e5723b29f0b3ec0bac44af",
+    "Install/Content/Bench/Court/Lintel/M_Streak_stone.uasset": "28196e07c2e477915f53231e17024101b4e279f83043f26a4472bdd9330e5262"
+  },
+  "dependencies": {
+    "ruin_fire_release.json": "881c4759c873d757c3a9137592f676dfb392a520a1c043812f5e7102a9f0a094",
+    "hearth_release.json": "38b0441067fcea7e2945e1e7132730fe68891cc7b28c5477d269206a2ca61d16"
+  }
+}
