@@ -31,7 +31,20 @@ def source(size):
             for pitch, gain in ((15, .64), (7, .92), (3, .51))]
 
 
-def carry(density, corner, velocity, inlet, prior):
+def roll(xyz, frame):
+    """Extra mixing of soot within the solved gas as the impulse loses speed."""
+    # Cross-axis shear. Each added component is independent of its own
+    # axis, so it introduces no divergent source of gas. Units are cells.
+    x, y, z = (xyz*.103).T
+    t = STEP*frame
+    strength = .95*min(1., frame/20.)
+    u = np.sin(z-1.24*t)*np.cos(y+.67*t)
+    v = np.cos(x-.82*t)*np.sin(z+1.05*t)
+    w = np.cos(y-.94*t)*np.sin(x+.79*t)
+    return strength*np.column_stack((u, v, w))
+
+
+def carry(density, corner, velocity, inlet, prior, frame):
     """Backward trace through the new velocity grid in local voxel coordinates."""
     if (density.ndim != 3 or velocity.shape != (*density.shape, 3)
             or not np.isfinite(velocity).all() or not np.isfinite(density).all() or density.min() < 0.):
@@ -46,9 +59,12 @@ def carry(density, corner, velocity, inlet, prior):
         load = fresh
     else:
         field, offset = prior
-        advected = trilinear(field, xyz-STEP*velocity[active]-offset)
-        # Replenish detail at the source as hot gas enters the bottom.
-        feed = .025+.31*np.clip((20.-xyz[:, 2])/15., 0., 1.)
+        point = xyz-STEP*velocity[active]-roll(xyz, frame)
+        advected = trilinear(field, point-offset)
+        # Stop feeding the foot of the cloud when the jet sources stop.
+        feed = .025
+        if frame <= 17:
+            feed += .31*np.clip((20.-xyz[:, 2])/15., 0., 1.)
         load = (1.-feed)*advected+feed*fresh
 
     # Counter interpolation diffusion, then redistribute soot within the

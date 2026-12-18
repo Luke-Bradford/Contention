@@ -17,7 +17,7 @@ FILES = tuple(NAME+s+'.png' for s in ('', '_rlt', '_bbf'))
 FRAMES = 64
 PIVOT = 246
 # One orthographic framing across all frames and all six light directions.
-SPAN = .77
+SPAN = .69
 
 
 def source_time(i):
@@ -32,7 +32,10 @@ def extinction(i):
     # Avoid four opaque stamps when the Niagara smoke emitter first fires.
     # Thin the medium itself as it cools, so light returns to its interior.
     phase = i/(FRAMES-1)
-    return 22.*smooth(0., .14, phase)*(1.-smooth(.22, 1., phase))
+    # Niagara also fades the last 15%. Keep the thin gas above the
+    # atlas quantisation floor until the last, fully transparent frame.
+    taper = (1.-smooth(.47, 1., phase))**.70
+    return 28.*smooth(0., .18, phase)*taper
 
 
 def directions(density, lo, strength):
@@ -80,7 +83,11 @@ def gas(cache):
             raise ValueError(f'Unexpected velocity grid at {path}')
         velocity = np.empty((*density.shape, 3), np.float32)
         grid.copyToArray(velocity, ijk=tuple(map(int, lo)))
-        traced, state = carry(density, lo, velocity, inlet, state)
+        traced, state = carry(density, lo, velocity, inlet, state, k)
+        # The low dust is a separate layer. Remove the gas solver's flat
+        # contact line as this smoke starts drifting away from the ground.
+        height = lo[2]+np.arange(traced.shape[2], dtype='f')+.5
+        traced *= smooth(0., 6.+k*.19, height)
         yield traced, lo
 
 
@@ -100,6 +107,29 @@ def exposure(frames):
         yield encode(a+(b-a)*f)
 
 
+def coverage(sheets):
+    """Check the packed sequence itself, including its gutters through mip 3."""
+    size = (8*N, 8*N, 4)
+    if len(sheets) != 3 or any(p.shape != size or p.dtype != np.uint8 for p in sheets):
+        raise ValueError('Expected three 2048 RGBA atlases')
+    alpha = sheets[0][..., 3]
+    if any(not np.array_equal(alpha, plane[..., 3]) for plane in sheets[1:]):
+        raise ValueError('Six-way opacity mismatch')
+    tiles = alpha.reshape(8, N, 8, N).transpose(0, 2, 1, 3)
+    if (tiles[..., :8, :].any() or tiles[..., -8:, :].any()
+            or tiles[..., :, :8].any() or tiles[..., :, -8:].any()):
+        raise ValueError('Smoke touches the guard band')
+    # A flat gas floor can cut the puff off well inside the guard band.
+    # Bound the mean row-to-row loss over the final 14 vertical steps.
+    foot = tiles[..., -15:, :].mean(axis=-1)/255.
+    if np.min(np.diff(foot, axis=-1)) < -.01:
+        raise ValueError('Abrupt smoke floor')
+    mass = tiles.sum(axis=(2, 3)).ravel()/255.
+    if mass[0] or mass[-1] or not mass[1:-1].all():
+        raise ValueError(f'Check onset, tail or missing frames. Empty tiles {np.flatnonzero(mass == 0.)}')
+    return mass
+
+
 def render(cache, output):
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
@@ -109,6 +139,8 @@ def render(cache, output):
         for sheet, tile in zip(sheets, tiles):
             sheet[y*N:(y+1)*N, x*N:(x+1)*N] = tile
         print('Smoke', i, flush=True)
+    mass = coverage(sheets)
+    print('Peak frame', int(mass.argmax()), 'summed alpha', round(float(mass.sum())), flush=True)
     record = dict(name=NAME, duration_s=8, loop=False, frames=FRAMES, grid=[8, 8],
                   tile_px=N, pivot_uv=[.5, PIVOT/N], alpha='straight', order='row-major top left',
                   colour='sRGB', data_linear=list(FILES[1:]), texture=FILES[0], resolution=RES)

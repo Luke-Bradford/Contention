@@ -1,10 +1,16 @@
 """Asset-free tests of the shell plume from density to packed game frames."""
+import ast
+from hashlib import sha256
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 import numpy as np
 
 import billow
+import billow_kit as kit
 from billow_tracer import STEP, carry, source, trilinear
 
 
@@ -19,20 +25,20 @@ class ShellSmoke(unittest.TestCase):
         density[1:-1, 1:-1, 1:-1] = .2
         velocity = np.zeros((*density.shape, 3), 'f')
         inlet = source(64)
-        first, old = carry(density, (9, 6, 30), velocity, inlet, None)
+        first, old = carry(density, (9, 6, 30), velocity, inlet, None, 1)
         self.assertGreater(first.max(), 1.5*density.max())
-        np.testing.assert_array_equal(first, carry(density, (9, 6, 30), velocity, source(64), None)[0])
+        np.testing.assert_array_equal(first, carry(density, (9, 6, 30), velocity, source(64), None, 1)[0])
         velocity[..., 0] = 1./STEP
-        moved, _ = carry(density, (10, 6, 30), velocity, inlet, old)
-        still, _ = carry(density, (10, 6, 30), 0.*velocity, inlet, old)
+        moved, _ = carry(density, (10, 6, 30), velocity, inlet, old, 2)
+        still, _ = carry(density, (10, 6, 30), 0.*velocity, inlet, old, 2)
         self.assertLess(np.abs(first-moved).sum(), .3*np.abs(first-still).sum())
         for m in (first, moved, still):
             np.testing.assert_array_equal(m > 0, density > 0)
             self.assertAlmostEqual(float(m.sum()/density.sum()), 1., places=5)
         with self.assertRaises(ValueError):
-            carry(density, (0, 0, 0), velocity[..., 0], inlet, None)
+            carry(density, (0, 0, 0), velocity[..., 0], inlet, None, 1)
         with self.assertRaises(ValueError):
-            carry(0.*density, (0, 0, 0), velocity, inlet, None)
+            carry(0.*density, (0, 0, 0), velocity, inlet, None, 1)
 
     def test_scatter_light_from_all_six_directions(self):
         # Dense isolated cube. Compare each exposed edge to its own far side.
@@ -47,7 +53,7 @@ class ShellSmoke(unittest.TestCase):
         x = int(np.rint(np.sum(a*billow.X)/a.sum()))
         y = int(np.rint(np.sum(a*billow.Y)/a.sum()))
         self.assertAlmostEqual(x, 127.5, delta=.6)
-        self.assertAlmostEqual(y, 246.-.5-83.*256/(224*.77), delta=1.)
+        self.assertAlmostEqual(y, 246.-.5-83.*256/(224*billow.SPAN), delta=1.)
         self.assertGreater(rlt[y, x+13, 0], rlt[y, x+13, 1])
         self.assertLess(rlt[y, x-13, 0], rlt[y, x-13, 1])
         self.assertGreater(rlt[y-13, x, 2], bbf[y-13, x, 0])
@@ -68,6 +74,27 @@ class ShellSmoke(unittest.TestCase):
             self.assertFalse(a[np.r_[:8, -8:0], :, 3].any())
             self.assertTrue(0 < a[12, 128, 3] < 255)
 
+    def test_check_the_actual_atlas_boundaries_and_timeline(self):
+        # A single opaque sample marks each live tile in row-major order.
+        atlas = np.zeros((2048, 2048, 4), np.uint8)
+        atlas[120::256, 128::256, 3] = 255
+        atlas[120, 128, 3] = atlas[-136, -128, 3] = 0
+        atlas[120, 128+7*256, 3] = 51
+        self.assertAlmostEqual(billow.coverage([atlas]*3)[7], .2)
+        with self.assertRaisesRegex(ValueError, 'opacity'):
+            billow.coverage([atlas, atlas, np.zeros_like(atlas)])
+        atlas[256, 300, 3] = 10
+        with self.assertRaisesRegex(ValueError, 'guard band'):
+            billow.coverage([atlas]*3)
+        atlas[256, 300, 3] = 0
+        atlas[244, 320:420, 3] = 75
+        with self.assertRaisesRegex(ValueError, 'smoke floor'):
+            billow.coverage([atlas]*3)
+        atlas[244, 320:420, 3] = 0
+        atlas[120+256, 128, 3] = 0
+        with self.assertRaisesRegex(ValueError, 'missing frames'):
+            billow.coverage([atlas]*3)
+
     def test_retime_consumes_every_solver_frame_once(self):
         with patch('billow.directions', side_effect=lambda frame, strength: np.array(float(frame))), \
                 patch('billow.encode', side_effect=float):
@@ -81,3 +108,72 @@ class ShellSmoke(unittest.TestCase):
         self.assertTrue(all(billow.extinction(i) > 0 for i in range(1, 63)))
         with self.assertRaises(ValueError):
             billow.source_time(64)
+
+class SmokeHandoff(unittest.TestCase):
+    def test_inputs_match_the_current_shell_builder(self):
+        path = Path(__file__).resolve().parents[2]/'unreal'/'build_vfx.py'
+        tree = ast.parse(path.read_bytes())
+        literals = {expr.targets[0].id: expr.value for expr in tree.body
+                    if isinstance(expr, ast.Assign) and isinstance(expr.targets[0], ast.Name)}
+        maps = ast.literal_eval(literals['TEXTURES'])
+        self.assertEqual(maps['T_FxSmokeHeavy'], (kit.SMOKE[0], True))
+        self.assertEqual({p for p, _ in maps.values()}, set(kit.KEEP) | {kit.SMOKE[0]})
+        self.assertLessEqual(set(ast.literal_eval(literals['TEX_FLIPBOOKS']).values()), set(kit.KEEP))
+        self.assertEqual(ast.literal_eval(literals['PIVOT']), dict(x=.5, y=billow.PIVOT/billow.N))
+
+    def test_release_layout(self):
+        record = json.loads(kit.INDEX.read_bytes())
+        self.assertEqual(record['path'], 'Saved/Court/Billow904')
+        self.assertEqual(set(record['sha256']), {*billow.FILES, 'smoke_heavy.json'})
+        for pin in (record['combat'], *record['sha256'].values()):
+            self.assertRegex(pin, r'\A[0-9a-f]{64}\Z')
+        self.assertEqual(len(set(record['sha256'].values())), 4)
+
+    def test_only_the_shell_smoke_changes(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root/'Combat'/'Import'/'Textures'
+            folder.mkdir(parents=True)
+            src = root/'Billow904'
+            src.mkdir()
+            old = {}
+            for name in (*kit.KEEP, *billow.FILES):
+                data = b'original '+name.encode()
+                old[name] = sha256(data).hexdigest()
+                (folder/name).write_bytes(data)
+            meta = dict(name='smoke_heavy', duration_s=8, resolution=144)
+            record = json.dumps(dict(textures=old, effects=[meta])).encode()
+            (folder.parent/'combat.json').write_bytes(record)
+            new = {}
+            for name in kit.SMOKE:
+                data = b'new '+name.encode()
+                if name.endswith('.json'):
+                    data = json.dumps(dict(meta, resolution=224)).encode()
+                new[name] = sha256(data).hexdigest()
+                (src/name).write_bytes(data)
+            pin = dict(path='Saved/Court/Billow904', sha256=new, combat=sha256(record).hexdigest())
+            path = root/'release.json'
+            path.write_text(json.dumps(pin), encoding='utf-8')
+            out = root/'test'
+            with patch.object(kit, 'INDEX', path):
+                kit.stage(root, out)
+                self.assertEqual({p.name for p in out.iterdir()}, set(kit.KEEP) | {'smoke_heavy.png'})
+                for name in kit.KEEP:
+                    self.assertEqual((out/name).read_bytes(), (folder/name).read_bytes())
+                self.assertEqual((out/'smoke_heavy.png').read_bytes(), b'new smoke_heavy.png')
+                self.assertEqual((folder/'smoke_heavy.png').read_bytes(), b'original smoke_heavy.png')
+                with self.assertRaises(FileExistsError):
+                    kit.stage(root, folder)
+                for item in (folder/'dust_burst.png', src/'smoke_heavy_bbf.png', src/'smoke_heavy.png'):
+                    before = item.read_bytes()
+                    item.write_bytes(b'stale')
+                    with self.assertRaises(ValueError):
+                        kit.stage(root, root/'refused')
+                    self.assertFalse((root/'refused').exists())
+                    item.write_bytes(before)
+                bad = json.dumps(dict(meta, resolution=224, duration_s=9)).encode()
+                new['smoke_heavy.json'] = sha256(bad).hexdigest()
+                (src/'smoke_heavy.json').write_bytes(bad)
+                path.write_text(json.dumps(pin), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'playback'):
+                    kit.stage(root, root/'refused')
