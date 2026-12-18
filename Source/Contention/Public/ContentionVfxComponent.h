@@ -469,7 +469,7 @@ private:
 	// #1106: most volume columns drawn in one frame, and of them on a measured root.
 	int32 PeakColumns = 0, PeakColumnsMeasured = 0;
 	// #1105: most window fire volumes (kit openings, panes) and gable bays drawn in one frame; kit groups put on M_Streak.
-	int32 PeakHoles = 0, PeakPanes = 0, PeakGables = 0, NumStreakGroups = 0;
+	int32 PeakHoles = 0, PeakPanes = 0, PeakGables = 0, PeakStreakGroups = 0;
 	// #1075: MG rounds drawn from the burst atlas, and of them those anchored to a crew weapon's muzzle; MG tracers drawn with it.
 	int32 NumMgPulses = 0, NumMgAnchored = 0, NumMgTracers = 0;
 	// #1081: tank gun blasts laid (of them from a drawn barrel's lip), on rough ground with a profile, rough without one

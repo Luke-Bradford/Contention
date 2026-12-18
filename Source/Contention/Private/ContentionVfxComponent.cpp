@@ -3137,13 +3137,13 @@ FString UContentionVfxComponent::Summary() const
 								"missiles: %d launched, %d struck, %d lost, %d missed; %d fireballs, peak %d lingering smoke puffs "
 								"(up to %d trail segments on the wake strip); "
 								"buildings: up to %d burning at once, %d roofs fell in, up to %d volume columns (%d on a measured root), "
-								"up to %d opening fires, %d window panes and %d gable bays, %d kit groups sooted; "
+								"up to %d opening fires, %d window panes and %d gable bays, up to %d kit groups sooted on one building; "
 								"MG burst: %d rounds (%d on a crew gun's muzzle), %d tracers; "
 								"tank gun blasts: %d (%d from a drawn barrel; %d on rough ground with a profile, %d rough without one, %d on "
 								"water), up to %d at once"),
 		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds, NumBounces, NumPenetrations,
 		NumBrewUps, NumKnockouts, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger, PeakWake,
-		PeakBuildingFires, NumRoofFalls, PeakColumns, PeakColumnsMeasured, PeakHoles, PeakPanes, PeakGables, NumStreakGroups, NumMgPulses, NumMgAnchored, NumMgTracers, NumBore, NumBoreBarrel,
+		PeakBuildingFires, NumRoofFalls, PeakColumns, PeakColumnsMeasured, PeakHoles, PeakPanes, PeakGables, PeakStreakGroups, NumMgPulses, NumMgAnchored, NumMgTracers, NumBore, NumBoreBarrel,
 		NumBoreProfiles, NumBoreNoSlot, NumBoreWater, PeakBoreLive);
 }
 

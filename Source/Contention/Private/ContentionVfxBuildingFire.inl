@@ -311,7 +311,7 @@ void UContentionVfxComponent::AddHearth(FBuildingFireFx& F, int32 Stage, const C
 	if (MapView && bStreak != F.bStreak)
 	{
 		const int32 Groups = MapView->SetKitStreak(static_cast<int32>(F.Building), bStreak);
-		NumStreakGroups = FMath::Max(NumStreakGroups, Groups);
+		PeakStreakGroups = FMath::Max(PeakStreakGroups, Groups);
 		F.bStreak = bStreak;
 	}
 	TArray<TArray<float>> Walls; // by kit group: every instance's ten floats
