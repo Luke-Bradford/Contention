@@ -29,6 +29,13 @@ float Num(const FJsonObject& O, const TCHAR* Key, float Default)
 	return static_cast<float>(V);
 }
 
+// Num, but a value that is not finite as a float (1e300 becomes inf) keeps the default (#940).
+float FiniteNum(const FJsonObject& O, const TCHAR* Key, float Default)
+{
+	const float V = Num(O, Key, Default);
+	return FMath::IsFinite(V) ? V : Default;
+}
+
 int32 Int(const FJsonObject& O, const TCHAR* Key, int32 Default)
 {
 	int32 V = Default;
@@ -292,10 +299,11 @@ bool ParseConfig(const FString& JsonText, FConfig& Out, FString& OutError)
 		if (const TSharedPtr<FJsonObject> D = Obj(*W, TEXT("dust")))
 		{
 			Out.Dust.Colour = Colour(*D, TEXT("colour"), Out.Dust.Colour);
-			Out.Dust.TopM = FMath::Max(0.5f, Num(*D, TEXT("top_m"), Out.Dust.TopM));
-			Out.Dust.MaxAlpha = FMath::Clamp(Num(*D, TEXT("max_alpha"), Out.Dust.MaxAlpha), 0.f, 1.f);
+			Out.Dust.TopM = FMath::Max(0.5f, FiniteNum(*D, TEXT("top_m"), Out.Dust.TopM));
+			Out.Dust.MaxAlpha = FMath::Clamp(FiniteNum(*D, TEXT("max_alpha"), Out.Dust.MaxAlpha), 0.f, 1.f);
 		}
-		Out.RainDrops = FMath::Clamp(FMath::RoundToInt(Num(*W, TEXT("rain_drops"), static_cast<float>(Out.RainDrops))), 0, 20000);
+		// Clamped as a float before the cast, so no value can overflow it.
+		Out.RainDrops = FMath::RoundToInt(FMath::Clamp(FiniteNum(*W, TEXT("rain_drops"), static_cast<float>(Out.RainDrops)), 0.f, 20000.f));
 		if (const TSharedPtr<FJsonObject> P = Obj(*W, TEXT("presets")))
 		{
 			for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : P->Values)
@@ -307,10 +315,10 @@ bool ParseConfig(const FString& JsonText, FConfig& Out, FString& OutError)
 				}
 				// Clamped where the file enters: the falloff divides, and the engine's own clamp starts at about 7 m.
 				FWeatherLook Look;
-				Look.HeightFalloffM = FMath::Clamp(Num(**L, TEXT("height_falloff_m"), Look.HeightFalloffM), 8.f, 5000.f);
+				Look.HeightFalloffM = FMath::Clamp(FiniteNum(**L, TEXT("height_falloff_m"), Look.HeightFalloffM), 8.f, 5000.f);
 				Look.FogTint = Colour(**L, TEXT("fog_tint"), Look.FogTint);
-				Look.SunDim = FMath::Clamp(Num(**L, TEXT("sun_dim"), Look.SunDim), 0.f, 1.f);
-				Look.Rain = FMath::Clamp(Num(**L, TEXT("rain"), Look.Rain), 0.f, 1.f);
+				Look.SunDim = FMath::Clamp(FiniteNum(**L, TEXT("sun_dim"), Look.SunDim), 0.f, 1.f);
+				Look.Rain = FMath::Clamp(FiniteNum(**L, TEXT("rain"), Look.Rain), 0.f, 1.f);
 				Out.Weather.Add(Pair.Key, Look);
 			}
 		}

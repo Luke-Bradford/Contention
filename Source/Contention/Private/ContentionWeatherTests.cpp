@@ -243,6 +243,54 @@ bool FContentionWeatherReadableTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionWeatherConfigTest, "Contention.Weather.ConfigBlock",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// vfx.json's optional weather block (ContentionVfx.cpp ParseConfig): absent, every default; present with values out of
+// range or past a float, each clamped or kept at its default where the file enters.
+bool FContentionWeatherConfigTest::RunTest(const FString&)
+{
+	using ContentionVfx::FConfig;
+	using ContentionVfx::FWeatherLook;
+	FString Error;
+	FConfig Bare;
+	if (TestTrue(TEXT("no weather block parses"), ContentionVfx::ParseConfig(TEXT("{\"weapon_classes\": {}, \"weapons\": {}}"), Bare, Error)))
+	{
+		TestEqual(TEXT("no presets"), Bare.Weather.Num(), 0);
+		TestEqual(TEXT("default rain drops"), Bare.RainDrops, FConfig().RainDrops);
+		TestEqual(TEXT("default dust top"), Bare.Dust.TopM, FConfig().Dust.TopM);
+	}
+	FConfig Odd;
+	const bool bParsed = ContentionVfx::ParseConfig(
+		TEXT("{\"weapon_classes\": {}, \"weapons\": {}, \"weather\": {\"rain_drops\": 1e300, \"dust\": {\"top_m\": 1e300, "
+			 "\"max_alpha\": 7}, \"presets\": {\"fog\": {\"height_falloff_m\": 1, \"sun_dim\": -2, \"rain\": 1e300}, "
+			 "\"haze\": {\"height_falloff_m\": 1e300}, \"bad\": 3}}}"),
+		Odd, Error);
+	if (TestTrue(TEXT("a weather block parses"), bParsed))
+	{
+		TestEqual(TEXT("rain_drops past a float: default"), Odd.RainDrops, FConfig().RainDrops);
+		TestEqual(TEXT("dust top past a float: default"), Odd.Dust.TopM, FConfig().Dust.TopM);
+		TestEqual(TEXT("dust alpha clamped"), Odd.Dust.MaxAlpha, 1.f);
+		const FWeatherLook* Fog = Odd.Weather.Find(TEXT("fog"));
+		const FWeatherLook* Haze = Odd.Weather.Find(TEXT("haze"));
+		if (TestNotNull(TEXT("fog read"), Fog) && TestNotNull(TEXT("haze read"), Haze))
+		{
+			TestEqual(TEXT("falloff floor"), Fog->HeightFalloffM, 8.f);
+			TestEqual(TEXT("sun_dim not negative"), Fog->SunDim, 0.f);
+			TestEqual(TEXT("rain past a float: default"), Fog->Rain, FWeatherLook().Rain);
+			TestEqual(TEXT("falloff past a float: default"), Haze->HeightFalloffM, FWeatherLook().HeightFalloffM);
+		}
+		TestNull(TEXT("a preset that is not an object is skipped"), Odd.Weather.Find(TEXT("bad")));
+	}
+	FConfig Many;
+	if (TestTrue(TEXT("a large rain_drops parses"),
+			ContentionVfx::ParseConfig(TEXT("{\"weapon_classes\": {}, \"weapons\": {}, \"weather\": {\"rain_drops\": 1e9}}"), Many, Error)))
+	{
+		TestEqual(TEXT("rain_drops capped"), Many.RainDrops, 20000);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionWeatherLookTest, "Contention.Weather.LookFollowsSchedule",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

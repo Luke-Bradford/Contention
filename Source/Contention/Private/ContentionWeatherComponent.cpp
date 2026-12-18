@@ -50,6 +50,16 @@ UContentionWeatherComponent::UContentionWeatherComponent()
 
 void UContentionWeatherComponent::Init(UContentionSimSubsystem* InSubsystem, AContentionBattleView* InView)
 {
+	// The view calls this once; a second call first puts the level back, so the weather's own values are never saved as
+	// the level's, and drops the old rain.
+	Restore();
+	if (Drops)
+	{
+		Drops->DestroyComponent();
+		Drops = nullptr;
+	}
+	bSpawnedFog = false;
+	LoggedPreset.Reset();
 	Subsystem = InSubsystem;
 	View = InView;
 	if (!Subsystem || !Subsystem->GetSim() || !View || !GetWorld())
