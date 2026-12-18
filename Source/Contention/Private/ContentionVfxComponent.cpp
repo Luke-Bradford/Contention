@@ -1526,8 +1526,12 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		const FVector2f T2 = Pos(E.target);
 		const bool bShooterVehicle = IsVehicle(E.shooter);
 		// A man's muzzle and the point a round strikes him follow the pose he is drawn in (#378: kneeling, prone).
-		const FVector MuzzleAt = Ground(S2, bShooterVehicle || !BattleView ? MuzzleUpCm[bShooterVehicle ? 1 : 0]
-																			: BattleView->GetSoldierMuzzleCm(E.shooter));
+		FVector MuzzleAt = Ground(S2, bShooterVehicle || !BattleView ? MuzzleUpCm[bShooterVehicle ? 1 : 0]
+																	  : BattleView->GetSoldierMuzzleCm(E.shooter));
+		if (!bShooterVehicle && BattleView)
+		{
+			BattleView->GetCrewMuzzle(E.shooter, MuzzleAt); // a crew weapon in action: its own muzzle (#1031)
+		}
 		FVector2f End2 = T2;
 		FVector End;
 		FString Surface;

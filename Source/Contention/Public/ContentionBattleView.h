@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "ContentionAppearance.h"
+#include "ContentionCrewKit.h"
 #include "ContentionMortar.h"
 #include "ContentionRagdoll.h"
 #include "ContentionUnitArt.h"
@@ -109,6 +110,9 @@ public:
 	// Height above his feet of a soldier's muzzle and chest in the pose he is drawn in (#378), for tracers and impacts.
 	float GetSoldierMuzzleCm(uint32 Soldier) const;
 	float GetSoldierChestCm(uint32 Soldier) const;
+	// A crew weapon in action (#1031): the muzzle of the deployed or shouldered prop as drawn now (world, cm), where its flash and
+	// tracer start. False when he has none out (the muzzle is then his stance's, GetSoldierMuzzleCm).
+	bool GetCrewMuzzle(uint32 Soldier, FVector& Out) const;
 
 private:
 	enum class EPose : uint8 { None, Alive, Dead };
@@ -246,6 +250,19 @@ private:
 		FVector2f CoverShift = FVector2f::ZeroVector;
 		float CrossLiftCm = 0.f;
 		bool bRestoreClimbRate = false;
+		// Crew weapon (#1031, ContentionCrewKit): a man carrying a team's machine gun or launcher, with the kit models his
+		// faction has (null: not imported), the look drawn now, and the prop component (made on first use) that draws the
+		// deployed weapon on the ground or the launcher on his shoulder. The meshes are kept alive by Loaded (CrewKitAsset); the
+		// prop is one of the actor's components and goes with it (battle views are never rebuilt; the look-dev lineup gets none).
+		struct FCrewKit
+		{
+			ContentionCrewKit::EFamily Family = ContentionCrewKit::EFamily::Count; // Count: no kit
+			UStaticMesh* Carried = nullptr;
+			UStaticMesh* Deployed = nullptr;
+			USkeletalMesh* EmptyBack = nullptr; // the AT body without the launcher (same skeleton as his own)
+			ContentionCrewKit::FLook Look;
+			UStaticMeshComponent* Prop = nullptr;
+		} Crew;
 	};
 	// A mortar team's tube (#812, ContentionMortar): baseplate, tube and bipod from engine shapes, on the ground while the
 	// team is deployed, on the gunner's back while it is carried.
@@ -292,6 +309,12 @@ private:
 	// Contention.LookDev: the lineup of every model; Crowd > 0 (Contention.LookDevCrowd, #818): that many soldiers instead.
 	void BuildLookDev(FVector2f At, int32 Crowd = 0);
 	void PlaceRifle(FSoldierView& V) const;
+	// Crew weapon (#1031): SetUpCrewKit gives a new man on foot the kit of his weapon (his faction's models, the team's gun in his
+	// hands); UpdateCrewKit draws it for his team's set-up state (SetUp) and the clip he plays, each frame after his pose. Not
+	// bAlive (killed or wounded): a deployed weapon stays where it stands, a shouldered launcher goes.
+	void SetUpCrewKit(FSoldierView& V, const FString& Faction, uint32 Soldier);
+	void UpdateCrewKit(FSoldierView& V, uint32 Soldier, ContentionUnitArt::ECrewSetUp SetUp, bool bAlive);
+	template <typename T> T* CrewKitAsset(const FString& Path);
 	// Infantry: play Anim (cross-fading from the last clip) at the rate for Speed (m/s).
 	void PlaySoldierAnim(FSoldierView& View, ESoldierAnim Anim, float Speed, uint32 Soldier = 0) const;
 	// The stance soldier Soldier is drawn in, for muzzle and impact heights (the dead: how his body ends up).
@@ -351,6 +374,7 @@ private:
 	TMap<FString, TArray<FSoldierArt>> SoldierArts; // by faction id
 	TMap<FString, FVehicleArt> VehicleArts;          // by unit id
 	TMap<FString, UStaticMesh*> KitMeshes;           // by asset path (#862); null: tried, not imported (kept alive by Loaded)
+	TMap<FString, UObject*> CrewKitAssets;           // by asset path (#1031); null: tried, not imported (kept alive by Loaded)
 	int32 LookMaterials = 0;                         // soldier materials given Cut / Weather instances (#862), for the log
 	UStaticMesh* Cube = nullptr;
 	UStaticMesh* Cylinder = nullptr;
