@@ -3560,6 +3560,9 @@ class WeatherChecks(unittest.TestCase):
         self.assertEqual(self.wx(), [])
 
     def test_weather_ticks_rounds_like_llround(self):                       # #1087
+        # A half-tick time is (2k+1)/40 s, never binary-exact, so pin the IEEE double products the cases rely on
+        # (round-to-nearest multiply, the same on every platform) before the rounding itself.
+        self.assertEqual([s * 20 for s in (0.025, 0.075, 0.125, 299.975)], [0.5, 1.5, 2.5, 5999.5])
         self.assertEqual([validate.weather_ticks(s) for s in (0, 0.025, 0.075, 0.125, 0.024, 60, 299.975)],
                          [0, 1, 2, 3, 0, 1200, 6000])
         # round() would give 0 and 2 for the halves 0.5 and 2.5 ticks; llround gives 1 and 3.
