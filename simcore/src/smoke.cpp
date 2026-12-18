@@ -160,8 +160,9 @@ void World::updateSmoke() {
     smokeSet_.clear();
     const GameplayGrid& grid = *config_.grid;
     for (const SmokeCloud& c : clouds_) {
-        if (!activeAt(c, tick_)) continue;                    // waiting to start
-        if (c.source == SmokeSource::Dust && !dust) continue; // unreachable: dust clouds need the block
+        if (!activeAt(c, tick_)) continue; // waiting to start
+        // A Dust cloud exists only with the blast_dust block (landRound needs a dustRule; a save is refused
+        // otherwise), and then dustLayer_ is allocated whenever smokeLayer_ is (World constructor).
         std::vector<Scalar>& layer = c.source == SmokeSource::Dust ? dustLayer_ : smokeLayer_;
         const Tick age = tick_ - c.startTick;
         const auto r = static_cast<std::int64_t>(radiusAt(c, age));

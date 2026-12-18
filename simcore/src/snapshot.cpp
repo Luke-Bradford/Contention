@@ -1557,6 +1557,8 @@ bool World::readSnapshot(SnapshotReader& in) {
     for (SmokeCloud& c : clouds_) {
         c.id = in.u32();
         c.source = in.enumU8<SmokeSource>(static_cast<std::uint8_t>(SmokeSource::Dust)); // #1036, #939
+        // #939: a Dust cloud only with the blast_dust block (the only maker, landRound, needs a dustRule).
+        if (!in.require(c.source != SmokeSource::Dust || (rules_ && rules_->blastDust.present))) return false;
         c.weapon = in.u32();
         c.centre = readCell(in);
         c.startTick = in.u32();

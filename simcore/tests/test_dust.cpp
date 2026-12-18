@@ -600,6 +600,31 @@ TEST_CASE("blast dust: a save mid-cloud loads with the same layers and hash, and
     CHECK_FALSE(refusedWithLast(smokeBlob, smokeConfig, 0x3F000000u));
     CHECK(refusedWithLast(smokeBlob, smokeConfig, 0x7FC00000u));
     CHECK(refusedWithLast(smokeBlob, smokeConfig, 0x40000000u));
+    // A Dust cloud in a save of a World without the block is refused. The cloud's source byte is the first
+    // byte where a save with a Grenade cloud and one with a Discharger cloud differ (the list holds only that
+    // cloud).
+    const auto oneCloud = [&](const DataTables& data, SmokeSource source) {
+        Field one(data);
+        WorldTestAccess::addCloud(one.w, source, {96, 64}, one.w.tick() + 1);
+        return one.w.saveSnapshot();
+    };
+    for (const DataTables* data : {&noDust, &tables()}) {
+        const std::vector<std::uint8_t> a = oneCloud(*data, SmokeSource::Grenade);
+        const std::vector<std::uint8_t> b = oneCloud(*data, SmokeSource::Discharger);
+        REQUIRE(a.size() == b.size());
+        std::size_t at = 0;
+        while (at < a.size() && a[at] == b[at])
+            ++at;
+        REQUIRE(at < a.size());
+        REQUIRE(a[at] == std::uint8_t(SmokeSource::Grenade));
+        REQUIRE(b[at] == std::uint8_t(SmokeSource::Discharger));
+        Field host(*data);
+        const WorldConfig cfg{.seed = 1, .data = data, .grid = &host.grid};
+        std::vector<std::uint8_t> dusty = a;
+        dusty[at] = std::uint8_t(SmokeSource::Dust);
+        CHECK(World::loadSnapshot(a, cfg).has_value());
+        CHECK(World::loadSnapshot(dusty, cfg).has_value() == (data == &tables())); // with the block only
+    }
     // A save with dust does not load into a World without the block (the data hash differs), nor the reverse.
     CHECK_FALSE(
         World::loadSnapshot(blob, WorldConfig{.seed = 1, .data = &noDust, .grid = &f.grid}).has_value());
