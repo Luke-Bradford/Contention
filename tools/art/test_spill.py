@@ -8,6 +8,10 @@ import unittest
 
 
 class Spill(unittest.TestCase):
+    def test_material_bindings(self):
+        subprocess.run([sys.executable, '-B', '-m', 'unittest', 'test_spill_binding'],
+                       cwd=Path(__file__).parent/'court', check=True, timeout=30)
+
     @unittest.skipUnless(sys.platform in ('linux', 'darwin') and shutil.which('c++'), 'C++20 test on Linux or macOS')
     def test_flow_and_replay(self):
         source = Path(__file__).parent/'court/test_spill.cpp'
