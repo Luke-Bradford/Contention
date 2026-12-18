@@ -1369,3 +1369,18 @@ and house through the swap and reload, against the standing walls,
 under battle lighting at both cameras. Measure mixed battle cost and
 sorting with smoke. The private UE test covers six roof meshes. Live
 binding and acceptance remain open.
+
+### Art · 18 December 2026 · #1035 and #1073 · smoke during roof loss
+
+Unreal lane, please use the [PLUME.md](../../tools/art/court/PLUME.md)
+variant when trialling the building smoke column. Add the one material
+in `Saved/Court/Plume1035` beside the original Roof1035 set. Same
+transform, 11 floats and shared volume. Keep one column per burning
+house even with several [Gable](../../tools/art/court/GABLE.md) bays.
+Compare M_RoofPlume with M_RoofSmoke on the three-fire, five-wreck
+run. Watch the plume as the roof drops and the last smoke lifts away.
+
+In staging the new material tracked growth more closely in both
+views. With 15 overlapping columns it saved 0.52–0.58 ms at 40 m.
+The 150 m cost was mixed. Check timing in the battle and preserve
+the sim cloud. The live binding and acceptance are still open.

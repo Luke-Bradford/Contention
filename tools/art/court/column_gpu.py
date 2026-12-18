@@ -10,14 +10,16 @@ RENDER = ue.RenderingLibrary
 WIDTH, HEIGHT = 240, 135
 
 
-def run(vale=False):
+def run(vale=False, material='M_RoofSmoke'):
     world = ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world()
     if not world.get_path_name().startswith('/Temp/Untitled'):
         raise ValueError('Use an empty temporary stage')
     actors = ue.get_editor_subsystem(ue.EditorActorSubsystem)
     created = []
     cube = LIB.load_asset('/Engine/BasicShapes/Cube')
-    mat = LIB.load_asset('/Game/Bench/Court/RoofSmoke/M_RoofSmoke')
+    mat = LIB.load_asset('/Game/Bench/Court/RoofSmoke/'+material)
+    if not mat:
+        raise ValueError(material)
     roof_mesh = LIB.load_asset('/Game/Environment/Buildings/Meshes/SM_village_house_1')
     # The small verification project only needs one house. The full survey needs
     # every installed Vale mesh and the game's SM6 shader target.
