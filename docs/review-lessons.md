@@ -315,3 +315,7 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 133. Per-call state goes to a helper's constructor, not into setters on a helper object reused across calls
      (#1105, PR #1141).
 134. Window and frame margins on a gable wall follow the roof lines, not a level wall top (#1105, PR #1141).
+135. A presenter that consumes a new sim event shows its new path firing in a battle-run log before the PR; a count
+     of 0 live hits is a bug even when the unit tests pass (#907, PR #1147).
+136. Resolver tests include the exact input shape the live caller produces (such as a placeholder aim point that
+     stops short of the target), not only idealised lines (#907, PR #1147).
