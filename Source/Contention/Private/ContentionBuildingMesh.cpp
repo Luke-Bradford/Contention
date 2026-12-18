@@ -175,6 +175,7 @@ struct FOpeningRec
 	float Length = 0.f; // the facade's
 	float BaseM = 0.f;
 	float TopM = 0.f;   // the wall's top over this opening, above BaseM
+	float EavesM = -1.f; // a gable: the wall's height at the facade's ends, rising to TopM at its middle (-1: a level top)
 	float S = 0.f, Z0 = 0.f, W = 0.f, H = 0.f;
 	bool bWindow = true;
 	bool bEntry = false;
@@ -202,6 +203,7 @@ public:
 			R.Length = E.Length;
 			R.BaseM = Base;
 			R.TopM = TopM;
+			R.EavesM = EavesM;
 			R.S = S;
 			R.Z0 = Z0;
 			R.W = W;
@@ -262,11 +264,14 @@ public:
 	float Base;
 	TArray<FOpeningRec>* Log;
 	float TopM;
+	float EavesM = -1.f; // set on a gable's writer: its wall is a triangle from EavesM at the ends to TopM in the middle
 };
 
 // #1105: the window frames of a building from the openings drawn (FWindowFrame): each window's free wall beside it (half the gap to
 // a neighbouring window on the same facade whose height overlaps, the whole gap to a door or the facade's end) and over it (to the
-// next opening above, less its 8 cm sill, or to its wall's top less 15 cm, as the old soot panel stopped).
+// next opening above, less its 8 cm sill, or to its wall's top less 15 cm, as the old soot panel stopped). On a gable the wall's top
+// is the two roof lines: the free wall beside the window is half the room between them at 15 cm over its head, and the space above
+// stops 15 cm under the lower roof line over the pane's corners.
 void FitFrames(TConstArrayView<FOpeningRec> Recs, TArray<FWindowFrame>& Out)
 {
 	auto SameFacade = [](const FOpeningRec& P, const FOpeningRec& Q) {
@@ -297,6 +302,16 @@ void FitFrames(TConstArrayView<FOpeningRec> Recs, TArray<FWindowFrame>& Out)
 			{
 				Above = FMath::Min(Above, O.Z0 - 0.08f - Head);
 			}
+		}
+		if (R.EavesM >= 0.f && R.TopM > R.EavesM && R.Length > 0.f)
+		{
+			const float Rise = (R.TopM - R.EavesM) / (R.Length / 2); // per metre along, from either end
+			const float Left = R.S - R.W / 2, Right = R.S + R.W / 2;
+			const float Low = (Head + 0.15f - R.EavesM) / Rise; // where a roof line is 15 cm over the head, from its end
+			Side = FMath::Min(Side, FMath::Min(Left - Low, R.Length - Low - Right) / 2);
+			const float S0 = Left - FMath::Max(0.f, Side), S1 = Right + FMath::Max(0.f, Side);
+			const float Nearest = FMath::Min(FMath::Min(S0, R.Length - S0), FMath::Min(S1, R.Length - S1)); // the lower corner's run
+			Above = FMath::Min(Above, R.EavesM + Rise * Nearest - 0.15f - Head);
 		}
 		FWindowFrame& F = Out.AddDefaulted_GetRef();
 		F.A = R.A;
@@ -1127,6 +1142,7 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 			if (!L.bChurch && Ridge - H > 1.8f)
 			{
 				FFacadeWriter F(S, *G, Base, &Log, Ridge);
+				F.EavesM = H;
 				F.Window(G->Length / 2, H + 0.35f, 0.7f, 0.8f, State >= StateLight, false);
 				++Out.Windows;
 			}

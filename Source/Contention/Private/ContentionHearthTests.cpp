@@ -301,6 +301,33 @@ bool FContentionHearthFramesTest::RunTest(const FString&)
 			}
 		}
 	}
+	// A gable's attic window on a narrow house (6 m gable ends: house_rendered's 40 deg pitch rises 3 tan 40 = 2.5 m over the eaves):
+	// its pane's top corners stay 15 cm under both roof lines, with some wall left beside it.
+	FBuildingSpec Narrow = House(StateIntact);
+	Narrow.Polygon = {{476, 460}, {486, 460}, {486, 466}, {476, 466}};
+	Narrow.Entrances = {};
+	FBuildingResult NarrowOut;
+	if (TestTrue(TEXT("the narrow house"), BuildBuilding(Narrow, NarrowOut)))
+	{
+		const float HalfGable = 3.f, Rise = HalfGable * FMath::Tan(FMath::DegreesToRadians(40.f));
+		int32 Attic = 0;
+		for (const FWindowFrame& F : NarrowOut.Frames)
+		{
+			if (F.SillM < Narrow.HeightM)
+			{
+				continue;
+			}
+			++Attic;
+			const float Top = F.SillM + F.HeightM + FMath::Min(F.AboveM, PaneAboveMaxM);
+			for (const float Corner : {F.AlongM - PaneHalf(F), F.AlongM + PaneHalf(F)})
+			{
+				const float Roof = Narrow.HeightM + Rise * FMath::Min(Corner, 2.f * HalfGable - Corner) / HalfGable;
+				TestTrue(TEXT("an attic pane stays under the roof lines"), Top <= Roof - 0.15f + 1e-3f);
+			}
+			TestTrue(TEXT("with wall beside it and over it"), F.SideM > 0.f && F.AboveM > 0.f);
+		}
+		TestEqual(TEXT("an attic window in each gable"), Attic, 2);
+	}
 	// The kit body under a kit and the procedural ruin draw their windows as frames too.
 	FBuildingSpec Kit = House(StateStructural);
 	Kit.bKitRuin = true;
