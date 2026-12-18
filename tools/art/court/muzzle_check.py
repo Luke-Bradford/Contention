@@ -3,7 +3,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import struct
-import sys
+import argparse
 
 import numpy as np
 from PIL import Image
@@ -126,16 +126,29 @@ def check(folder, tanks=None, verify=False):
             raise ValueError(f'Invalid {name} metadata')
         with Image.open(png) as image:
             measure(unpack(np.asarray(image), shape), shape)
+    if doc['Bed'] != dict(sha256=sha256((folder/'T_Bed.png').read_bytes()).hexdigest(), side=256, tile=32):
+        raise ValueError('Bad terrain texture record')
+    with Image.open(folder/'T_Bed.png') as bed:
+        if bed.size != (256, 256) or bed.mode != 'L' or bed.getextrema() != (128, 128):
+            raise ValueError('Expected a neutral G8 default')
     if tanks:
         check_tanks(tanks)
     if verify:
         release = json.loads(Path(__file__).with_name('muzzle_release.json').read_bytes())
-        if len(release['sha256']) != 9:
-            raise ValueError('Incomplete release')
+        packages = {f'{prefix}_{effect}' for prefix in 'TVM' for effect in ('Lift', 'Jet')}
+        files = {'bore.json', 'T_Bed.png', 'T_Lift.png', 'T_Jet.png'}
+        files.update(f'Install/Content/Bench/Court/Bore/{name}.uasset' for name in packages | {'T_Bed'})
+        if release['path'] != 'Saved/Court/Bore1081' or set(release['sha256']) != files:
+            raise ValueError('Unexpected release files')
         for file, pin in release['sha256'].items():
             read(folder/file, pin)
-        print('Nine files verified')
+        print('Eleven files verified')
 
 
 if __name__ == '__main__':
-    check(Path(sys.argv[1]), Path(sys.argv[2]), '--release' in sys.argv[3:])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('folder', type=Path)
+    parser.add_argument('tanks', type=Path)
+    parser.add_argument('--release', action='store_true')
+    args = parser.parse_args()
+    check(args.folder, args.tanks, args.release)

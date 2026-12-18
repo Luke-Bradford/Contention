@@ -22,7 +22,7 @@ SAMPLES = tuple((x, y) for y in (-12., 0., 12.) for x in (-9., 3., 15.))
 
 
 def frame(kind, age):
-    if not isfinite(age) or not 0 <= age <= DURATION[kind]:
+    if kind not in DURATION or not isfinite(age) or not 0 <= age <= DURATION[kind]:
         raise ValueError('Shot outside clip')
     q = age/DURATION[kind]
     return 63*(sqrt(q) if kind == 'Lift' else q)
@@ -38,18 +38,36 @@ def terrain(heights):
     return tuple(map(float, values)), (min(q)-512)*GRADE_STEP, (max(q)-512)*GRADE_STEP
 
 
-def pose(kind, age, pigment, seed, heights=(), wind=(0., 0.), sun=(.6, .3), light=1.):
+def profile(values, slot):
+    """32² terrain samples, X fastest. Slot is zero-based in the shared 256² R8 atlas."""
+    if (type(slot) is not int or slot not in range(64) or len(values) != 1024
+            or not all(isfinite(v) for v in values)):
+        raise ValueError('Invalid shot profile')
+    low, high = min(values), max(values)
+    span = max(.01, high-low)
+    tile = bytes(min(255, max(0, round((v-low)*255/span))) for v in values)
+    return (float(low), float(low+span), slot), tile
+
+
+def pose(kind, age, pigment, seed, heights=(), wind=(0., 0.), sun=(.6, .3), light=1., bed=None):
     """Return local centre, cube scale and custom data. Heights relative to ground under tip."""
+    frame(kind, age)
     dust = kind == 'Lift'
-    if (len(heights) != (9 if dust else 0) or len(wind) != 2 or len(sun) != 2
+    if (len(heights) != (9 if dust and bed is None else 0) or (bed is not None and not dust)
+            or (dust and pigment not in PIGMENT) or len(wind) != 2 or len(sun) != 2
             or type(seed) is not int or not all(map(isfinite, (*heights, *wind, *sun, light)))
             or light < 0 or any(abs(a) > 1 for a in sun)):
         raise ValueError('Invalid shot parameters')
-    frame(kind, age)
     w, d, z = SPAN[kind]
     if dust:
         r, g, b, amount = PIGMENT[pigment]
-        heights, lo, hi = terrain(heights)
+        if bed is None:
+            heights, lo, hi = terrain(heights)
+        else:
+            lo, hi, slot = bed
+            if (not all(map(isfinite, bed)) or not lo < hi or type(slot) is not int or slot not in range(64)):
+                raise ValueError('Invalid profile header')
+            heights = (lo, hi, 0., 0., -1.-slot)
         z += hi-lo
         # The lowest field sample is empty. Put grade between the next two samples.
         centre = (3., 0., lo+z*.5-.1875)
@@ -76,7 +94,7 @@ DAMAGED = {
 
 def barrel(unit, damaged, pitch_deg):
     """Apply the material's gun pitch around UV1 before applying the turret transform."""
-    if unit not in DAMAGED or not isfinite(pitch_deg):
+    if unit not in DAMAGED or type(damaged) is not bool or not isfinite(pitch_deg):
         raise ValueError('Unknown barrel or elevation')
     pivot, lip = DAMAGED[unit] if damaged else LEVEL
     p = radians(pitch_deg)

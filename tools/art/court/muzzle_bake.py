@@ -136,6 +136,10 @@ def bake(fields, dest):
             Image.fromarray(atlas(vol)).save(p)
             records[name] = dict(sha256=sha256(p.read_bytes()).hexdigest(), voxels=shape,
                                  duration_s=seconds, frames=N, metres_per_voxel=DX)
+        # Default neutral G8 asset. Only the host's live terrain atlas supplies a profile.
+        Image.new('L', (256, 256), 128).save(out/'T_Bed.png')
+        records['Bed'] = dict(sha256=sha256((out/'T_Bed.png').read_bytes()).hexdigest(),
+                              side=256, tile=32)
         index = out/'bore.json'
         index.write_text(json.dumps(records, indent=2)+'\n', encoding='utf8', newline='\n')
         print('Index', sha256(index.read_bytes()).hexdigest())

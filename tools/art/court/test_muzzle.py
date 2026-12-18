@@ -35,6 +35,27 @@ class TankBlast(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gun.terrain(v)
 
+    def test_profile_coordinates_and_tile_slots(self):
+        vals = np.linspace(-1.5, 2., 1024)
+        for slot in (0, 7, 32, 63):
+            bed, pixels = gun.profile(vals, slot)
+            self.assertEqual(len(pixels), 1024)
+            lo, hi, selected = bed
+            self.assertEqual(slot, selected)
+            restored = lo+np.frombuffer(pixels, 'u1').astype(float)*(hi-lo)/255
+            np.testing.assert_allclose(restored, vals, atol=.007)
+            c, size, data = gun.pose('Lift', .75, 'earth', 31, bed=bed)
+            self.assertAlmostEqual(size[2], 5.75)
+            self.assertAlmostEqual(c[2]-size[2]/2, -1.5-bake.DX)
+            self.assertEqual(data[-5:], (-1.5, 2., 0., 0., -1.-slot))
+        for n, slot in ((1, 0), (1024, -1), (1024, 64), (1024, 1.25)):
+            with self.assertRaises(ValueError):
+                gun.profile(vals[:n], slot)
+        with self.assertRaises(ValueError):
+            gun.pose('Jet', .15, 'earth', 4, bed=bed)
+        with self.assertRaises(ValueError):
+            gun.pose('Lift', .15, 'earth', 4, (0.,)*9, bed=bed)
+
     def test_shot_bounds_and_instance_layout(self):
         grade = tuple(x*.08 for x, y in gun.SAMPLES)
         c, size, data = gun.pose('Lift', .25, 'track', 3, grade)
@@ -76,6 +97,18 @@ class TankBlast(unittest.TestCase):
                 self.assertAlmostEqual(hypot(*(x-y for x, y in zip(b, p))), 4.39, places=5)
         with self.assertRaises(ValueError):
             gun.barrel('missing', True, 0.)
+
+    def test_bad_payload_is_rejected(self):
+        for kind, pigment, seed in [('Puff', 'snow', 1), ('Lift', 'bogus', 2), ('Lift', 'hard', 1.5)]:
+            with self.assertRaises(ValueError):
+                gun.pose(kind, .5, pigment, seed, (0.,)*9)
+        for bed in [(0., 1., True), (0., 1., 64), (0., 1., 1.5), (1., 1., 4), (nan, 1., 4)]:
+            with self.assertRaises(ValueError):
+                gun.pose('Lift', .15, 'earth', 4, bed=bed)
+        with self.assertRaises(ValueError):
+            gun.pose('Lift', .15, 'earth', 4, (0.,)*9, wind=(nan, 0.))
+        with self.assertRaises(ValueError):
+            gun.barrel('adc_mbt', 'intact', 0.)
 
     def test_atlas_xyz_survives_unpack(self):
         shape = (6, 4, 2)

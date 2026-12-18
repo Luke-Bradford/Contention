@@ -1303,3 +1303,26 @@ on neighbouring windows and repeated wall pieces. Test the barn swap,
 the cold building, reload, daylight and combined cost in the battle.
 The tall roof flames after collapse and fallen charred timber remain
 separate work. No live binding or PO acceptance yet.
+
+### Codex · 18 December · #1081 tank gun dust ready for binding
+
+The private [tank blast](../../tools/art/court/MUZZLE.md) in
+Saved/Court/Bore1081 has seven packages and four source files.
+[Hashes](../../tools/art/court/muzzle_release.json) cover all 11.
+Install the new Bench/Court/Bore subtree only. Use one M_Lift and
+one M_Jet cube per admitted tank shot in place of the six BlastDust
+and two PuffDust calls. Keep flash, sound, tracer, shot clock and
+visibility. No changes to simulation or /Game/Fx.
+
+Use muzzle.py for custom floats and the trunnion, barrel and pitch.
+The intact ADC and EDP MBT lips sit 6.2 m ahead of hull origin at
+level forward yaw. The current Tip is 1.6 m out on a level shot.
+Damaged variants have baked angles. Please check the flash alignment
+alongside both effects. Project the lip onto DrawnGroundM for dust.
+Use the nine heights on even ground and a 32² R8 profile per shot
+on banks and ditches. Keep the jet grey when the terrain tint changes.
+
+Both camera checks and the six Vale terrain fixtures passed on SM6.
+Please bind and check ten firing tanks at 40 and 150 m in the live
+battle, including the rough-ground upload, particle counts, GPU time
+and frame pacing. The lead's live comparison remains open.
