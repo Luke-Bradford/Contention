@@ -3540,6 +3540,34 @@ class WeatherChecks(unittest.TestCase):
         self.assertEqual(self.wx(), [f"{self.S}: weather.changes[1]: starts at 30 s, before changes[0] ends "
                                      "(10 + 30 s)"])
 
+    def test_changes_do_not_overlap_in_ticks(self):                         # 2, #1087
+        # 0.025 + 0.025 <= 0.05 in seconds, but each rounds to 1 tick: 1 + 1 > 1 (the sim refuses it).
+        self.scenario["weather"]["changes"] = [{"at_s": 0.025, "to": "mist", "over_s": 0.025},
+                                               {"at_s": 0.05, "to": "haze", "over_s": 0}]
+        self.assertEqual(self.wx(), [f"{self.S}: weather.changes[1]: starts at tick 1, before changes[0] ends "
+                                     "at tick 2 (times round to 0.05 s ticks)"])
+
+    def test_tick_rule_reports_once(self):                                  # 2, #1087
+        # A seconds overlap is reported in seconds only, not again in ticks.
+        self.scenario["weather"]["changes"] = [{"at_s": 10, "to": "mist", "over_s": 30},
+                                               {"at_s": 30, "to": "haze", "over_s": 0}]
+        self.assertEqual(len(self.wx()), 1)
+
+    def test_whole_tick_times_pass(self):                                   # 2, #1087
+        # Binary-exact times: the seconds rule compares doubles in both the sim and here, so 0.05 + 0.1 > 0.15.
+        self.scenario["weather"]["changes"] = [{"at_s": 0.25, "to": "mist", "over_s": 0.5},
+                                               {"at_s": 0.75, "to": "haze", "over_s": 0}]
+        self.assertEqual(self.wx(), [])
+
+    def test_weather_ticks_rounds_like_llround(self):                       # #1087
+        # A half-tick time is (2k+1)/40 s, never binary-exact, so pin the IEEE double products the cases rely on
+        # (round-to-nearest multiply, the same on every platform) before the rounding itself.
+        self.assertEqual([s * 20 for s in (0.025, 0.075, 0.125, 299.975)], [0.5, 1.5, 2.5, 5999.5])
+        self.assertEqual([validate.weather_ticks(s) for s in (0, 0.025, 0.075, 0.125, 0.024, 60, 299.975)],
+                         [0, 1, 2, 3, 0, 1200, 6000])
+        # round() would give 0 and 2 for the halves 0.5 and 2.5 ticks; llround gives 1 and 3.
+        self.assertNotEqual(round(0.025 * 20), validate.weather_ticks(0.025))
+
     def test_dust_weapon_is_indirect_he(self):                              # 3
         self.doc["blast_dust"]["weapons"]["agl_40"] = {"radius_m": 4, "build_s": 1, "life_s": 8, "fade_s": 4}
         self.doc["blast_dust"]["weapons"]["rifle_556"] = {"radius_m": 4, "build_s": 1, "life_s": 8, "fade_s": 4}
