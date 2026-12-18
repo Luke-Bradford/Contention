@@ -104,7 +104,7 @@ def run():
                         union = sum(max(a, b) > .001 for a, b in zip(original, fitted))
                         if min(signals) < .01 or drift > .001 or sum(map(abs, away)) > .001:
                             raise ValueError(f'Check door state {name} {key} {h} m, changes {signals}, drift {drift}')
-                        if overlap/union < .90:
+                        if not union or overlap/union < .90:
                             raise ValueError(f'Check body alignment {name} {key} {h} m')
                         ue.log(f'CHAR {name} {h} {key} mean {mean(visible):.5f} split {split:.5f} '
                                f'overlap {overlap/union:.5f} glass bend lose {signals} drift {drift:.5f}')

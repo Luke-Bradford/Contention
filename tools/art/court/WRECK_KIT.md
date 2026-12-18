@@ -53,9 +53,16 @@ source rebuild below also works without the new binary delivery.
 In a private UE 5.8 project put `tools/art/court` on the Python path.
 Run these calls on a copy of the Wreck13 install. Retain the original
 packages for rollback. Successful calls save the changed packages
-one by one. If a save fails, close without saving. Retry the upgrade
-on the private copy. Restore the backup first if a mesh no longer
-passes preflight. Verify the complete set before promotion.
+one by one. There is no automatic rollback. Upgrade checks the
+existing kit before writing. The shared FBX importer also saves
+each imported mesh before the local finish and residency checks.
+
+If a material-only save fails, close without saving and restart
+the upgrade in a fresh editor process. It accepts a mixture of old
+and new bindings, skipping completed meshes. For a failed FBX
+import, residency check or socket check, close without saving and
+restore the private backup first, or restart in an empty project.
+Verify the complete set before promotion.
 
 ```python
 from pathlib import Path
@@ -114,6 +121,8 @@ silhouette intersection over union against the matching unsplit
 wreck. It exercises visibility and fit on two sides of the model.
 Actual damage events and loose door motion need the battle.
 
+Set mode flags to `1` or `0` only. Invalid values stop the script
+before an accidental import can replace the kit.
 For the commandlet entry point use `CONTENTION_WRECK_UPGRADE=1`
 alone to upgrade. Clear it afterwards. Set `CONTENTION_WRECK_DOORS`
 to the absolute Ash directory for the panel import and its later
@@ -150,6 +159,21 @@ bodies with the light 95 cm above Fire. All four responded at
 both heights. This checks the steel shader only. Check shadows,
 fire and smoke placement, visible hits, part motion and five-wreck
 cost under actual battle lights before acceptance.
+
+### Five vehicles in a private stage
+
+Five light vehicle wrecks with seated tops stood on the Vale ground
+material, each with a warm point light. I rotated the order of three
+captures across 48 repetitions after nine warm-ups. The alternatives
+were complete bodies, split bodies with all 20 doors present and
+the vehicles hidden. The test disabled shadows and omitted particles.
+
+Median paired split minus complete elapsed time was .135 and .056 ms
+at 40 m, .075 and .172 ms at 150 m. The largest difference at 150 m
+was 23.235 ms. These are 1920 × 1080 scene captures with a blocking
+pixel read. The timer excludes the actor visibility writes. Check
+pooling, streaming and frame spikes in a live trace with fire, smoke,
+moving turrets and falling pieces before setting a budget.
 
 ## Rebuild and verify
 

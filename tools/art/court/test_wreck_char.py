@@ -1,6 +1,7 @@
 """Wreck13 repaint and carrier checks without an editor."""
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import runpy
 import sys
@@ -62,17 +63,16 @@ class WreckPanels(unittest.TestCase):
 
     def test_changed_sidecar_and_coincident_pins(self):
         base = 'SM_adc_ltv_burnt'
-        for shape in SHAPES:
-            name = base+'_neg_front_'+shape
-            path = self.root/'Vehicles'/(name+'.json')
-            row = json.loads(path.read_bytes())
-            if shape == SHAPES[0]:
-                path.write_bytes(b'{}')
-                with self.assertRaisesRegex(ValueError, 'Changed panel record'):
-                    self.read()
-            self.write(name, row | dict(mount_m=[1, -.7, 1.25]))
-        with self.assertRaisesRegex(ValueError, 'Overlapping'):
+        path = self.root/'Vehicles'/(base+'_neg_front_whole.json')
+        row = json.loads(path.read_bytes())
+        path.write_bytes(b'{}')
+        with self.assertRaisesRegex(ValueError, 'Changed panel record'):
             self.read()
+        for x in (1., .995):
+            for shape in SHAPES:
+                self.write(base+'_neg_front_'+shape, row | dict(mount_m=[x, -.7, 1.25]))
+            with self.assertRaisesRegex(ValueError, 'Overlapping'):
+                self.read()
 
     def test_wrong_hinge_or_vehicle(self):
         name = 'SM_edp_ltv_turret_off_pos_rear_bent'
@@ -101,6 +101,7 @@ class Upgrade(unittest.TestCase):
         with patch.dict(sys.modules, unreal=Mock(), combat_import=combat, wreck_char=char), \
                 patch.object(sys, 'path', sys.path.copy()):
             importer = runpy.run_path(str(Path(__file__).with_name('wreck_import.py')))
+        self.flag = importer['flag']
         self.apply_finish = importer['apply_finish']
         self.run_import = importer['run']
         self.char, self.lib = char, combat.LIB
@@ -170,6 +171,48 @@ class Upgrade(unittest.TestCase):
         coat = self.char.material.return_value
         install.assert_called_once_with(root, {'first': self.rows['first']}, self.char.FOLDER13, coat)
         self.lib.save_loaded_asset.assert_called_once_with(last, False)
+
+    def test_invalid_verify_flag_never_starts_an_import(self):
+        key = 'CONTENTION_WRECK_VERIFY'
+        for value in ('true', '2', ''):
+            with patch.dict(os.environ, {key: value}), self.assertRaisesRegex(ValueError, key):
+                self.flag(key)
+        for value in ('0', '1'):
+            with patch.dict(os.environ, {key: value}):
+                self.assertEqual(self.flag(key), value == '1')
+
+    def test_late_failure_resumes_from_disk_after_reopen(self):
+        run = self.run_import
+        rows = {key: {} for key in ('first', 'middle', 'last')}
+        coat = self.char.material.return_value
+        disk = dict.fromkeys(rows, Mock())
+        writes = []
+
+        def load(path):
+            mesh = Mock()
+            mesh.key = path.rsplit('/', 1)[1]
+            mesh.get_material.return_value = disk[mesh.key]
+            return mesh
+
+        def save(mesh, _):
+            writes.append(mesh.key)
+            if len(writes) == 2:
+                return False
+            mesh.set_material.assert_called_once_with(0, coat)
+            disk[mesh.key] = coat
+            return True
+
+        self.lib.load_asset.side_effect = load
+        self.lib.save_loaded_asset.side_effect = save
+        with patch.dict(run.__globals__, records=Mock(return_value=rows), check=Mock()):
+            with self.assertRaisesRegex(RuntimeError, 'middle'):
+                run(Path('unused'), upgrade=True)
+            self.assertEqual(writes, ['first', 'middle'])
+            self.assertIs(disk['first'], coat)
+            self.assertIsNot(disk['middle'], coat)
+            run(Path('unused'), upgrade=True)
+            self.assertEqual(writes, ['first', 'middle', 'middle', 'last'])
+            self.assertTrue(all(v is coat for v in disk.values()))
 
     def test_failed_save_stops_the_pass(self):
         self.lib.load_asset.side_effect = [Mock(), Mock()]

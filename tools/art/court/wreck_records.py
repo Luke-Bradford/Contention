@@ -94,7 +94,8 @@ def split_records(root, bodies, read_record):
                 raise ValueError(f'Panel variants disagree on {base} {key}')
             x, y, z = poses[0]
             mounts['Door_'+key] = (x*100, -y*100, z*100)
-        if len(set(mounts.values())) != len(DOORS):
-            raise ValueError('Overlapping mounts on '+base)
+        pins = list(mounts.values())
+        if any(math.dist(a, b) < 1. for i, a in enumerate(pins) for b in pins[:i]):
+            raise ValueError('Overlapping mounts within 1 cm on '+base)
         carrier['panel_sockets_cm'] = mounts
     return result
