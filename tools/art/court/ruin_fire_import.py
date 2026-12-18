@@ -17,7 +17,7 @@ PROP = ue.MaterialProperty
 KIND = ue.MaterialSamplerType
 INDEX = '10986c43b030b16b67e794b4896fcd1a46fabb2f7105182528284e5070fb7944'
 BOUNDS_TOLERANCE_CM = .2  # Allow 2 mm for import and bounds rounding.
-CODE = """
+CORE = """
 // Chamber surfaces retain their original tangent normal, AO and vertex shading.
 float2 cell = floor(saturate(UV) * 3.999);
 float face = (cell.x < 2 && cell.y < 2);
@@ -54,8 +54,31 @@ result = lerp(result,float3(0.20,0.19,0.17),ash*(1.0-tongue)*0.42);
 float cracks = saturate(grain.b + fine.b*0.53) * heat;
 result *= (1.0 - cracks*(0.38 + face*0.39)) * Shade;
 float rough = lerp(Surface.g,0.94,saturate(soot+wood+ash+glass));
-return float4(result, rough);
 """
+STREET = """
+// Preserve pale outer masonry between openings. Tile zero is used for
+// debris and roofs. Stone shares UV cells on both sides, so use depth
+// as well as the atlas role. Render can expose the brick under the skin.
+float backing = Plaster * all(cell == float2(2,0));
+float street = (TileNumber >= 1.) * max(face,backing) * smoothstep(-6.,-2.,LocalCm.y);
+float plume = saturate((veil.r-.015)*1.02);
+// Keep the thinner upper trail as the opening mask gives way to the wall mask.
+float depth = plume*(4.9+2.35*(1.-plume)+1.35*(grit-.5));
+float cover = 1.-exp2(-depth);
+float singe = saturate(veil.g*(.72+.56*grit));
+float flake = smoothstep(.36,.91,veil.b)*singe*Plaster;
+float3 masonry = Original*lerp(.97,.83,grain.r);
+masonry *= lerp(float3(1,1,1),float3(.69,.56,.46),singe);
+masonry = lerp(masonry,min(masonry,bare),flake*.74);
+float3 carbon = min(masonry,float3(.006,.0045,.0035)*(.65+.7*grit));
+float3 outer = lerp(masonry,carbon,cover);
+outer *= 1.-saturate(grain.b+.53*fine.b)*(.06+.56*singe);
+result = lerp(result,outer*Shade,street);
+rough = lerp(rough,lerp(Surface.g,.94,max(cover,singe)),street);
+"""
+FINISH = "return float4(result, rough);"
+CODE = CORE + STREET + FINISH
+DUST = CORE + FINISH
 
 
 def asset(path):
@@ -130,7 +153,7 @@ def material(name, family, dust, maps):
                             parameter_name='BurnTile', default_value=0.)),
         ('Plaster', node(ue.MaterialExpressionConstant, -660, 1070, r=float(family == 'render'))),
     ]
-    code = node(ue.MaterialExpressionCustom, -500, -120, code=CODE, description='Burnt ruin surface',
+    code = node(ue.MaterialExpressionCustom, -500, -120, code=DUST if dust else CODE, description='Burnt ruin surface',
                 output_type=ue.CustomMaterialOutputType.CMOT_FLOAT4)
     pins = []
     for slot, _ in inputs:

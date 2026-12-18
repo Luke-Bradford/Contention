@@ -16,6 +16,14 @@ float3 startRay = p+r*nearT;
 float3 span = r*(nearT-farT);
 """
 
+# The two receivers use the same deposit curve. Accumulate optical
+# depth per opening. The head stains first, the cooler tip follows.
+DEPOSIT = """
+float lag = .23*m.b;
+float wet = saturate((age-lag)/(1.-lag));
+float ink = saturate((m.r-.015)*1.02)*wet;
+"""
+
 PANEL_RAY = """
 // Procedural walls have a solid panel. Only draw the +Y face. Integrate into the room
 // from that face. A ray entering the pane obliquely runs out of room on the far jamb.
@@ -32,7 +40,8 @@ if (max(abs(q.x),abs(q.y)) > .5) {
     float3 m = Texture2DSampleLevel(Streak,StreakSampler,(tile+clamp(uv,pad,1.-pad))/16.,mip).rgb;
     float border = smoothstep(0.,.06,.5-max(abs(LocalCm.x),abs(LocalCm.z))*.01);
     float age = saturate(Coat);
-    float ink = .92*m.r*smoothstep(0.,.5,age-.48*m.b)*sqrt(age);
+""" + DEPOSIT + """
+    ink = .975*(1.-exp2(-4.6*ink));
     float warmth = saturate(Heat)*m.g*.46;
     float alpha = max(ink,warmth);
     float3 lit = ink*float3(.005,.004,.003)+warmth*float3(.39,.067,.009);
@@ -96,15 +105,15 @@ for (int i=0;i<5;i++) {
         float idx = floor(FirstTile)+i;
         float2 tile = float2(fmod(idx,16.),floor(idx/16.));
         float3 m = Texture2DSampleLevel(Streak,StreakSampler,(tile+uv)/16.,mip).rgb;
-        // The cooler end of the plume lags the deposit at the lintel.
         float age = saturate(coats[i]);
-        float front = smoothstep(0.,.5,age-.48*m.b);
-        soot = max(soot,m.r*front*sqrt(age));
+""" + DEPOSIT + """
+        soot = max(soot,ink);
         warmth += saturate(lights[i])*m.g;
     }
 }
 // Restrict the long trail to the street side. Light still reaches into the reveal.
 float outside = smoothstep(-32.,-5.,LocalCm.y);
-float3 colour = Original * lerp(float3(1,1,1),float3(.092,.071,.057),soot*outside);
+float coverage = 1.-exp2(-4.6*soot*outside);
+float3 colour = lerp(Original,min(Original,float3(.006,.0045,.0035)),coverage);
 return float4(colour*Shade,saturate(warmth)*lerp(1.,.42,outside));
 """
