@@ -5,6 +5,7 @@
 #include "ContentionBore.h"
 #include "ContentionBuildingFire.h"
 #include "ContentionBuildingMesh.h"
+#include "ContentionEject.h"
 #include "ContentionUnitArt.h"
 #include "ContentionVfx.h"
 
@@ -73,6 +74,8 @@ public:
 	int32 LiveParticles() const { return Particles.Num(); }
 	// Tank gun blasts drawn now (#1081): each one dust and one gas volume.
 	int32 LiveBore() const { return BoreShots.Num(); }
+	// Surface bursts drawn now (#1116): each one dust volume and one fragment batch.
+	int32 LiveEject() const { return EjectShots.Num(); }
 	// Buildings whose fire is drawn now (#1035): on fire or smouldering.
 	int32 BuildingFiresLive() const { return BuildingFires.Num(); }
 	// The flipbook materials Init loads, in book order (#1046 test): all or none, so one missing turns every flip off.
@@ -165,6 +168,7 @@ private:
 		FVector At = FVector::ZeroVector;
 		FLinearColor Soil = FLinearColor::Black;
 		float Size = 1.f; // the weapon's blast size relative to the size the system is built at
+		bool bEject = false; // #1116: Codex's surface burst draws this hit's dirt, debris and dust (the system's Column, Debris, Dust off)
 	};
 
 	struct FLight
@@ -199,6 +203,7 @@ private:
 		float RadiusM = 1.f;
 		float LifeS = 60.f;
 		uint32 Seed = 0; // the blast's cosmetic seed: the decal's yaw
+		uint32 Eject = 0; // #1116: the surface burst that lives as long as this decal (FEjectShot::Id), 0 = none
 	};
 
 	// A wreck (#151, #907): a brewed-up or knocked-out vehicle, its fire and smoke from Start until WreckEndS.
@@ -428,6 +433,50 @@ private:
 	// The unit vector toward the level's sun (world), and the light gain for the sim's weather now (1 in clear daylight).
 	FVector BoreSunDir();
 	float BoreLight() const;
+	// #1116: Codex's surface impact bursts (ContentionEject): per qualifying HE hit on dry soil or asphalt, one dust volume (M_<cue>
+	// on a 100 cm cube) and one batch of 160 fragments (SM_<cue>), both in the frame fitted to the ground, drawn until the hit's
+	// scorch decal goes. Made at Init (a batch made after other draws reads zero per-instance values); all four or none (null: every
+	// hit keeps the Niagara impact's dirt, debris and dust).
+	struct FEjectShot
+	{
+		uint32 Id = 0;
+		float Born = 0.f;
+		float DecalS = 0.f; // the scorch decal's life (vfx.json decal_s): the shot goes with it
+		FVector2f ContactM = FVector2f::ZeroVector;
+		ContentionEject::ECue Cue = ContentionEject::ECue::Verge;
+		ContentionEject::FFit Fit;
+		float Seed01 = 0.f;
+		bool bBusy = false;
+		float Light = 1.f;
+		FVector2f Sun = FVector2f::ZeroVector;   // local XY toward the sun
+		FVector2f Drift = FVector2f::ZeroVector; // local metres
+		TWeakObjectPtr<UDecalComponent> Decal;   // set when the decal spawns (UpdateDecals)
+		bool bDecalSpawned = false;
+		// The sim's ground offsets (cm) of the cells under the patch at admission but the hit's own crater cells
+		// (ContentionEject::InOwnCrater), the ground the plane test read; any later change there retires the shot.
+		TArray<FIntPoint> GroundCells;
+		TArray<int32> GroundCm;
+	};
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> EjectVolume[2]; // by ContentionEject::ECue
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> EjectChips[2];
+	TArray<FEjectShot> EjectShots;
+	uint32 NextEject = 1;
+	uint32 EjectGroundRev = 0;
+	bool EjectReady() const;
+	// The surface burst for a blast of WeaponId at At (world cm, on the drawn ground) at Time, if the hit qualifies: its id (0 = the
+	// hit keeps today's effect; the reason is counted).
+	uint32 TryEject(const FString& WeaponId, const ContentionVfx::FBlast& B, const FVector& At, float Time, uint32 Seed);
+	// A vehicle (alive or a wreck) with its hull centre within RadiusM of a sim point.
+	bool VehicleNear(FVector2f AtM, float RadiusM) const;
+	// The sim's ground offsets of the shot's patch cells, now.
+	void ReadEjectGround(const FEjectShot& S, TArray<int32>& Out) const;
+	// The drawn ground (world cm) under a sim point for the plane test: as drawn, with the sim's offsets for every cell but the hit's
+	// own crater (HitCell and SplashCells round it, ContentionEject::InOwnCrater), in place of the map view's copy of them. Known
+	// gap: fragments that land on the hit's own bowl (3-5 m out for a one-cell splash) rest on this plane, above the drawn slope.
+	double EjectGroundCm(FVector2f AtM, FIntPoint HitCell, int32 SplashCells) const;
+	// This frame's volumes and fragments by cue; spent shots (decal gone, ground changed under them) are dropped.
+	void DrawEject(float Now, TArray<FTransform> (&VolXf)[2], TArray<float> (&VolData)[2], TArray<FTransform> (&ChipXf)[2],
+		TArray<float> (&ChipData)[2]);
 	// A flipbook quad: its foot at At, growing along Axis; Size0/Size1 across the tile (cm).
 	FParticle& AddFlip(EBook Book, const FVector& At, const FVector& Axis, float Time, float Life, float Size0, float Size1,
 		const FLinearColor& Colour, uint32 Effect);
@@ -479,4 +528,9 @@ private:
 	// #1081: tank gun blasts laid (of them from a drawn barrel's lip), on rough ground with a profile, rough without one
 	// (no free atlas slot, or heights a profile could not pack: the nine heights instead), on water (gas only); the most live at once.
 	int32 NumBore = 0, NumBoreBarrel = 0, NumBoreProfiles = 0, NumBoreNoSlot = 0, NumBoreWater = 0, PeakBoreLive = 0;
+	// #1116: surface bursts drawn by cue (NumEjectPastPlane of them drawn past a refused plane fit, Contention.FxEjectPlane 0), hits
+	// that kept today's effect by reason (ContentionEject::EReject), shots retired because the ground changed under them, and the
+	// most live at once.
+	int32 NumEject[2] = {}, NumEjectKept[static_cast<int32>(ContentionEject::EReject::Count)] = {}, NumEjectPastPlane = 0,
+		  NumEjectRetired = 0, PeakEjectLive = 0;
 };

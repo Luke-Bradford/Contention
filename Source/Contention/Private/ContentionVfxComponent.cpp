@@ -11,8 +11,10 @@
 #include "ContentionBuildingModel.h"
 #include "ContentionCameraPawn.h"
 #include "ContentionCoords.h"
+#include "ContentionEject.h"
 #include "ContentionFactions.h"
 #include "ContentionFog.h"
+#include "ContentionGroundDamage.h"
 #include "ContentionHudSettings.h"
 #include "ContentionMapMesh.h"
 #include "ContentionMapView.h"
@@ -62,6 +64,9 @@ const TCHAR* const ScorchPath = TEXT("/Game/Vfx/M_VfxScorch.M_VfxScorch");
 const TCHAR* const ShellImpactPath = TEXT("/Game/Fx/NS_FxShellImpact.NS_FxShellImpact"); // #904, build_vfx.py
 // The dirt column (vfx.json column_m) the shell impact is built at: build_vfx.py sizes it for the 81 mm mortar (column_m 8).
 constexpr float NiagaraBuiltColumnM = 8.f;
+// #1116: the shell impact's emitters (tools/unreal/build_vfx.py build_system: Emitter("Column"), Emitter("Debris"), Emitter("Dust"))
+// that a surface burst replaces; Flash, Fireball and Smoke stay.
+const TCHAR* const EjectReplacedEmitters[] = {TEXT("Column"), TEXT("Debris"), TEXT("Dust")};
 // Queued Niagara impacts at most (one per shell until its impact time): far above any barrage the sim can fire.
 constexpr int32 MaxPendingFx = 512;
 
@@ -154,6 +159,7 @@ struct FFrameWindow
 	TArray<float> GpuMs; // #1081: the GPU's time of the latest frame it finished, each frame
 	int32 PeakParticles = 0;
 	int32 PeakBore = 0; // #1081: tank gun blasts live at once
+	int32 PeakEject = 0; // #1116: surface bursts drawn at once
 	bool bActive = false;
 };
 
@@ -187,6 +193,7 @@ bool TickFrameWindow(float)
 	{
 		W.PeakParticles = FMath::Max(W.PeakParticles, It->LiveParticles());
 		W.PeakBore = FMath::Max(W.PeakBore, It->LiveBore());
+		W.PeakEject = FMath::Max(W.PeakEject, It->LiveEject());
 	}
 	if (Now < W.End)
 	{
@@ -198,8 +205,8 @@ bool TickFrameWindow(float)
 	// No GPU timing (-nullrhi, or an RHI without timestamps): every sample is 0, logged as n/a rather than a 0 ms mean.
 	const FString Gpu = GpuWorst > 0.f ? FString::Printf(TEXT("GPU mean %.2f ms, p95 %.2f ms"), GpuMean, GpuP95) : FString(TEXT("GPU n/a"));
 	UE_LOG(LogContention, Display, TEXT("Frame window %s: %d frames, mean %.2f ms (%.1f fps), p95 %.2f ms, worst %.2f ms; %s; peak %d effect "
-		"particles, %d tank gun blasts"),
-		*W.Label, W.Ms.Num(), Mean, Mean > 0.f ? 1000.f / Mean : 0.f, P95, Worst, *Gpu, W.PeakParticles, W.PeakBore);
+		"particles, %d tank gun blasts, %d surface bursts"),
+		*W.Label, W.Ms.Num(), Mean, Mean > 0.f ? 1000.f / Mean : 0.f, P95, Worst, *Gpu, W.PeakParticles, W.PeakBore, W.PeakEject);
 	W.bActive = false;
 	return false;
 }
@@ -253,6 +260,16 @@ TAutoConsoleVariable<int32> CVarFxWakeThin(TEXT("Contention.FxWakeThin"), 1,
 // 0 = the #904 dust domes and puffs from the hull's centre (before/after shots). Read at the shot.
 TAutoConsoleVariable<int32> CVarFxBore(TEXT("Contention.FxBore"), 1,
 	TEXT("1: tank gun shots lay the ground dust ring and muzzle gas volumes from the barrel's lip (#1081); 0: the #904 domes and puffs."));
+// #1116: 1 = a qualifying HE hit on dry soil or asphalt draws Codex's surface burst (ContentionEject) in place of the Niagara impact's
+// dirt column, debris and ground dust; 0 = the Niagara impact whole (the before shots), and the bursts still live are dropped, so a
+// cost window in one session after a switch to 0 has none left over from an earlier one. Read at each hit and each frame.
+TAutoConsoleVariable<int32> CVarFxEject(TEXT("Contention.FxEject"), 1,
+	TEXT("1: HE hits on dry soil and asphalt draw Codex's surface burst (/Game/Fx/Eject, setup_eject.py, #1116); 0: the Niagara impact's "
+		 "dirt, debris and dust, and the live bursts dropped."));
+// #1116 look-dev: 0 = a hit the plane checks refuse (EJECT.md's 4 m and 8 m rings, the landings) takes the burst anyway, its misses
+// logged, so the fit tolerances can be judged on the map's real ground; 1 (default) = they refuse. Read at each hit.
+TAutoConsoleVariable<int32> CVarFxEjectPlane(TEXT("Contention.FxEjectPlane"), 1,
+	TEXT("1: the plane checks refuse a surface burst on uneven ground (#1116); 0: look-dev, a refused fit draws the burst anyway."));
 
 // Codex's follow-up flipbooks (Saved/Court/Combat/Followup/followup.json), in EBook order: material, clip length (s), sort priority.
 struct FBookArt
@@ -528,6 +545,34 @@ bool UContentionVfxComponent::Init(UContentionSimSubsystem* InSubsystem, AConten
 		UE_LOG(LogContention, Warning, TEXT("Combat effects: %s or %s missing (run tools/unreal/setup_bore.py); tank gun shots draw the "
 			"#904 dust domes"), ContentionBore::LiftMaterialPath, ContentionBore::JetMaterialPath);
 	}
+	// #1116: Codex's surface bursts, both cues' volumes and fragments or none; missing = every hit keeps the Niagara impact whole. The
+	// volumes under the puffs and flashes (1), like the tank gun's dust; the fragments are opaque.
+	{
+		UMaterialInterface* Vol[2] = {
+			LoadObject<UMaterialInterface>(nullptr, ContentionEject::RoadMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet),
+			LoadObject<UMaterialInterface>(nullptr, ContentionEject::VergeMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet)};
+		UStaticMesh* Chips[2] = {LoadObject<UStaticMesh>(nullptr, ContentionEject::RoadChipsPath, nullptr, LOAD_NoWarn | LOAD_Quiet),
+			LoadObject<UStaticMesh>(nullptr, ContentionEject::VergeChipsPath, nullptr, LOAD_NoWarn | LOAD_Quiet)};
+		static_assert(static_cast<int32>(ContentionEject::ECue::Road) == 0 && static_cast<int32>(ContentionEject::ECue::Verge) == 1,
+			"EjectVolume / EjectChips are indexed by ECue");
+		if (Vol[0] && Vol[1] && Chips[0] && Chips[1] && bUnitCube)
+		{
+			for (int32 C = 0; C < 2; ++C)
+			{
+				EjectVolume[C] = MakeIsm(Vol[C], ContentionEject::Floats, 1);
+				EjectVolume[C]->SetStaticMesh(Cube);
+				// The fragments wear the mesh's own M_Chip_<cue> (eject_import.import_chips set it): no override material.
+				EjectChips[C] = MakeIsm(nullptr, ContentionEject::ChipFloats, 0);
+				EjectChips[C]->SetStaticMesh(Chips[C]);
+				EjectChips[C]->EmptyOverrideMaterials();
+			}
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("Combat effects: %s, %s or their fragments missing (run tools/unreal/setup_eject.py); HE hits "
+				"keep the Niagara impact's dirt, debris and dust"), ContentionEject::RoadMaterialPath, ContentionEject::VergeMaterialPath);
+		}
+	}
 	// #1106: Codex's roof column, made now (before any view) and kept: its material is swapped by Contention.RoofColumn. Sort
 	// priority 0, under the puffs and flames (1+): the window smoke and the flames in front of the column stay over it.
 	RoofPlumeMaterial = LoadObject<UMaterialInterface>(nullptr, ContentionRoofColumn::PlumeMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
@@ -697,6 +742,11 @@ bool UContentionVfxComponent::MgBurstReady() const { return MgBurst != nullptr &
 bool UContentionVfxComponent::BoreReady() const
 {
 	return BoreLift != nullptr && BoreJet != nullptr && CVarFxBore.GetValueOnGameThread() != 0;
+}
+
+bool UContentionVfxComponent::EjectReady() const
+{
+	return EjectVolume[0] && EjectVolume[1] && EjectChips[0] && EjectChips[1] && CVarFxEject.GetValueOnGameThread() != 0;
 }
 
 UContentionVfxComponent::FParticle& UContentionVfxComponent::AddFlip(EBook Book, const FVector& At, const FVector& Axis, float Time,
@@ -1253,6 +1303,9 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 	// lingering smoke); the scorch decal and the camera shake stay. Water and buildings keep the old look for now.
 	if (ShellImpactActive() && !bWater && !bBuilding)
 	{
+		// #1116: on dry soil or asphalt that fits a plane, Codex's surface burst takes the system's dirt column, debris and ground
+		// dust (its flash, fireball and lingering smoke stay); it lives as long as the scorch decal.
+		const uint32 Eject = TryEject(WeaponId, B, At, Time, Seed);
 		// Thrown-up subsoil is darker and wetter than the surface it came through (reference stills: brown-black columns), so the
 		// surface colour is darkened here rather than lifted toward pale dust as the old sprites needed (#341).
 		constexpr float SubsoilShade = 0.45f;
@@ -1263,9 +1316,9 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 		// effect not shown, nothing more.
 		if (PendingFx.Num() < MaxPendingFx)
 		{
-			PendingFx.Add({Time, At, Subsoil, ColumnCm / (NiagaraBuiltColumnM * CmPerMetre)});
+			PendingFx.Add({Time, At, Subsoil, ColumnCm / (NiagaraBuiltColumnM * CmPerMetre), Eject != 0});
 		}
-		PendingDecals.Add({Time, At, B.DecalM, B.DecalS, Seed});
+		PendingDecals.Add({Time, At, B.DecalM, B.DecalS, Seed, Eject});
 		if (B.Shake > 0.f)
 		{
 			Shakes.Add({Time, At, B});
@@ -2566,11 +2619,20 @@ void UContentionVfxComponent::SpawnPendingFx(float Now)
 			continue;
 		}
 		PendingFx.RemoveAtSwap(I);
-		// Pooled, auto-released: the component returns to the world's pool when the system finishes.
+		// Pooled, auto-released: the component returns to the world's pool when the system finishes. #1116: a hit with a surface burst
+		// gets a component of its own (not pooled, destroyed when done), so its emitter switches are applied when its system instance is
+		// made (UNiagaraComponent::InitializeSystem reads them); a pooled one reuses an instance made earlier.
 		UNiagaraComponent* C = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), ShellImpactFx, P.At, FRotator::ZeroRotator,
-			FVector::OneVector, true, false, ENCPoolMethod::AutoRelease);
+			FVector::OneVector, true, false, P.bEject ? ENCPoolMethod::None : ENCPoolMethod::AutoRelease);
 		if (C)
 		{
+			if (P.bEject)
+			{
+				for (const TCHAR* Part : EjectReplacedEmitters)
+				{
+					C->SetEmitterEnable(Part, false);
+				}
+			}
 			C->SetVariableLinearColor(TEXT("User.SoilColour"), P.Soil);
 			// Size and reach: the weapon's size times #341's distance read (the blast's share of ReadScale at the camera's distance
 			// now, 1 close up).
@@ -2714,6 +2776,15 @@ void UContentionVfxComponent::UpdateDecals(float Now)
 		D->RegisterComponent();
 		D->SetFadeOut(S.LifeS * 0.8f, S.LifeS * 0.2f, false); // fades over the last 20 % of decal_s, then goes
 		Decals.Add(D);
+		if (S.Eject != 0)
+		{
+			// #1116: the surface burst goes when this decal does (faded out, or the oldest dropped at decals_live).
+			if (FEjectShot* Shot = EjectShots.FindByPredicate([&S](const FEjectShot& E) { return E.Id == S.Eject; }))
+			{
+				Shot->Decal = D;
+				Shot->bDecalSpawned = true;
+			}
+		}
 	}
 }
 
@@ -3105,6 +3176,14 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 			Ism->SetVisibility(bOn);
 		}
 	}
+	// #1116: the surface bursts.
+	for (UInstancedStaticMeshComponent* Ism : {EjectVolume[0].Get(), EjectVolume[1].Get(), EjectChips[0].Get(), EjectChips[1].Get()})
+	{
+		if (Ism && Ism->IsVisible() != bOn)
+		{
+			Ism->SetVisibility(bOn);
+		}
+	}
 	FlushInstances(Puffs, PuffXf, PuffData, 6);
 	FlushInstances(Glows, GlowXf, GlowData, 3);
 	FlushInstances(Flashes, FlashXf, FlashData, 3);
@@ -3128,6 +3207,17 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		DrawBore(Now, LiftXf, LiftData, JetXf, JetData);
 		FlushInstances(BoreLift, LiftXf, LiftData, ContentionBore::LiftFloats);
 		FlushInstances(BoreJet, JetXf, JetData, ContentionBore::JetFloats);
+	}
+	if (EjectVolume[0] && EjectVolume[1] && EjectChips[0] && EjectChips[1])
+	{
+		TArray<FTransform> VolXf[2], ChipXf[2];
+		TArray<float> VolData[2], ChipData[2];
+		DrawEject(Now, VolXf, VolData, ChipXf, ChipData);
+		for (int32 C = 0; C < 2; ++C)
+		{
+			FlushInstances(EjectVolume[C], VolXf[C], VolData[C], ContentionEject::Floats);
+			FlushInstances(EjectChips[C], ChipXf[C], ChipData[C], ContentionEject::ChipFloats);
+		}
 	}
 	if (RoofColumn)
 	{
@@ -3172,6 +3262,20 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 
 FString UContentionVfxComponent::Summary() const
 {
+	// #1116: the hits that kept today's effect, by reason ("weapon 3, surface 2, ..."; "none" when every hit took the burst).
+	FString EjectKept;
+	for (int32 R = 1; R < static_cast<int32>(ContentionEject::EReject::Count); ++R)
+	{
+		if (NumEjectKept[R] > 0)
+		{
+			EjectKept += FString::Printf(TEXT("%s%s %d"), EjectKept.IsEmpty() ? TEXT("") : TEXT(", "),
+				ContentionEject::RejectName(static_cast<ContentionEject::EReject>(R)), NumEjectKept[R]);
+		}
+	}
+	if (EjectKept.IsEmpty())
+	{
+		EjectKept = TEXT("none");
+	}
 	return FString::Printf(TEXT("Combat effects: %d tracers, %d muzzle flashes, %d impacts, %d blasts, %d dropped (caps), "
 								"peak %d particles, up to %d smoke clouds; armour: %d bounces, %d penetrations, %d brewed up, %d knocked out; "
 								"missiles: %d launched, %d struck, %d lost, %d missed; %d fireballs, peak %d lingering smoke puffs "
@@ -3180,12 +3284,15 @@ FString UContentionVfxComponent::Summary() const
 								"up to %d opening fires, %d window panes and %d gable bays, up to %d kit groups sooted on one building; "
 								"MG burst: %d rounds (%d on a crew gun's muzzle), %d tracers; "
 								"tank gun blasts: %d (%d from a drawn barrel; %d on rough ground with a profile, %d rough without one, %d on "
-								"water), up to %d at once"),
+								"water), up to %d at once; surface bursts: %d road, %d verge (%d of them past a refused plane fit, look-dev), "
+								"%d retired (ground changed), up to %d at once; kept the Niagara dirt: %s"),
 		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds, NumBounces, NumPenetrations,
 		NumBrewUps, NumKnockouts, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger, PeakWake,
 		PeakBuildingFires, NumRoofFalls, PeakColumns, PeakColumnsMeasured, PeakHoles, PeakPanes, PeakGables, PeakStreakGroups, NumMgPulses, NumMgAnchored, NumMgTracers, NumBore, NumBoreBarrel,
-		NumBoreProfiles, NumBoreNoSlot, NumBoreWater, PeakBoreLive);
+		NumBoreProfiles, NumBoreNoSlot, NumBoreWater, PeakBoreLive, NumEject[0], NumEject[1], NumEjectPastPlane, NumEjectRetired, PeakEjectLive,
+		*EjectKept);
 }
 
 #include "ContentionVfxBuildingFire.inl"
 #include "ContentionVfxBore.inl"
+#include "ContentionVfxEject.inl"
