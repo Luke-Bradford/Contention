@@ -16,6 +16,8 @@ MANIFEST = Path(__file__).with_name('rim_release.json')
 
 def check_files(folder, source_only=False):
     pins = json.loads(MANIFEST.read_bytes())['sha256']
+    if set(pins)!=set(BAKE+INSTALL):
+        raise ValueError('Unexpected rim manifest')
     for name in (BAKE if source_only else BAKE+INSTALL):
         if sha256((folder/name).read_bytes()).hexdigest() != pins.get(name):
             raise ValueError('Incorrect rim input '+name)
