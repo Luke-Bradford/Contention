@@ -8,6 +8,7 @@
 namespace simcore
 {
 class GameplayGrid;
+struct DestructionRules;
 }
 
 // Codex's surface impact bursts (#1116, Part of #904; tools/art/court/EJECT.md): an HE hit on dry soil or asphalt draws one ray-marched
@@ -118,6 +119,14 @@ CONTENTION_API void CellsWithin(FVector2f AtM, float RadiusM, TArray<FIntPoint>&
 // The surface test on the sim's grid (null: no map, the look-dev plain, read as open ground): the cue under the contact, then the
 // receiver and the patch. ContactM in sim metres.
 CONTENTION_API EReject CheckSurface(const simcore::GameplayGrid* Grid, FVector2f ContactM, ECue& OutCue);
+
+// The hit's own crater (#1116): the sim stamps it on the hit's cell and every cell within the weapon's splash_cells (Chebyshev;
+// combat_rules destruction, 0 for a weapon it does not list, at most MaxSplashCells) before the presentation sees the impact, so
+// the plane test leaves those cells' offsets out: it measures the ground the burst was thrown from, and its crater stays.
+inline constexpr int32 MaxSplashCells = 4;
+CONTENTION_API int32 SplashCellsOf(const simcore::DestructionRules& Rules, const FString& WeaponId);
+CONTENTION_API FIntPoint CellOfM(FVector2f AtM); // the 2 m grid cell holding a sim point (simcore::cellOf, unbounded)
+CONTENTION_API bool InOwnCrater(FIntPoint HitCell, int32 SplashCells, int32 X, int32 Y);
 
 // Ring sample I of N at RadiusM around the contact (sim metres, x east, y north), counterclockwise from +X.
 CONTENTION_API FVector2f RingPointM(int32 I, int32 N, float RadiusM);

@@ -30,8 +30,12 @@ uint32 UContentionVfxComponent::TryEject(const FString& WeaponId, const FBlast& 
 		{
 			return EReject::Full;
 		}
-		const AContentionBattleView* View = BattleView;
-		return CheckGround([View](FVector2f GroundM) { return static_cast<double>(View->GroundAt(GroundM)); }, ContactM, Cue, YawOf(Seed), Fit);
+		// The sim stamped this hit's crater before the presentation saw it: the plane is the ground the burst was thrown from.
+		const FIntPoint HitCell = CellOfM(ContactM);
+		const simcore::DataTables* Data = Subsystem->GetData();
+		const int32 Splash = Data && Data->combat ? SplashCellsOf(Data->combat->destruction, WeaponId) : 0;
+		return CheckGround([this, HitCell, Splash](FVector2f GroundM) { return EjectGroundCm(GroundM, HitCell, Splash); }, ContactM, Cue,
+			YawOf(Seed), Fit);
 	}();
 	// Contention.FxEjectPlane 0 (look-dev): a fitted plane the tolerances refuse is drawn anyway, to judge them on real ground.
 	const bool bPastPlane = (Why == EReject::InnerRing || Why == EReject::OuterRing || Why == EReject::Landing) && Fit.bFitted &&
@@ -107,6 +111,24 @@ bool UContentionVfxComponent::VehicleNear(FVector2f AtM, float RadiusM) const
 		}
 	}
 	return false;
+}
+
+double UContentionVfxComponent::EjectGroundCm(FVector2f AtM, FIntPoint HitCell, int32 SplashCells) const
+{
+	const double DrawnCm = BattleView->GroundAt(AtM);
+	const AContentionMapView* Map = Subsystem ? Subsystem->GetMapView() : nullptr;
+	const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
+	if (!Map || !Sim)
+	{
+		return DrawnCm; // no map (the look-dev plain): no ground offsets either
+	}
+	// The map view's copy of the offsets may lag the sim by a frame (it reads changed cells in its next Tick): swap it for the sim's
+	// own, the same blend (ContentionGroundDamage::BlendOffsetM), with the hit's crater cells at 0.
+	const float ViewM = Map->GetGroundField().OffsetM(AtM.X, AtM.Y);
+	const float SimM = ContentionGroundDamage::BlendOffsetM(AtM.X, AtM.Y, [Sim, HitCell, SplashCells](int32 X, int32 Y) {
+		return ContentionEject::InOwnCrater(HitCell, SplashCells, X, Y) ? 0 : Sim->groundOffsetCm({X, Y}); // 0 outside the grid
+	});
+	return DrawnCm + static_cast<double>(SimM - ViewM) * CmPerMetre;
 }
 
 void UContentionVfxComponent::ReadEjectGround(const FEjectShot& S, TArray<int32>& Out) const

@@ -20,6 +20,25 @@ inline constexpr int32 StepsPerCell = 8;
 // Tiles rebuilt and uploaded per frame; the rest wait their turn (the sim's own cell offsets already apply to units).
 inline constexpr int32 TilesPerFrame = 4;
 
+// The offset (m) of the drawn ground under sim point (X, Y) from per-cell offsets (cm) given by CellCm(X, Y): between cell
+// centres, with a smoothstep across each cell, so a crater is a rounded bowl and not a pyramid. FOffsets::OffsetM is this over its
+// own copy; #1116's surface bursts call it over the sim's offsets with the hit's own crater cells left out.
+template <typename FCellCm>
+float BlendOffsetM(float XMetres, float YMetres, FCellCm&& CellCm)
+{
+	const float CellSizeM = static_cast<float>(simcore::kCellSizeM);
+	// Cell centres sit half a cell in from the cell edges.
+	const float U = XMetres / CellSizeM - 0.5f;
+	const float V = YMetres / CellSizeM - 0.5f;
+	const int32 I = FMath::FloorToInt32(U);
+	const int32 J = FMath::FloorToInt32(V);
+	const float FU = FMath::SmoothStep(0.f, 1.f, U - static_cast<float>(I));
+	const float FV = FMath::SmoothStep(0.f, 1.f, V - static_cast<float>(J));
+	const float Low = FMath::Lerp(static_cast<float>(CellCm(I, J)), static_cast<float>(CellCm(I + 1, J)), FU);
+	const float High = FMath::Lerp(static_cast<float>(CellCm(I, J + 1)), static_cast<float>(CellCm(I + 1, J + 1)), FU);
+	return FMath::Lerp(Low, High, FV) * 0.01f;
+}
+
 // The ground offset (cm) of every cell, copied from the sim.
 class FOffsets
 {

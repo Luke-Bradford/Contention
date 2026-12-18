@@ -470,6 +470,9 @@ private:
 	bool VehicleNear(FVector2f AtM, float RadiusM) const;
 	// The sim's ground offsets of the shot's patch cells, now.
 	void ReadEjectGround(const FEjectShot& S, TArray<int32>& Out) const;
+	// The drawn ground (world cm) under a sim point for the plane test: as drawn, with the sim's offsets for every cell but the hit's
+	// own crater (HitCell and SplashCells round it, ContentionEject::InOwnCrater), in place of the map view's copy of them.
+	double EjectGroundCm(FVector2f AtM, FIntPoint HitCell, int32 SplashCells) const;
 	// This frame's volumes and fragments by cue; spent shots (decal gone, ground changed under them) are dropped.
 	void DrawEject(float Now, TArray<FTransform> (&VolXf)[2], TArray<float> (&VolData)[2], TArray<FTransform> (&ChipXf)[2],
 		TArray<float> (&ChipData)[2]);

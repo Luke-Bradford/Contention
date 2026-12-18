@@ -1,6 +1,7 @@
 #include "ContentionEject.h"
 
 #include "ContentionCoords.h"
+#include "simcore/data.h"
 #include "simcore/grid.h"
 #include "simcore/los.h"
 
@@ -99,6 +100,30 @@ bool WeaponQualifies(ContentionVfx::EBlastSize Size, float ColumnM)
 	using ContentionVfx::EBlastSize;
 	const bool bClass = Size == EBlastSize::Mortar || Size == EBlastSize::TankHe || Size == EBlastSize::Heavy;
 	return bClass && FMath::IsFinite(ColumnM) && ColumnM >= MinColumnM;
+}
+
+int32 SplashCellsOf(const simcore::DestructionRules& Rules, const FString& WeaponId)
+{
+	const FTCHARToUTF8 Id(*WeaponId);
+	for (const auto& [Weapon, Cells] : Rules.splash)
+	{
+		if (Weapon.size() == static_cast<size_t>(Id.Length()) && FCStringAnsi::Strncmp(Weapon.c_str(), Id.Get(), Id.Length()) == 0)
+		{
+			return FMath::Clamp(static_cast<int32>(Cells), 0, MaxSplashCells);
+		}
+	}
+	return 0;
+}
+
+FIntPoint CellOfM(FVector2f AtM)
+{
+	const float CellM = static_cast<float>(simcore::kCellSizeM);
+	return FIntPoint(FMath::FloorToInt32(AtM.X / CellM), FMath::FloorToInt32(AtM.Y / CellM));
+}
+
+bool InOwnCrater(FIntPoint HitCell, int32 SplashCells, int32 X, int32 Y)
+{
+	return FMath::Max(FMath::Abs(X - HitCell.X), FMath::Abs(Y - HitCell.Y)) <= SplashCells;
 }
 
 EReject CheckSurface(const simcore::GameplayGrid* Grid, FVector2f ContactM, ECue& OutCue)

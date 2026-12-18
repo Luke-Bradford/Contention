@@ -57,16 +57,7 @@ float FOffsets::OffsetM(float XMetres, float YMetres) const
 	{
 		return 0.f; // the common case: no crater anywhere, every soldier asks every frame
 	}
-	// Cell centres sit half a cell in from the cell edges.
-	const float U = XMetres / CellM - 0.5f;
-	const float V = YMetres / CellM - 0.5f;
-	const int32 I = FMath::FloorToInt32(U);
-	const int32 J = FMath::FloorToInt32(V);
-	const float FU = FMath::SmoothStep(0.f, 1.f, U - static_cast<float>(I));
-	const float FV = FMath::SmoothStep(0.f, 1.f, V - static_cast<float>(J));
-	const float Low = FMath::Lerp(static_cast<float>(Get(I, J)), static_cast<float>(Get(I + 1, J)), FU);
-	const float High = FMath::Lerp(static_cast<float>(Get(I, J + 1)), static_cast<float>(Get(I + 1, J + 1)), FU);
-	return FMath::Lerp(Low, High, FV) * 0.01f;
+	return BlendOffsetM(XMetres, YMetres, [this](int32 X, int32 Y) { return Get(X, Y); });
 }
 
 bool FOffsets::TileActive(int32 TileX, int32 TileY) const

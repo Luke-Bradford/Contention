@@ -1,9 +1,11 @@
 #include "ContentionCoords.h"
 #include "ContentionEject.h"
+#include "ContentionGroundDamage.h"
 #include "ContentionVfx.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
+#include "simcore/data.h"
 #include "simcore/grid.h"
 
 #include <limits>
@@ -255,6 +257,67 @@ bool FContentionEjectGroundTest::RunTest(const FString&)
 	TestTrue(TEXT("fragments seated at contact, unit scale, same rotation"),
 		Chips.GetLocation().Equals(Contact, 0.01) && Chips.GetScale3D().Equals(FVector::OneVector)
 			&& Chips.GetRotation().Equals(Cube.GetRotation(), 1e-6));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionEjectOwnCraterTest, "Contention.Vfx.Eject.OwnCrater",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionEjectOwnCraterTest::RunTest(const FString&)
+{
+	using namespace ContentionEject;
+	// The splash a weapon's impact gives the ground: listed, clamped, or 0.
+	simcore::DestructionRules Rules;
+	Rules.splash = {{"mortar_81", 0}, {"mortar_120", 1}, {"howitzer_152", 9}};
+	TestEqual(TEXT("mortar_120 splashes one cell"), SplashCellsOf(Rules, TEXT("mortar_120")), 1);
+	TestEqual(TEXT("mortar_81 its own cell only"), SplashCellsOf(Rules, TEXT("mortar_81")), 0);
+	TestEqual(TEXT("clamped to MaxSplashCells"), SplashCellsOf(Rules, TEXT("howitzer_152")), MaxSplashCells);
+	TestEqual(TEXT("an unlisted weapon"), SplashCellsOf(Rules, TEXT("mortar_120x")), 0);
+	TestEqual(TEXT("cell of a point"), CellOfM(FVector2f(3.9f, 4.1f)), FIntPoint(1, 2));
+	TestEqual(TEXT("cell of a point west of the map"), CellOfM(FVector2f(-0.1f, 0.f)), FIntPoint(-1, 0));
+	TestTrue(TEXT("a corner cell of a 1-cell splash"), InOwnCrater(FIntPoint(5, 5), 1, 6, 6));
+	TestFalse(TEXT("two cells out"), InOwnCrater(FIntPoint(5, 5), 1, 7, 5));
+
+	// A mortar_120 hit as the sim leaves it before the presentation sees the impact: its 3 x 3 cells 30 cm down (crater_cm) on flat
+	// ground. Sampled as drawn, the hit's own crater bends the 4 m ring and the burst is refused; with its cells left out the ground
+	// is the plane it was thrown from.
+	const FVector2f At(100.5f, 100.5f);
+	const FIntPoint Hit = CellOfM(At);
+	ContentionGroundDamage::FOffsets Field;
+	Field.Reset(64, 64);
+	for (int32 Y = Hit.Y - 1; Y <= Hit.Y + 1; ++Y)
+	{
+		for (int32 X = Hit.X - 1; X <= Hit.X + 1; ++X)
+		{
+			Field.Set(X, Y, -30);
+		}
+	}
+	auto Drawn = [&Field](FVector2f M) { return 1000.0 + 100.0 * Field.OffsetM(M.X, M.Y); };
+	auto Without = [&Field, Hit](FVector2f M) {
+		return 1000.0 + 100.0 * ContentionGroundDamage::BlendOffsetM(M.X, M.Y, [&Field, Hit](int32 X, int32 Y) {
+			return InOwnCrater(Hit, 1, X, Y) ? 0 : Field.Get(X, Y);
+		});
+	};
+	FFit Fit;
+	TestNotEqual(TEXT("its own crater as drawn refuses the burst"), CheckGround(Drawn, At, ECue::Verge, 0.f, Fit), EReject::None);
+	TestEqual(TEXT("its own crater left out"), CheckGround(Without, At, ECue::Verge, 0.f, Fit), EReject::None);
+	TestEqual(TEXT("the plane is the ground before the hit"), Fit.Plane.HeightM, 10.f, 1e-4f);
+	// FOffsets::OffsetM is BlendOffsetM over its own cells.
+	for (const FVector2f P : {FVector2f(99.f, 101.f), FVector2f(103.3f, 98.2f), FVector2f(104.9f, 100.5f)})
+	{
+		TestEqual(TEXT("one blend"), ContentionGroundDamage::BlendOffsetM(P.X, P.Y, [&Field](int32 X, int32 Y) { return Field.Get(X, Y); }),
+			Field.OffsetM(P.X, P.Y));
+	}
+	// An earlier mortar_120 crater three cells east (3 x 3 cells round Hit.X + 3, not this hit's) still counts: 25 cm down at the
+	// east inner sample.
+	for (int32 Y = Hit.Y - 1; Y <= Hit.Y + 1; ++Y)
+	{
+		for (int32 X = Hit.X + 2; X <= Hit.X + 4; ++X)
+		{
+			Field.Set(X, Y, -30);
+		}
+	}
+	TestNotEqual(TEXT("another hit's crater in the patch refuses"), CheckGround(Without, At, ECue::Verge, 0.f, Fit), EReject::None);
 	return true;
 }
 
