@@ -283,3 +283,11 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      on, checked by a run before the push (#1087, PR #1096).
 117. A new `SetNum(FMath::Min(...))` or similar size call has a non-negative lower bound on its config value, or
      names where the config load clamps it (#1075, PR #1090).
+118. When several camera views share one scheduled capture run, each view's camera move comes after the previous
+     view's still; check the sorted schedule around each `Shot` before trusting a frame (#1073, PR #1094).
+119. An outward normal taken from an instance transform uses the inverse transpose of the scale (the sign of a
+     mirrored axis) and is normalised, not `TransformVectorNoScale` (#1073, PR #1094).
+120. A material-instance cache whose instances copy parameters from an original material is keyed by that
+     original's path, not by the path of the instance it creates (#1073, PR #1094).
+121. A median computed in PowerShell uses `[math]::Floor` for the index (never `[int]`, which rounds halves to
+     even), and the printed median is checked against the per-run lines before it is quoted (#907, PR #1100).
