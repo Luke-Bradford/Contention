@@ -3,6 +3,8 @@ import hashlib
 import json
 import math
 
+MIN_MOUNT_SEPARATION_CM = 1.0
+
 PAIRS = {'intact': ('burnt', 'seated'), 'damaged': ('disabled', 'disabled_seated'),
          'knocked_out': ('turret_off', 'detached')}
 UNITS = [f'{f}_{u}' for f in ('adc', 'edp') for u in ('apc', 'ifv', 'ltv', 'mbt')]
@@ -56,4 +58,46 @@ def records(root, read_record):
                 result[name] = row
                 rows.append(row)
             pair(*rows)
+    return result
+
+
+DOORS = ('neg_front', 'neg_rear', 'pos_front', 'pos_rear')
+SHAPES = ('whole', 'broken', 'bent')
+
+
+def split_records(root, bodies, read_record):
+    """Return the six wreck carriers and 72 panels, with four local mounts on each carrier."""
+    index = json.loads((root/'wreck_doors.json').read_bytes())
+    names = [f'SM_{unit}_{lower}' for unit in UNITS if unit.endswith('_ltv') for lower, _ in PAIRS.values()]
+    labels = ['carrier', *(key+'_'+shape for key in DOORS for shape in SHAPES)]
+    if not isinstance(index, dict) or set(index) != {base+'_'+label for base in names for label in labels}:
+        raise ValueError('Incomplete or unexpected wreck door set')
+    result = {}
+    for base in names:
+        source = bodies[base]
+        for suffix in labels:
+            name = base+'_'+suffix
+            path = root/'Vehicles'/f'{name}.json'
+            if hashlib.sha256(path.read_bytes()).hexdigest() != index[name]:
+                raise ValueError('Changed panel record '+name)
+            row = read_record(str(path))
+            if (row['name'] != name or row['unit'] != source['unit'] or row['state'] != source['state']
+                    or row['slots'] != ['BurntSteel']
+                    or hashlib.sha256(path.with_suffix('.fbx').read_bytes()).hexdigest() != row['sha256']):
+                raise ValueError('Wrong wreck or mesh '+name)
+            result[name] = row
+        carrier = result[base+'_carrier']
+        if any(carrier.get(k) != source.get(k) for k in ('turret_ring_m', 'attach_m', 'separation_m')):
+            raise ValueError('Carrier sockets changed on '+base)
+        mounts = {}
+        for key in DOORS:
+            poses = [point(result[f'{base}_{key}_{shape}']['mount_m']) for shape in SHAPES]
+            if not all(p == poses[0] for p in poses):
+                raise ValueError(f'Panel variants disagree on {base} {key}')
+            x, y, z = poses[0]
+            mounts['Door_'+key] = (x*100, -y*100, z*100)
+        pins = list(mounts.values())
+        if any(math.dist(a, b) < MIN_MOUNT_SEPARATION_CM for i, a in enumerate(pins) for b in pins[:i]):
+            raise ValueError(f'Overlapping mounts within {MIN_MOUNT_SEPARATION_CM:g} cm on {base}')
+        carrier['panel_sockets_cm'] = mounts
     return result
