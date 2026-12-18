@@ -355,7 +355,7 @@ void World::blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule&
         if (armoured(j)) { // 5.4 with vehicle damage (#149)
             if (d <= w.vehicleHitM) {
                 events_.push_back({CombatEventType::Hit, firer, j, weapon});
-                armourHit(firer, j, weapon, ArmourTop, wd.hePen);
+                armourHit(firer, j, weapon, {.hit = true, .facing = ArmourTop}, wd.hePen); // #1107: no side
             } else if (d <= w.innerM && wd.damage >= Scalar(rules_->vehicleDamage.shakeMinDamage)) {
                 markVehicle(j, VehicleOutcome::Shaken);
             }

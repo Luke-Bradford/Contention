@@ -897,6 +897,9 @@ bool World::readSnapshot(SnapshotReader& in) {
     in.arrayOf(lastHitBy_, n);
     in.arrayOf(lastHitWeapon_, n);
     in.arrayOf(vdMarks_, n);
+    // #1107: output-only scratch, empty between steps (world.h), so not in the file: only sized here.
+    vdMarkContact_.assign(n, {});
+    vdPenContact_.assign(n, {});
     in.arrayOf(pendingSupp_, n);
     in.arrayOf(pendingHasThreat_, n);
     in.arrayOf(pendingThreatX_, n);

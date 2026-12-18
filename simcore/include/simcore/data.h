@@ -75,6 +75,18 @@ enum class UnitRole : std::uint8_t {
 // Armour facings, used as indices: unit.armour[ArmourFront].
 enum ArmourFacing : std::uint8_t { ArmourFront = 0, ArmourSide = 1, ArmourRear = 2, ArmourTop = 3 };
 
+// Where on a vehicle's hull an armour hit struck (#1107, for the presenter: doors and panels that come off
+// where the round struck). `hit` is false for "no contact" (a missed shot, a shake from a near miss, a death
+// with no hit this tick). `facing` is the ArmourFacing the armour roll used (vehicles.md 8.2). `side` is +1
+// when the shooter is to the left of the hull heading (counter-clockwise from it, as manoeuvreSide()'s +1),
+// -1 to the right, and 0 unless `facing` is ArmourSide. Output only: events carry it, the sim never reads it.
+struct HullContact {
+    bool hit = false;
+    ArmourFacing facing = ArmourFront;
+    std::int8_t side = 0;
+    friend constexpr bool operator==(HullContact, HullContact) = default;
+};
+
 struct WeaponDef {
     std::string id;
     std::string name;

@@ -1162,6 +1162,8 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         lastHitBy_.push_back(kNoTarget);
         lastHitWeapon_.push_back(kNoWeapon);
         vdMarks_.push_back(0);
+        vdMarkContact_.push_back({});
+        vdPenContact_.push_back({});
         immobilised_.push_back(0);
         disarmed_.push_back(0);
         shakenUntil_.push_back(0);
@@ -2973,14 +2975,22 @@ void World::applyDamage() {
         // its own state, so doing it here, in index order with the hp step, is the spec's second loop.
         const std::uint8_t marks = vdMarks_[j];
         vdMarks_[j] = 0;
+        // #1107: the contacts behind this tick's marks, reset with them (output only: read for the events).
+        const std::array<HullContact, kVehicleOutcomeCount> contacts = vdMarkContact_[j];
+        const HullContact penContact = vdPenContact_[j];
+        vdMarkContact_[j] = {};
+        vdPenContact_[j] = {};
         const auto marked = [&](VehicleOutcome o) { return (marks >> static_cast<unsigned>(o)) & 1u; };
         bool dies = wasAlive && hp_[j] <= 0;
         VehicleOutcome fate = VehicleOutcome::KnockedOut;
         if (wasAlive && armoured(j)) {
             if (marked(VehicleOutcome::BrewedUp)) fate = VehicleOutcome::BrewedUp;
             dies = dies || marked(VehicleOutcome::KnockedOut) || marked(VehicleOutcome::BrewedUp);
-            if (!dies) applyVehicleMarks(j, marks);
+            if (!dies) applyVehicleMarks(j, marks, contacts);
         }
+        // #1107: the death's contact is its fate mark's hit, or (hp ran out, no fate mark) the last
+        // Penetration.
+        const HullContact fateContact = marked(fate) ? contacts[static_cast<std::size_t>(fate)] : penContact;
         if (dies) {
             hp_[j] = 0;
             target_[j] = kNoTarget;
@@ -2997,7 +3007,8 @@ void World::applyDamage() {
                                    .shooter = kNoSoldier,
                                    .target = j,
                                    .weapon = kNoWeapon,
-                                   .outcome = fate});
+                                   .outcome = fate,
+                                   .contact = fateContact});
                 // 8.5 step 1: the bail-out is queued with the killer's position now (positions do not
                 // change in the apply step, so a killer that dies in it is still where he fired from).
                 bailOuts_.push_back({j, fate,
@@ -3856,9 +3867,9 @@ void World::resolveShot(std::uint32_t shooter, std::uint32_t target, std::uint32
                        .cell = strikeCell.value_or(CellXY{}),
                        .struck = strikeCell.has_value()});
     if (armoured(target)) { // vehicles.md 8.2-8.4 (#149)
-        const ArmourFacing facing = facingOf(soldierHeading(target), soldierPosition(target), from,
-                                             topAttack_[weapon] != 0, rules_->vehicleDamage);
-        armourHit(shooter, target, weapon, facing, pen);
+        const HullContact contact = hullContactOf(soldierHeading(target), soldierPosition(target), from,
+                                                  topAttack_[weapon] != 0, rules_->vehicleDamage);
+        armourHit(shooter, target, weapon, contact, pen);
         return;
     }
     const std::int32_t armour =
@@ -3871,14 +3882,16 @@ void World::resolveShot(std::uint32_t shooter, std::uint32_t target, std::uint32
 // already cleared the marks (step 3). An immobilised vehicle stops at once (no braking) and its squad's move
 // or Face pivot ends, so the squad does not stay "moving" toward a goal it can never reach (a vehicle squad
 // is one vehicle).
-void World::applyVehicleMarks(std::uint32_t j, std::uint8_t marks) {
+void World::applyVehicleMarks(std::uint32_t j, std::uint8_t marks,
+                              const std::array<HullContact, kVehicleOutcomeCount>& contacts) {
     const auto marked = [&](VehicleOutcome o) { return (marks >> static_cast<unsigned>(o)) & 1u; };
     const auto emit = [&](VehicleOutcome o) {
         events_.push_back({.type = CombatEventType::VehicleDamaged,
                            .shooter = kNoSoldier,
                            .target = j,
                            .weapon = kNoWeapon,
-                           .outcome = o});
+                           .outcome = o,
+                           .contact = contacts[static_cast<std::size_t>(o)]});
     };
     if (marked(VehicleOutcome::Mobility) && !immobilised_[j]) {
         immobilised_[j] = 1;
@@ -3912,20 +3925,31 @@ bool World::hasImmobilised(const Squad& s) const {
 
 // vehicles.md 8.4 steps 3-6 (the Hit is already out). u3 is drawn on every hit, even when P is 0 or 1, so the
 // stream does not depend on armour or penetration values; u4 only on a penetration.
-void World::armourHit(std::uint32_t firer, std::uint32_t target, std::uint32_t weapon, ArmourFacing facing,
+// The events and marks carry `contact` whole (#1107), the same value whose facing the roll read.
+void World::armourHit(std::uint32_t firer, std::uint32_t target, std::uint32_t weapon, HullContact contact,
                       std::int32_t pen) {
     const VehicleDamageRules& vd = rules_->vehicleDamage;
     const WeaponDef& w = config_.data->weapons[weapon];
+    const ArmourFacing facing = contact.facing;
     const std::int32_t armour = config_.data->units[unitType_[target]].armour[facing];
     const Scalar p = penetrationChance(pen - armour, vd.penBand);
     if (!rng_.chance(p)) {
-        events_.push_back({CombatEventType::Bounce, firer, target, weapon});
-        if (w.damage >= Scalar(vd.shakeMinDamage)) markVehicle(target, VehicleOutcome::Shaken);
+        events_.push_back({.type = CombatEventType::Bounce,
+                           .shooter = firer,
+                           .target = target,
+                           .weapon = weapon,
+                           .contact = contact});
+        if (w.damage >= Scalar(vd.shakeMinDamage)) markVehicle(target, VehicleOutcome::Shaken, contact);
         return;
     }
-    events_.push_back({CombatEventType::Penetration, firer, target, weapon});
+    events_.push_back({.type = CombatEventType::Penetration,
+                       .shooter = firer,
+                       .target = target,
+                       .weapon = weapon,
+                       .contact = contact});
     queueHit(target, w.damage, firer, weapon);
-    markVehicle(target, pickOutcome(vd.outcomes[facing], rng_.below(100)));
+    vdPenContact_[target] = contact;
+    markVehicle(target, pickOutcome(vd.outcomes[facing], rng_.below(100)), contact);
 }
 
 std::uint64_t World::stateHash() const {
