@@ -62,7 +62,8 @@ enum class EEmit : uint8
 CONTENTION_API FVector OpeningLocalCm(const FOpening& Opening, EEmit Emit);
 
 // An opening's window fire in the world: the smoke's and the flame base's points and the wall's outward unit normal, through the
-// piece instance's world transform (its scale applied once).
+// piece instance's world transform (its scale applied once to the points; the normal by the inverse transpose, so a negative Y
+// scale turns it).
 struct FAnchor
 {
 	FVector SmokeAt = FVector::ZeroVector;

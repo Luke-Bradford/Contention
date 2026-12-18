@@ -1063,7 +1063,8 @@ UMaterialInterface* AContentionMapView::BurntRuinMaterial(UMaterialInterface* Or
 	const UStaticMeshComponent* Static = Cast<UStaticMeshComponent>(Mesh);
 	const UStaticMesh* PieceMesh = Static ? Static->GetStaticMesh() : nullptr;
 	const int32 Tile = PieceMesh ? ContentionRuinFire::TileOf(ContentionRuinFire::PieceIdOfMesh(PieceMesh->GetName())) : 0;
-	const FString Key = FString::Printf(TEXT("%s#%d"), *Path, Tile);
+	// Keyed by the original material it replaces (its path decides the burnt parent and the residue's opacity) and the tile.
+	const FString Key = FString::Printf(TEXT("%s#%d"), *Original->GetPathName(), Tile);
 	if (const TObjectPtr<UMaterialInstanceDynamic>* Found = BurntRuinMaterials.Find(Key))
 	{
 		return *Found;

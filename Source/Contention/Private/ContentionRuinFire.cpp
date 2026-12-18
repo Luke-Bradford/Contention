@@ -50,7 +50,8 @@ int32 OpeningCount()
 
 const FPiece* FindPiece(FStringView PieceId)
 {
-	return Pieces().Find(FString(PieceId)); // called on a redraw, per kit group: the copy is cheap enough
+	// By the view's hash: FString and FStringView hash alike (case-insensitive), so no FString is made per lookup.
+	return Pieces().FindByHash(GetTypeHash(PieceId), PieceId);
 }
 
 FStringView PieceIdOfMesh(FStringView MeshName)
@@ -97,7 +98,10 @@ FAnchor OpeningAnchor(const FOpening& Opening, const FTransform& InstanceToWorld
 	FAnchor A;
 	A.SmokeAt = InstanceToWorld.TransformPosition(OpeningLocalCm(Opening, EEmit::Smoke));
 	A.FlameAt = InstanceToWorld.TransformPosition(OpeningLocalCm(Opening, EEmit::Flame));
-	A.Out = InstanceToWorld.TransformVectorNoScale(FVector::YAxisVector).GetSafeNormal();
+	// A normal goes through the inverse transpose: with the piece's axis scale that is (0, 1 / Sy, 0) turned by the rotation, so
+	// only the sign of the Y scale matters (a piece mirrored across its wall faces the other way); X and Z scale leave it alone.
+	const double Sy = InstanceToWorld.GetScale3D().Y;
+	A.Out = InstanceToWorld.GetRotation().RotateVector(FVector(0.0, Sy < 0.0 ? -1.0 : 1.0, 0.0));
 	return A;
 }
 

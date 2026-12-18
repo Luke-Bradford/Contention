@@ -155,7 +155,7 @@ private:
 	// charred; OutBurnt the ones on a burnt kit material.
 	int32 CharBuilding(int32 Index, int32& OutBurnt);
 	// The burnt material for a slot drawn with Original on Mesh (a kit piece: its mesh name gives the tile), one instance per
-	// material and tile shared by every building; null when Original is not a kit material or the burnt one is not imported
+	// original material and tile shared by every building; null when Original is not a kit material or the burnt one is not imported
 	// (tools/unreal/setup_ruin_fire.py).
 	UMaterialInterface* BurntRuinMaterial(UMaterialInterface* Original, const UMeshComponent* Mesh);
 	// The ruin kit's pieces and decals of a building in its drawn state (#633): false if the kit is not imported
@@ -293,7 +293,7 @@ private:
 	TSet<FString> RuinMeshesTried;                                         // kit mesh ids that failed to load
 	UPROPERTY() TMap<FName, TObjectPtr<UMaterialInterface>> RuinDecals;
 	TSet<FName> RuinDecalsTried;
-	UPROPERTY() TMap<FString, TObjectPtr<UMaterialInstanceDynamic>> BurntRuinMaterials; // "<path>#<tile>" -> instance (#1073)
+	UPROPERTY() TMap<FString, TObjectPtr<UMaterialInstanceDynamic>> BurntRuinMaterials; // "<original path>#<tile>" -> instance (#1073)
 	TSet<FString> BurntRuinMissing;                                                       // burnt material paths that failed to load
 	int32 BurntRuinSeen = 1; // Contention.BurntRuin as last drawn: a change redraws the charred buildings
 	TArray<FBuildingDraw> BuildingDraws;            // by sim building index (= map.buildings order)

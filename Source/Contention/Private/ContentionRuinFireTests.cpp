@@ -91,6 +91,14 @@ bool FContentionRuinFireAnchorTest::RunTest(const FString&)
 	TestTrue(TEXT("smoke point"), A.SmokeAt.Equals(FVector(1005.f, 2150.f, 498.f), 0.01));
 	TestTrue(TEXT("flame point"), A.FlameAt.Equals(FVector(1005.f, 2150.f, 462.f), 0.01));
 	TestTrue(TEXT("out: the exterior +Y turned"), A.Out.Equals(FVector(-1.f, 0.f, 0.f), 1e-4));
+	// Mirrored across the wall (Y scale -1): the exterior and the 5 cm recess flip with it; mirrored along it (X scale -1): not.
+	const FAnchor AcrossWall = OpeningAnchor(O, FTransform(FRotator::ZeroRotator, FVector::ZeroVector, FVector(1.f, -1.f, 1.f)));
+	TestTrue(TEXT("mirrored across the wall: out flips"), AcrossWall.Out.Equals(FVector(0.f, -1.f, 0.f), 1e-4));
+	TestTrue(TEXT("mirrored across the wall: still 5 cm inside"), AcrossWall.FlameAt.Equals(FVector(100.f, 5.f, 135.f), 0.01));
+	const FAnchor AlongWall = OpeningAnchor(O, FTransform(FRotator::ZeroRotator, FVector::ZeroVector, FVector(-1.f, 1.f, 1.f)));
+	TestTrue(TEXT("mirrored along the wall: out stays"), AlongWall.Out.Equals(FVector(0.f, 1.f, 0.f), 1e-4));
+	// The lookup by view is case-insensitive like the map's keys, and needs no exact-length match from the caller's buffer.
+	TestNotNull(TEXT("lookup from a sub-view"), FindPiece(FStringView(TEXT("r14_brick_breach_2m_a_extra")).LeftChop(6)));
 
 	// A building's kit groups: openings in group, instance and opening order; a solid wall counts as kit walls but adds none;
 	// rubble and roofs are not walls.
