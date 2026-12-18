@@ -291,3 +291,7 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      original's path, not by the path of the instance it creates (#1073, PR #1094).
 121. A median computed in PowerShell uses `[math]::Floor` for the index (never `[int]`, which rounds halves to
      even), and the printed median is checked against the per-run lines before it is quoted (#907, PR #1100).
+122. Test geometry for angles and facings comes from whole-number grids or exact offsets, not `std::cos`/`std::sin`
+     results that sit on a threshold (#1107, PR #1110).
+123. simcore's floating-point flags (`/fp:precise`, `-ffp-contract=off`) are PRIVATE to the simcore target; a PR does
+     not claim that test-side maths follows them (#1107, PR #1110).
