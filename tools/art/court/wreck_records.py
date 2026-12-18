@@ -3,6 +3,8 @@ import hashlib
 import json
 import math
 
+MIN_MOUNT_SEPARATION_CM = 1.0
+
 PAIRS = {'intact': ('burnt', 'seated'), 'damaged': ('disabled', 'disabled_seated'),
          'knocked_out': ('turret_off', 'detached')}
 UNITS = [f'{f}_{u}' for f in ('adc', 'edp') for u in ('apc', 'ifv', 'ltv', 'mbt')]
@@ -95,7 +97,7 @@ def split_records(root, bodies, read_record):
             x, y, z = poses[0]
             mounts['Door_'+key] = (x*100, -y*100, z*100)
         pins = list(mounts.values())
-        if any(math.dist(a, b) < 1. for i, a in enumerate(pins) for b in pins[:i]):
-            raise ValueError('Overlapping mounts within 1 cm on '+base)
+        if any(math.dist(a, b) < MIN_MOUNT_SEPARATION_CM for i, a in enumerate(pins) for b in pins[:i]):
+            raise ValueError(f'Overlapping mounts within {MIN_MOUNT_SEPARATION_CM:g} cm on {base}')
         carrier['panel_sockets_cm'] = mounts
     return result
