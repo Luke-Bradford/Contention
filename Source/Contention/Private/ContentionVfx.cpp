@@ -853,6 +853,25 @@ FTrailPuff TrailPuff(FRandomStream& Random, float SpacingCm, const FVector& Wind
 	return P;
 }
 
+float WakeAlpha(float Alpha0, float AgeS, float T, float RealCm, float SizeCm)
+{
+	if (!(AgeS >= 0.f) || !(T >= 0.f && T <= 1.f) || !(RealCm > 0.f) || !(SizeCm > 0.f) || !(Alpha0 > 0.f))
+	{
+		return 0.f;
+	}
+	return Alpha0 * FMath::Min(1.f, AgeS / WakeFadeInS) * (1.f - T) * FMath::Min(1.f, RealCm / SizeCm);
+}
+
+float WakeCrossedAgo(float A, float At, float SpanS, float StepS)
+{
+	const float Ago = (A - At) * SpanS;
+	if (!(Ago > 0.f) || !(StepS > 0.f))
+	{
+		return 0.f; // also NaN
+	}
+	return FMath::Min(Ago, StepS);
+}
+
 bool HasMotor(const FString& ClassName)
 {
 	return ClassName == TEXT("rocket") || ClassName == TEXT("missile");

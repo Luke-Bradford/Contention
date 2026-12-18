@@ -40,6 +40,8 @@
 #include "simcore/los.h"
 #include "simcore/world.h"
 
+#include <type_traits>
+
 namespace
 {
 using namespace ContentionVfx;
@@ -235,6 +237,15 @@ TAutoConsoleVariable<int32> CVarFxDust(TEXT("Contention.FxDust"), 1,
 // #819 streak of round puffs 4 m apart (before/after shots). Read when a puff is laid: puffs already hanging keep their look.
 TAutoConsoleVariable<int32> CVarFxTrail(TEXT("Contention.FxTrail"), 1,
 	TEXT("1: rocket and missile trails are one wind-sheared line (#1062); 0: the #819 streak of round puffs."));
+// #1104: 1 = the trail's line segments draw with Codex's wake strip (M_Wake, its own batch, 55 ms fade-in, thinned by the
+// distance enlargement) and a guided missile's new segments are laid in the frame its head crosses them; 0 = as #1062 (before/after
+// shots, frame cost A/B). Read every frame: segments already hanging switch with it.
+TAutoConsoleVariable<int32> CVarFxWake(TEXT("Contention.FxWake"), 1,
+	TEXT("1: rocket and missile trail segments use Codex's wake strip (/Game/Fx/Wake, setup_wake.py, #1104); 0: the #1062 puffs."));
+// #1104 trial: 1 = a wake segment's opacity is divided by its distance enlargement (WAKE.md's Real / Size); 0 = not (A/B of how
+// the trail reads from 150 m). Read every frame.
+TAutoConsoleVariable<int32> CVarFxWakeThin(TEXT("Contention.FxWakeThin"), 1,
+	TEXT("1: wake segments thin out with their distance enlargement (Real / Size, #1104); 0: they keep their opacity."));
 // #1081: 1 = a tank main gun shot lays Codex's dust ring and muzzle gas (ContentionBore) and fires from the drawn barrel's lip;
 // 0 = the #904 dust domes and puffs from the hull's centre (before/after shots). Read at the shot.
 TAutoConsoleVariable<int32> CVarFxBore(TEXT("Contention.FxBore"), 1,
@@ -452,6 +463,18 @@ bool UContentionVfxComponent::Init(UContentionSimSubsystem* InSubsystem, AConten
 	{
 		UE_LOG(LogContention, Warning, TEXT("Combat effects: %s missing (run tools/unreal/setup_mg_burst.py); MG flashes and tracers "
 			"draw as before"), MgBurstMaterialPath);
+	}
+	// #1104: Codex's wake strip; missing = the trail draws as #1062 did. Sort priority 0, under the puffs (1): the two batches
+	// are sorted apart, so blast dust and smoke clouds always cover a trail they cross (a trail drawn over them would show
+	// through a smoke screen); the motor and tracer (2) stay over both.
+	if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, WakeMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		Wake = MakeIsm(M, WakeFloats, 0);
+	}
+	else
+	{
+		UE_LOG(LogContention, Warning, TEXT("Combat effects: %s missing (run tools/unreal/setup_wake.py); rocket and missile trails "
+			"draw as before"), WakeMaterialPath);
 	}
 	// #1081: Codex's tank gun dust and gas, both or neither; missing = tank shots draw the #904 domes and puffs.
 	UMaterialInterface* LiftMat = LoadObject<UMaterialInterface>(nullptr, ContentionBore::LiftMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
@@ -1099,6 +1122,7 @@ bool UContentionVfxComponent::LayTrail(const FVector& At, const FVector& Dir, fl
 	P.Roll = R.FRandRange(0.f, 360.f); // seen end on only
 	P.Read = Config.ReadSecondary;
 	P.bLinger = true;
+	P.bTrail = true;
 	P.ExtraCm = T.ExtraCm;
 	P.Along = Dir.RotateAngleAxis(T.YawDeg, FVector::UpVector).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
 	return true;
@@ -1551,7 +1575,7 @@ void UContentionVfxComponent::ExpireMissiles(float Now)
 	}
 }
 
-void UContentionVfxComponent::TrailMissiles(float Now)
+void UContentionVfxComponent::TrailMissiles(float Now, float StepS, bool bWake)
 {
 	for (FTracer& T : Tracers)
 	{
@@ -1570,7 +1594,8 @@ void UContentionVfxComponent::TrailMissiles(float Now)
 		// A grey smoke streak behind the head along the path it really flew (the head follows its target), hanging and
 		// widening for StreakLingerS (combat-vfx.md 3.3, #819).
 		const float Along = static_cast<float>(FVector::Dist(T.From, T.To));
-		const float A = FMath::Clamp((Now - T.Born) / FMath::Max(0.02f, T.Arrive - T.Born), 0.f, 1.f);
+		const float Span = FMath::Max(0.02f, T.Arrive - T.Born);
+		const float A = FMath::Clamp((Now - T.Born) / Span, 0.f, 1.f);
 		if (Along < 1.f)
 		{
 			continue;
@@ -1587,7 +1612,10 @@ void UContentionVfxComponent::TrailMissiles(float Now)
 				static_cast<uint32>(At * 65536.f))));
 			if (bTrail)
 			{
-				LayTrail(FMath::Lerp(T.From, T.To, At - 0.5f * Step), Dir, Now, Spacing, R);
+				// #1104: born when the head crossed At (WAKE.md "Guided timing"), so the trail reaches back to the motor in the
+				// frame it is laid instead of trailing it by a frame's flight (8 m at 30 Hz).
+				const float Born = bWake ? Now - WakeCrossedAgo(A, At, Span, StepS) : Now;
+				LayTrail(FMath::Lerp(T.From, T.To, At - 0.5f * Step), Dir, Born, Spacing, R);
 			}
 			else
 			{
@@ -1777,8 +1805,11 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 				T.Target = E.target;
 				T.Weapon = E.weapon;
 				T.ImpactTick = Missile->impactTick;
-				UE_LOG(LogContention, Display, TEXT("Missile launched: soldier %u -> %u, tick %u, impact tick %u, game time %.2f s, flight %.2f s"),
-					E.shooter, E.target, Step, Missile->impactTick, Now, Flight);
+				// #1104: where it flies (sim metres), to aim stills at the flying head.
+				const FVector2f LaunchAt = ContentionCoords::ToSim(From), AimAt = ContentionCoords::ToSim(End);
+				UE_LOG(LogContention, Display, TEXT("Missile launched: soldier %u -> %u, tick %u, impact tick %u, game time %.2f s, flight %.2f s, "
+					"from (%.1f, %.1f) at (%.1f, %.1f)"),
+					E.shooter, E.target, Step, Missile->impactTick, Now, Flight, LaunchAt.X, LaunchAt.Y, AimAt.X, AimAt.Y);
 			}
 		}
 		else if (DrawsTracer(Class, Counter))
@@ -2675,6 +2706,19 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		LingerLive += P.bLinger ? 1 : 0;
 	}
 	PeakLinger = FMath::Max(PeakLinger, LingerLive);
+	// #1104: with the wake strip, guided missiles are resolved and their new trail laid before the draw loop, so a segment shows
+	// in the frame its head crosses it (WAKE.md "Guided timing"); otherwise after it, as #1062 did (the segment shows a frame late).
+	const bool bWake = Wake && CVarFxWake.GetValueOnGameThread() != 0;
+	const bool bWakeThin = CVarFxWakeThin.GetValueOnGameThread() != 0;
+	const bool bMissiles = Subsystem && Subsystem->GetSim();
+	if (bWake && bMissiles)
+	{
+		ExpireMissiles(Now);
+		TrailMissiles(Now, DeltaSeconds, true);
+		PeakLinger = FMath::Max(PeakLinger, LingerLive); // LayTrail counted this frame's new segments into LingerLive
+	}
+	TArray<FTransform> WakeXf;
+	TArray<float> WakeData, WakeDist;
 	for (FParticle& P : Particles)
 	{
 		if (Now < P.Born)
@@ -2729,7 +2773,17 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		{
 			Xf = Billboard(Draw, Size, P.Roll + P.Spin * (Now - P.Born));
 		}
-		if (P.Kind == EKind::Puff)
+		if (bWake && bLine && P.bTrail)
+		{
+			// #1104: Codex's wake strip, the quad's X (the line) down the atlas column; its own fade-in and overlap thinning.
+			// The atlas column must be 0..3: Cell is unsigned, so the remainder cannot go negative.
+			static_assert(std::is_unsigned_v<decltype(P.Cell)>, "FParticle::Cell must stay unsigned for the wake atlas column");
+			WakeXf.Add(Xf);
+			WakeData.Append({P.Colour.R, P.Colour.G, P.Colour.B, WakeAlpha(P.Alpha0, Now - P.Born, T, Real, bWakeThin ? Size : Real),
+				static_cast<float>(P.Cell % 4), T});
+			WakeDist.Add(static_cast<float>(FVector::Dist(P.Pos, CameraView.Location)));
+		}
+		else if (P.Kind == EKind::Puff)
 		{
 			const float In = P.FadeIn > 0.f ? FMath::Min(1.f, T / P.FadeIn) : 1.f;
 			const float Alpha = P.Alpha0 * In * (1.f - T);
@@ -2782,10 +2836,10 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 			}
 		}
 	}
-	if (Subsystem && Subsystem->GetSim())
+	if (!bWake && bMissiles)
 	{
 		ExpireMissiles(Now);
-		TrailMissiles(Now);
+		TrailMissiles(Now, DeltaSeconds, false);
 	}
 	Tracers.RemoveAllSwap([Now](const FTracer& T) { return Now > T.Arrive + T.Linger; });
 	for (const FTracer& T : Tracers)
@@ -2900,28 +2954,34 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 			INDEX_NONE);
 	}
 	DrawSmoke(Now, DeltaSeconds, PuffXf, PuffData, PuffDist);
-	// Translucent puffs back to front.
-	if (PuffXf.Num() > 1)
-	{
+	// Translucent batches back to front (the puffs, the wake strip): each within itself; the batches by sort priority.
+	auto SortFarToNear = [](TArray<FTransform>& Xf, TArray<float>& Data, const TArray<float>& Dist, int32 Floats) {
+		if (Xf.Num() <= 1)
+		{
+			return;
+		}
 		TArray<int32> Order;
-		Order.SetNumUninitialized(PuffXf.Num());
+		Order.SetNumUninitialized(Xf.Num());
 		for (int32 I = 0; I < Order.Num(); ++I)
 		{
 			Order[I] = I;
 		}
-		Order.Sort([&PuffDist](int32 A, int32 B) { return PuffDist[A] > PuffDist[B]; });
+		Order.Sort([&Dist](int32 A, int32 B) { return Dist[A] > Dist[B]; });
 		TArray<FTransform> X;
 		TArray<float> D;
 		X.Reserve(Order.Num());
-		D.Reserve(PuffData.Num());
+		D.Reserve(Data.Num());
 		for (int32 I : Order)
 		{
-			X.Add(PuffXf[I]);
-			D.Append(&PuffData[I * 6], 6);
+			X.Add(Xf[I]);
+			D.Append(&Data[I * Floats], Floats);
 		}
-		PuffXf = MoveTemp(X);
-		PuffData = MoveTemp(D);
-	}
+		Xf = MoveTemp(X);
+		Data = MoveTemp(D);
+	};
+	SortFarToNear(PuffXf, PuffData, PuffDist, 6);
+	SortFarToNear(WakeXf, WakeData, WakeDist, WakeFloats);
+	PeakWake = FMath::Max(PeakWake, WakeXf.Num());
 	const bool bOn = CVarVfx.GetValueOnGameThread() != 0;
 	TArray<UInstancedStaticMeshComponent*> Isms = {Puffs.Get(), Glows.Get(), Flashes.Get(), Streaks.Get()};
 	for (UInstancedStaticMeshComponent* Flip : Flips)
@@ -2931,6 +2991,10 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	if (MgBurst)
 	{
 		Isms.Add(MgBurst);
+	}
+	if (Wake)
+	{
+		Isms.Add(Wake);
 	}
 	if (BoreLift && BoreJet)
 	{
@@ -2955,6 +3019,10 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	if (MgBurst)
 	{
 		FlushInstances(MgBurst, BurstXf, BurstData, 5);
+	}
+	if (Wake)
+	{
+		FlushInstances(Wake, WakeXf, WakeData, WakeFloats); // empty with Contention.FxWake 0: every instance parked
 	}
 	if (BoreLift && BoreJet)
 	{
@@ -2984,12 +3052,13 @@ FString UContentionVfxComponent::Summary() const
 {
 	return FString::Printf(TEXT("Combat effects: %d tracers, %d muzzle flashes, %d impacts, %d blasts, %d dropped (caps), "
 								"peak %d particles, up to %d smoke clouds; armour: %d bounces, %d penetrations, %d brewed up, %d knocked out; "
-								"missiles: %d launched, %d struck, %d lost, %d missed; %d fireballs, peak %d lingering smoke puffs; "
+								"missiles: %d launched, %d struck, %d lost, %d missed; %d fireballs, peak %d lingering smoke puffs "
+								"(up to %d trail segments on the wake strip); "
 								"buildings: up to %d burning at once, %d roofs fell in; MG burst: %d rounds (%d on a crew gun's muzzle), %d tracers; "
 								"tank gun blasts: %d (%d from a drawn barrel; %d on rough ground with a profile, %d rough without one, %d on "
 								"water), up to %d at once"),
 		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds, NumBounces, NumPenetrations,
-		NumBrewUps, NumKnockouts, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger,
+		NumBrewUps, NumKnockouts, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger, PeakWake,
 		PeakBuildingFires, NumRoofFalls, NumMgPulses, NumMgAnchored, NumMgTracers, NumBore, NumBoreBarrel, NumBoreProfiles,
 		NumBoreNoSlot, NumBoreWater, PeakBoreLive);
 }
