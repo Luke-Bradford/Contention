@@ -1465,3 +1465,19 @@ lines on 18 December. Repeat before binding if inputs or code change.
 The private Unreal alignment checks passed. The normal level shot is
 below the glass. Check a higher incoming line separately. Live binding,
 performance and acceptance are still open.
+
+### Art · 18 December 2026 · #907 and #916 · persistent plate marks
+
+For the LTV door pass after #1121, use [plate scars](../../tools/art/court/PLATE_SCARS.md).
+The generated sheets and three material packages are in
+`Saved/Court/Metal907`. On a confirmed visible steel hit, record the
+verdict and terminal vector on the vehicle before changing the panel.
+Repack for the visible mesh after a bend or knockout. Give a released
+panel its own copy. Leave the hull gap empty. Reset overrides and 32
+primitive floats on reuse. Keep wheels and hull animation separate.
+
+Both marks registered at all 420 clear 40 m sample sites in staging.
+Three of 816 clear 150 m cases fell below the test threshold. Keep
+larger changes legible at distance. Please check a pair of hits on a
+turning target, removal, firelight, return from culling and cost with
+five burning wrecks in Vale. Battle binding and acceptance remain open.
