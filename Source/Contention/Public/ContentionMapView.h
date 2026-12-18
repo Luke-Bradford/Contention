@@ -154,8 +154,10 @@ public:
 	int32 CrownsFadedNow() const { return FadedCrowns.Num(); } // trees drawn see-through this frame (fading in or out)
 	int32 CrownsFadedMost() const { return CrownsFadedPeak; }  // the most at once so far
 
-	// Start-zone outlines (#1137, ContentionStartZones): the one switch a deployment phase (#286) uses. Held: drawn at full strength
-	// (shown again if they had faded); released: the opening's fade runs again from that battle second. Not held at the start.
+	// Start-zone outlines (#1137, ContentionStartZones): the one switch a deployment phase (#286) uses. Held: drawn at full strength,
+	// whenever it is called (before the first Tick, or after they faded: they are shown again). Released: the opening's fade runs again,
+	// counted from that battle second. A battle starts not held, so releasing then changes nothing; a phase holds them for as long as it
+	// lasts and releases them once.
 	void SetStartZonesHeld(bool bHeld);
 
 private:

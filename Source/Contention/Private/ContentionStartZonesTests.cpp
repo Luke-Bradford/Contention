@@ -2,6 +2,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
+#include "simcore/types.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -36,9 +37,10 @@ bool FContentionStartZonesFadeTest::RunTest(const FString&)
 	TestEqual(TEXT("later: hidden"), Opacity(Fade, 1800.f, 0.f, false), 0.f);
 	float Last = 1.f;
 	bool bFalls = true;
-	for (float T = 60.f; T <= 90.f; T += 0.05f) // one sim step at 20 Hz
+	constexpr int32 Hz = static_cast<int32>(simcore::kTicksPerSecond);
+	for (int32 Step = 60 * Hz; Step <= 90 * Hz; ++Step) // every sim step from 60 s to 90 s, 90 s included
 	{
-		const float O = Opacity(Fade, T, 0.f, false);
+		const float O = Opacity(Fade, static_cast<float>(Step) / static_cast<float>(Hz), 0.f, false);
 		bFalls = bFalls && O <= Last && O >= 0.f;
 		Last = O;
 	}

@@ -40,8 +40,9 @@ using ContentionCoords::CmPerMetre;
 // Start zone outline: a low kerb this wide and tall (cm), so it reads from the strategic camera.
 constexpr float ZoneLineWidthCm = 150.f;
 constexpr float ZoneLineHeightCm = 40.f;
-// The outline's material (#1137), made by tools/unreal/setup_zone_line.py: its Color, and Opacity dithered out. Without it the
-// grey box's material: solid until the fade ends, then hidden.
+// The outline's material (#1137), made by tools/unreal/setup_zone_line.py: the side's colour (Color), dithered out by Opacity.
+// If it is missing, the outlines use the grey box's solid material: they cannot fade, so they stay solid until gone_by_s and are
+// then hidden.
 const TCHAR* const ZoneLinePath = TEXT("/Game/Vfx/M_ZoneLine.M_ZoneLine");
 
 // Contention.BuildingModels 0: map 01's buildings are drawn procedurally instead of from the run-20 models (#683), for a before
@@ -1271,6 +1272,18 @@ void AContentionMapView::SetKitStreakData(int32 Index, int32 Group, TConstArrayV
 
 void AContentionMapView::BuildStartZones()
 {
+	// Called once from BeginPlay; a second call starts over: the old outlines go and the fade's state is reset.
+	for (UInstancedStaticMeshComponent* Old : StartZoneLines)
+	{
+		if (Old)
+		{
+			Old->DestroyComponent();
+		}
+	}
+	StartZoneLines.Reset();
+	StartZoneMaterials.Reset();
+	StartZoneOpacityDrawn = 1.f;
+	bStartZonesShown = false;
 	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
 	const simcore::LoadedScenario* Scenario = Sim->GetScenario();
 	if (!Scenario)
@@ -1356,7 +1369,7 @@ void AContentionMapView::SetStartZonesHeld(bool bHeld)
 
 void AContentionMapView::SyncStartZones()
 {
-	if (!bStartZonesShown)
+	if (!bStartZonesShown || StartZoneLines.IsEmpty() || !StartZoneLines[0])
 	{
 		return; // faded (or no zones): no cost per frame
 	}
@@ -1366,11 +1379,17 @@ void AContentionMapView::SyncStartZones()
 	{
 		for (UMaterialInstanceDynamic* MID : StartZoneMaterials)
 		{
-			MID->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+			if (MID)
+			{
+				MID->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+			}
 		}
 		for (UInstancedStaticMeshComponent* Lines : StartZoneLines)
 		{
-			Lines->SetVisibility(bVisible);
+			if (Lines)
+			{
+				Lines->SetVisibility(bVisible);
+			}
 		}
 		StartZoneOpacityDrawn = Opacity;
 		if (!bVisible)
