@@ -50,6 +50,11 @@ TAutoConsoleVariable<int32> CVarBuildingModels(TEXT("Contention.BuildingModels")
 TAutoConsoleVariable<int32> CVarRuinKit(TEXT("Contention.RuinKit"), 1,
 	TEXT("1 draws building damage with the ruin kit (setup_ruins.py), 0 with the procedural ruin"));
 
+// Contention.BurntRuin 0: a burnt building's ruin kit is drawn with the flat char fallback instead of Codex's burnt materials
+// (#1073), for a before and after and an in-session frame-time A/B; a change redraws the charred buildings at the next sync.
+TAutoConsoleVariable<int32> CVarBurntRuin(TEXT("Contention.BurntRuin"), 1,
+	TEXT("1: from fire stage 3 the ruin kit wears Codex's burnt materials (setup_ruin_fire.py); 0: the flat char fallback (A/B)."));
+
 // -ContentionOwnTrees: the dressing chooses its own lone trees as before #641, for a before and after and for frame-time
 // comparisons. Default: the map's trees, which the sim owns. A command-line flag: it is read when the map is drawn.
 
@@ -605,6 +610,7 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 	}
 	Draw.Drawn = State;
 	Draw.bCharred = false; // every part below is drawn anew
+	++Draw.Serial;
 	if (UStaticMeshComponent* OldModel = Draw.Model.Get())
 	{
 		OldModel->DestroyComponent();
@@ -929,6 +935,9 @@ void AContentionMapView::SyncBuildings()
 	const int32 ModelsNow = CVarBuildingModels.GetValueOnGameThread();
 	const bool bModelsChanged = ModelsNow != BuildingModelsSeen; // look-dev switch (before and after shots)
 	BuildingModelsSeen = ModelsNow;
+	const int32 BurntNow = CVarBurntRuin.GetValueOnGameThread();
+	const bool bBurntChanged = BurntNow != BurntRuinSeen; // A/B switch: the charred buildings are drawn and charred again
+	BurntRuinSeen = BurntNow;
 	for (int32 I = 0; I < BuildingDraws.Num(); ++I)
 	{
 		if (BuildingDraws[I].Spec.Polygon.Num() < 3)
@@ -942,7 +951,8 @@ void AContentionMapView::SyncBuildings()
 		const int32* Forced = ForcedStates.Find(I);
 		const int32 State = Forced ? *Forced : SimWorld->buildingState(static_cast<uint32>(I));
 		FaceStatesFor(I, State, FaceScratch);
-		if (State != BuildingDraws[I].Drawn || bModelsChanged || FaceScratch != BuildingDraws[I].Spec.FaceState)
+		if (State != BuildingDraws[I].Drawn || bModelsChanged || FaceScratch != BuildingDraws[I].Spec.FaceState
+			|| (bBurntChanged && BuildingDraws[I].bCharred))
 		{
 			DrawBuilding(I, State);
 		}
@@ -950,9 +960,10 @@ void AContentionMapView::SyncBuildings()
 		const bool bBurnt = ContentionBuildingFire::RoofGone(SimWorld->buildingFireStage(static_cast<uint32>(I)));
 		if (bBurnt && !BuildingDraws[I].bCharred)
 		{
-			const int32 Slots = CharBuilding(I);
-			UE_LOG(LogContention, Display, TEXT("Map view: building %s burnt (fire stage %d): %d material slots charred"),
-				*BuildingDraws[I].Spec.Id, SimWorld->buildingFireStage(static_cast<uint32>(I)), Slots);
+			int32 Burnt = 0;
+			const int32 Slots = CharBuilding(I, Burnt);
+			UE_LOG(LogContention, Display, TEXT("Map view: building %s burnt (fire stage %d): %d material slots charred, %d on burnt ruin materials"),
+				*BuildingDraws[I].Spec.Id, SimWorld->buildingFireStage(static_cast<uint32>(I)), Slots, Burnt);
 		}
 		else if (!bBurnt && BuildingDraws[I].bCharred)
 		{
@@ -961,8 +972,9 @@ void AContentionMapView::SyncBuildings()
 	}
 }
 
-int32 AContentionMapView::CharBuilding(int32 Index)
+int32 AContentionMapView::CharBuilding(int32 Index, int32& OutBurnt)
 {
+	OutBurnt = 0;
 	if (!BuildingDraws.IsValidIndex(Index))
 	{
 		return 0;
@@ -992,6 +1004,7 @@ int32 AContentionMapView::CharBuilding(int32 Index)
 	const FLinearColor Char = Look.CharTint;
 	UMaterialInterface* Flat = nullptr; // one flat char material for every untinted slot of this building, made when first needed
 	int32 Charred = 0;
+	const bool bBurntKit = CVarBurntRuin.GetValueOnGameThread() != 0;
 	for (UMeshComponent* Mesh : Parts)
 	{
 		for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)
@@ -999,6 +1012,14 @@ int32 AContentionMapView::CharBuilding(int32 Index)
 			UMaterialInterface* Material = Mesh->GetMaterial(Slot);
 			if (!Material)
 			{
+				continue;
+			}
+			// A ruin kit slot: Codex's burnt material first (#1073), before the tint and the flat fallback.
+			if (UMaterialInterface* Burnt = bBurntKit ? BurntRuinMaterial(Material, Mesh) : nullptr)
+			{
+				Mesh->SetMaterial(Slot, Burnt);
+				++Charred;
+				++OutBurnt;
 				continue;
 			}
 			// M_Surface's and the models' "Tint", the grey box's "Color" (BasicShapeMaterial): the first the material has.
@@ -1015,7 +1036,7 @@ int32 AContentionMapView::CharBuilding(int32 Index)
 					break;
 				}
 			}
-			// The ruin kit's M_Ruin_* wire their textures straight in (no tint to scale): flat char until the burnt kit exists.
+			// No tint to scale (the ruin kit's M_Ruin_* wire their textures straight in) and no burnt material: flat char.
 			if (!bTinted && ShapeMaterial)
 			{
 				if (!Flat)
@@ -1029,6 +1050,74 @@ int32 AContentionMapView::CharBuilding(int32 Index)
 		}
 	}
 	return Charred;
+}
+
+UMaterialInterface* AContentionMapView::BurntRuinMaterial(UMaterialInterface* Original, const UMeshComponent* Mesh)
+{
+	const FString Path = ContentionRuinFire::BurntMaterialPath(Original->GetName());
+	if (Path.IsEmpty() || BurntRuinMissing.Contains(Path))
+	{
+		return nullptr;
+	}
+	// The piece's tile: an instanced kit group is one mesh (SM_<piece id>); anything without a record reads tile 0.
+	const UStaticMeshComponent* Static = Cast<UStaticMeshComponent>(Mesh);
+	const UStaticMesh* PieceMesh = Static ? Static->GetStaticMesh() : nullptr;
+	const int32 Tile = PieceMesh ? ContentionRuinFire::TileOf(ContentionRuinFire::PieceIdOfMesh(PieceMesh->GetName())) : 0;
+	// Keyed by the original material it replaces (its path decides the burnt parent and the residue's opacity) and the tile.
+	const FString Key = FString::Printf(TEXT("%s#%d"), *Original->GetPathName(), Tile);
+	if (const TObjectPtr<UMaterialInstanceDynamic>* Found = BurntRuinMaterials.Find(Key))
+	{
+		return *Found;
+	}
+	UMaterialInterface* Parent = LoadObject<UMaterialInterface>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Parent)
+	{
+		BurntRuinMissing.Add(Path);
+		UE_LOG(LogContention, Warning, TEXT("Map view: %s is not imported (run tools/unreal/setup_ruin_fire.py): flat char instead"), *Path);
+		return nullptr;
+	}
+	UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Parent, this);
+	Mid->SetScalarParameterValue(ContentionRuinFire::TileParameter, static_cast<float>(Tile));
+	float Opacity = 0.f;
+	if (Original->GetScalarParameterValue(FHashedMaterialParameterInfo(ContentionRuinFire::DustOpacityParameter), Opacity))
+	{
+		Mid->SetScalarParameterValue(ContentionRuinFire::DustOpacityParameter, Opacity); // the residue as faint as the kit drew it
+	}
+	BurntRuinMaterials.Add(Key, Mid);
+	return Mid;
+}
+
+int32 AContentionMapView::GetBuildingDrawSerial(int32 Index) const
+{
+	return BuildingDraws.IsValidIndex(Index) ? BuildingDraws[Index].Serial : -1;
+}
+
+bool AContentionMapView::GetKitOpenings(int32 Index, TArray<ContentionRuinFire::FAnchor>& Out) const
+{
+	Out.Reset();
+	if (!BuildingDraws.IsValidIndex(Index))
+	{
+		return false;
+	}
+	// The kit's instanced groups as drawn (DrawRuinKit adds them in sorted piece-id order, so the windows' ordinals are stable).
+	TArray<ContentionRuinFire::FKitGroup> Groups;
+	for (const TWeakObjectPtr<UActorComponent>& Part : BuildingDraws[Index].KitParts)
+	{
+		const UInstancedStaticMeshComponent* Ism = Cast<UInstancedStaticMeshComponent>(Part.Get());
+		const UStaticMesh* Mesh = Ism ? Ism->GetStaticMesh() : nullptr;
+		if (!Mesh)
+		{
+			continue;
+		}
+		ContentionRuinFire::FKitGroup& G = Groups.AddDefaulted_GetRef();
+		G.PieceId = FString(ContentionRuinFire::PieceIdOfMesh(Mesh->GetName()));
+		G.Instances.SetNum(Ism->GetInstanceCount());
+		for (int32 I = 0; I < G.Instances.Num(); ++I)
+		{
+			Ism->GetInstanceTransform(I, G.Instances[I], true);
+		}
+	}
+	return ContentionRuinFire::KitAnchors(Groups, Out);
 }
 
 void AContentionMapView::BuildStartZones()

@@ -1,8 +1,9 @@
 // Building fire (#1035, docs/design/building-fire.md 12): included at the end of ContentionVfxComponent.cpp, whose file-local
 // constants (BookArt, FlipFlashGain, FireballGlow, ...) it uses. Everything drawn here is read from the sim every frame:
 // buildingFireStage(b) and buildingFireTick(b) for the stage and its age, smokeClouds() for the fire cloud's density, the drawn
-// building's footprint and storeys for where the windows and the roof are. Nothing is read back (CLAUDE.md rule 3). The look
-// (flame and smoke materials, the burnt kit) is Codex's; these are the engine's grey-box parts using the wreck fire's clips.
+// building's footprint and storeys, or its drawn ruin kit's openings (#1073), for where the windows and the roof are. Nothing is
+// read back (CLAUDE.md rule 3). The look (flame and smoke materials, the burnt kit) is Codex's; these are the engine's parts using
+// the wreck fire's clips.
 
 namespace
 {
@@ -22,6 +23,11 @@ constexpr int32 MaxRoofPoints = 10;
 constexpr float WindowSillM = 1.4f;       // a window anchor's height over its storey's floor
 constexpr float RoofAboveEavesM = 1.f;    // smoke and flames through an intact roof start this far over the eaves
 constexpr float FireMaxDtS = 0.25f;       // the longest frame the emission catches up on
+// A footprint window's smoke starts this far over its anchor, jittered this far across; its flame's foot drops a quarter of its
+// size. A kit opening's anchors are measured (RUIN_FIRE.md step 4): none of these apply to it.
+constexpr float WindowSmokeLiftCm = 60.f;
+constexpr float WindowSmokeJitterCm = 40.f;
+constexpr float WindowFlameDrop = 0.25f;
 } // namespace
 
 bool UContentionVfxComponent::BuildingFireAnchors(FBuildingFireFx& F) const
@@ -34,29 +40,52 @@ bool UContentionVfxComponent::BuildingFireAnchors(FBuildingFireFx& F) const
 		return false;
 	}
 	const float LiftCm = ContentionMapMesh::GroundLiftCm;
-	const int32 Drawn = MapView->GetBuildingStateDrawn(static_cast<int32>(F.Building));
+	const int32 Index = static_cast<int32>(F.Building);
+	const int32 Drawn = MapView->GetBuildingStateDrawn(Index);
 	const bool bRuin = Drawn >= ContentionBuildingMesh::StateRuined;
 	const int32 Storeys = bRuin ? 0 : FMath::Clamp(Spec->FloorsKept, 1, FMath::Max(1, Spec->Floors));
 	F.FloorsKept = bRuin ? 0 : Spec->FloorsKept; // as EmitBuildingFires compares it: the anchors are remade when the drawn storeys change
+	F.DrawSerial = MapView->GetBuildingDrawSerial(Index); // and when the building is drawn anew (a new kit, the same storeys)
 	F.Windows.Reset();
+	F.WindowSmoke.Reset();
 	F.WindowOut.Reset();
 	F.WindowIndex.Reset();
+	F.WindowKit.Reset();
+	// Walls drawn by the ruin kit (#1073): the window fire stands in the kit's real openings, and the footprint's windows apply only
+	// to the intact body under the kit (FBuildingSpec::KitBodyM). A solid kit wall gets no guessed window; a full ruin burns low on
+	// its rubble with no window fire at all. An intact model or the procedural shell keeps the footprint's windows.
+	TArray<ContentionRuinFire::FAnchor> Kit;
+	const bool bKitWalls = !bRuin && MapView->GetKitOpenings(Index, Kit);
+	const float FootprintTopM = bKitWalls ? Spec->KitBodyM : Spec->HeightM;
 	const TArray<ContentionBuildingFire::FWindow> Windows =
 		ContentionBuildingFire::WindowPoints(Spec->Polygon, FireLook.WindowSpacingM, FireLook.WindowOutsetM);
 	for (int32 S = 0; S < Storeys; ++S)
 	{
 		const float ZCm = (Spec->BaseM + static_cast<float>(S) * Spec->StoreyM + WindowSillM) * CmPerMetre + LiftCm;
-		if (ZCm > (Spec->BaseM + Spec->HeightM) * CmPerMetre + LiftCm)
+		if (ZCm > (Spec->BaseM + FootprintTopM) * CmPerMetre + LiftCm)
 		{
-			break; // a storey over the eaves (a loft under the roof) has no wall windows
+			break; // a storey over the eaves (a loft under the roof) or in the kit's walls has no footprint windows
 		}
 		for (int32 W = 0; W < Windows.Num(); ++W)
 		{
-			F.Windows.Add(ContentionCoords::ToWorld(Windows[W].AtM, ZCm));
+			const FVector At = ContentionCoords::ToWorld(Windows[W].AtM, ZCm);
+			F.Windows.Add(At);
+			F.WindowSmoke.Add(At + FVector(0.f, 0.f, WindowSmokeLiftCm));
 			F.WindowOut.Add((ContentionCoords::ToWorld(Windows[W].AtM + Windows[W].Normal, 0.f) - ContentionCoords::ToWorld(Windows[W].AtM, 0.f)).GetSafeNormal());
 			F.WindowIndex.Add(W);
+			F.WindowKit.Add(0);
 		}
 	}
+	for (int32 K = 0; K < Kit.Num(); ++K)
+	{
+		F.Windows.Add(Kit[K].FlameAt);
+		F.WindowSmoke.Add(Kit[K].SmokeAt);
+		F.WindowOut.Add(Kit[K].Out);
+		F.WindowIndex.Add(Windows.Num() + K);
+		F.WindowKit.Add(1);
+	}
+	UE_LOG(LogContention, Display, TEXT("Fire: building %u anchors at stage %d (draw %d): %d kit openings, %d footprint windows%s"), F.Building,
+		F.Stage, F.DrawSerial, Kit.Num(), F.Windows.Num() - Kit.Num(), bKitWalls ? TEXT(", kit walls") : TEXT(""));
 	// Over the roof, or once the roof is in (stage 3) on the top of the walls left standing; a ruin burns low on its rubble.
 	const bool bRoofGone = ContentionBuildingFire::RoofGone(F.Stage);
 	const float TopM = bRuin ? 0.6f
@@ -151,7 +180,8 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 		const ContentionBuildingMesh::FBuildingSpec* Spec =
 			Subsystem->GetMapView() ? Subsystem->GetMapView()->GetBuildingSpec(static_cast<int32>(F.Building)) : nullptr;
 		const int32 Floors = Drawn >= ContentionBuildingMesh::StateRuined ? 0 : (Spec ? Spec->FloorsKept : -1);
-		const bool bRemake = F.Stage != Stage || F.FloorsKept != Floors;
+		const int32 Serial = Subsystem->GetMapView() ? Subsystem->GetMapView()->GetBuildingDrawSerial(static_cast<int32>(F.Building)) : -1;
+		const bool bRemake = F.Stage != Stage || F.FloorsKept != Floors || F.DrawSerial != Serial;
 		const int32 WasStage = F.Stage;
 		F.Stage = Stage; // BuildingFireAnchors reads it
 		if (bRemake && !BuildingFireAnchors(F))
@@ -172,9 +202,10 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 			F.Carry[Part] = FMath::Min(F.Carry[Part] - static_cast<float>(N), 1.f);
 			return N;
 		};
-		auto Smoke = [&](const FVector& At, const FVector& Out, float SizeM, const FLinearColor& Colour, float Alpha, float RiseMps) {
+		auto Smoke = [&](const FVector& At, const FVector& Out, float SizeM, const FLinearColor& Colour, float Alpha, float RiseMps,
+						 float JitterCm = WindowSmokeJitterCm) {
 			const float Size = SizeM * CmPerMetre * R.FRandRange(0.8f, 1.2f);
-			FParticle& P = Add(EKind::Puff, At + FVector(R.FRandRange(-40.f, 40.f), R.FRandRange(-40.f, 40.f), 0.f), Now,
+			FParticle& P = Add(EKind::Puff, At + FVector(R.FRandRange(-JitterCm, JitterCm), R.FRandRange(-JitterCm, JitterCm), 0.f), Now,
 				FireLook.SmokeLifeS * R.FRandRange(0.8f, 1.2f), Size, Size * FireLook.SmokeGrow, Colour, 0);
 			P.Vel = Wind * 0.6f + Out * 80.f + FVector(R.FRandRange(-40.f, 40.f), R.FRandRange(-40.f, 40.f), RiseMps * CmPerMetre);
 			P.Drag = 0.15f;
@@ -189,15 +220,19 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 		// impact budget, as a wreck's fire.
 		const float ClipS = BookArt[static_cast<int32>(EBook::WreckFire)].ClipS;
 		const FLinearColor FlipGain = FLinearColor(1.f, 0.8f, 0.6f) * (FlipFlashGain * 0.8f);
-		auto Flame = [&](const FVector& At, const FVector& Out, float SizeM, float Level) {
+		// bInOpening: a ruin kit opening's measured foot (#1073), drawn where it is: no drop and no slide toward the camera, so the
+		// opening's surround hides its base.
+		auto Flame = [&](const FVector& At, const FVector& Out, float SizeM, float Level, bool bInOpening = false) {
 			const float Size = SizeM * CmPerMetre * R.FRandRange(0.75f, 1.1f) * FMath::Lerp(0.6f, 1.f, Level);
 			if (bFlips)
 			{
-				FParticle& P = AddFlip(EBook::WreckFire, At - FVector(0, 0, Size * 0.25f), (FVector::UpVector + Out * 0.35f).GetSafeNormal(), Now,
+				const FVector Foot = bInOpening ? At : At - FVector(0, 0, Size * WindowFlameDrop);
+				FParticle& P = AddFlip(EBook::WreckFire, Foot, (FVector::UpVector + Out * 0.35f).GetSafeNormal(), Now,
 					ClipS * R.FRandRange(0.9f, 1.1f), Size, Size, FlipGain, 0);
 				P.Alpha0 = FMath::Min(1.f, 0.4f + Level);
 				P.MinPx = Config.FlashMinPx;
 				P.Read = Config.ReadSecondary;
+				P.bNoPull = bInOpening;
 			}
 			else
 			{
@@ -237,7 +272,8 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 			for (int32 K = Due(PartWindowSmoke, FireLook.WindowSmokePerS * F.Windows.Num() * L.WindowSmoke); K > 0; --K)
 			{
 				const int32 W = R.RandRange(0, F.Windows.Num() - 1);
-				Smoke(F.Windows[W] + FVector(0, 0, 60.f), F.WindowOut[W], FireLook.SmokeM * 0.7f, FireLook.SmokeColour, 0.5f, FireLook.SmokeRiseMps);
+				Smoke(F.WindowSmoke[W], F.WindowOut[W], FireLook.SmokeM * 0.7f, FireLook.SmokeColour, 0.5f, FireLook.SmokeRiseMps,
+					F.WindowKit[W] ? 0.f : WindowSmokeJitterCm);
 			}
 			// Flames at the lit windows: the first few in stage 1, all of them from 2 (the same windows on every storey).
 			int32 Lit = 0;
@@ -252,7 +288,7 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 				{
 					if (WindowAlight(F.Seed, F.WindowIndex[W], L.FlameShare) && Pick-- == 0)
 					{
-						Flame(F.Windows[W], F.WindowOut[W], FireLook.FlameM, L.WindowFlame);
+						Flame(F.Windows[W], F.WindowOut[W], FireLook.FlameM, L.WindowFlame, F.WindowKit[W] != 0);
 						break;
 					}
 				}
