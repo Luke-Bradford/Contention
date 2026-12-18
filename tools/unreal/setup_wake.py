@@ -1,7 +1,8 @@
 """Build Codex's wake strip (#1104, Part of #904; tools/art/court/WAKE.md) for the rocket and missile trails in the battle view.
 
 Run headless from the repo root under the editor lock:
-  set CONTENTION_WAKE=D:/Repos/Contention/Saved/Court/Wake1062   (Codex's private pack; this is the default)
+  set CONTENTION_WAKE=<folder>   (Codex's private pack; default: Saved/Court/Wake1062 in the main checkout, found through
+                                git's common dir so a lane worktree reads the same pack)
   UnrealEditor-Cmd.exe <worktree>/Contention.uproject -run=pythonscript -unattended -nullrhi -script="<worktree>/tools/unreal/setup_wake.py"
 
 Writes (Content/ lives in Perforce, never git); a re-run deletes and rebuilds exactly these:
@@ -21,6 +22,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -29,7 +31,19 @@ import unreal
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 COURT = os.path.join(REPO, "tools", "art", "court")
-SOURCE = Path(os.environ.get("CONTENTION_WAKE", "D:/Repos/Contention/Saved/Court/Wake1062"))
+
+
+def main_checkout():
+    """The main checkout's root: a lane worktree's own Saved/ has no Court packs. Falls back to this repo without git."""
+    try:
+        common = subprocess.run(["git", "-C", HERE, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return Path(REPO)
+    return Path(common).parent
+
+
+SOURCE = Path(os.environ.get("CONTENTION_WAKE") or main_checkout() / "Saved" / "Court" / "Wake1062")
 RELEASE = os.path.join(COURT, "wake_release.json")
 BUILDER = os.path.join(COURT, "wake_import.py")
 OUT = "/Game/Fx/Wake"  # ContentionVfx::WakeMaterialPath

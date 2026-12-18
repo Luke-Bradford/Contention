@@ -40,6 +40,8 @@
 #include "simcore/los.h"
 #include "simcore/world.h"
 
+#include <type_traits>
+
 namespace
 {
 using namespace ContentionVfx;
@@ -2774,6 +2776,8 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		if (bWake && bLine && P.bTrail)
 		{
 			// #1104: Codex's wake strip, the quad's X (the line) down the atlas column; its own fade-in and overlap thinning.
+			// The atlas column must be 0..3: Cell is unsigned, so the remainder cannot go negative.
+			static_assert(std::is_unsigned_v<decltype(P.Cell)>, "FParticle::Cell must stay unsigned for the wake atlas column");
 			WakeXf.Add(Xf);
 			WakeData.Append({P.Colour.R, P.Colour.G, P.Colour.B, WakeAlpha(P.Alpha0, Now - P.Born, T, Real, bWakeThin ? Size : Real),
 				static_cast<float>(P.Cell % 4), T});
