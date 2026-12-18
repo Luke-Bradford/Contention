@@ -1,4 +1,4 @@
-"""Run the self-contained window flight checks with the Linux CI compiler."""
+"""Run the self-contained window flight checks with a C++20 compiler."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -45,7 +45,7 @@ class WindowGlass(unittest.TestCase):
                     takes.add(data)
             self.assertEqual(len(takes), 6)
 
-    @unittest.skipUnless(sys.platform.startswith('linux') and shutil.which('c++'), 'Linux C++20 test')
+    @unittest.skipUnless(sys.platform in ('linux', 'darwin') and shutil.which('c++'), 'C++20 test on Linux or macOS')
     def test_flight(self):
         source = Path(__file__).parent/'court/test_window_glass.cpp'
         with tempfile.TemporaryDirectory() as folder:

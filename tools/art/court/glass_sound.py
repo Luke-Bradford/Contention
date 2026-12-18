@@ -14,6 +14,8 @@ def sound(seed, landing):
 
     def strike(at, pitch, gain, decay, grit):
         offset = round(at*RATE)
+        if not 0 <= offset < len(y):
+            raise ValueError('Strike outside the clip')
         t = np.arange(min(len(y)-offset, int(7*decay*RATE)))/RATE
         # Unequal mode spacing and quicker damping of the high partials.
         p = pitch*np.array([1., rng.uniform(1.41, 1.88), rng.uniform(2.28, 3.62)])

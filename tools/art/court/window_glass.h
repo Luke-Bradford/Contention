@@ -4,6 +4,8 @@
 #include "door_contact.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdint>
 
 namespace CourtDoor::Glass
@@ -37,8 +39,11 @@ struct Flake
 
     Vec centre(double t) const { return start+velocity*t-Vec{0,0,490*t*t}; }
 
-    void land(double height, Vec n, double spring)
+    bool land(double height, Vec n, double spring)
     {
+        const double radius = std::sqrt(half.square());
+        if (!(height>radius && height<340 && n.z>=.85 && std::abs(n.square()-1)<1.e-6
+            && spring>0 && spring<=1 && velocity.finite() && spin.finite() && basis.valid())) return false;
         const double vn = velocity.dot(n);
         const double g = 980*n.z;
         // Bracket contact between a bounding sphere and the centre crossing
@@ -46,8 +51,9 @@ struct Flake
         const auto root = [&](double travel) {
             return (vn+std::sqrt(vn*vn+2*g*travel))/g;
         };
-        double early = root(height-std::sqrt(half.square()));
+        double early = root(height-radius);
         double late = root(height);
+        if (!(early>0 && late>=early && std::isfinite(late))) return false;
         for (int i=0; i<20; ++i)
         {
             const double t = (early+late)*.5;
@@ -57,13 +63,16 @@ struct Flake
         strike = early;
         const Frame axes = basis.turn(spin*strike);
         // Let either side come to rest facing up. No flip across the last sample.
+        if (!axes.valid()) return false;
         const Vec top = axes.z.dot(n)<0 ? n*(-1) : n;
         const Vec axis = axes.z.cross(top);
         const double s = std::sqrt(axis.square());
+        align = {};
         if (s>1.e-10) align = axis*(std::atan2(s,axes.z.dot(top))/s);
         const Vec inbound = velocity-Vec{0,0,980*strike};
         hop = -2*spring*inbound.dot(n)/g;
         slide = (inbound-n*inbound.dot(n)).limit(430)*(.32*hop);
+        return strike>0 && hop>0 && std::isfinite(strike+hop) && slide.finite() && align.finite();
     }
 
     Draw at(double age, Plane floor) const
@@ -94,7 +103,7 @@ struct Triangle
         const Vec e = b-a, f = c-a, r = p-a;
         const Vec n = e.cross(f);
         const double area = n.square();
-        if (!(area>1. && n.dot(normal)*n.dot(normal)>.999*area && std::abs(n.dot(r))<.01*std::sqrt(area)))
+        if (!(std::abs(normal.square()-1)<1.e-5 && area>1. && n.dot(normal)*n.dot(normal)>.999*area && std::abs(n.dot(r))<.01*std::sqrt(area)))
             return false;
         const double u = r.cross(f).dot(n)/area, v = e.cross(r).dot(n)/area;
         return u>=-1.e-6 && v>=-1.e-6 && u+v<=1.000001;
@@ -137,7 +146,16 @@ struct Burst
     bool prepare(const Side::Kit& kit, const Contact& hit, Pose hull, Vec direction,
                  Vec vehicleSpeed, Plane ground, std::uint32_t seed)
     {
-        first = settled = 0;
+        if (build(kit,hit,hull,direction,vehicleSpeed,ground,seed)) return true;
+        // A failed preparation returns the entire pooled slot to its initial state.
+        *this = Burst{};
+        return false;
+    }
+
+private:
+    bool build(const Side::Kit& kit, const Contact& hit, Pose hull, Vec direction,
+               Vec vehicleSpeed, Plane ground, std::uint32_t seed)
+    {
         const int key = static_cast<int>(hit.key);
         if (key<0 || key>=4 || hit.surface!=Surface::glass || hit.observed!=Skin::whole
             || !kit.axes.valid() || !hull.axes.valid() || !(hull.hinge.square()<1.e16)
@@ -197,7 +215,7 @@ struct Burst
                 +sheet.x*fan+sheet.y*rise+tangent*(185*close);
             const Vec spin{sample()-.5,sample()-.5,sample()-.5};
             chip.spin = chip.basis.world(spin)*(25.+18.*close);
-            chip.land(height,n,.095+.12*sample());
+            if (!chip.land(height,n,.095+.12*sample())) return false;
             if (chip.strike<earliest) { earliest = chip.strike; leading = i; }
             if (chip.strike+chip.hop>latest) latest = chip.strike+chip.hop;
         }

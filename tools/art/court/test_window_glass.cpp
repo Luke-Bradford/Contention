@@ -4,6 +4,8 @@
 #include <door_surfaces.h>
 #endif
 
+#include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
@@ -88,7 +90,17 @@ void exercise()
     const Plane slope{pose.hinge, {0,.28,.96}};
     check(burst.prepare(kit,hit,pose,pose.axes.world(direction),{1250,0,0},slope,303),"slope");
     track(burst,pose.hinge+pose.axes.world(hit.point));
+    // At least one flake gets through the height check before a low one fails.
+    check(!burst.prepare(kit,hit,{},direction,{},{{0,0,132},{0,0,1}},3)
+        && !burst.read(0,.1,d) && burst.first==0 && burst.settled==0 && burst.leading==0
+        && burst.floor.normal.square()==0 && burst.pieces[0].start.square()==0
+        && burst.pieces.back().strike==0, "partial failure clears the pool slot");
     check(!burst.prepare(kit,hit,{},direction,{},{{},{0,1,0}},3) && !burst.read(0,.1,d),"invalid plane clears");
+    Flake bad{};
+    bad.half = {4,4,.2};
+    check(!bad.land(5,street.normal,.12) && !bad.land(80,{0,1,0},.12),"invalid contact bracket");
+    bad.velocity.z = std::numeric_limits<double>::infinity();
+    check(!bad.land(80,street.normal,.12),"invalid contact velocity");
     check(!burst.prepare(kit,hit,{},direction*(-1),{},street,3),"backwards");
     check(!burst.prepare(kit,hit,{},direction,{},{{0,0,193},{0,0,1}},3),"too close");
     check(!burst.prepare(kit,hit,{},direction,{5000,0,0},street,3),"invalid speed");
