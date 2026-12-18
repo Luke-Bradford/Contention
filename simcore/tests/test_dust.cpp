@@ -257,6 +257,11 @@ TEST_CASE("blast dust: load errors, each alone (not in the design's list)") {
         "unknown key 'drift_m'"));
     CHECK(rulesFail(rulesWith(R"("mortar_81": {"radius_m": 6,)", R"("mortar_81": {"radius_m": 6.5,)"),
                     "blast_dust.weapons.mortar_81.radius_m"));
+    // A weapon listed twice never reaches the loop: the JSON parser refuses a repeated key in any object.
+    CHECK(rulesFail(rulesWith(R"("mortar_81": {"radius_m": 6,)",
+                              R"("mortar_81": {"radius_m": 8, "build_s": 1, "life_s": 12, "fade_s": 8},)"
+                              R"("mortar_81": {"radius_m": 6,)"),
+                    "duplicate key 'mortar_81'"));
 }
 
 // ---- T-DUST-1 to 4, 6 (12) -----------------------------------------------------------------------------
@@ -486,6 +491,32 @@ TEST_CASE("T-DUST-4: the layers: seen is the larger, dust is not smoke") {
     CHECK(WorldTestAccess::smokeSight(f.w, {10, 64}, {190, 64}) == doctest::Approx(4.5).epsilon(kTol));
     CHECK(WorldTestAccess::sight(f.w, {10, 100}, {190, 100}) == doctest::Approx(1.4).epsilon(kTol));
     CHECK(WorldTestAccess::smokeSight(f.w, {10, 100}, {190, 100}) == 0);
+}
+
+TEST_CASE("blast dust: step 1b lists each written cell once, whichever layers cover it (not in the design's "
+          "list)") {
+    // Two dust clouds overlap with no smoke (cells x 103..105 on row 100), a smoke cloud lies over one dust
+    // cloud's edge, and a dust cloud lies inside a smoke cloud. A cell already written by either layer is not
+    // listed again: every active cloud writes d > 0 (d >= 1 / fade, and blast_dust.density > 0).
+    Field f;
+    WorldTestAccess::addDust(f.w, kMortar81, {100, 100});
+    WorldTestAccess::addDust(f.w, kMortar81, {105, 100});
+    WorldTestAccess::addCloud(f.w, SmokeSource::Grenade, {60, 60}, f.w.tick() + 1);
+    WorldTestAccess::addDust(f.w, kMortar81, {64, 60});
+    WorldTestAccess::addCloud(f.w, SmokeSource::Grenade, {150, 40}, f.w.tick() + 1);
+    WorldTestAccess::addDust(f.w, kMortar81, {150, 40});
+    f.runTo(f.w.tick() + 60);
+    REQUIRE(WorldTestAccess::dustLayer(f.w, {103, 100}) > 0);
+    REQUIRE(WorldTestAccess::dustLayer(f.w, {64, 60}) > 0);
+    REQUIRE(WorldTestAccess::layer(f.w, {62, 60}) > 0);
+    std::vector<std::uint32_t> set = WorldTestAccess::smokeSet(f.w);
+    std::sort(set.begin(), set.end());
+    CHECK(std::adjacent_find(set.begin(), set.end()) == set.end());
+    std::size_t written = 0;
+    for (std::uint32_t y = 0; y < f.grid.height(); ++y)
+        for (std::uint32_t x = 0; x < f.grid.width(); ++x)
+            if (WorldTestAccess::seenLayer(f.w, {std::int32_t(x), std::int32_t(y)}) > 0) ++written;
+    CHECK(set.size() == written);
 }
 
 TEST_CASE("T-DUST-6: dust life under the weather") {

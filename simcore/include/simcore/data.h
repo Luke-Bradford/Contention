@@ -247,7 +247,7 @@ enum class SmokeSource : std::uint8_t {
     Fire = 4,
     Dust = 5
 };
-inline constexpr std::size_t kSmokeSourceCount = 3;
+inline constexpr std::size_t kSmokeSourceCount = 3; // None, Grenade, Discharger: not every SmokeSource
 
 // One smoke.sources row (6.1). Seconds stay seconds here; the World turns them into ticks. throwRangeM is the
 // grenade's only (0 for the discharger); offsetsM ([forward, side] metres, 6.4) the discharger's only.

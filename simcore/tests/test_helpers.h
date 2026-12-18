@@ -243,6 +243,8 @@ struct WorldTestAccess {
         return w.seenLayer_[std::size_t(c.y) * w.config_.grid->width() + std::size_t(c.x)];
     }
     static Scalar smokeSight(const World& w, CellXY a, CellXY b) { return w.smokeSightOpacity(a, b); }
+    // The cells step 1b wrote this tick (smoke, dust or both), in the order it found them.
+    static const std::vector<std::uint32_t>& smokeSet(const World& w) { return w.smokeSet_; }
     // #938 (weather.md 4.2): formations.md 11.1's rank(c) against Q's cell, which reads the grid-only walk.
     static std::uint32_t coverRank(const World& w, CellXY c, CellXY q) { return w.coverRank(c, q); }
     // indirect-fire.md 1 "observed" for `side` at P (#227: elevated observers, buildings.md 7.2).
