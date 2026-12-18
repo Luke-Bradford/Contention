@@ -344,6 +344,58 @@ CONTENTION_API TOptional<FVector> WreckTurretMount(const FString& UnitId);
 // older Hull_Wreck stays).
 CONTENTION_API TOptional<EWreckPiece> WreckBody(bool bBrewedUp, bool bHasBurnt, bool bHasTurretOff, bool bHasDetached);
 
+// Codex's Wreck13 kit (#907 step 3, #1040, tools/art/court/WRECK_KIT.md): wrecks cut from the same run-13 bodies the battle
+// draws alive (the step-2 kit above is Motorpool-derived), as matched body + top pairs. Imported by Codex into
+// /Game/Bench/Court/Combat/Wreck13 as SM_<unit>_<part>; referenced here, never edited. Every part has a Turret socket (its own
+// frame); the bodies carry Fire, Smoke and Hatch_N like the step-2 kit. A seated top's origin is on its ring; a detached
+// top's is its bounds centre.
+enum class EWreck13Part : uint8
+{
+	Burnt,          // knocked out while it could move: sooted body, gun-less
+	Seated,         // its turret, seated on the ring
+	Disabled,       // knocked out after immobilisation: the slumped body with broken running gear
+	DisabledSeated, // its turret
+	TurretOff,      // brewed up: the stripped body without its turret
+	Detached,       // the turret the cook-off throws
+	Count
+};
+CONTENTION_API FString Wreck13Path(const FString& UnitId, EWreck13Part Part);
+// The kit's three outcomes, each a body and its top (WRECK_KIT.md "Binding"). A pair is bound only when both meshes exist and
+// both carry their Turret socket (the seat and the throw are placed from it).
+enum class EWreck13Pair : uint8
+{
+	Burnt,    // burnt + seated
+	Disabled, // disabled + disabled_seated
+	Thrown,   // turret_off + detached
+	Count
+};
+CONTENTION_API EWreck13Part Wreck13Body(EWreck13Pair Pair);
+CONTENTION_API EWreck13Part Wreck13Top(EWreck13Pair Pair);
+inline constexpr uint8 Wreck13Bit(EWreck13Pair Pair) { return static_cast<uint8>(1u << static_cast<uint8>(Pair)); }
+// What a wreck draws: a Wreck13 pair, else the step-2 kit, else the older Hull_Wreck.
+enum class EWreckSet : uint8
+{
+	Hull,       // Hull_Wreck (no kit body)
+	KitBurnt,   // step-2 kit: burnt, turret in the mesh
+	KitThrown,  // step-2 kit: turret_off, its detached turret thrown
+	Burnt13,    // Wreck13 burnt + seated at the last bearing
+	Disabled13, // Wreck13 disabled + disabled_seated at the last bearing
+	Thrown13,   // Wreck13 turret_off, detached thrown from the last bearing
+};
+// The sim decides the fate (bBrewedUp: VehicleDamaged brewed_up) and whether the vehicle was immobilised first
+// (World::soldierImmobilised); the picture takes the nearest complete set to it. A brew-up throws its turret if any kit can
+// (Wreck13, then step 2), else draws a burnt body; a knock-out draws disabled after immobilisation, else burnt (Wreck13, then
+// step 2). Pairs13: Wreck13Bit of each complete pair. KitBody: the step-2 kit's choice (WreckBody), unset without one.
+CONTENTION_API EWreckSet ChooseWreck(bool bBrewedUp, bool bImmobilised, uint8 Pairs13, TOptional<EWreckPiece> KitBody);
+// The Wreck13 pair a set draws; unset for the others.
+CONTENTION_API TOptional<EWreck13Pair> Wreck13PairOf(EWreckSet Set);
+// A Wreck13 top's rotation on the hull's frame (X forward) for a turret last drawn RelYawDeg off the hull's heading (the live
+// turret yaw minus the hull yaw): the kit yaw first (its +Y onto the hull's +X), then the bearing.
+CONTENTION_API FQuat Wreck13TopRotation(float RelYawDeg);
+// Where a detached top's origin (its bounds centre) starts on the hull's frame: its Turret socket (DetachedSocketKitCm, its own
+// frame) laid on the body's Turret socket (BodySocketHullCm, already on the hull's frame) at Start (Wreck13TopRotation).
+CONTENTION_API FVector Wreck13ThrowStart(const FVector& BodySocketHullCm, const FVector& DetachedSocketKitCm, const FQuat& Start);
+
 // A brewed-up vehicle's turret thrown by the cook-off (#907 step 2): cosmetic and seeded, so a replay on the same build
 // throws it the same way (its heading goes through FMath::Sin/Cos, which may differ in the last bits between platforms;
 // nothing in the sim reads it, rule 3). A ballistic arc (no physics engine: nothing depends on collision, and the landing

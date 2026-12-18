@@ -195,6 +195,77 @@ TOptional<ContentionUnitArt::EWreckPiece> ContentionUnitArt::WreckBody(bool bBre
 	return bHasBurnt ? TOptional<EWreckPiece>(EWreckPiece::Burnt) : TOptional<EWreckPiece>();
 }
 
+FString ContentionUnitArt::Wreck13Path(const FString& UnitId, EWreck13Part Part)
+{
+	static const TCHAR* const Suffix[] = {TEXT("burnt"), TEXT("seated"), TEXT("disabled"), TEXT("disabled_seated"),
+		TEXT("turret_off"), TEXT("detached")};
+	static_assert(UE_ARRAY_COUNT(Suffix) == static_cast<int32>(EWreck13Part::Count), "a suffix per part");
+	const FString U = AssetId(UnitId);
+	const int32 P = static_cast<int32>(Part);
+	return U.IsEmpty() || P < 0 || P >= UE_ARRAY_COUNT(Suffix)
+		? FString()
+		: ObjectPath(TEXT("/Game/Bench/Court/Combat/Wreck13"), FString::Printf(TEXT("SM_%s_%s"), *U, Suffix[P]));
+}
+
+ContentionUnitArt::EWreck13Part ContentionUnitArt::Wreck13Body(EWreck13Pair Pair)
+{
+	return Pair == EWreck13Pair::Thrown ? EWreck13Part::TurretOff
+		: Pair == EWreck13Pair::Disabled ? EWreck13Part::Disabled
+										 : EWreck13Part::Burnt;
+}
+
+ContentionUnitArt::EWreck13Part ContentionUnitArt::Wreck13Top(EWreck13Pair Pair)
+{
+	return Pair == EWreck13Pair::Thrown ? EWreck13Part::Detached
+		: Pair == EWreck13Pair::Disabled ? EWreck13Part::DisabledSeated
+										 : EWreck13Part::Seated;
+}
+
+ContentionUnitArt::EWreckSet ContentionUnitArt::ChooseWreck(bool bBrewedUp, bool bImmobilised, uint8 Pairs13, TOptional<EWreckPiece> KitBody)
+{
+	auto Has = [Pairs13](EWreck13Pair P) { return (Pairs13 & Wreck13Bit(P)) != 0; };
+	if (bBrewedUp && Has(EWreck13Pair::Thrown))
+	{
+		return EWreckSet::Thrown13;
+	}
+	if (bBrewedUp && KitBody.IsSet() && *KitBody == EWreckPiece::TurretOff)
+	{
+		return EWreckSet::KitThrown;
+	}
+	// No set can throw the turret (or a knock-out): a burnt body, the slumped one if the sim immobilised it first.
+	if (!bBrewedUp && bImmobilised && Has(EWreck13Pair::Disabled))
+	{
+		return EWreckSet::Disabled13;
+	}
+	if (Has(EWreck13Pair::Burnt))
+	{
+		return EWreckSet::Burnt13;
+	}
+	return KitBody.IsSet() ? EWreckSet::KitBurnt : EWreckSet::Hull;
+}
+
+TOptional<ContentionUnitArt::EWreck13Pair> ContentionUnitArt::Wreck13PairOf(EWreckSet Set)
+{
+	switch (Set)
+	{
+	case EWreckSet::Burnt13: return EWreck13Pair::Burnt;
+	case EWreckSet::Disabled13: return EWreck13Pair::Disabled;
+	case EWreckSet::Thrown13: return EWreck13Pair::Thrown;
+	default: return {};
+	}
+}
+
+FQuat ContentionUnitArt::Wreck13TopRotation(float RelYawDeg)
+{
+	// FQuat A * B turns by B first.
+	return FRotator(0.f, RelYawDeg, 0.f).Quaternion() * FRotator(0.f, WreckKitYawDeg, 0.f).Quaternion();
+}
+
+FVector ContentionUnitArt::Wreck13ThrowStart(const FVector& BodySocketHullCm, const FVector& DetachedSocketKitCm, const FQuat& Start)
+{
+	return BodySocketHullCm - Start.RotateVector(DetachedSocketKitCm);
+}
+
 ContentionUnitArt::FTurretThrow ContentionUnitArt::TurretThrow(uint32 Seed)
 {
 	// SeedUnit, with other salts than WreckPose.
