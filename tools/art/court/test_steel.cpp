@@ -65,14 +65,14 @@ void geometry()
     const auto at = [&](double y) { return base+axes.y*y; };
     check(tank.trace(hit,at(600),at(180))==Part::none,"actual segment stops short");
     check(tank.trace(hit,at(600),at(180),EndPoint::placeholder180)==Part::hull
-          && (hit.point-at(100)).square()<1.e-9 && hit.normal.dot(axes.y)>.9999,"nearest hull triangle");
+          && hit.triangle==15 && (hit.point-at(100)).square()<1.e-9 && hit.normal.dot(axes.y)>.9999,"nearest hull triangle");
     check(tank.trace(hit,at(600),at(175),EndPoint::placeholder180)==Part::none,"wrong aim offset");
     check(tank.trace(hit,at(600),at(600))==Part::none,"zero ray");
     check(tank.trace(hit,at(600)+Vec{0,0,120},at(5)+Vec{0,0,120})==Part::turret,"turret transform");
     const Tank overlap{mesh,{base,axes},mesh,{at(32),axes},mesh,{base+Vec{0,0,320},axes}};
     check(overlap.trace(hit,at(600),at(0))==Part::turret && (hit.point-at(132)).square()<1.e-9,
           "turret conceals hull");
-    check(overlap.trace(hit,at(-600),at(500))==Part::hull && hit.normal.dot(axes.y)<-.9999,
+    check(overlap.trace(hit,at(-600),at(500))==Part::hull && hit.triangle==0 && hit.normal.dot(axes.y)<-.9999,
           "nearer hull wins in reverse");
     const Pose mount{at(70),axes};
     const Pose tube = pitched(mount,15.,18.,20.);

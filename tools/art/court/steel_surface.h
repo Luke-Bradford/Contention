@@ -18,6 +18,7 @@ namespace CourtDoor::Steel
 struct Face
 {
     Vec point, normal; // World cm, normal towards the incoming shot.
+    std::uint32_t triangle{UINT32_MAX}; // Source order, before the spatial partition.
 };
 
 inline Vec local(const Frame& axes, Vec world)
@@ -34,7 +35,7 @@ class Mesh
         float x,y,z;
         Vec cm() const { return {x,y,z}; }
     };
-    struct Triangle { std::uint32_t a,b,c; };
+    struct Triangle { std::uint32_t a,b,c,ordinal; };
     struct Node
     {
         Vec low, high;
@@ -80,7 +81,7 @@ class Mesh
         return index;
     }
 
-    bool visit(int index, Vec start, Vec ray, double& limit, Vec& normal) const
+    bool visit(int index, Vec start, Vec ray, double& limit, Vec& normal, std::uint32_t& ordinal) const
     {
         const Node& box = nodes[index];
         double entry = 0., exit = limit;
@@ -99,8 +100,8 @@ class Mesh
         }
         if (box.left)
         {
-            const bool left = visit(box.left,start,ray,limit,normal);
-            return visit(box.right,start,ray,limit,normal) || left;
+            const bool left = visit(box.left,start,ray,limit,normal,ordinal);
+            return visit(box.right,start,ray,limit,normal,ordinal) || left;
         }
         bool found = false;
         for (int i=box.begin; i<box.end; ++i)
@@ -121,6 +122,7 @@ class Mesh
             const Vec n = e.cross(f);
             if (n.square()<1.e-14) continue;
             normal = n*((det>0. ? 1. : -1.)/std::sqrt(n.square()));
+            ordinal = face.ordinal;
             limit = t;
             found = true;
         }
@@ -130,7 +132,7 @@ class Mesh
 public:
     bool load(std::span<const std::uint8_t> bytes)
     {
-        static_assert(sizeof(Vertex)==12 && sizeof(Triangle)==12);
+        static_assert(sizeof(Vertex)==12);
         nodes.clear();
         points.clear();
         faces.clear();
@@ -143,21 +145,31 @@ public:
         points.resize(n);
         faces.resize(count/3);
         std::memcpy(points.data(),bytes.data()+8,n*sizeof(Vertex));
-        std::memcpy(faces.data(),bytes.data()+8+n*sizeof(Vertex),count*4);
+
         for (const Vertex v : points) if (!(v.cm().square()<2000.*2000)) return false;
-        for (const Triangle t : faces) if (t.a>=n || t.b>=n || t.c>=n) return false;
+        const auto* indices = bytes.data()+8+n*sizeof(Vertex);
+        for (std::uint32_t i=0; i<count/3; ++i)
+        {
+            std::uint32_t t[3];
+            std::memcpy(t,indices+i*sizeof(t),sizeof(t));
+            if (t[0]>=n || t[1]>=n || t[2]>=n) return false;
+            faces[i] = {t[0],t[1],t[2],i};
+        }
         build(0,int(faces.size()));
         return true;
     }
 
     bool ready() const { return !nodes.empty(); }
 
-    bool intersect(Pose pose, Vec from, Vec direction, double& limit, Vec& normal) const
+    bool intersect(Pose pose, Vec from, Vec direction, double& limit, Vec& normal,
+                   std::uint32_t* triangle = nullptr) const
     {
         Vec n;
-        if (!ready() || !visit(0,local(pose.axes,from-pose.hinge),local(pose.axes,direction),limit,n))
+        std::uint32_t ordinal{};
+        if (!ready() || !visit(0,local(pose.axes,from-pose.hinge),local(pose.axes,direction),limit,n,ordinal))
             return false;
         normal = pose.axes.world(n);
+        if (triangle) *triangle = ordinal;
         return true;
     }
 };
@@ -213,11 +225,12 @@ struct Tank
         }
         else if (kind!=EndPoint::exact) return Part::none;
         Vec n;
+        std::uint32_t ordinal{};
         Part part = Part::none;
-        if (hull.intersect(body,from,dir,range,n)) part = Part::hull;
-        if (turret.intersect(mount,from,dir,range,n)) part = Part::turret;
-        if (barrel.intersect(tube,from,dir,range,n)) part = Part::barrel;
-        if (part!=Part::none) out = {from+dir*range,n};
+        if (hull.intersect(body,from,dir,range,n,&ordinal)) part = Part::hull;
+        if (turret.intersect(mount,from,dir,range,n,&ordinal)) part = Part::turret;
+        if (barrel.intersect(tube,from,dir,range,n,&ordinal)) part = Part::barrel;
+        if (part!=Part::none) out = {from+dir*range,n,ordinal};
         return part;
     }
 };
