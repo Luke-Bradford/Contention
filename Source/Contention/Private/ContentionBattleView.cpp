@@ -1,5 +1,6 @@
 #include "ContentionBattleView.h"
 #include "ContentionArcs.h"
+#include "ContentionBore.h"
 
 #include "Animation/AnimSequence.h"
 #include "Components/DecalComponent.h"
@@ -1421,6 +1422,26 @@ bool AContentionBattleView::GetCrewMuzzle(uint32 Soldier, FVector& Out) const
 		return false;
 	}
 	Out = K.Prop->GetSocketLocation(ContentionCrewKit::MuzzleSocket);
+	return true;
+}
+
+bool AContentionBattleView::GetVehicleBarrel(uint32 Soldier, FVector& OutPivot, FVector& OutLip) const
+{
+	if (!Views.IsValidIndex(static_cast<int32>(Soldier)))
+	{
+		return false;
+	}
+	const FSoldierView& V = Views[Soldier];
+	FVector PivotM, LipM;
+	// Not yet drawn (a tank firing on the step it was spawned): its turret still stands at the world's origin.
+	if (!V.bPlaced || !V.Turret || V.Look == ContentionUnitArt::EVehicleLook::Wreck
+		|| !ContentionBore::Barrel(V.UnitId, V.Look == ContentionUnitArt::EVehicleLook::Immobilised, V.GunPitch, PivotM, LipM))
+	{
+		return false;
+	}
+	const FTransform& X = V.Turret->GetComponentTransform();
+	OutPivot = X.TransformPosition(PivotM * CmPerMetre);
+	OutLip = X.TransformPosition(LipM * CmPerMetre);
 	return true;
 }
 

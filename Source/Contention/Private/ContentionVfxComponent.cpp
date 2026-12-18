@@ -6,6 +6,7 @@
 #include "Components/PointLightComponent.h"
 #include "Contention.h"
 #include "ContentionBattleView.h"
+#include "ContentionBore.h"
 #include "ContentionBuildingMesh.h"
 #include "ContentionCameraPawn.h"
 #include "ContentionCoords.h"
@@ -17,12 +18,19 @@
 #include "ContentionRuinFire.h"
 #include "ContentionSimSubsystem.h"
 #include "ContentionSmoke.h"
+#include "ContentionWeather.h"
+#include "Components/LightComponent.h"
+#include "Engine/DirectionalLight.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Containers/Ticker.h"
+#include "DynamicRHI.h"
 #include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -40,6 +48,7 @@ using simcore::CombatEvent;
 using simcore::CombatEventType;
 
 const TCHAR* const PlanePath = TEXT("/Engine/BasicShapes/Plane.Plane"); // 100 x 100 cm, normal +Z
+const TCHAR* const BoreCubePath = TEXT("/Engine/BasicShapes/Cube.Cube"); // 100 cm, centred on its origin (#1081, MUZZLE.md)
 const TCHAR* const PuffPath = TEXT("/Game/Vfx/M_VfxPuff.M_VfxPuff");
 const TCHAR* const GlowPath = TEXT("/Game/Vfx/MI_VfxGlow.MI_VfxGlow");
 const TCHAR* const FlashPath = TEXT("/Game/Vfx/MI_VfxFlash.MI_VfxFlash");
@@ -72,6 +81,9 @@ constexpr uint32 MuzzleSalt = 0x4D5A4Cu; // a muzzle's cosmetic stream, apart fr
 constexpr float PuffLift = 0.35f;    // puff centre above its point, x its size
 constexpr float BurstGapS = 0.07f;   // 3.5: flashes of one Shot's visual rounds
 constexpr float MuzzleUpCm[2] = {145.f, 210.f}; // soldier, vehicle (1: muzzle)
+// #1081: a tank gun with no measured barrel (another model, the placeholder): its blast's lip this far along the line of fire from
+// the hull's muzzle point, about where the run-13 MBTs' lips are (6.2 m ahead of the hull's origin).
+constexpr float BoreFallbackLipCm = 600.f;
 constexpr float AimUpCm[2] = {110.f, 120.f};    // soldier, vehicle (1: aim point)
 // #819: a rocket's or missile's motor, a hot point riding the head of its streak (cm; never under MotorMinPx on screen).
 constexpr float MotorCm = 70.f;
@@ -134,9 +146,26 @@ struct FFrameWindow
 	double End = 0.0;
 	double Last = 0.0;
 	TArray<float> Ms;
+	TArray<float> GpuMs; // #1081: the GPU's time of the latest frame it finished, each frame
 	int32 PeakParticles = 0;
+	int32 PeakBore = 0; // #1081: tank gun blasts live at once
 	bool bActive = false;
 };
+
+// Mean, p95 and worst of a window's times (ms).
+void FrameStats(TArray<float> Ms, float& OutMean, float& OutP95, float& OutWorst)
+{
+	Ms.Sort();
+	double Sum = 0.0;
+	for (const float M : Ms)
+	{
+		Sum += M;
+	}
+	const int32 N = Ms.Num();
+	OutMean = N > 0 ? static_cast<float>(Sum / N) : 0.f;
+	OutP95 = N > 0 ? Ms[FMath::Min(N - 1, FMath::FloorToInt(N * 0.95f))] : 0.f;
+	OutWorst = N > 0 ? Ms.Last() : 0.f;
+}
 FFrameWindow GFrameWindow;
 
 bool TickFrameWindow(float)
@@ -148,26 +177,22 @@ bool TickFrameWindow(float)
 		W.Ms.Add(static_cast<float>((Now - W.Last) * 1000.0));
 	}
 	W.Last = Now;
+	W.GpuMs.Add(static_cast<float>(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0))));
 	for (TObjectIterator<UContentionVfxComponent> It; It; ++It)
 	{
 		W.PeakParticles = FMath::Max(W.PeakParticles, It->LiveParticles());
+		W.PeakBore = FMath::Max(W.PeakBore, It->LiveBore());
 	}
 	if (Now < W.End)
 	{
 		return true;
 	}
-	TArray<float> Sorted = W.Ms;
-	Sorted.Sort();
-	double Sum = 0.0;
-	for (const float M : Sorted)
-	{
-		Sum += M;
-	}
-	const int32 N = Sorted.Num();
-	const float Mean = N > 0 ? static_cast<float>(Sum / N) : 0.f;
-	UE_LOG(LogContention, Display, TEXT("Frame window %s: %d frames, mean %.2f ms (%.1f fps), p95 %.2f ms, worst %.2f ms; peak %d effect particles"),
-		*W.Label, N, Mean, Mean > 0.f ? 1000.f / Mean : 0.f, N > 0 ? Sorted[FMath::Min(N - 1, FMath::FloorToInt(N * 0.95f))] : 0.f,
-		N > 0 ? Sorted.Last() : 0.f, W.PeakParticles);
+	float Mean, P95, Worst, GpuMean, GpuP95, GpuWorst;
+	FrameStats(W.Ms, Mean, P95, Worst);
+	FrameStats(W.GpuMs, GpuMean, GpuP95, GpuWorst);
+	UE_LOG(LogContention, Display, TEXT("Frame window %s: %d frames, mean %.2f ms (%.1f fps), p95 %.2f ms, worst %.2f ms; GPU mean %.2f ms, "
+		"p95 %.2f ms; peak %d effect particles, %d tank gun blasts"),
+		*W.Label, W.Ms.Num(), Mean, Mean > 0.f ? 1000.f / Mean : 0.f, P95, Worst, GpuMean, GpuP95, W.PeakParticles, W.PeakBore);
 	W.bActive = false;
 	return false;
 }
@@ -208,6 +233,10 @@ TAutoConsoleVariable<int32> CVarFxDust(TEXT("Contention.FxDust"), 1,
 // #819 streak of round puffs 4 m apart (before/after shots). Read when a puff is laid: puffs already hanging keep their look.
 TAutoConsoleVariable<int32> CVarFxTrail(TEXT("Contention.FxTrail"), 1,
 	TEXT("1: rocket and missile trails are one wind-sheared line (#1062); 0: the #819 streak of round puffs."));
+// #1081: 1 = a tank main gun shot lays Codex's dust ring and muzzle gas (ContentionBore) and fires from the drawn barrel's lip;
+// 0 = the #904 dust domes and puffs from the hull's centre (before/after shots). Read at the shot.
+TAutoConsoleVariable<int32> CVarFxBore(TEXT("Contention.FxBore"), 1,
+	TEXT("1: tank gun shots lay the ground dust ring and muzzle gas volumes from the barrel's lip (#1081); 0: the #904 domes and puffs."));
 
 // Codex's follow-up flipbooks (Saved/Court/Combat/Followup/followup.json), in EBook order: material, clip length (s), sort priority.
 struct FBookArt
@@ -422,6 +451,47 @@ bool UContentionVfxComponent::Init(UContentionSimSubsystem* InSubsystem, AConten
 		UE_LOG(LogContention, Warning, TEXT("Combat effects: %s missing (run tools/unreal/setup_mg_burst.py); MG flashes and tracers "
 			"draw as before"), MgBurstMaterialPath);
 	}
+	// #1081: Codex's tank gun dust and gas, both or neither; missing = tank shots draw the #904 domes and puffs.
+	UMaterialInterface* LiftMat = LoadObject<UMaterialInterface>(nullptr, ContentionBore::LiftMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	UMaterialInterface* JetMat = LoadObject<UMaterialInterface>(nullptr, ContentionBore::JetMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, BoreCubePath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	// The materials march the cube's own [-50, 50] cm box: a cube of another size would put the dust in the wrong place.
+	const bool bUnitCube = Cube && Cube->GetBounds().Origin.Equals(FVector::ZeroVector, 0.5)
+		&& Cube->GetBounds().BoxExtent.Equals(FVector(50.0), 0.5);
+	if (LiftMat && JetMat && bUnitCube)
+	{
+		// The shared ground atlas for rough-ground shots: linear R8, bilinear, no mips, all slots flat until used.
+		BoreAtlas = UTexture2D::CreateTransient(ContentionBore::AtlasSide, ContentionBore::AtlasSide, PF_G8, TEXT("BoreGroundAtlas"));
+		if (BoreAtlas)
+		{
+			BoreAtlas->SRGB = false;
+			BoreAtlas->Filter = TF_Bilinear;
+			BoreAtlas->AddressX = TA_Clamp;
+			BoreAtlas->AddressY = TA_Clamp;
+			BoreAtlas->NeverStream = true;
+			FTexture2DMipMap& Mip = BoreAtlas->GetPlatformData()->Mips[0];
+			FMemory::Memzero(Mip.BulkData.Lock(LOCK_READ_WRITE), ContentionBore::AtlasSide * ContentionBore::AtlasSide);
+			Mip.BulkData.Unlock();
+			BoreAtlas->UpdateResource();
+		}
+		UMaterialInstanceDynamic* LiftMid = UMaterialInstanceDynamic::Create(LiftMat, this);
+		if (BoreAtlas)
+		{
+			LiftMid->SetTextureParameterValue(ContentionBore::GroundAtlasParameter, BoreAtlas);
+		}
+		// The dust under the gas, both under the flash; Codex's materials test opaque depth themselves (no depth test).
+		BoreLift = MakeIsm(LiftMid, ContentionBore::LiftFloats, 1);
+		BoreJet = MakeIsm(JetMat, ContentionBore::JetFloats, 2);
+		for (UInstancedStaticMeshComponent* Ism : {BoreLift.Get(), BoreJet.Get()})
+		{
+			Ism->SetStaticMesh(Cube);
+		}
+	}
+	else
+	{
+		UE_LOG(LogContention, Warning, TEXT("Combat effects: %s or %s missing (run tools/unreal/setup_bore.py); tank gun shots draw the "
+			"#904 dust domes"), ContentionBore::LiftMaterialPath, ContentionBore::JetMaterialPath);
+	}
 	for (int32 I = 0; I < MuzzleLightPool + BlastLightPool + FireLightPool; ++I)
 	{
 		UPointLightComponent* L = NewObject<UPointLightComponent>(GetOwner());
@@ -525,6 +595,14 @@ void UContentionVfxComponent::Evict(uint32 Id)
 		}
 	}
 	Tracers.RemoveAllSwap([Id](const FTracer& T) { return T.Effect == Id; });
+	BoreShots.RemoveAll([this, Id](const FBoreShot& S) {
+		if (S.Effect != Id)
+		{
+			return false;
+		}
+		ContentionBore::FreeSlot(BoreSlots, S.Slot);
+		return true;
+	});
 }
 
 // --- Spawning ---
@@ -544,6 +622,11 @@ FString UContentionVfxComponent::DustKickMaterialPath() { return BookArt[static_
 bool UContentionVfxComponent::FlipsReady() const { return Flips.Num() > 0 && CVarFxFlip.GetValueOnGameThread() != 0; }
 
 bool UContentionVfxComponent::MgBurstReady() const { return MgBurst != nullptr && MgBurstOn(); }
+
+bool UContentionVfxComponent::BoreReady() const
+{
+	return BoreLift != nullptr && BoreJet != nullptr && CVarFxBore.GetValueOnGameThread() != 0;
+}
 
 UContentionVfxComponent::FParticle& UContentionVfxComponent::AddFlip(EBook Book, const FVector& At, const FVector& Axis, float Time,
 	float Life, float Size0, float Size1, const FLinearColor& Colour, uint32 Effect)
@@ -607,7 +690,7 @@ void UContentionVfxComponent::Sparks(const FVector& At, int32 Count, float Speed
 }
 
 void UContentionVfxComponent::Muzzle(const FWeaponClass& Class, const FVector& At, const FVector& Dir, float Time, uint32 Seed,
-	int32 Anchor)
+	int32 Anchor, const FVector* BarrelPivot)
 {
 	if (!Class.Muzzle.IsSet())
 	{
@@ -695,6 +778,14 @@ void UContentionVfxComponent::Muzzle(const FWeaponClass& Class, const FVector& A
 	const float Smoke = M.SmokeM * CmPerMetre;
 	if (Class.Name == TEXT("tank_gun"))
 	{
+		if (BoreReady())
+		{
+			// #1081: Codex's ground dust ring and muzzle gas in place of the domes and puffs below, once per shot, laid along the
+			// barrel as drawn. A tank with no measured barrel blasts from a lip BoreFallbackLipCm along the line of fire.
+			NumBoreBarrel += BarrelPivot ? 1 : 0;
+			Bore(BarrelPivot ? *BarrelPivot : At, BarrelPivot ? At : At + Dir * BoreFallbackLipCm, Time, Seed, Id);
+			return;
+		}
 		// The blast lifts a low dust ring around the vehicle (3.5), fading over 3 s.
 		const FVector Base(At.X, At.Y, At.Z - MuzzleUpCm[1] + 60.f);
 		if (FlipsReady())
@@ -1571,6 +1662,10 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 																	  : BattleView->GetSoldierMuzzleCm(E.shooter));
 		// A crew weapon in action: its own muzzle (#1031), which the MG burst stays on (#1075).
 		const bool bCrewMuzzle = !bShooterVehicle && BattleView && BattleView->GetCrewMuzzle(E.shooter, MuzzleAt);
+		// A tank's main gun with a measured barrel (#1081): the flash, tracer and blast start at the lip as drawn.
+		FVector BarrelPivot;
+		const bool bBarrel = bShooterVehicle && BattleView && Class.Name == TEXT("tank_gun") && BoreReady()
+			&& BattleView->GetVehicleBarrel(E.shooter, BarrelPivot, MuzzleAt);
 		FVector2f End2 = T2;
 		FVector End;
 		FString Surface;
@@ -1635,7 +1730,14 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		if (bShown)
 		{
 			Muzzle(Class, MuzzleAt, Dir, Now, HashCombine(Seed, MuzzleSalt), // own stream, apart from the impact's
-				bCrewMuzzle ? static_cast<int32>(E.shooter) : INDEX_NONE);
+				bCrewMuzzle ? static_cast<int32>(E.shooter) : INDEX_NONE, bBarrel ? &BarrelPivot : nullptr);
+			if (Class.Name == TEXT("tank_gun"))
+			{
+				// For timing stills on real shots (`log LogContention Verbose`, tools/unreal/run_bore_shots.ps1).
+				const FVector2f Lip2 = ContentionCoords::ToSim(MuzzleAt);
+				UE_LOG(LogContention, Verbose, TEXT("Tank gun: soldier %u fires at tick %u, game time %.3f s, lip at (%.1f, %.1f), %s"),
+					E.shooter, Step, Now, Lip2.X, Lip2.Y, bBarrel ? TEXT("from the drawn barrel") : TEXT("from the hull"));
+			}
 			if (Class.Name == TEXT("mg") && MgBurstReady())
 			{
 				// For timing stills on real shots (`log LogContention Verbose`, tools/unreal/run_mg_burst_shots.ps1).
@@ -2828,6 +2930,11 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	{
 		Isms.Add(MgBurst);
 	}
+	if (BoreLift && BoreJet)
+	{
+		Isms.Add(BoreLift);
+		Isms.Add(BoreJet);
+	}
 	for (UInstancedStaticMeshComponent* Ism : Isms)
 	{
 		if (Ism->IsVisible() != bOn)
@@ -2846,6 +2953,14 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	if (MgBurst)
 	{
 		FlushInstances(MgBurst, BurstXf, BurstData, 5);
+	}
+	if (BoreLift && BoreJet)
+	{
+		TArray<FTransform> LiftXf, JetXf;
+		TArray<float> LiftData, JetData;
+		DrawBore(Now, LiftXf, LiftData, JetXf, JetData);
+		FlushInstances(BoreLift, LiftXf, LiftData, ContentionBore::LiftFloats);
+		FlushInstances(BoreJet, JetXf, JetData, ContentionBore::JetFloats);
 	}
 	if (!bOn)
 	{
@@ -2868,10 +2983,14 @@ FString UContentionVfxComponent::Summary() const
 	return FString::Printf(TEXT("Combat effects: %d tracers, %d muzzle flashes, %d impacts, %d blasts, %d dropped (caps), "
 								"peak %d particles, up to %d smoke clouds; armour: %d bounces, %d penetrations, %d brewed up, %d knocked out; "
 								"missiles: %d launched, %d struck, %d lost, %d missed; %d fireballs, peak %d lingering smoke puffs; "
-								"buildings: up to %d burning at once, %d roofs fell in; MG burst: %d rounds (%d on a crew gun's muzzle), %d tracers"),
+								"buildings: up to %d burning at once, %d roofs fell in; MG burst: %d rounds (%d on a crew gun's muzzle), %d tracers; "
+								"tank gun blasts: %d (%d from a drawn barrel; %d on rough ground with a profile, %d rough with no slot, %d on "
+								"water), up to %d at once"),
 		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds, NumBounces, NumPenetrations,
 		NumBrewUps, NumKnockouts, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger,
-		PeakBuildingFires, NumRoofFalls, NumMgPulses, NumMgAnchored, NumMgTracers);
+		PeakBuildingFires, NumRoofFalls, NumMgPulses, NumMgAnchored, NumMgTracers, NumBore, NumBoreBarrel, NumBoreProfiles,
+		NumBoreNoSlot, NumBoreWater, PeakBoreLive);
 }
 
 #include "ContentionVfxBuildingFire.inl"
+#include "ContentionVfxBore.inl"

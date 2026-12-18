@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
+#include "ContentionBore.h"
 #include "ContentionBuildingFire.h"
 #include "ContentionUnitArt.h"
 #include "ContentionVfx.h"
@@ -9,6 +10,7 @@
 #include "ContentionVfxComponent.generated.h"
 
 class AContentionBattleView;
+class ADirectionalLight;
 class UContentionSimSubsystem;
 class UDecalComponent;
 class UInstancedStaticMeshComponent;
@@ -16,6 +18,7 @@ class UMaterialInterface;
 class UNiagaraSystem;
 class UPointLightComponent;
 class UStaticMesh;
+class UTexture2D;
 namespace simcore
 {
 struct CombatEvent;
@@ -67,6 +70,8 @@ public:
 	FString Summary() const;
 	// Live particles now (the `Contention.FrameWindow` measurement, #819).
 	int32 LiveParticles() const { return Particles.Num(); }
+	// Tank gun blasts drawn now (#1081): each one dust and one gas volume.
+	int32 LiveBore() const { return BoreShots.Num(); }
 	// Buildings whose fire is drawn now (#1035): on fire or smouldering.
 	int32 BuildingFiresLive() const { return BuildingFires.Num(); }
 	// The flipbook materials Init loads, in book order (#1046 test): all or none, so one missing turns every flip off.
@@ -228,8 +233,10 @@ private:
 	// Spawners. Times are absolute (game seconds); a particle born later waits unseen.
 	// Seed: the event's cosmetic seed (HashCombine of step and event index), so a replay looks the same.
 	// Anchor: the soldier whose crew weapon fired (#1031), so the MG burst stays on its muzzle socket; INDEX_NONE = none.
+	// BarrelPivot (#1081): a tank whose drawn barrel is known (AContentionBattleView::GetVehicleBarrel): At is its lip and this its
+	// trunnion, so the gun's blast is laid along the barrel as drawn.
 	void Muzzle(const ContentionVfx::FWeaponClass& Class, const FVector& At, const FVector& Dir, float Time, uint32 Seed,
-		int32 Anchor = INDEX_NONE);
+		int32 Anchor = INDEX_NONE, const FVector* BarrelPivot = nullptr);
 	void ImpactPuff(const FString& Surface, float Scale, const FVector& At, float Time, ContentionVfx::ERung Rung, uint32 Seed);
 	void SoftHit(const FVector& At, float Time, uint32 Seed);
 	void Bounce(const FVector& At, const FVector& ShotDir, float Scale, float Time, uint32 Seed);
@@ -324,6 +331,40 @@ private:
 	// instance. Null when the material is missing: MG fire then draws as before.
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> MgBurst;
 	bool MgBurstReady() const;
+	// #1081: Codex's tank gun blast (ContentionBore): one dust ring (M_Lift, laid on the ground under the lip, along the gun's
+	// bearing) and one muzzle gas (M_Jet, along the barrel) per tank main gun shot, volume flipbooks on 100 cm cubes, fixed where
+	// the gun fired. Both batches or neither: null when a material is missing, and tank shots then draw the #904 domes and puffs.
+	struct FBoreShot
+	{
+		float Born = 0.f;
+		uint32 Seed = 0;
+		uint32 Effect = 0;    // the muzzle's budget record: evicted with it
+		FTransform DustFrame; // world: origin the drawn ground under the lip, +X the barrel's bearing laid flat, Z up (no scale)
+		FTransform GasFrame;  // world: origin the lip, +X along the barrel
+		bool bDust = false;   // false: water under the lip (no dust)
+		ContentionBore::FPigment Pigment;
+		ContentionBore::FGround Ground;
+		int32 Slot = INDEX_NONE; // a rough-ground shot's slot in BoreAtlas, held until the dust has played
+		FVector2f DustSun = FVector2f::ZeroVector, GasSun = FVector2f::ZeroVector; // toward the sun in each frame
+		float Light = 1.f;
+	};
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> BoreLift;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> BoreJet;
+	// The rough-ground profiles (ContentionBore::AtlasSide, R8 linear, 8 x 8 slots), on BoreLift's material instance.
+	UPROPERTY() TObjectPtr<UTexture2D> BoreAtlas;
+	TWeakObjectPtr<ADirectionalLight> BoreSun;
+	TArray<FBoreShot> BoreShots;
+	uint64 BoreSlots = 0; // ContentionBore::TakeSlot's bits
+	bool BoreReady() const;
+	// A tank main gun's blast from the barrel (world cm: trunnion, lip) at Time; Effect the muzzle's budget record.
+	void Bore(const FVector& Pivot, const FVector& Lip, float Time, uint32 Seed, uint32 Effect);
+	// Where the ground profile of a rough-ground shot goes: its tile into BoreAtlas's Slot.
+	void UploadBoreTile(int32 Slot, const TArray<uint8>& Tile);
+	// This frame's dust and gas instances; spent shots are dropped (their atlas slots freed).
+	void DrawBore(float Now, TArray<FTransform>& LiftXf, TArray<float>& LiftData, TArray<FTransform>& JetXf, TArray<float>& JetData);
+	// The unit vector toward the level's sun (world), and the light gain for the sim's weather now (1 in clear daylight).
+	FVector BoreSunDir();
+	float BoreLight() const;
 	// A flipbook quad: its foot at At, growing along Axis; Size0/Size1 across the tile (cm).
 	FParticle& AddFlip(EBook Book, const FVector& At, const FVector& Axis, float Time, float Life, float Size0, float Size1,
 		const FLinearColor& Colour, uint32 Effect);
@@ -367,4 +408,7 @@ private:
 	int32 PeakBuildingFires = 0, NumRoofFalls = 0;
 	// #1075: MG rounds drawn from the burst atlas, and of them those anchored to a crew weapon's muzzle; MG tracers drawn with it.
 	int32 NumMgPulses = 0, NumMgAnchored = 0, NumMgTracers = 0;
+	// #1081: tank gun blasts laid (of them from a drawn barrel's lip), on rough ground with a profile, rough with no free atlas slot
+	// (the nine heights instead), on water (gas only); the most live at once.
+	int32 NumBore = 0, NumBoreBarrel = 0, NumBoreProfiles = 0, NumBoreNoSlot = 0, NumBoreWater = 0, PeakBoreLive = 0;
 };
