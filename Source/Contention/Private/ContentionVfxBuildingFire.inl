@@ -634,7 +634,7 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 			{
 				Flame(F.RoofPoints[R.RandRange(0, F.RoofPoints.Num() - 1)], FVector::ZeroVector, FireLook.FlameM * FireLook.RoofFlameScale, L.RoofFlame);
 			}
-			const TArray<FVector>& Fuel = bGable ? F.BaySources : F.RoofPoints;
+			const TArray<FVector>& Fuel = bGable && !F.BaySources.IsEmpty() ? F.BaySources : F.RoofPoints; // non-empty either way (the if above)
 			for (int32 K = Due(PartEmbers, 8.f * L.RoofFlame); K > 0; --K)
 			{
 				FParticle& P = Add(EKind::Glow, Fuel[R.RandRange(0, Fuel.Num() - 1)], Now, R.FRandRange(1.5f, 3.f), 14.f, 6.f,
