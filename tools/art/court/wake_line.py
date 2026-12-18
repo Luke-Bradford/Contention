@@ -1,5 +1,5 @@
 """Staging reference for #1062. Metres and seconds. No dependency on game state."""
-from math import atan2, cos, dist, hypot, radians, sin
+from math import atan2, cos, dist, floor, hypot, radians, sin
 from random import Random
 
 
@@ -24,11 +24,27 @@ def segment(age, spacing, seed, wind, wake):
     return delta, width, extra, yaw, shade, alpha, rng.randrange(4), t
 
 
-def line(eye, pitch, age, wake, wind=2., spacing=1.5, count=64, seed=916):
+def guided_age(now, at, span, hz, interpolate):
+    """Fixed flight from time zero. Compare Now stamping against a same-frame release."""
+    elapsed = now-at*span
+    if not hz or elapsed < 0.:
+        return elapsed
+    # Time since the update on which the head first reached this interval's end.
+    since_update = floor(elapsed*hz)/hz
+    if not interpolate:
+        return since_update
+    # Estimate the crossing inside that update, bounded to one frame.
+    head = min(1., (now-since_update)/span)
+    return since_update+min(1./hz, max(0., (head-at)*span))
+
+
+def line(eye, pitch, age, wake, wind=2., spacing=1.5, count=64, seed=916, hz=0, interpolate=False):
     """Broadside at 250 m/s. Age is time since the motor crossed X = 0."""
+    span = count*spacing/250.
     for j in range(count):
         x = (j+.5-count/2.)*spacing
-        puff = segment(age-(x+spacing*.5)/250., spacing, seed+j, wind, wake)
+        dt = guided_age(age+.5*span, (j+1)/count, span, hz, interpolate)
+        puff = segment(dt, spacing, seed+j, wind, wake)
         if puff is None:
             continue
         (dx, dy, dz), real, extra, yaw, shade, alpha, cell, t = puff

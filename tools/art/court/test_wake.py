@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 import wake_bake as bake
-from wake_line import line, segment
+from wake_line import guided_age, line, segment
 
 
 class WakeAtlas(unittest.TestCase):
@@ -80,6 +80,18 @@ class WakeLine(unittest.TestCase):
             self.assertEqual(old[4][4]*2.+old[4][5]*4., new[4][4])
         self.assertEqual(at(0., True)[-1][4][3], 0.)
         self.assertGreater(at(0., True)[-2][4][3], at(0., False)[-2][4][3])
+
+    def test_guided_release_never_precedes_crossing(self):
+        for hz in (30, 60, 120):
+            self.assertLess(guided_age(.49, .5, 1., hz, True), 0.)
+            # Born after the previous draw. Now stamping leaves it invisible this frame.
+            self.assertEqual(guided_age(.506, .5, 1., hz, False), 0.)
+            self.assertAlmostEqual(guided_age(.506, .5, 1., hz, True), .006)
+            for now in (.565, .576, .889):
+                stamped = guided_age(now, .5, 1., hz, False)
+                interpolated = guided_age(now, .5, 1., hz, True)
+                self.assertAlmostEqual(interpolated, now-.5)
+                self.assertLessEqual(abs(interpolated-stamped), 1./hz)
 
     def test_alpha_compensates_for_distant_overlap(self):
         def first(y):
