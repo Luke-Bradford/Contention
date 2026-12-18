@@ -617,7 +617,6 @@ void BuildDamaged(const FBuildingSpec& Spec, TConstArrayView<FVector2f> Poly, TC
 		// Windows still in the standing columns: black openings, no glass.
 		if (State < StateRuined)
 		{
-			FFacadeWriter F(S, E, Base, &Log);
 			const int32 Slots = FMath::Max(1, FMath::RoundToInt(E.Length / WindowSpacingM));
 			for (int32 Floor = 0; Floor < FMath::Max(1, Spec.FloorsKept); ++Floor)
 			{
@@ -628,7 +627,7 @@ void BuildDamaged(const FBuildingSpec& Spec, TConstArrayView<FVector2f> Poly, TC
 					const float ColH = Heights[FMath::Min(Cols - 1, FMath::FloorToInt(Along / W))];
 					if (ColH >= Sill + 1.4f + 0.3f && E.Length >= 2.2f)
 					{
-						F.TopM = ColH; // the torn column it stands in
+						FFacadeWriter F(S, E, Base, &Log, ColH); // its wall's top: the torn column it stands in
 						F.Window(Along, Sill, 1.2f, 1.4f, true, false);
 						++Out.Windows;
 					}
