@@ -274,6 +274,23 @@ struct SmokeRules {
     const SmokeSourceRule& source(SmokeSource s) const { return sources[static_cast<std::size_t>(s)]; }
 };
 
+// Weather presets (combat_rules.json -> weather, docs/design/weather.md 2.1, #938). A scenario's weather
+// block names them (map.h resolves the names into a WeatherConfig, weather.h); the World never reads this.
+struct WeatherPreset {
+    std::string name;                           // ^[a-z][a-z0-9_]*$
+    Scalar sightM = 0;                          // 50 to 20,000; 0 = the preset has no sight_m (no limit)
+    Scalar smokeLifeMult = 1, dustLifeMult = 1; // 0.25 to 4
+};
+struct WeatherRules {
+    std::vector<WeatherPreset> presets; // file order; empty = no weather block (no scenario can name one)
+
+    const WeatherPreset* preset(std::string_view name) const {
+        for (const WeatherPreset& p : presets)
+            if (p.name == name) return &p;
+        return nullptr;
+    }
+};
+
 // Vehicle damage by facing and subsystem (combat_rules.json -> vehicle_damage, docs/design/vehicles.md 8,
 // #149). A hit's facing is an ArmourFacing (front, side, rear, top: the armour it strikes, and the order of
 // the outcome rows). What a penetration does, in the fixed walk order of 8.4. Stored value; append only.
@@ -843,6 +860,7 @@ struct CombatRules {
     VehicleDamageRules vehicleDamage;   // #149 (vehicles.md 8)
     HeRules he;                         // #186 (indirect-fire.md 2)
     SmokeRules smoke;                   // #195, #196 (combat.md 6)
+    WeatherRules weather;               // #938 (weather.md 2.1); empty = no presets
     DrillRules drills;                  // #820, #836 (drills.md 2); not enabled = every drill off
     ArcRules arcs;                      // #928 (arcs.md 2); not enabled = no unit is directed
     GarrisonRules garrison;             // #225 (buildings.md 2)

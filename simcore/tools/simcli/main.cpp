@@ -8,6 +8,12 @@
 //          [--map-file PATH [--scenario NAME [--advance-to X,Y [--smoke-at TICK]]]]
 //          [--ai P[,P] [--ai-level NAME]] [--passive P] [--village MODE] [--delegate
 //          P:S,S,...:POINT[@TICK]]... [--snapshot-at TICK] [--reversals TICKS] [--breach X,Y] [--arcs 0]
+//          [--weather PRESET]
+//
+// --weather PRESET (with --data; #938, docs/design/weather.md 3.3) gives the World the schedule
+// {"start": PRESET} (a combat_rules.json weather.presets key), replacing the scenario's `weather` block if it
+// has one; an unknown name exits 2. A run with a schedule (from either) prints "weather start S changes N"
+// first. Not with --firefight (exit 2).
 //
 // --firefight R,COVER_A,COVER_B (with --data; #816, docs/design/combat.md 3.6.5) runs the firefight fixture
 // (runFirefight): adc_rifle_squad against edp_rifle_squad R metres apart (an integer, 1 to 700) on an open
@@ -512,7 +518,7 @@ int main(int argc, char** argv) {
     std::optional<std::string> advanceTo; // set when given, even if empty (an empty point is rejected)
     std::optional<std::string> breachArg;
     std::optional<std::uint32_t> smokeAt, snapshotAt, reversalTicks;
-    std::optional<std::string> aiArg, aiLevel, firefightArg;
+    std::optional<std::string> aiArg, aiLevel, firefightArg, weatherArg;
     std::uint64_t seedCount = 1;
     std::optional<std::uint32_t> passive, village;
     std::vector<std::string> delegateArgs;
@@ -548,6 +554,8 @@ int main(int argc, char** argv) {
             reversalTicks = std::uint32_t(v);
         else if (!std::strcmp(k, "--firefight"))
             firefightArg = argv[i + 1];
+        else if (!std::strcmp(k, "--weather"))
+            weatherArg = argv[i + 1];
         else if (!std::strcmp(k, "--seeds"))
             seedCount = v;
         else if (!std::strcmp(k, "--ai"))
@@ -584,6 +592,10 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "unknown option %s\n", k);
             return 2;
         }
+    }
+    if (firefightArg && weatherArg) {
+        std::fprintf(stderr, "--weather excludes --firefight\n");
+        return 2;
     }
     if (firefightArg) return runFirefightMode(*firefightArg, dataDir, seed, seedCount);
     // #96: the World ignores a spawn above its caps, which would leave a benchmark quietly short of squads.
@@ -755,6 +767,19 @@ int main(int argc, char** argv) {
         }
     }
     const VictoryConfig* victory = scenario && scenario->victory ? &*scenario->victory : nullptr;
+    // #938 (weather.md 3.3): --weather replaces the scenario's schedule with its one preset.
+    std::optional<WeatherConfig> weatherOverride;
+    if (weatherArg) {
+        if (tables && tables->combat)
+            weatherOverride = weatherFromPreset(tables->combat->weather, *weatherArg);
+        if (!weatherOverride) {
+            std::fprintf(stderr, "--weather %s: need --data and a combat_rules.json weather.presets key\n",
+                         weatherArg->c_str());
+            return 2;
+        }
+    }
+    const WeatherConfig* weather =
+        weatherOverride ? &*weatherOverride : (scenario && scenario->weather ? &*scenario->weather : nullptr);
     // --delegate: parsed and checked against the scenario's points and --ai before the run.
     struct Handover {
         DelegateArg arg;
@@ -785,6 +810,7 @@ int main(int argc, char** argv) {
         .data = tables,
         .grid = loadedMap.map ? &loadedMap.map->grid : (openGrid ? &*openGrid : nullptr),
         .victory = victory,
+        .weather = weather,
         .sides = scenario ? &scenario->sides : nullptr,
         .buildings = loadedMap.map ? &loadedMap.map->buildings : nullptr,
         .props = loadedMap.map ? &loadedMap.map->props : nullptr,
@@ -795,6 +821,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "cannot build the world: %s\n", why.c_str());
         return 2;
     }
+    if (weather)
+        std::printf("weather start %s changes %zu\n", weather->start.c_str(), weather->changes.size());
     World w(worldConfig);
     if (!mapFile.empty()) {
         if (village && !submitVillage(w, *tables, loadedMap.map->buildings, *village)) {
