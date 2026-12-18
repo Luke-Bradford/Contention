@@ -74,6 +74,8 @@ def builder():
     # folder is a module global (read by make() and run()) and a keyword-only default of upload(), volume() and make().
     module.ROOT = OUT
     for fn in (module.upload, module.volume, module.make):
+        if not fn.__kwdefaults__ or "root" not in fn.__kwdefaults__:
+            raise RuntimeError(f"{BUILDER}: {fn.__name__}() has no keyword-only 'root' default; muzzle_import.py changed")
         fn.__kwdefaults__["root"] = OUT
     return module
 

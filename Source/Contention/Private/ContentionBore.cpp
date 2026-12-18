@@ -138,6 +138,20 @@ bool ContentionBore::PackNine(TConstArrayView<float> HeightsM, FGround& Out)
 	return true;
 }
 
+bool ContentionBore::PackNineClamped(TConstArrayView<float> HeightsM, FGround& Out)
+{
+	if (HeightsM.Num() != 9)
+	{
+		return false;
+	}
+	float Safe[9];
+	for (int32 I = 0; I < 9; ++I)
+	{
+		Safe[I] = FMath::IsFinite(HeightsM[I]) ? FMath::Clamp(HeightsM[I], -MaxGradeM, MaxGradeM) : 0.f;
+	}
+	return PackNine(Safe, Out);
+}
+
 bool ContentionBore::PackProfile(TConstArrayView<float> HeightsM, int32 Slot, FGround& Out, TArray<uint8>& OutTile)
 {
 	if (HeightsM.Num() != ProfileSide * ProfileSide || Slot < 0 || Slot >= AtlasSlots || !BoreAllFinite(HeightsM))

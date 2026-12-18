@@ -137,11 +137,8 @@ void UContentionVfxComponent::Bore(const FVector& Pivot, const FVector& Lip, flo
 				++NumBoreNoSlot;
 				if (!bNine)
 				{
-					for (float& H : Nine)
-					{
-						H = FMath::Clamp(H, -MaxGradeM, MaxGradeM);
-					}
-					PackNine(Nine, S.Ground);
+					// Out of range or not finite: clamped (PackNineClamped); a shot whose heights still do not pack lays no dust.
+					S.bDust = PackNineClamped(Nine, S.Ground);
 				}
 			}
 		}

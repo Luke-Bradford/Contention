@@ -7,6 +7,7 @@
 #include "simcore/grid.h"
 
 #include <cmath>
+#include <limits>
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -166,6 +167,16 @@ bool FContentionBoreGroundTest::RunTest(const FString&)
 	Far[3] = 10.5f;
 	TestFalse(TEXT("a height past 10.22 m"), PackNine(Far, G));
 	TestFalse(TEXT("eight heights"), PackNine(TConstArrayView<float>(Flat, 8), G));
+	// The fallback: a height past the range packs at its edge (q 1023, 10.22 m) and a NaN as the ground under the lip (q 512).
+	float Wild[9] = {};
+	Wild[3] = 15.f;
+	Wild[0] = std::numeric_limits<float>::quiet_NaN();
+	FGround Clamped;
+	TestTrue(TEXT("clamped heights pack"), PackNineClamped(Wild, Clamped));
+	TestEqual(TEXT("clamped NaN and its neighbour"), Clamped.Floats[0], 512.f + 1024.f * 512.f);
+	TestEqual(TEXT("clamped 15 m"), Clamped.Floats[1], 512.f + 1024.f * 1023.f);
+	TestNearlyEqual(TEXT("clamped high"), Clamped.HighM, MaxGradeM, 1e-4f);
+	TestFalse(TEXT("clamped eight heights"), PackNineClamped(TConstArrayView<float>(Flat, 8), Clamped));
 	TArray<uint8> Tile;
 	TestFalse(TEXT("slot 64"), PackProfile(Plane, AtlasSlots, G, Tile));
 	TestFalse(TEXT("short profile"), PackProfile(TConstArrayView<float>(Plane.GetData(), 100), 0, G, Tile));

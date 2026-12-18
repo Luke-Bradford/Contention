@@ -71,6 +71,10 @@ struct FGround
 };
 // Even ground (muzzle.py terrain()): the nine heights (m, relative), each within MaxGradeM, packed two to a float in 2 cm steps.
 CONTENTION_API bool PackNine(TConstArrayView<float> HeightsM, FGround& Out);
+// The fallback when neither PackNine nor a profile slot can take a shot's ground: each height clamped to MaxGradeM, a
+// non-finite one as 0 (the ground under the lip), then packed. False only for a count other than nine: an unpacked FGround
+// reads as every height at -10.24 m, so the caller then lays no dust.
+CONTENTION_API bool PackNineClamped(TConstArrayView<float> HeightsM, FGround& Out);
 // Rough ground (muzzle.py profile()): ProfileSide^2 heights (X fastest) as an R8 tile for atlas slot Slot (0..AtlasSlots-1),
 // and the floats that point the material at it (low, high, 0, 0, -1 - slot).
 CONTENTION_API bool PackProfile(TConstArrayView<float> HeightsM, int32 Slot, FGround& Out, TArray<uint8>& OutTile);
