@@ -169,7 +169,7 @@
     "readability": {
       "type": "object",
       "required": ["tracer_min_width_px", "tracer_min_length_px", "flash_min_px", "blast_flash_min_px", "blast_column_min_px", "unseen_streak",
-                   "distance", "tracer_halo", "tracer_afterglow", "muzzle_afterglow_s", "muzzle_haze", "impact_linger", "pale_dust"],
+                   "distance", "tracer_halo", "tracer_afterglow", "tracer_mask", "muzzle_afterglow_s", "muzzle_haze", "impact_linger", "pale_dust"],
       "additionalProperties": false,
       "properties": {
         "tracer_min_width_px": {"$ref": "#/$defs/pos"},
@@ -200,6 +200,11 @@
         "tracer_afterglow": {
           "type": "object", "required": ["length_x", "width_x", "glow", "drain_s"], "additionalProperties": false,
           "properties": {"length_x": {"$ref": "#/$defs/pos"}, "width_x": {"$ref": "#/$defs/pos"}, "glow": {"$ref": "#/$defs/chance"}, "drain_s": {"$ref": "#/$defs/pos"}}
+        },
+        "tracer_mask": {
+          "type": "object", "required": ["length_m", "max_length_m", "width_x", "glow"], "additionalProperties": false,
+          "description": "An MG round's tracer drawn with the burst atlas's core mask (#1098): one quad, no halo or afterglow. Its length is length_m, not read-scaled: raised to tracer_min_length_px, then capped at max_length_m (the cap wins), never past the muzzle, and drained into the end point over tracer_afterglow.drain_s on arrival. Its width is the core's width (read-scaled) x width_x; glow scales the core's brightness. The mask's own fall-off from head to tail is the fading tail. On a map, where the straight muzzle-to-end line passes under a rise, the drawn streak is lifted to the ground plus the line's clearance at its two ends (interpolated). Without the atlas (or with Contention.FxMgBurst 0) the tracer_halo/tracer_afterglow look above applies.",
+          "properties": {"length_m": {"$ref": "#/$defs/pos"}, "max_length_m": {"$ref": "#/$defs/pos"}, "width_x": {"$ref": "#/$defs/pos"}, "glow": {"$ref": "#/$defs/pos"}}
         },
         "muzzle_afterglow_s": {"$ref": "#/$defs/pos"},
         "muzzle_haze": {
