@@ -1,0 +1,139 @@
+// Standalone. Define COURT_PLATES to include the generated sheet coordinates.
+#include "plate_scars.h"
+#ifdef COURT_PLATES
+#include <plate_sheets.h>
+#endif
+
+#include <cmath>
+#include <cstdio>
+#include <initializer_list>
+#include <cstdlib>
+#include <limits>
+
+namespace
+{
+using namespace CourtDoor;
+using namespace CourtDoor::Paint;
+
+void require(bool ok, const char* label)
+{
+    if (!ok)
+    {
+        std::fprintf(stderr, "Failed: %s\n",label);
+        std::exit(1);
+    }
+}
+
+Vec sample(const Quad& q, double u, double v)
+{
+    return q.a + (q.c-q.a)*(u<v ? u : v) + (u>=v ? (q.b-q.a)*(u-v) : (q.d-q.a)*(v-u));
+}
+
+void checkSheet(const Quad& q, Key k)
+{
+    for (int i=0; i<=20; ++i)
+    for (int j=0; j<=20; ++j)
+    {
+        const Vec p = sample(q,i*.05,j*.05);
+        const Slot m = project(q,k,p,{1,2,3},Finish::penetration,5.);
+        require(m.radius==5 && (sample(q,m.u,m.v)-p).square()<1.e-9,"both faces and fold");
+    }
+}
+
+void synthetic()
+{
+    constexpr Key key = Key::neg_front;
+    const Quad q{{0,0,0},{160,0,0},{160,0,52},{4,18,40}};
+    checkSheet(q,key);
+    Sheets s{};
+    s.panel[0][0] = q;
+    s.panel[0][2] = q;
+    s.panel[0][2].d.y = 23.;
+    Side::Kit pose{};
+    pose.axes = Frame{}.turn({.2,-.3,1.57});
+    Panels panels{};
+    History h{};
+    Contact c{Surface::plate,key,{},{},{115.,0.,12.},Skin::whole};
+    const Vec heading = pose.axes.world({-1.,-2.,1.});
+    auto record = [&] { return h.record(pose,s,panels,c,heading,Finish::scrape,3.); };
+    require(record() && !record(),"single mark");
+    const PaintData old = h.pack(s,key,Skin::whole);
+    require(old[3]==160 && old[19]==-3 && std::abs(old[18]-std::atan2(1.,-1.))<1.e-6,"travel direction");
+    require(change(panels,c,Skin::bent) && !record(),"stale pose");
+    const PaintData bent = h.pack(s,key,Skin::bent);
+    require(old[13]!=bent[13] && old[16]==bent[16] && old[17]==bent[17],"follows bend");
+    c.observed = Skin::bent;
+    require(change(panels,c,Skin::missing) && !record(),"gone");
+    require(h.pack(s,key,Skin::missing)==PaintData{} && h.pack(s,key,Skin::bent)==bent,"loose only");
+    require(h.pack(s,Key::pos_front,Skin::whole)==PaintData{} && !s.get(Key(-1),Skin::whole)
+            && !s.get(key,Skin(-1)) && !s.get(Key::none,Skin::whole),"isolation");
+    panels[0] = Skin::bent;
+    for (Surface surface : {Surface::none, Surface::glass, Surface::hardware})
+    {
+        c.surface = surface;
+        require(!record(),"only steel");
+    }
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    for (Vec v : {Vec{},Vec{nan,1.,2.},Vec{0.,-1.,0.}})
+        require(!project(q,key,c.local,v,Finish::scrape,3.).radius,"invalid scrape direction");
+    for (double r : {nan,0.,-1.,100.})
+        require(!project(q,key,c.local,heading,Finish::penetration,r).radius,"bad radius");
+    for (Vec p : {Vec{nan,0.,0.},Vec{300.,0.,1.},Vec{110.,2.,10.}})
+        require(!project(q,key,p,heading,Finish::penetration,3.).radius,"off plate");
+    require(!project(q,key,c.local,heading,Finish::none,3.).radius,"no verdict");
+
+    Marks m{};
+    for (float r : {1.f,-2.f,3.f,4.f,5.f})
+        require(m.add({.2f,.4f,0.f,r}),"insert");
+    require(m.slots[0].radius==1 && m.slots[1].radius==3 && !m.add({.4f,0.f,0.f,-1.f}),"keep punctures");
+    require(m.add({0.f,0.f,0.f,6.f}) && m.slots[0].radius==3 && m.slots[3].radius==6,"bound");
+}
+
+#ifdef COURT_PLATES
+void fitted(const Sheets& running, const Sheets& wreck)
+{
+    Side::Kit pose{};
+    pose.axes = Frame{}.turn({.12,-.04,0.});
+    for (int i=0; i<4; ++i)
+    for (int shape=0; shape<3; ++shape)
+    {
+        const Key k = Key(i);
+        const Skin skin = Skin(shape);
+        const Quad& q = *running.get(k,skin);
+        checkSheet(*wreck.get(k,skin),k);
+        Panels p{};
+        p[i] = skin;
+        History h{};
+        const Vec arrow = pose.axes.world({.5,i<2 ? -1. : 1.,-.2});
+        for (double x : {.24, .72})
+        {
+            const Vec point = sample(q,x,.42);
+            Contact c{Surface::plate,k,{},{},point,skin};
+            require(h.record(pose,running,p,c,arrow,Finish::penetration,4.),"valid plate contact");
+        }
+        const PaintData mark = h.pack(wreck,k,skin);
+        require(mark[19]==4 && mark[23]==4 && mark[16]<.25 && mark[20]>.7,"both faces");
+        require(mark[3]==width(k) && mark[0]==float(wreck.get(k,skin)->a.x),"wreck basis");
+        const PaintData loose = h.pack(running,k,Skin::bent);
+        for (int j=16; j<32; ++j)
+            require(loose[j]==mark[j],"same marks during separation");
+    }
+}
+#endif
+}
+
+int main()
+{
+    synthetic();
+#ifdef COURT_PLATES
+    for (const Sheets* s : {&adc_ltv_burnt,&adc_ltv_disabled,&adc_ltv_turret_off})
+        fitted(adc_ltv_driving,*s);
+    for (const Sheets* s : {&edp_ltv_burnt,&edp_ltv_disabled,&edp_ltv_turret_off})
+        fitted(edp_ltv_driving,*s);
+    for (const Sheets* s : {&adc_ltv_driving,&edp_ltv_driving})
+        for (int i=0; i<4; ++i)
+            for (int j=0; j<3; ++j)
+                checkSheet(s->panel[i][j],Key(i));
+#endif
+    std::puts("Plate tests passed");
+}
