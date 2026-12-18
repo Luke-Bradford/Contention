@@ -192,6 +192,17 @@
         }
       }
     },
+    "start_zones": {
+      "type": "object",
+      "description": "How long the scenario's start-zone outlines stay on the battlefield (#1137, ContentionStartZones). Optional: without it, 60 and 90 s. gone_by_s below full_until_s is read as full_until_s (the outlines cut out instead of fading). Presentation only; no rule reads it.",
+      "required": ["doc", "full_until_s", "gone_by_s"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"type": "string"},
+        "full_until_s": {"type": "number", "minimum": 0, "maximum": 3600, "description": "Battle seconds the outlines stay at full strength."},
+        "gone_by_s": {"type": "number", "minimum": 0, "maximum": 3600, "description": "Battle second by which they have faded to nothing and are hidden."}
+      }
+    },
     "camera": {
       "type": "object",
       "required": ["close_max_m", "far_min_m", "shake_full_below_m", "shake_none_above_m"],
