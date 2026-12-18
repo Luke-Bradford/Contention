@@ -1,0 +1,7 @@
+{
+  "path": "Saved/Court/Plume1035",
+  "sha256": {
+    "Install/Content/Bench/Court/RoofSmoke/M_RoofPlume.uasset": "0b4a959a939256cf495bbce923648da604b42ce5cdac98812b84b31f9d1cbefb"
+  },
+  "requires": "column_release.json"
+}
