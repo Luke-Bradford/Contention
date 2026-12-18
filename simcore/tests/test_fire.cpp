@@ -323,7 +323,7 @@ TEST_CASE("T-FIRE-1: the building_fire block loads, refuses what it must, and of
         CHECK(w.buildingFireClass(0) == 0);
         CHECK(w.buildingFireTick(0) == -1);
         CHECK(w.fireNeighbours(0).empty());
-        CHECK(WorldTestAccess::cloudCount(w) == 0);
+        CHECK(fireCloud(w) == nullptr); // the mortar bursts raise blast dust clouds only (#939)
     }
     CHECK_FALSE(rig({b0("shed")}, &noCon)->world->fireOn());
     CHECK(noCon.contentHash() == noConNoBlock.contentHash());
@@ -514,7 +514,7 @@ TEST_CASE("T-FIRE-3: fire points from HE impacts") {
         stepTo(w, w.tick() + 100, &log);
         CHECK(log.empty());
         CHECK(w.buildingFireIgnitePoints(0) == 0);
-        CHECK(WorldTestAccess::cloudCount(w) == 0);
+        CHECK(fireCloud(w) == nullptr); // the mortar bursts raise blast dust clouds only (#939)
         // F is capped at destruction.max_points.
         WorldTestAccess::addFirePoints(w, 0, 9990);
         WorldTestAccess::addFirePoints(w, 0, 9990);

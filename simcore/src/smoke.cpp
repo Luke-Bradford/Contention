@@ -2,7 +2,8 @@
 // reads, the Smoke order (hand grenades and vehicle dischargers) and the read API. World members; the tick
 // order and the hooks into spawning and the state hash are in world.cpp; World::sightOpacity, which adds the
 // layer (and the weather, #938) to the line of sight, is in weather.cpp. Mortar smoke (#196, 6.5) lands in
-// indirect.cpp and makes its cloud here.
+// indirect.cpp and makes its cloud here. Blast dust (#939, weather.md 5): the dust cloud of an indirect HE
+// burst (made by indirect.cpp's landRound), its own cap, the dust(c) layer and the seen(c) layer.
 
 #include <algorithm>
 #include <cmath>
@@ -41,6 +42,18 @@ Scalar densityAt(const SmokeCloud& c, Tick age) {
 
 } // namespace
 
+// weather.md 5.2: a dust cloud's d(a) = blast_dust.density x min(fade, life - a) / fade; every other cloud's
+// is the built one (peak 1), bit for bit.
+Scalar World::cloudDensity(const SmokeCloud& c, Tick age) const {
+    const Scalar d = densityAt(c, age);
+    return c.source == SmokeSource::Dust ? rules_->blastDust.density * d : d;
+}
+
+const BlastDustWeapon* World::dustRule(std::uint32_t weapon) const {
+    if (weapon >= dustOf_.size() || dustOf_[weapon] == kNoWeapon) return nullptr;
+    return &rules_->blastDust.weapons[dustOf_[weapon]];
+}
+
 const SmokeShellRule* World::smokeShellRule(std::uint32_t weapon) const {
     if (weapon >= smokeShellOf_.size() || smokeShellOf_[weapon] == kNoWeapon) return nullptr;
     return &rules_->smoke.shells[smokeShellOf_[weapon]];
@@ -73,6 +86,21 @@ void World::addShellCloud(std::uint32_t weapon, const SmokeShellRule& r, CellXY 
                .fadeTicks = atLeastOneTick(r.fadeS * ms)});
 }
 
+// weather.md 5.1 (#939): rc = radius_m / 2, build not scaled, life and fade x md(t) of the tick the burst
+// lands (the cloud keeps its ticks after the weather changes, as smoke, 4.3); active from the next tick. No
+// RNG draw.
+void World::addDustCloud(std::uint32_t weapon, const BlastDustWeapon& r, CellXY centre) {
+    const Scalar md = weatherDustMult();
+    pushCloud({.source = SmokeSource::Dust,
+               .weapon = weapon,
+               .centre = centre,
+               .startTick = tick_ + 1,
+               .rc = static_cast<std::uint32_t>(r.radiusM) / 2, // radius_m is a whole, even number
+               .buildTicks = atLeastOneTick(r.buildS),
+               .lifeTicks = atLeastOneTick(r.lifeS * md),
+               .fadeTicks = atLeastOneTick(r.fadeS * md)});
+}
+
 // building-fire.md 9 (#1036): a fire cloud of building b, centre and rc derived at load, active from
 // t_i + 1 (fire clouds are made on t_i, in the fire step), growing over smoke.build_s, living the class's
 // burn_s and fading over its last smoke.fade_s.
@@ -92,35 +120,52 @@ void World::addFireCloud(std::uint32_t b) {
 // building-fire.md 9 (#1036): the cap counts and removes only Grenade, Discharger and Shell clouds; a Fire
 // cloud neither counts nor is ever removed, and a new one skips the cap. Without fire clouds this is the
 // rule above exactly.
+// weather.md 5.1 (#939): a Dust cloud counts against blast_dust.max_clouds, among Dust clouds only, and
+// removes the lowest-id Dust cloud; smoke clouds never count it or remove it. Waiting clouds count in both
+// pools. Without dust clouds this is the rule above exactly.
 void World::pushCloud(SmokeCloud c) {
-    // Every source but Fire: Grenade, Discharger and Shell are the only others a cloud is made with.
-    const auto capped = [](const SmokeCloud& k) { return k.source != SmokeSource::Fire; };
-    if (capped(c))
+    // The pool of a source: 0 = Fire (no cap), 1 = smoke (Grenade, Discharger, Shell), 2 = Dust.
+    const auto pool = [](SmokeSource s) {
+        return s == SmokeSource::Fire ? 0 : s == SmokeSource::Dust ? 2 : 1;
+    };
+    const int mine = pool(c.source);
+    if (mine != 0) {
+        const auto cap =
+            static_cast<std::size_t>(mine == 2 ? rules_->blastDust.maxClouds : rules_->smoke.maxClouds);
+        const auto same = [&](const SmokeCloud& k) { return pool(k.source) == mine; };
         for (;;) {
-            const auto count =
-                static_cast<std::size_t>(std::count_if(clouds_.begin(), clouds_.end(), capped));
-            if (count == 0 || count < static_cast<std::size_t>(rules_->smoke.maxClouds)) break;
-            clouds_.erase(std::find_if(clouds_.begin(), clouds_.end(), capped));
+            const auto count = static_cast<std::size_t>(std::count_if(clouds_.begin(), clouds_.end(), same));
+            if (count == 0 || count < cap) break;
+            clouds_.erase(std::find_if(clouds_.begin(), clouds_.end(), same));
         }
+    }
     c.id = nextCloudId_++;
     clouds_.push_back(c);
 }
 
-// Step 1b (6.7): remove the clouds aged lifeTicks or more (id order), then rebuild smoke(c) from the active
-// ones. Only the cells set last time are cleared; the result is the same as clearing the whole layer.
+// Step 1b (6.7): remove the clouds aged lifeTicks or more (id order, smoke and dust), then rebuild smoke(c)
+// from the active smoke clouds and dust(c) from the active dust clouds (weather.md 8.1), and seen(c) = their
+// max (5.2). Only the cells set last time are cleared; the result is the same as clearing the whole layers.
+// Without the blast_dust block there are no dust or seen layers (and no dust clouds): smoke(c) exactly as
+// built.
 void World::updateSmoke() {
     if (!rules_) return;
     std::erase_if(clouds_, [&](const SmokeCloud& c) { return c.startTick <= tick_ && !activeAt(c, tick_); });
     if (smokeLayer_.empty()) return; // no grid: clouds cover no cell
-    for (const std::uint32_t i : smokeSet_)
+    const bool dust = !dustLayer_.empty();
+    for (const std::uint32_t i : smokeSet_) {
         smokeLayer_[i] = 0;
+        if (dust) dustLayer_[i] = seenLayer_[i] = 0;
+    }
     smokeSet_.clear();
     const GameplayGrid& grid = *config_.grid;
     for (const SmokeCloud& c : clouds_) {
-        if (!activeAt(c, tick_)) continue; // waiting to start
+        if (!activeAt(c, tick_)) continue;                    // waiting to start
+        if (c.source == SmokeSource::Dust && !dust) continue; // unreachable: dust clouds need the block
+        std::vector<Scalar>& layer = c.source == SmokeSource::Dust ? dustLayer_ : smokeLayer_;
         const Tick age = tick_ - c.startTick;
         const auto r = static_cast<std::int64_t>(radiusAt(c, age));
-        const Scalar d = densityAt(c, age);
+        const Scalar d = cloudDensity(c, age);
         for (std::int64_t dy = -r; dy <= r; ++dy) {
             const std::int64_t y = std::int64_t(c.centre.y) + dy;
             if (y < 0 || y >= std::int64_t(grid.height())) continue;
@@ -128,11 +173,14 @@ void World::updateSmoke() {
                 const std::int64_t x = std::int64_t(c.centre.x) + dx;
                 if (dx * dx + dy * dy > r * r || x < 0 || x >= std::int64_t(grid.width())) continue;
                 const auto i = static_cast<std::uint32_t>(y * std::int64_t(grid.width()) + x);
-                if (smokeLayer_[i] == 0) smokeSet_.push_back(i);
-                smokeLayer_[i] = std::max(smokeLayer_[i], d); // overlapping clouds do not add up
+                if (smokeLayer_[i] == 0 && (!dust || dustLayer_[i] == 0)) smokeSet_.push_back(i);
+                layer[i] = std::max(layer[i], d); // overlapping clouds do not add up
             }
         }
     }
+    if (dust)
+        for (const std::uint32_t i : smokeSet_)
+            seenLayer_[i] = std::max(smokeLayer_[i], dustLayer_[i]);
 }
 
 // 6.3-6.4, after the ownership check. First failing rule wins, each an OrderDropped: (1) broken; (2) no
@@ -210,23 +258,33 @@ std::vector<SmokeCloudView> World::smokeClouds() const {
                             .lifeTicks = c.lifeTicks};
         if (activeAt(c, tick_)) {
             view.radius = radiusAt(c, tick_ - c.startTick);
-            view.density = densityAt(c, tick_ - c.startTick);
+            view.density = cloudDensity(c, tick_ - c.startTick);
         }
         out.push_back(view);
     }
     return out;
 }
 
-Scalar World::smokeDensity(CellXY cell) const {
+// smoke(c) and dust(c) as step 1b builds them (weather.md 5.2): the largest d of the active clouds of one
+// kind covering the cell.
+Scalar World::layerDensity(CellXY cell, bool dust) const {
     if (!rules_ || !config_.grid || !config_.grid->inBounds(cell.x, cell.y)) return 0;
     Scalar best = 0;
     for (const SmokeCloud& c : clouds_) {
-        if (!activeAt(c, tick_)) continue;
+        if (!activeAt(c, tick_) || (c.source == SmokeSource::Dust) != dust) continue;
         const auto r = static_cast<std::int64_t>(radiusAt(c, tick_ - c.startTick));
         const std::int64_t dx = std::int64_t(cell.x) - c.centre.x, dy = std::int64_t(cell.y) - c.centre.y;
-        if (dx * dx + dy * dy <= r * r) best = std::max(best, densityAt(c, tick_ - c.startTick));
+        if (dx * dx + dy * dy <= r * r) best = std::max(best, cloudDensity(c, tick_ - c.startTick));
     }
     return best;
+}
+
+Scalar World::smokeDensity(CellXY cell) const {
+    return layerDensity(cell, false);
+}
+
+Scalar World::dustDensity(CellXY cell) const {
+    return layerDensity(cell, true);
 }
 
 } // namespace simcore

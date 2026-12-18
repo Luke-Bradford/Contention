@@ -818,6 +818,11 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
     out.array(smokeSet_);
     for (const auto c : smokeSet_)
         out.f32(smokeLayer_[c]);
+    // Blast dust (#939, version 33): dust(c) of the same cells, only when the World has the dust layer (the
+    // blast_dust block and a grid, both fixed by the config); seen(c) is their max, rebuilt on load.
+    if (!dustLayer_.empty())
+        for (const auto c : smokeSet_)
+            out.f32(dustLayer_[c]);
     return out.take();
 }
 
@@ -1551,7 +1556,7 @@ bool World::readSnapshot(SnapshotReader& in) {
     clouds_.assign(nClouds, SmokeCloud{});
     for (SmokeCloud& c : clouds_) {
         c.id = in.u32();
-        c.source = in.enumU8<SmokeSource>(static_cast<std::uint8_t>(SmokeSource::Fire)); // #1036
+        c.source = in.enumU8<SmokeSource>(static_cast<std::uint8_t>(SmokeSource::Dust)); // #1036, #939
         c.weapon = in.u32();
         c.centre = readCell(in);
         c.startTick = in.u32();
@@ -1566,6 +1571,14 @@ bool World::readSnapshot(SnapshotReader& in) {
         const Scalar d = in.f32();
         if (!in.require(c < smokeLayer_.size())) return false;
         smokeLayer_[c] = d;
+    }
+    if (!dustLayer_.empty()) { // #939: smokeSet_ is already checked against the layer size
+        std::fill(dustLayer_.begin(), dustLayer_.end(), Scalar(0));
+        std::fill(seenLayer_.begin(), seenLayer_.end(), Scalar(0));
+        for (const auto c : smokeSet_) {
+            dustLayer_[c] = in.f32();
+            seenLayer_[c] = std::max(smokeLayer_[c], dustLayer_[c]);
+        }
     }
     return in.ok();
 }

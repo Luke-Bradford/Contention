@@ -236,7 +236,17 @@ struct HeRules {
 // the sources that index SmokeRules::sources and that a squad can carry.
 // Fire (#1036, building-fire.md 9): the cloud of a burning building. Like Shell it has no sources row (its
 // numbers are building_fire.smoke and the building's class); no squad carries it.
-enum class SmokeSource : std::uint8_t { None = 0, Grenade = 1, Discharger = 2, Shell = 3, Fire = 4 };
+// Dust (#939, weather.md 5): the blast dust of an indirect HE burst. Like Shell it has no sources row (its
+// numbers are blast_dust.weapons, by weapon) and no squad carries it. It is not smoke: it has its own cap and
+// layer, and the observed check does not read it.
+enum class SmokeSource : std::uint8_t {
+    None = 0,
+    Grenade = 1,
+    Discharger = 2,
+    Shell = 3,
+    Fire = 4,
+    Dust = 5
+};
 inline constexpr std::size_t kSmokeSourceCount = 3;
 
 // One smoke.sources row (6.1). Seconds stay seconds here; the World turns them into ticks. throwRangeM is the
@@ -289,6 +299,21 @@ struct WeatherRules {
             if (p.name == name) return &p;
         return nullptr;
     }
+};
+
+// Blast dust (combat_rules.json -> blast_dust, docs/design/weather.md 2.2 and 5, #939). Optional: not
+// `present` = no burst raises dust (and the block adds nothing to the content hash). One weapons row per
+// indirect he.weapons id (file order); the World resolves the ids to weapon indices. Seconds stay seconds.
+struct BlastDustWeapon {
+    std::string weapon; // he.weapons id with delivery indirect (the validator's cross-check)
+    Scalar radiusM = 0, buildS = 0, lifeS = 0, fadeS = 0;
+};
+struct BlastDustRules {
+    bool present = false;
+    Scalar density = 0;                            // (0, 1]: a dust cloud's peak density (smoke's is 1)
+    std::int32_t maxClouds = 0;                    // 1 to 256: dust clouds alive or waiting at once
+    std::array<bool, kTerrainClassCount> noDust{}; // by TerrainClass: a burst on such a cell raises none
+    std::vector<BlastDustWeapon> weapons;
 };
 
 // Vehicle damage by facing and subsystem (combat_rules.json -> vehicle_damage, docs/design/vehicles.md 8,
@@ -861,6 +886,7 @@ struct CombatRules {
     HeRules he;                         // #186 (indirect-fire.md 2)
     SmokeRules smoke;                   // #195, #196 (combat.md 6)
     WeatherRules weather;               // #938 (weather.md 2.1); empty = no presets
+    BlastDustRules blastDust;           // #939 (weather.md 2.2); not present = no burst raises dust
     DrillRules drills;                  // #820, #836 (drills.md 2); not enabled = every drill off
     ArcRules arcs;                      // #928 (arcs.md 2); not enabled = no unit is directed
     GarrisonRules garrison;             // #225 (buildings.md 2)
