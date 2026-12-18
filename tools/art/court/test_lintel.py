@@ -1,11 +1,13 @@
 """Projection, deposit continuity and contrast gates. No private kit needed."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
 from PIL import Image
 
 from lintel_check import shared_area, tile, verify_overlap
-from lintel_probe import camera, contrast, regions, ratios
+from lintel_probe import camera, contrast, indices, regions, ratios
 
 
 class WindowSoot(unittest.TestCase):
@@ -61,3 +63,10 @@ class WindowSoot(unittest.TestCase):
             changed[index][channel] = wrong
             with self.assertRaises(ValueError):
                 contrast(changed)
+
+    def test_bad_coordinate_table(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root/'ruin_fire.json').write_text('{}', encoding='ascii')
+            with self.assertRaises(ValueError):
+                indices(root, root)

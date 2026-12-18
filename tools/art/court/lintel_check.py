@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image
 
 import ruin_burn as burn
+from lintel_probe import indices
 from ruin_fire_check import footprint
 
 
@@ -42,13 +43,9 @@ def tile(atlas, index):
 
 
 def check(kit, ruins, hearth):
-    base = Path(__file__).resolve().parent
-    old = json.loads((base/'ruin_fire_release.json').read_bytes())
-    new = json.loads((base/'hearth_release.json').read_bytes())
-    walls = json.loads(burn.checked(ruins/'ruin_fire.json', old['index_sha256']))
-    openings = json.loads(burn.checked(hearth/'hearth.json', new['sha256']['hearth.json']))
-    if openings['ruin_fire_sha256']!=old['index_sha256'] or walls['r14_manifest']!=burn.SOURCE:
-        raise ValueError('Wrong release')
+    walls, openings = indices(ruins, hearth)
+    if walls['r14_manifest']!=burn.SOURCE:
+        raise ValueError('Wrong kit')
 
     def atlas(root, pin, name):
         data = burn.checked(root/name, pin['textures'][name])

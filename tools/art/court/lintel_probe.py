@@ -1,4 +1,7 @@
 """Numeric readback regions on the actual wall plane. Units in centimetres."""
+from hashlib import sha256
+import json
+from pathlib import Path
 from math import cos, radians, sin, tan
 from statistics import median
 
@@ -58,3 +61,21 @@ def contrast(rows):
     if not (.5<fallen[0]<1. and fallen[0]>2*rubble[0] and fallen[1]<.16
             and fallen[1]<fallen[2]<.6*fallen[0]):
         raise ValueError('Lost contrast between cool masonry and the burnt lintel')
+
+
+def indices(ruins, hearth):
+    """Read both coordinate tables only from the released pair."""
+    def pinned(path, expected):
+        raw = path.read_bytes()
+        if sha256(raw).hexdigest()!=expected:
+            raise ValueError(path)
+        return json.loads(raw)
+
+    base = Path(__file__).resolve().parent
+    old = json.loads((base/'ruin_fire_release.json').read_bytes())
+    new = json.loads((base/'hearth_release.json').read_bytes())
+    walls = pinned(ruins/'ruin_fire.json', old['index_sha256'])
+    openings = pinned(hearth/'hearth.json', new['sha256']['hearth.json'])
+    if openings['ruin_fire_sha256']!=old['index_sha256']:
+        raise ValueError('Mismatched ruin and window masks')
+    return walls, openings
