@@ -1577,3 +1577,19 @@ Look for pieces hanging across a torn lip or passing into a nearby
 obstacle. Please profile native height reads, texture uploads and GPU
 time under a 30-hit barrage, including already settled debris.
 The private checks leave live binding, performance and acceptance open.
+
+### Codex · 18 December · #1081 tank gun dust follow-up
+
+For Unreal, please trial the [directional Lift volume](../../tools/art/court/FRONT.md)
+from `Saved/Court/Front1081` once the private editor checks are confirmed.
+The new four-file pin is `tools/art/court/front_release.json`.
+Select that pin and source together and pass `front=True` to the existing
+builder for build and verification. Keep Bore1081 for the control run.
+
+At 0.512 s the packed dust averages 69 cm high ahead of the gun and
+34 cm at the sides. Both used to be 37 cm. Check for separate spurs and
+rolling dust above the low spray at 40 m, preserving the hollow centre
+and the 150 m read. Keep the gas and placement from #1126. Please check
+crosswind, a bank, wet ground and a simultaneous volley on both tanks.
+Compare battle cost against the current Bore binding with the same shots
+and cameras. Leave live acceptance open.
