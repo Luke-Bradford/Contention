@@ -4,6 +4,10 @@
 
 #include "door_contact.h"
 
+#include <array>
+#include <cmath>
+#include <initializer_list>
+
 namespace CourtDoor::Paint
 {
 struct Quad { Vec a, b, c, d; };
@@ -74,10 +78,10 @@ struct Marks
         }
         // Recycle a scrape before a puncture. Never heal four punctures for a scuff.
         if (vacancy<0 && oldestScrape<0 && mark.radius<0) return false;
-        const int start = vacancy>=0 ? vacancy : (oldestScrape>=0 ? oldestScrape : 0);
-        if (vacancy>=0) slots[start] = mark;
+        if (vacancy>=0) slots[vacancy] = mark;
         else
         {
+            const int start = oldestScrape>=0 ? oldestScrape : 0;
             for (int i=start; i<3; ++i) slots[i] = slots[i+1];
             slots[3] = mark;
         }
