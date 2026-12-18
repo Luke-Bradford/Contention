@@ -8,7 +8,6 @@
 #include <doctest/doctest.h>
 
 #include <array>
-#include <cmath>
 #include <cstdint>
 #include <fstream>
 #include <memory>
@@ -1148,17 +1147,21 @@ TEST_CASE("#1107: hullContactOf gives facingOf's facing, and for a side hit the 
     const Vec2 at{500, 700};
     checkContact(hullContactOf(kNorth, at, at + Vec2{-50, 5}, false, vd), true, ArmourSide, 1);
     checkContact(hullContactOf(kNorth, at, at + Vec2{50, 5}, false, vd), true, ArmourSide, -1);
-    // facingOf is hullContactOf's facing on a ring of shooters round two headings.
+    // facingOf is hullContactOf's facing on a 21 x 21 lattice of shooters (10 m apart, 100 m each way; no
+    // libm call, so the same points on every platform) round two headings; a side hit's side is the sign of
+    // cross(h, shooter - target).
     for (const Vec2 h : {kEast, Vec2{0.6f, -0.8f}})
-        for (int k = 0; k < 360; ++k) {
-            const Scalar a = Scalar(k) * Scalar(0.0174532925);
-            const Vec2 from = at + Vec2{Scalar(100) * std::cos(a), Scalar(100) * std::sin(a)};
-            const HullContact c = hullContactOf(h, at, from, false, vd);
-            CAPTURE(k);
-            CHECK(c.facing == facingOf(h, at, from, false, vd));
-            CHECK(c.hit);
-            CHECK((c.facing == ArmourSide) == (c.side != 0));
-        }
+        for (int dx = -100; dx <= 100; dx += 10)
+            for (int dy = -100; dy <= 100; dy += 10) {
+                const Vec2 d{Scalar(dx), Scalar(dy)};
+                const HullContact c = hullContactOf(h, at, at + d, false, vd);
+                CAPTURE(dx);
+                CAPTURE(dy);
+                CHECK(c.facing == facingOf(h, at, at + d, false, vd));
+                CHECK(c.hit);
+                CHECK((c.facing == ArmourSide) == (c.side != 0));
+                if (c.facing == ArmourSide) CHECK(c.side == (h.x * d.y - h.y * d.x > 0 ? 1 : -1));
+            }
 }
 
 // Item 4 of #1107: real shots from the left, right, front and rear, and a top attack. Every outcome row is

@@ -80,6 +80,9 @@ enum ArmourFacing : std::uint8_t { ArmourFront = 0, ArmourSide = 1, ArmourRear =
 // with no hit this tick). `facing` is the ArmourFacing the armour roll used (vehicles.md 8.2). `side` is +1
 // when the shooter is to the left of the hull heading (counter-clockwise from it, as manoeuvreSide()'s +1),
 // -1 to the right, and 0 unless `facing` is ArmourSide. Output only: events carry it, the sim never reads it.
+// A plain aggregate the presenter reads field by field, so the side/facing rule is not enforced by the type:
+// the sim makes one only in hullContactOf() and as the HE roof hit's {hit, ArmourTop}, and the
+// "#1107: hullContactOf ..." test checks side != 0 exactly on side hits.
 struct HullContact {
     bool hit = false;
     ArmourFacing facing = ArmourFront;
