@@ -267,3 +267,7 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      from shipped data (#1051, PR #1060).
 108. A breakdown list in a doc or PR body sums to the total it states, or has an "other" entry (#1051, PR #1060).
 109. Bound flood-fill neighbours on both axes and test holes touching each edge of the mask (#916, PR #1068).
+110. A "last drawn" or "last built" value that gates a rebuild is stored only after the rebuild succeeds, so a failed
+     or skipped build is retried next frame (#1035, PR #1069).
+111. A lambda parameter or local in Unreal draw code never reuses an enclosing local's name; MSVC treats the shadow
+     as an error in the editor build (#1035, PR #1069).
