@@ -613,9 +613,15 @@ EHitLook HitLook(const simcore::WeaponDef& Weapon, const simcore::UnitDef* Targe
 
 EHitLook SimHitLook(TConstArrayView<simcore::CombatEvent> Events, int32 HitIndex, EHitLook Fallback)
 {
+	const int32 A = SimArmourIndex(Events, HitIndex);
+	return A == INDEX_NONE ? Fallback : Events[A].type == CombatEventType::Bounce ? EHitLook::Bounce : EHitLook::Penetration;
+}
+
+int32 SimArmourIndex(TConstArrayView<simcore::CombatEvent> Events, int32 HitIndex)
+{
 	if (!Events.IsValidIndex(HitIndex) || Events[HitIndex].type != CombatEventType::Hit)
 	{
-		return Fallback;
+		return INDEX_NONE;
 	}
 	const simcore::CombatEvent& H = Events[HitIndex];
 	for (int32 J = HitIndex + 1; J < Events.Num(); ++J)
@@ -627,13 +633,13 @@ EHitLook SimHitLook(TConstArrayView<simcore::CombatEvent> Events, int32 HitIndex
 		}
 		switch (E.type)
 		{
-		case CombatEventType::Bounce: return EHitLook::Bounce;
-		case CombatEventType::Penetration: return EHitLook::Penetration;
-		case CombatEventType::Hit: return Fallback; // the same shooter's next round: this one had no verdict
+		case CombatEventType::Bounce:
+		case CombatEventType::Penetration: return J;
+		case CombatEventType::Hit: return INDEX_NONE; // the same shooter's next round: this one had no verdict
 		default: break;
 		}
 	}
-	return Fallback;
+	return INDEX_NONE;
 }
 
 float BrewUpLevel(float AgeS, const FBrewUp& Look)

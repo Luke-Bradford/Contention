@@ -266,6 +266,10 @@ private:
 	// head crossed it (at most StepS ago, ContentionVfx::WakeCrossedAgo); otherwise at Now (#1062).
 	void TrailMissiles(float Now, float StepS, bool bWake);
 	FVector AimPoint(uint32 Shooter, uint32 Target, FVector2f* OutEnd2 = nullptr) const;
+	// #907 step 4: the Hit at HitIndex, paired with its sim verdict, struck a split-door vehicle's side (the verdict's contact:
+	// hit, ArmourSide, a side) where the local player sees it: its door hit is queued on the battle view for At along the drawn
+	// line From -> To. Returns where that line meets a door's skin now (the tracer's end and the impact); unset otherwise.
+	TOptional<FVector> DoorHit(TConstArrayView<simcore::CombatEvent> Events, int32 HitIndex, const FVector& From, const FVector& To, float At);
 	// This frame's flames and smoke for every burning vehicle; burnt-out ones are dropped.
 	void EmitBurning(float Now);
 	// Building fire (#1035, building-fire.md 12): what one burning building draws, from the sim's buildingFireStage and t_i read

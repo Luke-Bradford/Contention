@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "ContentionAppearance.h"
 #include "ContentionCrewKit.h"
+#include "ContentionLtvDoors.h"
 #include "ContentionMortar.h"
 #include "ContentionRagdoll.h"
 #include "ContentionUnitArt.h"
@@ -119,6 +120,16 @@ public:
 	// turret's transform at the drawn gun pitch, the damaged turret's own angles when immobilised. False for a vehicle without
 	// a measured barrel (another model, the placeholder shapes, a wreck) or one not drawn yet.
 	bool GetVehicleBarrel(uint32 Soldier, FVector& OutPivot, FVector& OutLip) const;
+	// A confirmed side hit on a vehicle with Codex's split-door kit (#907 step 4, ContentionLtvDoors): the drawn line From -> To
+	// (world cm, the tracer's), the sim's contact side (+1 its left, -1 its right) and verdict, the weapon's weight, and when the
+	// round arrives (game seconds). Kept on the vehicle and applied on arrival, in arrival order, against the doors as they are
+	// then; a vehicle already drawn dead, one not drawn or without the kit takes none. Returns where on a door the line meets
+	// the skin now (world cm), for the tracer's end and the impact; unset when it meets none.
+	TOptional<FVector> QueueDoorHit(uint32 Target, const FVector& From, const FVector& To, int32 Side, bool bPenetration, bool bHeavy,
+		float At);
+	// Look-dev (Contention.LtvDoors): every split-door vehicle of the look-dev lineup, alive and wrecked, takes these doors (not
+	// sim state). Returns how many did.
+	int32 SetLookDevDoors(const ContentionLtvDoors::FDoors& Doors);
 
 private:
 	enum class EPose : uint8 { None, Alive, Dead };
@@ -170,6 +181,15 @@ private:
 		// complete pairs (ContentionUnitArt::Wreck13Bit), the only ones drawn.
 		UStaticMesh* Wreck13[static_cast<int32>(ContentionUnitArt::EWreck13Part::Count)] = {};
 		uint8 Wreck13Pairs = 0;
+		// Codex's split light-vehicle kit (#907 step 4, ContentionLtvDoors), bound only complete: the driving carriers (EPose) with
+		// their Turret socket and the door panels ([EKey][shape: whole, broken, bent]); and per Wreck13 body (burnt, disabled,
+		// turret_off) a carrier with its Door_<key> sockets and its panels, WreckDoorBodies a bit per complete body.
+		UStaticMesh* DoorCarrier[static_cast<int32>(ContentionLtvDoors::EPose::Count)] = {};
+		UStaticMesh* DoorPanel[ContentionLtvDoors::KeyCount][ContentionLtvDoors::ShapeCount] = {};
+		bool bDoors = false;
+		UStaticMesh* WreckDoorCarrier[3] = {};
+		UStaticMesh* WreckDoorPanel[3][ContentionLtvDoors::KeyCount][ContentionLtvDoors::ShapeCount] = {};
+		uint8 WreckDoorBodies = 0;
 		// What a wreck of this vehicle draws for a fate (ContentionUnitArt::ChooseWreck).
 		ContentionUnitArt::EWreckSet WreckSet(bool bBrewedUp, bool bImmobilised) const;
 		// The kit body a set draws; null: none (HullWreck is drawn).
@@ -221,6 +241,21 @@ private:
 		float ThrowDropCm = 0.f;
 		bool bThrownLanded = false;
 		UDecalComponent* Scorch = nullptr;      // vehicles (#1041): the ground scorch under a kit wreck, under Vehicle
+		// Split-door vehicles (#907 step 4): each door's state, kept for the vehicle's whole life (through immobilisation, fog
+		// and death); the panels drawn (under Hull; null for a missing door or while it is drawn whole); the hits still in
+		// flight, by arrival (hull frame, cm: the line as it was drawn when fired).
+		ContentionLtvDoors::FDoors Doors;
+		UStaticMeshComponent* DoorPanels[ContentionLtvDoors::KeyCount] = {};
+		struct FDoorHit
+		{
+			float At = 0.f;
+			FVector From = FVector::ZeroVector;
+			FVector To = FVector::ZeroVector;
+			int32 Side = 0;
+			bool bPenetration = false;
+			bool bHeavy = false;
+		};
+		TArray<FDoorHit> DoorHits;
 		UMaterialInstanceDynamic* SideTint = nullptr; // model soldiers: the side-tint overlay while alive (#380)
 		FString LookId;                         // model soldiers: the look he wears (#862, FSoldierLook::Id); empty: none
 		UStaticMeshComponent* Kit = nullptr;    // model soldiers: his carried kit model (#862), if it has one
@@ -323,7 +358,14 @@ private:
 	void MakeVehicle(FSoldierView& V, int32 Side, const FString& UnitId);
 	// A model vehicle's hull and turret swapped to the models of Look (#628); a look the model has no mesh for keeps
 	// what is drawn. The turret of a wreck is gone: it is in the wreck hull.
-	void SetVehicleLook(FSoldierView& V, ContentionUnitArt::EVehicleLook Look) const;
+	// bRefresh: draw the look again although it is the current one (its doors changed, #907 step 4).
+	void SetVehicleLook(FSoldierView& V, ContentionUnitArt::EVehicleLook Look, bool bRefresh = false);
+	// The split-door carrier a vehicle draws for Look (its doors not all whole and the kit for it complete); null: its usual hull.
+	UStaticMesh* DoorCarrierFor(const FSoldierView& V, const FVehicleArt& Art, ContentionUnitArt::EVehicleLook Look) const;
+	// The door panels on the carrier drawn now (none on any other hull).
+	void PlaceDoorPanels(FSoldierView& V);
+	// The door hits due by Now, applied in arrival order (ContentionLtvDoors::Resolve, Respond).
+	void UpdateDoorHits(FSoldierView& V, uint32 Soldier, float Now);
 	void UpdateSoldier(int32 Index, float Now, float DeltaSeconds);
 	// Puts V at the window of Slot (see FSoldierView::bInWindow).
 	void SetWindow(FSoldierView& V, const simcore::SoldierSlot& Slot) const;

@@ -305,6 +305,8 @@ CONTENTION_API EHitLook HitLook(const simcore::WeaponDef& Weapon, const simcore:
 // HitIndex in its step (same shooter, target and weapon, before that triple's next Hit). Fallback when there is none
 // (a soft target, or a sim without the vehicle damage rules), or when HitIndex is not a Hit.
 CONTENTION_API EHitLook SimHitLook(TConstArrayView<simcore::CombatEvent> Events, int32 HitIndex, EHitLook Fallback);
+// The index of that Bounce or Penetration event (its `contact` says where on the hull it struck, #1107); INDEX_NONE without one.
+CONTENTION_API int32 SimArmourIndex(TConstArrayView<simcore::CombatEvent> Events, int32 HitIndex);
 
 // --- #151: a brewed-up vehicle's fire ---
 // How strongly it burns AgeS seconds after it brewed up: 0 before 0 and from BurnS on, 1 until BurnS - FadeS, falling

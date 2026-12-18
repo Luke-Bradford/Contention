@@ -204,7 +204,7 @@ FString ContentionUnitArt::Wreck13Path(const FString& UnitId, EWreck13Part Part)
 	const int32 P = static_cast<int32>(Part);
 	return U.IsEmpty() || P < 0 || P >= UE_ARRAY_COUNT(Suffix)
 		? FString()
-		: ObjectPath(TEXT("/Game/Bench/Court/Combat/Wreck13"), FString::Printf(TEXT("SM_%s_%s"), *U, Suffix[P]));
+		: ObjectPath(TEXT("/Game/Units/Vehicles/Combat/Wreck13"), FString::Printf(TEXT("SM_%s_%s"), *U, Suffix[P]));
 }
 
 ContentionUnitArt::EWreck13Part ContentionUnitArt::Wreck13Body(EWreck13Pair Pair)
