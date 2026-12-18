@@ -443,6 +443,38 @@ struct FDustKick
 // PuffCm: the surface's puff size x the weapon's impact_scale, in cm. WindCmps: the presentation wind (brew_up.wind_*).
 CONTENTION_API FDustKick DustKick(FRandomStream& Random, float PuffCm, const FVector& WindCmps);
 
+// --- #1075: Codex's crew MG burst (tools/art/court/MG_BURST.md) ---
+// One 8 x 8 atlas (tools/unreal/setup_mg_burst.py) holds an MG Shot's flash and its tracer streaks, drawn by one instanced
+// mesh with five floats per instance: R, G, B gain, strength, MgBurstPick(cell). Each of a Shot's three visual rounds plays a
+// six-cell clip: take t (of MgBurstTakes) seen from the side (cells 12 t .. 12 t + 5) or, near end-on, from the front
+// (12 t + 6 ..), one cell per 10 ms exposure, 60 ms in all with no fade. Contention.FxMgBurst 0 draws the #950 flipbook
+// flash and the old streaks again (before/after shots, frame cost A/B).
+inline constexpr const TCHAR* MgBurstMaterialPath = TEXT("/Game/Fx/M_FxMgBurst.M_FxMgBurst");
+inline constexpr int32 MgBurstTakes = 5;
+inline constexpr int32 MgBurstExposures = 6;
+inline constexpr float MgBurstExposureS = 0.01f;
+inline constexpr int32 MgBurstCells = 64;
+// The streak masks: a tight core, a halo and an afterglow, each stretched along +V toward the head at the tile's foot (V
+// 0.9609375); and a round dot for a streak seen end-on.
+inline constexpr int32 MgStreakCore = 60;
+inline constexpr int32 MgStreakHalo = 61;
+inline constexpr int32 MgStreakAfterglow = 62;
+inline constexpr int32 MgStreakEndOn = 63;
+// A firing direction (or a streak) whose unit vector projects shorter than this on the camera plane is seen end-on: the
+// front view of the flash, the dot for a streak (Codex's suggested threshold).
+inline constexpr float MgEndOnBelow = 0.45f;
+// Whether the burst draws (the console switch; on by default). Read when an effect is spawned.
+CONTENTION_API bool MgBurstOn();
+// The take a visual round plays, 0..MgBurstTakes-1, from the muzzle's cosmetic seed and the round (0..2).
+CONTENTION_API int32 MgBurstTake(uint32 MuzzleSeed, int32 Round);
+// The atlas cell of a round ElapsedS into its 60 ms pulse: 12 Take + (front ? 6 : 0) + floor(ElapsedS / 10 ms).
+// INDEX_NONE outside 0 <= ElapsedS < 60 ms (or NaN), or for a take out of range.
+CONTENTION_API int32 MgBurstCell(int32 Take, bool bFront, float ElapsedS);
+// The fifth custom float for a cell: (cell + 0.5) / 64, the tile's centre on the material's 64-cell ramp.
+CONTENTION_API float MgBurstPick(int32 Cell);
+// True when a unit direction whose camera-plane projection is ScreenLength long reads end-on (< MgEndOnBelow; NaN: false).
+CONTENTION_API bool MgEndOn(float ScreenLength);
+
 // --- 7.4: drop ladder (first dropped first) ---
 enum class ERung : uint8
 {

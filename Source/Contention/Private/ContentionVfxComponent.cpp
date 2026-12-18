@@ -250,6 +250,8 @@ constexpr float BlastDomeRingCm = 350.f;
 constexpr float BlastDomeCm = 900.f;
 // HDR gain on the flash clips (linear emissive atlases, already flash-coloured).
 constexpr float FlipFlashGain = 0.3f; // 3 and 1 burnt the tank flash to a white triangle (fire2, fire4)
+// #1075: HDR gain on Codex's MG burst atlas (linear emissive, added weighted by its alpha), at the #950 MG flash's level to start.
+constexpr float MgBurstGain = FlipFlashGain;
 
 #if !UE_BUILD_SHIPPING
 // Look-dev: turns every flipbook quad about the camera axis, to find which way the tile's up lies on the plane mesh.
@@ -409,6 +411,16 @@ bool UContentionVfxComponent::Init(UContentionSimSubsystem* InSubsystem, AConten
 		UE_LOG(LogContention, Warning, TEXT("Combat effects: %d of %d flipbook materials (run tools/unreal/build_vfx.py --flip-only); "
 			"muzzle flashes and impact puffs use the old quads"), BookMats.Num(), UE_ARRAY_COUNT(BookArt));
 	}
+	// #1075: Codex's MG burst; missing = MG fire draws as before (the #950 flipbook flash, the old streaks).
+	if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, MgBurstMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		MgBurst = MakeIsm(M, 5, 3);
+	}
+	else
+	{
+		UE_LOG(LogContention, Warning, TEXT("Combat effects: %s missing (run tools/unreal/setup_mg_burst.py); MG flashes and tracers "
+			"draw as before"), MgBurstMaterialPath);
+	}
 	for (int32 I = 0; I < MuzzleLightPool + BlastLightPool + FireLightPool; ++I)
 	{
 		UPointLightComponent* L = NewObject<UPointLightComponent>(GetOwner());
@@ -530,6 +542,8 @@ FString UContentionVfxComponent::DustKickMaterialPath() { return BookArt[static_
 
 bool UContentionVfxComponent::FlipsReady() const { return Flips.Num() > 0 && CVarFxFlip.GetValueOnGameThread() != 0; }
 
+bool UContentionVfxComponent::MgBurstReady() const { return MgBurst != nullptr && MgBurstOn(); }
+
 UContentionVfxComponent::FParticle& UContentionVfxComponent::AddFlip(EBook Book, const FVector& At, const FVector& Axis, float Time,
 	float Life, float Size0, float Size1, const FLinearColor& Colour, uint32 Effect)
 {
@@ -591,7 +605,8 @@ void UContentionVfxComponent::Sparks(const FVector& At, int32 Count, float Speed
 	}
 }
 
-void UContentionVfxComponent::Muzzle(const FWeaponClass& Class, const FVector& At, const FVector& Dir, float Time, uint32 Seed)
+void UContentionVfxComponent::Muzzle(const FWeaponClass& Class, const FVector& At, const FVector& Dir, float Time, uint32 Seed,
+	int32 Anchor)
 {
 	if (!Class.Muzzle.IsSet())
 	{
@@ -620,10 +635,35 @@ void UContentionVfxComponent::Muzzle(const FWeaponClass& Class, const FVector& A
 	const bool bBig = C == TEXT("autocannon") || C == TEXT("tank_gun") || C == TEXT("mortar") || C == TEXT("howitzer");
 	const bool bFlip = FlipsReady() && (bRifle || bMg || bBig);
 	const EBook Book = bRifle ? EBook::FlashRifle : bMg ? EBook::FlashMg : EBook::FlashTank;
+	// #1075: Codex's MG burst (the crew and squad MGs; the HMG keeps its flipbook). The view is chosen once for the Shot: the
+	// front view when the line of fire is near end-on to the camera, the side view otherwise.
+	const bool bBurst = C == TEXT("mg") && MgBurstReady();
+	const float ScreenX = static_cast<float>(FVector::DotProduct(Dir, CameraView.Right));
+	const float ScreenY = static_cast<float>(FVector::DotProduct(Dir, CameraView.Up));
+	const bool bFront = MgEndOn(FMath::Sqrt(ScreenX * ScreenX + ScreenY * ScreenY));
 	for (int32 K = 0; K < Class.VisualRounds; ++K)
 	{
 		const float T = Time + BurstGapS * K;
 		const float Size = M.FlashM * CmPerMetre * R.FRandRange(0.8f, 1.2f);
+		if (bBurst)
+		{
+			// One six-cell clip per round: 60 ms, no fade, no slow motion (look-dev Contention.FxFlipSlow aside); its foot on the
+			// muzzle (a crew gun's socket, followed while it plays), the flame along the line of fire. Sized as the flipbook flash.
+			float Life = MgBurstExposures * MgBurstExposureS;
+#if !UE_BUILD_SHIPPING
+			Life *= FMath::Max(1.f, CVarFlipSlow.GetValueOnGameThread());
+#endif
+			FParticle& F = Add(EKind::MgBurst, At, T, Life, Size * 1.1f, Size * 1.1f, FLinearColor(MgBurstGain, MgBurstGain, MgBurstGain), Id);
+			F.Cell = static_cast<uint8>(MgBurstTake(Seed, K));
+			F.bFront = bFront;
+			F.Axis = Dir.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+			F.Anchor = Anchor;
+			F.MinPx = Config.FlashMinPx;
+			F.Read = Config.ReadPrimary;
+			++NumMgPulses;
+			NumMgAnchored += Anchor != INDEX_NONE ? 1 : 0;
+			continue;
+		}
 		if (bFlip)
 		{
 			// The clip's tile is a little longer than the flame (its foot sits near the bottom edge): flash_m is the flame.
@@ -1528,10 +1568,8 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		// A man's muzzle and the point a round strikes him follow the pose he is drawn in (#378: kneeling, prone).
 		FVector MuzzleAt = Ground(S2, bShooterVehicle || !BattleView ? MuzzleUpCm[bShooterVehicle ? 1 : 0]
 																	  : BattleView->GetSoldierMuzzleCm(E.shooter));
-		if (!bShooterVehicle && BattleView)
-		{
-			BattleView->GetCrewMuzzle(E.shooter, MuzzleAt); // a crew weapon in action: its own muzzle (#1031)
-		}
+		// A crew weapon in action: its own muzzle (#1031), which the MG burst stays on (#1075).
+		const bool bCrewMuzzle = !bShooterVehicle && BattleView && BattleView->GetCrewMuzzle(E.shooter, MuzzleAt);
 		FVector2f End2 = T2;
 		FVector End;
 		FString Surface;
@@ -1595,7 +1633,14 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		const FVector Dir = (End - MuzzleAt).GetSafeNormal();
 		if (bShown)
 		{
-			Muzzle(Class, MuzzleAt, Dir, Now, HashCombine(Seed, MuzzleSalt)); // own stream, apart from the impact's
+			Muzzle(Class, MuzzleAt, Dir, Now, HashCombine(Seed, MuzzleSalt), // own stream, apart from the impact's
+				bCrewMuzzle ? static_cast<int32>(E.shooter) : INDEX_NONE);
+			if (Class.Name == TEXT("mg") && MgBurstReady())
+			{
+				// For timing stills on real shots (`log LogContention Verbose`, tools/unreal/run_mg_burst_shots.ps1).
+				UE_LOG(LogContention, Verbose, TEXT("MG burst: soldier %u fires at tick %u, game time %.3f s, %s"), E.shooter, Step,
+					Now, bCrewMuzzle ? TEXT("from the crew gun's muzzle") : TEXT("from his pose"));
+			}
 		}
 		// 3.4: from a hidden shooter only the last TracerClipMetres before the end point are drawn.
 		FVector From = MuzzleAt;
@@ -1642,6 +1687,8 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			{
 				AddTracer(From, End, Born, Arrive, Spec.LengthM * CmPerMetre, Spec.WidthCm, Colour * TracerGlow, Id);
 				Tracers.Last().bMotor = HasMotor(Class.Name); // #819: an unguided rocket's motor glow
+				Tracers.Last().bMgAtlas = Class.Name == TEXT("mg") && MgBurstReady(); // #1075: the burst atlas's masks
+				NumMgTracers += Tracers.Last().bMgAtlas ? 1 : 0;
 				const float Path = static_cast<float>(FVector::Dist(From, End));
 				if (Spec.bTrail && CVarFxTrail.GetValueOnGameThread() != 0 && Path > 1.f)
 				{
@@ -2464,8 +2511,8 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	EmitBuildingFires(Now);
 	SpawnPendingFx(Now);
 	const float GlowScale = CVarGlowScale.GetValueOnGameThread();
-	TArray<FTransform> PuffXf, GlowXf, FlashXf, StreakXf;
-	TArray<float> PuffData, GlowData, FlashData, StreakData, PuffDist;
+	TArray<FTransform> PuffXf, GlowXf, FlashXf, StreakXf, BurstXf;
+	TArray<float> PuffData, GlowData, FlashData, StreakData, BurstData, PuffDist;
 	TArray<FTransform> FlipXf[static_cast<int32>(EBook::Num)];
 	TArray<float> FlipData[static_cast<int32>(EBook::Num)];
 #if !UE_BUILD_SHIPPING
@@ -2474,10 +2521,9 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	const float FlipRoll = 0.f;
 #endif
 	// A flipbook quad: the clip grows from its foot along Axis, so the quad is turned for the tile's up to follow Axis on screen
-	// and slid for the foot to sit on Foot. Axis seen end-on (straight at the camera) falls back to screen up. Age: 0..1 through
-	// the clip.
-	auto PushFlip = [&](EBook Book, const FVector& Foot, const FVector& Axis, float Size, const FLinearColor& Colour, float Alpha,
-						float Age, float FlipX = 1.f) {
+	// and slid for the foot to sit on Foot (Drop = FlipFootDrop; 0 centres the tile on Foot: the MG burst's front view, #1075).
+	// Axis seen end-on (straight at the camera) falls back to screen up. Age: 0..1 through the clip.
+	auto AxisQuad = [&](const FVector& Foot, const FVector& Axis, float Size, float Drop) {
 		const float Sx = static_cast<float>(FVector::DotProduct(Axis, CameraView.Right));
 		const float Sy = static_cast<float>(FVector::DotProduct(Axis, CameraView.Up));
 		const float Len2 = Sx * Sx + Sy * Sy;
@@ -2487,9 +2533,13 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		const FVector OnScreen = CameraView.Right * Cos + CameraView.Up * Sin;
 		// Slid toward the camera by half its size: a quad turned down the screen (a shot toward the camera) otherwise reaches
 		// below the ground, which cuts it off in a straight line (calib2: flat-bottomed flashes).
-		const FVector Centre = Foot + OnScreen * (Size * FlipFootDrop) - CameraView.Forward * (Size * 0.5f);
+		const FVector Centre = Foot + OnScreen * (Size * Drop) - CameraView.Forward * (Size * 0.5f);
+		return Billboard(Centre, Size, FMath::RadiansToDegrees(FMath::Atan2(Sin, Cos)) - 90.f + FlipRoll);
+	};
+	auto PushFlip = [&](EBook Book, const FVector& Foot, const FVector& Axis, float Size, const FLinearColor& Colour, float Alpha,
+						float Age, float FlipX = 1.f) {
 		const int32 B = static_cast<int32>(Book);
-		FTransform Xf = Billboard(Centre, Size, FMath::RadiansToDegrees(FMath::Atan2(Sin, Cos)) - 90.f + FlipRoll);
+		FTransform Xf = AxisQuad(Foot, Axis, Size, FlipFootDrop);
 		if (FlipX != 1.f)
 		{
 			// Wider or narrower, or mirrored (negative): the quad's X runs across the clip. A mirrored quad shows its back to the
@@ -2514,6 +2564,10 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		{
 			continue; // not yet: a round still in flight, a later flash of a burst
 		}
+		if (P.Anchor != INDEX_NONE && BattleView)
+		{
+			BattleView->GetCrewMuzzle(static_cast<uint32>(P.Anchor), P.Pos); // #1075: on the gun's muzzle while it plays
+		}
 		const float Dt = FMath::Min(DeltaSeconds, Now - P.Born);
 		P.Vel *= FMath::Exp(-P.Drag * Dt);
 		P.Vel.Z -= P.Gravity * Dt;
@@ -2523,6 +2577,17 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		const float Size = FMath::Max(P.Read > 0.f ? ReadSize(Real, ReadScaleAt(P.Pos), P.Read) : Real, PxToCm(P.Pos, P.MinPx));
 		// A puff's billboard stands on its point rather than straddling it: a cloud born on the ground would otherwise
 		// be half under it (and the soft-depth fade eats the rest).
+		if (P.Kind == EKind::MgBurst)
+		{
+			// T runs over the clip's 60 ms (stretched by look-dev slow motion), so the exposure is the unstretched one.
+			const int32 Cell = MgBurstCell(P.Cell, P.bFront, T * MgBurstExposures * MgBurstExposureS);
+			if (Cell != INDEX_NONE)
+			{
+				BurstXf.Add(AxisQuad(P.Pos, P.Axis, Size, P.bFront ? 0.f : FlipFootDrop));
+				BurstData.Append({P.Colour.R, P.Colour.G, P.Colour.B, 1.f, MgBurstPick(Cell)});
+			}
+			continue;
+		}
 		if (P.Kind == EKind::Flip)
 		{
 			const float In = P.FadeIn > 0.f ? FMath::Min(1.f, T / P.FadeIn) : 1.f;
@@ -2615,7 +2680,8 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		const FVector Line = T.To - T.From;
 		const FVector Dir = Line.GetSafeNormal();
 		// Axial billboard: the quad's X runs tail to head (the sprite's bright end is U = 1), its face turned to the eye.
-		auto Streak = [&](const FVector& Tail, const FVector& Head, float WidthCm, const FLinearColor& Colour) {
+		// Mask (#1075, an MG round's tracer): one of the burst atlas's streak masks instead, drawn in the MgBurst batch.
+		auto Streak = [&](const FVector& Tail, const FVector& Head, float WidthCm, const FLinearColor& Colour, int32 Mask) {
 			const FVector Mid = (Head + Tail) * 0.5;
 			const float Len = static_cast<float>(FVector::Dist(Head, Tail));
 			if (Len < 1.f || Colour.GetMax() <= 0.f)
@@ -2623,6 +2689,28 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 				return;
 			}
 			const FVector ToEye = (CameraView.Location - Mid).GetSafeNormal();
+			if (Mask != INDEX_NONE)
+			{
+				const float Sx = static_cast<float>(FVector::DotProduct(Dir, CameraView.Right));
+				const float Sy = static_cast<float>(FVector::DotProduct(Dir, CameraView.Up));
+				if (MgEndOn(FMath::Sqrt(Sx * Sx + Sy * Sy)))
+				{
+					// Seen end-on the line is a point: the atlas's round dot at the head, as wide as the halo (drawn once).
+					if (Mask == MgStreakHalo)
+					{
+						BurstXf.Add(Billboard(Head, WidthCm, 0.f));
+						BurstData.Append({Colour.R, Colour.G, Colour.B, 1.f, MgBurstPick(MgStreakEndOn)});
+					}
+					return;
+				}
+				// The mask runs along +V toward the head at the tile's foot (V 0.5 + FlipFootDrop): the quad's Y follows the line,
+				// length and width swapped, still facing the eye (Y x Z keeps the old winding); the tile's tail end on Tail.
+				const float Quad = Len / (0.5f + FlipFootDrop);
+				const FQuat Q = FRotationMatrix::MakeFromYZ(Dir, ToEye).ToQuat();
+				BurstXf.Add(FTransform(Q, Head - Dir * (Quad * FlipFootDrop), FVector(WidthCm / 100.f, Quad / 100.f, 1.f)));
+				BurstData.Append({Colour.R, Colour.G, Colour.B, 1.f, MgBurstPick(Mask)});
+				return;
+			}
 			const FQuat Q = FRotationMatrix::MakeFromXZ(Dir, ToEye).ToQuat();
 			StreakXf.Add(FTransform(Q, Mid, FVector(Len / 100.f, WidthCm / 100.f, 1.f)));
 			StreakData.Append({Colour.R, Colour.G, Colour.B});
@@ -2633,7 +2721,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 			// alpha, 2 cm), with its own px floor (unseen_streak.min_width_px) to keep it on screen at any height.
 			const float Fade = 1.f - FMath::Clamp((Now - T.Arrive) / FMath::Max(0.01f, T.Linger), 0.f, 1.f);
 			const FVector Mid = (T.From + T.To) * 0.5;
-			Streak(T.From, T.To, FMath::Max(T.WidthCm, PxToCm(Mid, Config.UnseenMinWidthPx)), T.Colour * (GlowScale * Fade));
+			Streak(T.From, T.To, FMath::Max(T.WidthCm, PxToCm(Mid, Config.UnseenMinWidthPx)), T.Colour * (GlowScale * Fade), INDEX_NONE);
 			continue;
 		}
 		// The head flies from the muzzle to the end point; the streak behind it is enlarged with distance like the other
@@ -2657,7 +2745,8 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		// The white scales with the tracer's own brightness, so a half-bright ricochet stays half bright.
 		const float White = TracerCoreWhite * FMath::Min(1.f, T.Colour.GetMax() / TracerGlow);
 		const FLinearColor Core = (T.Colour + FLinearColor(White, White, White)) * (GlowScale * Fade);
-		Streak(Tail, Head, Width * Config.TracerHaloWidthX, T.Colour * (GlowScale * Fade * Config.TracerHaloGlow));
+		Streak(Tail, Head, Width * Config.TracerHaloWidthX, T.Colour * (GlowScale * Fade * Config.TracerHaloGlow),
+			T.bMgAtlas ? MgStreakHalo : INDEX_NONE);
 		if (T.bMotor && Now <= T.Arrive)
 		{
 			// #819: the motor, a hot point at the head while it flies, flickering a little.
@@ -2667,11 +2756,12 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 			const FLinearColor C = MotorColour * (FireballGlow * GlowScale * Flicker);
 			GlowData.Append({C.R, C.G, C.B});
 		}
-		Streak(Tail, Head, Width, Core);
+		Streak(Tail, Head, Width, Core, T.bMgAtlas ? MgStreakCore : INDEX_NONE);
 		// The afterglow: a dimmer streak behind the bright one, as the eye (and a camera) smears a fast light.
 		const float Behind = static_cast<float>(FVector::Dist(T.From, Tail));
 		const FVector GhostTail = Tail - Dir * FMath::Min(Len * Config.TracerAfterglowLengthX, Behind);
-		Streak(GhostTail, Tail, Width * Config.TracerAfterglowWidthX, T.Colour * (GlowScale * Fade * Config.TracerAfterglowGlow));
+		Streak(GhostTail, Tail, Width * Config.TracerAfterglowWidthX, T.Colour * (GlowScale * Fade * Config.TracerAfterglowGlow),
+			T.bMgAtlas ? MgStreakAfterglow : INDEX_NONE);
 	}
 	DrawSmoke(Now, DeltaSeconds, PuffXf, PuffData, PuffDist);
 	// Translucent puffs back to front.
@@ -2702,6 +2792,10 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	{
 		Isms.Add(Flip); // the flipbooks too (#907: a wreck's clips last minutes)
 	}
+	if (MgBurst)
+	{
+		Isms.Add(MgBurst);
+	}
 	for (UInstancedStaticMeshComponent* Ism : Isms)
 	{
 		if (Ism->IsVisible() != bOn)
@@ -2716,6 +2810,10 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	for (int32 B = 0; B < Flips.Num(); ++B)
 	{
 		FlushInstances(Flips[B], FlipXf[B], FlipData[B], 5);
+	}
+	if (MgBurst)
+	{
+		FlushInstances(MgBurst, BurstXf, BurstData, 5);
 	}
 	if (!bOn)
 	{
@@ -2738,10 +2836,10 @@ FString UContentionVfxComponent::Summary() const
 	return FString::Printf(TEXT("Combat effects: %d tracers, %d muzzle flashes, %d impacts, %d blasts, %d dropped (caps), "
 								"peak %d particles, up to %d smoke clouds; armour: %d bounces, %d penetrations, %d brewed up, %d knocked out; "
 								"missiles: %d launched, %d struck, %d lost, %d missed; %d fireballs, peak %d lingering smoke puffs; "
-								"buildings: up to %d burning at once, %d roofs fell in"),
+								"buildings: up to %d burning at once, %d roofs fell in; MG burst: %d rounds (%d on a crew gun's muzzle), %d tracers"),
 		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds, NumBounces, NumPenetrations,
 		NumBrewUps, NumKnockouts, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger,
-		PeakBuildingFires, NumRoofFalls);
+		PeakBuildingFires, NumRoofFalls, NumMgPulses, NumMgAnchored, NumMgTracers);
 }
 
 #include "ContentionVfxBuildingFire.inl"

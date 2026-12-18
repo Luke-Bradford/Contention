@@ -2,6 +2,8 @@
 #include "ContentionFog.h"
 #include "ContentionVfx.h"
 #include "Misc/AutomationTest.h"
+#include "Sound/SoundBase.h"
+#include "Sound/SoundSubmix.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -462,6 +464,58 @@ bool FAudioDataTest::RunTest(const FString&)
 	FConfig Bad;
 	FString Error;
 	TestFalse(TEXT("not JSON"), ParseConfig(TEXT("{"), Bad, Error));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioBurstAssetsTest, "Contention.Audio.BurstAssets", TestFlags)
+bool FAudioBurstAssetsTest::RunTest(const FString&)
+{
+	// #1075: where each asset under /Game/Audio/<set> goes (UContentionAudioComponent::IndexFiles).
+	auto Place = [](std::initializer_list<const TCHAR*> Folders, const TCHAR* Name) {
+		TArray<FString> Parts;
+		for (const TCHAR* F : Folders)
+		{
+			Parts.Add(F);
+		}
+		return PlaceAudioAsset(Parts, Name);
+	};
+	TestTrue(TEXT("the set's MetaSound"), Place({TEXT("shot_mg")}, TEXT("MS_shot_mg")).Kind == EAudioAsset::SetMetaSound);
+	const FAudioAssetPlace Single = Place({TEXT("shot_mg"), TEXT("mid"), TEXT("single")}, TEXT("mg_mid_0"));
+	TestTrue(TEXT("a layer's single file"), Single.Kind == EAudioAsset::File && Single.Layer == static_cast<int32>(ELayer::Mid)
+		&& Single.Variant == 0);
+	const FAudioAssetPlace Volley = Place({TEXT("shot_rifle"), TEXT("far"), TEXT("volley")}, TEXT("rifle_far_2"));
+	TestTrue(TEXT("a layer's volley file"), Volley.Kind == EAudioAsset::File && Volley.Layer == static_cast<int32>(ELayer::Far)
+		&& Volley.Variant == 1);
+	const FAudioAssetPlace Plain = Place({TEXT("amb_birds")}, TEXT("birds_0"));
+	TestTrue(TEXT("a file with no layer folder"), Plain.Kind == EAudioAsset::File && Plain.Layer == LayerCount);
+	TestTrue(TEXT("a burst MetaSound"),
+		Place({TEXT("shot_mg"), BurstFolder}, *BurstMetaSoundName(TEXT("shot_mg"), 2)).Kind == EAudioAsset::BurstMetaSound);
+	TestEqual(TEXT("its name"), BurstMetaSoundName(TEXT("shot_mg"), 2), FString(TEXT("MS_shot_mg_burst_2")));
+	TestTrue(TEXT("a burst wave is not a file of the set"),
+		Place({TEXT("shot_mg"), BurstFolder, TEXT("close")}, TEXT("mg_close_0")).Kind == EAudioAsset::Skip);
+	TestTrue(TEXT("another set's burst MetaSound in this folder is not this set's"),
+		Place({TEXT("shot_mg"), BurstFolder}, TEXT("MS_shot_hmg_burst_0")).Kind == EAudioAsset::Skip);
+	// The burst MetaSounds as setup_mg_burst.py saves them, read back in this fresh process: three, each through the limiter
+	// submix as MS_shot_mg is.
+	const FString Folder = FString::Printf(TEXT("/Game/Audio/shot_mg/%s/"), BurstFolder);
+	auto Path = [&Folder](const FString& Name) { return Folder + Name + TEXT(".") + Name; };
+	const USoundBase* First = LoadObject<USoundBase>(nullptr, *Path(BurstMetaSoundName(TEXT("shot_mg"), 0)), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!First)
+	{
+		AddInfo(TEXT("asset checks skipped: no /Game/Audio/shot_mg/burst in this project (tools/unreal/setup_mg_burst.py not run here)"));
+		return true;
+	}
+	const USoundSubmixBase* Master =
+		LoadObject<USoundSubmixBase>(nullptr, TEXT("/Game/Audio/SM_CombatMaster.SM_CombatMaster"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	for (int32 Edit = 0; Edit < 3; ++Edit)
+	{
+		const FString Name = BurstMetaSoundName(TEXT("shot_mg"), Edit);
+		const USoundBase* Sound = LoadObject<USoundBase>(nullptr, *Path(Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (TestNotNull(*FString::Printf(TEXT("%s loads"), *Name), Sound))
+		{
+			TestTrue(*FString::Printf(TEXT("%s through SM_CombatMaster"), *Name), Master && Sound->SoundSubmixObject == Master);
+		}
+	}
 	return true;
 }
 

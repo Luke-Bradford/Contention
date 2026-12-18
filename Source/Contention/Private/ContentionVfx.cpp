@@ -3,6 +3,7 @@
 #include "Contention.h"
 #include "ContentionMapMesh.h"
 #include "Dom/JsonObject.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
@@ -875,6 +876,34 @@ FDustKick DustKick(FRandomStream& Random, float PuffCm, const FVector& WindCmps)
 	K.Shade = Random.FRandRange(0.85f, 1.1f);
 	return K;
 }
+
+namespace
+{
+TAutoConsoleVariable<int32> CVarFxMgBurst(TEXT("Contention.FxMgBurst"), 1,
+	TEXT("1: MG flashes, tracers and report voices use Codex's MG burst (#1075: /Game/Fx/M_FxMgBurst, MS_shot_mg_burst_*); 0: the "
+		 "#950 flipbook flash, the old streaks and MS_shot_mg."));
+} // namespace
+
+bool MgBurstOn() { return CVarFxMgBurst.GetValueOnAnyThread() != 0; }
+
+int32 MgBurstTake(uint32 MuzzleSeed, int32 Round)
+{
+	return static_cast<int32>(HashCombine(MuzzleSeed, static_cast<uint32>(Round) * 2654435761u + 1u) % MgBurstTakes);
+}
+
+int32 MgBurstCell(int32 Take, bool bFront, float ElapsedS)
+{
+	if (Take < 0 || Take >= MgBurstTakes || !(ElapsedS >= 0.f) || ElapsedS >= MgBurstExposures * MgBurstExposureS)
+	{
+		return INDEX_NONE;
+	}
+	const int32 Exposure = FMath::Min(MgBurstExposures - 1, FMath::FloorToInt32(ElapsedS / MgBurstExposureS));
+	return 2 * MgBurstExposures * Take + (bFront ? MgBurstExposures : 0) + Exposure;
+}
+
+float MgBurstPick(int32 Cell) { return (static_cast<float>(Cell) + 0.5f) / MgBurstCells; }
+
+bool MgEndOn(float ScreenLength) { return ScreenLength < MgEndOnBelow; }
 
 int32 PickVictim(TConstArrayView<FLiveKey> Live, const FLiveKey& New)
 {

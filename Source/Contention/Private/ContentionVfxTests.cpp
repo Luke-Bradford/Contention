@@ -2,6 +2,7 @@
 #include "ContentionMapMesh.h"
 #include "ContentionVfx.h"
 #include "ContentionVfxComponent.h"
+#include "Engine/Texture2D.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
@@ -901,6 +902,78 @@ bool FContentionVfxTrailTest::RunTest(const FString&)
 	const FTrailPuff Far = TrailPuff(Long, TrailSpacingCm(200000.f), Wind);
 	TestTrue(TEXT("a long flight: fewer, longer puffs, still thin"), Far.Width0Cm + Far.ExtraCm >= TrailSpacingCm(200000.f) * TrailOverlapX - 1e-3f
 		&& Far.Width0Cm <= TrailWidthCm * 1.25f + 1e-3f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxMgBurstTest, "Contention.Vfx.MgBurst",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionVfxMgBurstTest::RunTest(const FString&)
+{
+	// #1075: Codex's MG burst atlas (tools/art/court/MG_BURST.md): cell = 12 take + (front ? 6 : 0) + floor(elapsed / 10 ms).
+	TestEqual(TEXT("take 0 side, first exposure"), MgBurstCell(0, false, 0.f), 0);
+	TestEqual(TEXT("take 0 side, 25 ms"), MgBurstCell(0, false, 0.025f), 2);
+	TestEqual(TEXT("take 2 front, 45 ms"), MgBurstCell(2, true, 0.045f), 24 + 6 + 4);
+	TestEqual(TEXT("take 4 front, last exposure"), MgBurstCell(4, true, 0.0595f), 59);
+	TestEqual(TEXT("60 ms: over"), MgBurstCell(1, false, 0.06f), INDEX_NONE);
+	TestEqual(TEXT("before the round"), MgBurstCell(1, false, -0.001f), INDEX_NONE);
+	TestEqual(TEXT("NaN"), MgBurstCell(1, false, std::numeric_limits<float>::quiet_NaN()), INDEX_NONE);
+	TestEqual(TEXT("take out of range"), MgBurstCell(MgBurstTakes, false, 0.f), INDEX_NONE);
+	TestEqual(TEXT("negative take"), MgBurstCell(-1, false, 0.f), INDEX_NONE);
+	bool bBelowStreaks = true;
+	for (int32 Take = 0; Take < MgBurstTakes; ++Take)
+	{
+		for (const bool bFront : {false, true})
+		{
+			for (int32 E = 0; E < MgBurstExposures; ++E)
+			{
+				bBelowStreaks &= MgBurstCell(Take, bFront, (E + 0.5f) * MgBurstExposureS) < MgStreakCore;
+			}
+		}
+	}
+	TestTrue(TEXT("every flash cell lies before the streak masks"), bBelowStreaks);
+	// The material's ramp: floor(pick x 63.99) is the cell again, for every cell.
+	bool bRoundTrip = true;
+	for (int32 Cell = 0; Cell < MgBurstCells; ++Cell)
+	{
+		bRoundTrip &= FMath::FloorToInt32(MgBurstPick(Cell) * 63.99f) == Cell;
+	}
+	TestTrue(TEXT("pick round-trips through the material's floor(pick x 63.99)"), bRoundTrip);
+	// Takes: all five used, a replay picks the same, the three rounds of a Shot not all one take.
+	TSet<int32> Seen;
+	int32 AllSame = 0;
+	for (uint32 Seed = 0; Seed < 200; ++Seed)
+	{
+		const int32 A = MgBurstTake(Seed, 0), B = MgBurstTake(Seed, 1), C = MgBurstTake(Seed, 2);
+		Seen.Append({A, B, C});
+		AllSame += A == B && B == C ? 1 : 0;
+		TestEqual(TEXT("same seed and round, same take"), MgBurstTake(Seed, 1), B);
+	}
+	TestEqual(TEXT("every take is used"), Seen.Num(), MgBurstTakes);
+	TestTrue(FString::Printf(TEXT("a Shot's rounds rarely repeat one take (%d of 200)"), AllSame), AllSame < 30);
+	TestTrue(TEXT("end-on below 0.45"), MgEndOn(0.44f) && !MgEndOn(0.45f) && !MgEndOn(1.f));
+	TestFalse(TEXT("NaN is not end-on"), MgEndOn(std::numeric_limits<float>::quiet_NaN()));
+	TestEqual(TEXT("the path setup_mg_burst.py builds"), FString(MgBurstMaterialPath), FString(TEXT("/Game/Fx/M_FxMgBurst.M_FxMgBurst")));
+	const UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, MgBurstMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Mat)
+	{
+		AddInfo(TEXT("material checks skipped: no /Game/Fx/M_FxMgBurst in this project (tools/unreal/setup_mg_burst.py not run here)"));
+		return true;
+	}
+	TestTrue(TEXT("additive"), Mat->GetBlendMode() == EBlendMode::BLEND_Additive);
+	TestTrue(TEXT("unlit"), Mat->GetShadingModels().HasOnlyShadingModel(MSM_Unlit));
+	TestTrue(TEXT("used with instanced meshes"), Mat->GetMaterial_Concurrent()->bUsedWithInstancedStaticMeshes);
+	// The atlas as setup_mg_burst.py saves it, read back in this fresh process: linear, never streamed (a 60 ms flash cannot wait
+	// for mips), box mips and trilinear filtering (the sampler's tile clamp assumes them), masks compression.
+	const UTexture2D* Sheet = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Fx/Textures/T_FxMgBurst.T_FxMgBurst"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (TestNotNull(TEXT("its atlas"), Sheet))
+	{
+		TestFalse(TEXT("atlas linear"), Sheet->SRGB);
+		TestTrue(TEXT("atlas never streamed"), Sheet->NeverStream);
+		TestTrue(TEXT("atlas box mips"), Sheet->MipGenSettings == TMGS_SimpleAverage);
+		TestTrue(TEXT("atlas trilinear"), Sheet->Filter == TF_Trilinear);
+		TestTrue(TEXT("atlas masks compression"), Sheet->CompressionSettings == TC_Masks);
+	}
 	return true;
 }
 

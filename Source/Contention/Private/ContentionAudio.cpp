@@ -860,4 +860,36 @@ bool FMissingSets::Report(const FString& Set)
 	Reported.Add(Set, &bAlready);
 	return !bAlready;
 }
+FString BurstMetaSoundName(const FString& Set, int32 Edit) { return FString::Printf(TEXT("MS_%s_%s_%d"), *Set, BurstFolder, Edit); }
+
+FAudioAssetPlace PlaceAudioAsset(TConstArrayView<FString> Parts, const FString& AssetName)
+{
+	FAudioAssetPlace Out;
+	if (Parts.Num() == 0)
+	{
+		return Out;
+	}
+	if (Parts.Num() == 1 && AssetName == TEXT("MS_") + Parts[0])
+	{
+		Out.Kind = EAudioAsset::SetMetaSound;
+		return Out;
+	}
+	if (Parts.Num() >= 2 && Parts[1] == BurstFolder)
+	{
+		const FString Prefix = TEXT("MS_") + Parts[0] + TEXT("_") + BurstFolder + TEXT("_");
+		Out.Kind = Parts.Num() == 2 && AssetName.StartsWith(Prefix, ESearchCase::CaseSensitive) ? EAudioAsset::BurstMetaSound
+																								 : EAudioAsset::Skip;
+		return Out;
+	}
+	Out.Kind = EAudioAsset::File;
+	for (int32 I = 1; I < Parts.Num(); ++I)
+	{
+		for (int32 L = 0; L < LayerCount; ++L)
+		{
+			Out.Layer = Parts[I] == LayerName(static_cast<ELayer>(L)) ? L : Out.Layer;
+		}
+		Out.Variant = Parts[I] == TEXT("volley") ? 1 : Out.Variant;
+	}
+	return Out;
+}
 } // namespace ContentionAudio

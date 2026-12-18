@@ -104,7 +104,9 @@ private:
 	{
 		TArray<USoundBase*> Files[ContentionAudio::LayerCount + 1][2]; // kept alive by LoadedSounds
 		USoundBase* MetaSound = nullptr;
+		TArray<USoundBase*> Burst; // #1075: MS_<set>_burst_<k>, by name; played in place of MetaSound when there are any
 		TArray<int32> Recent; // indices into the folder last played (3.6)
+		TArray<int32> RecentBurst; // indices into Burst last played
 		bool bAny = false;
 	};
 

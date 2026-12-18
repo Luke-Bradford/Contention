@@ -147,26 +147,26 @@ void UContentionAudioComponent::IndexFiles()
 		{
 			continue;
 		}
+		const FAudioAssetPlace Place = PlaceAudioAsset(Parts, A.AssetName.ToString());
+		if (Place.Kind == EAudioAsset::Skip)
+		{
+			continue; // a burst MetaSound's wave: it plays inside its MetaSound
+		}
 		FSetFiles& Set = Files.FindOrAdd(Parts[0]);
 		LoadedSounds.Add(Sound);
-		if (Parts.Num() == 1 && A.AssetName.ToString() == TEXT("MS_") + Parts[0])
-		{
-			Set.MetaSound = Sound;
-			Set.bAny = true;
-			continue;
-		}
-		int32 Layer = LayerCount;
-		int32 Variant = 0;
-		for (int32 I = 1; I < Parts.Num(); ++I)
-		{
-			for (int32 L = 0; L < LayerCount; ++L)
-			{
-				Layer = Parts[I] == LayerName(static_cast<ELayer>(L)) ? L : Layer;
-			}
-			Variant = Parts[I] == TEXT("volley") ? 1 : Variant;
-		}
-		Set.Files[Layer][Variant].Add(Sound);
 		Set.bAny = true;
+		switch (Place.Kind)
+		{
+		case EAudioAsset::SetMetaSound:
+			Set.MetaSound = Sound;
+			break;
+		case EAudioAsset::BurstMetaSound:
+			Set.Burst.Add(Sound); // in name order: the assets are sorted by package name
+			break;
+		default:
+			Set.Files[Place.Layer][Place.Variant].Add(Sound);
+			break;
+		}
 	}
 }
 
@@ -182,6 +182,18 @@ USoundBase* UContentionAudioComponent::PickFile(const FString& Set, int32 Layer,
 				*AudioRoot, *Set);
 		}
 		return nullptr;
+	}
+	if (F->Burst.Num() > 0 && Layer != INDEX_NONE && ContentionVfx::MgBurstOn())
+	{
+		// #1075: one edit cut to the visual burst per voice, never the last NoRepeat played.
+		const int32 Pick = PickVariant(Random, F->Burst.Num(), F->RecentBurst);
+		F->RecentBurst.Insert(Pick, 0);
+		F->RecentBurst.SetNum(FMath::Min(F->RecentBurst.Num(), Config.NoRepeat));
+		if (bOutMetaSound)
+		{
+			*bOutMetaSound = true;
+		}
+		return F->Burst[Pick];
 	}
 	if (F->MetaSound && Layer != INDEX_NONE)
 	{
