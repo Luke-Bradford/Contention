@@ -1,8 +1,13 @@
 """CPU checks for the #1062 trail strips. No engine, game files or staging pack needed."""
+from hashlib import sha256
+from io import BytesIO
+import json
 import math
+from pathlib import Path
 import unittest
 
 import numpy as np
+from PIL import Image, features
 
 import wake_bake as bake
 from wake_line import guided_age, line, segment
@@ -19,6 +24,19 @@ class WakeAtlas(unittest.TestCase):
         self.assertEqual(atlas.dtype, np.uint8)
         np.testing.assert_array_equal(atlas[:, :128], bake.strip(bake.SEEDS[0]))
         self.assertEqual(len({x.tobytes() for x in self.frames}), 4)
+
+    def test_release_bake(self):
+        record = json.loads(Path(__file__).with_name('wake_release.json').read_bytes())
+        stream = BytesIO()
+        Image.fromarray(np.concatenate(self.frames, axis=1)).save(stream, format='PNG')
+        # PNG encoders may deflate the same pixels differently. Check both on
+        # the release encoder and always check the decoded channel order and bytes.
+        if features.version('zlib') == '1.3.1.zlib-ng':
+            self.assertEqual(sha256(stream.getvalue()).hexdigest(), record['sha256']['T_Wake.png'])
+        stream.seek(0)
+        with Image.open(stream) as png:
+            self.assertEqual(sha256(png.tobytes()).hexdigest(),
+                             'b86b1be1c58a7bd2637111c0960aae089bb2d9382b4476ee9ee3ac3d170b1e3f')
 
     def test_coverage_disappears_before_sides_and_ends(self):
         for tile in self.frames:
@@ -92,6 +110,15 @@ class WakeLine(unittest.TestCase):
                 interpolated = guided_age(now, .5, 1., hz, True)
                 self.assertAlmostEqual(interpolated, now-.5)
                 self.assertLessEqual(abs(interpolated-stamped), 1./hz)
+
+    def test_guided_exact_update_and_neighbours(self):
+        for rate in (30, 60, 120):
+            for frame in (1, 2, 3):
+                boundary = .5+frame/rate
+                for now, count in ((math.nextafter(boundary, 0.), frame-1), (boundary, frame),
+                                   (math.nextafter(boundary, 1.), frame)):
+                    self.assertAlmostEqual(guided_age(now, .5, 1., rate, False), count/rate)
+                    self.assertAlmostEqual(guided_age(now, .5, 1., rate, True), now-.5)
 
     def test_alpha_compensates_for_distant_overlap(self):
         def first(y):

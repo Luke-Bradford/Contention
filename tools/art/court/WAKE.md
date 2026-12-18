@@ -65,8 +65,9 @@ crop half a second later. The motor light itself is excluded.
 
 Both comparisons include the proposed timing and overlap compensation.
 The new trail had no empty column in the central 512 pixels at 0.5 or
-2 seconds. The blocker and expiry checks passed the 0.1% peak opacity limit. These tests leave live lighting, visibility, tracer
-alignment, wind changes and sorting against other smoke open.
+2 seconds. The blocker and expiry checks passed the 0.1% peak opacity
+limit. Live lighting, visibility, tracer alignment, wind changes and
+sorting against other smoke still need checking in battle.
 
 ### Guided timing
 
@@ -85,7 +86,9 @@ after expiry and the live-count refresh. Preserve missile resolution
 order. In the existing `At <= A` loop, estimate seconds since crossing
 as `clamp((A - At) * span, 0, elapsed)` with span equal to the flight
 duration used for A. Bound elapsed to the current presentation step.
-Pass Now minus this offset for the visual birth time. Keep the sim,
+At this first eligible update set Born = Now − offset once. At every
+draw use age = draw time − Born. The fixture returns that age. It
+reconstructs the first eligible update from the draw time. Keep the sim,
 arrival, aim and impact clocks unchanged. This test assumes constant
 speed and a fixed aim point. Check pause, retarget, veer, very short
 flights and the last interval on arrival in battle.

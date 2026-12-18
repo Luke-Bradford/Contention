@@ -29,13 +29,23 @@ def guided_age(now, at, span, hz, interpolate):
     elapsed = now-at*span
     if not hz or elapsed < 0.:
         return elapsed
-    # Time since the update on which the head first reached this interval's end.
-    since_update = floor(elapsed*hz)/hz
-    if not interpolate:
-        return since_update
-    # Estimate the crossing inside that update, bounded to one frame.
-    head = min(1., (now-since_update)/span)
-    return since_update+min(1./hz, max(0., (head-at)*span))
+    # Compare timestamps directly near a frame edge. Subtracting the crossing
+    # before multiplying can put an exact boundary on the wrong side of floor.
+    frames = floor(elapsed*hz)
+    crossing = at*span
+    if crossing+(frames+1)/hz <= now:
+        frames += 1
+    elif crossing+frames/hz > now:
+        frames -= 1
+
+    # The game evaluates a new segment once, on its first eligible update.
+    first = now-frames/hz
+    born = first
+    if interpolate:
+        head = min(1., first/span)
+        offset = min(1./hz, max(0., (head-at)*span))
+        born = first-offset
+    return now-born
 
 
 def line(eye, pitch, age, wake, wind=2., spacing=1.5, count=64, seed=916, hz=0, interpolate=False):
