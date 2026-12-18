@@ -306,3 +306,12 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      use), since the reviewer sees only the diff (#1104, PR #1129).
 129. Tool scripts find the main checkout from `git rev-parse --git-common-dir`, with an environment variable to
      override it; never a default machine path (#1104, PR #1129).
+130. An `FStringView` (or any view) built from a temporary, such as `Obj->GetName()` passed straight to a helper,
+     dangles after the full expression; hold the `FString` in a local first (#1105, PR #1141).
+131. State another object owns (a flag, a mode) is read from its owner each frame, not copied into a second
+     member that can go stale (#1105, PR #1141).
+132. A random index into an array filled by another function has a fallback at the point of use for the empty
+     case (#1105, PR #1141).
+133. Per-call state goes to a helper's constructor, not into setters on a helper object reused across calls
+     (#1105, PR #1141).
+134. Window and frame margins on a gable wall follow the roof lines, not a level wall top (#1105, PR #1141).
