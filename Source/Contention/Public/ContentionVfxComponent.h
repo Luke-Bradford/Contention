@@ -452,10 +452,10 @@ private:
 		FVector2f Drift = FVector2f::ZeroVector; // local metres
 		TWeakObjectPtr<UDecalComponent> Decal;   // set when the decal spawns (UpdateDecals)
 		bool bDecalSpawned = false;
-		// The sim's ground offsets (cm) of the cells under the patch, read GroundSettleS after the hit; a later change retires the shot.
+		// The sim's ground offsets (cm) of the cells under the patch at admission, the ground the plane test read (its own crater
+		// included: the sim stamped it first); any later change there retires the shot.
 		TArray<FIntPoint> GroundCells;
 		TArray<int32> GroundCm;
-		bool bGroundRead = false;
 	};
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> EjectVolume[2]; // by ContentionEject::ECue
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> EjectChips[2];

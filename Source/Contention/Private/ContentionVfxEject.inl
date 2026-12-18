@@ -5,7 +5,7 @@
 uint32 UContentionVfxComponent::TryEject(const FString& WeaponId, const FBlast& B, const FVector& At, float Time, uint32 Seed)
 {
 	using namespace ContentionEject;
-	if (!EjectReady() || !BattleView)
+	if (!EjectReady() || !BattleView || !Subsystem)
 	{
 		return 0;
 	}
@@ -84,6 +84,9 @@ uint32 UContentionVfxComponent::TryEject(const FString& WeaponId, const FBlast& 
 	S.Light = BoreLight();
 	const FVector Wind = Fit.Frame.UnrotateVector(WindCmps() / CmPerMetre);
 	S.Drift = DriftOf(FVector2f(static_cast<float>(Wind.X), static_cast<float>(Wind.Y)));
+	// The ground as the plane test read it: a change from here on (another crater, a wall's spill) retires the shot in DrawEject.
+	CellsWithin(ContactM, PatchM, S.GroundCells);
+	ReadEjectGround(S, S.GroundCm);
 	++NumEject[static_cast<int32>(Cue)];
 	PeakEjectLive = FMath::Max(PeakEjectLive, EjectShots.Num());
 	return S.Id;
@@ -162,18 +165,6 @@ void UContentionVfxComponent::DrawEject(float Now, TArray<FTransform> (&VolXf)[2
 		if (Since > S.DecalS || (S.bDecalSpawned && (!IsValid(D) || D->IsBeingDestroyed())))
 		{
 			return true;
-		}
-		if (Since < GroundSettleS)
-		{
-			return false;
-		}
-		if (!S.bGroundRead)
-		{
-			// The hit's own crater is in by now: what the ground is from here on is what the fragments rest on.
-			CellsWithin(S.ContactM, PatchM, S.GroundCells);
-			ReadEjectGround(S, S.GroundCm);
-			S.bGroundRead = true;
-			return false;
 		}
 		if (bGroundMoved)
 		{

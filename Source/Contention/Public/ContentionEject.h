@@ -27,6 +27,7 @@ inline constexpr const TCHAR* VergeChipsPath = TEXT("/Game/Fx/Eject/SM_verge.SM_
 
 inline constexpr int32 Floats = 10;    // EJECT.md's table, in its order (Payload)
 inline constexpr int32 ChipFloats = 2; // the fragment batch takes the first two (AgeS, Seed)
+static_assert(ChipFloats <= Floats, "the fragment batch takes a prefix of the volume's floats");
 inline constexpr int32 Pivots = 160;   // fragments per cue; each one's resting pivot is a row of Bake/<cue>.json
 // The volume material's scalar parameters, one per instance float, in the payload's order (tools/art/court/eject.py PARAMS).
 inline constexpr const TCHAR* FloatNames[Floats] = {
@@ -73,9 +74,6 @@ inline constexpr float ArmourClearM = 11.f;
 inline constexpr float MinColumnM = 6.f;
 // Shots drawn at once (each lives as long as its scorch decal); past this a new hit keeps today's effect.
 inline constexpr int32 MaxLive = 64;
-// The sim's ground offsets under a shot are snapshotted this long after it lands (its own crater has settled by then); a later
-// change there retires the shot (its fragments would float or sink).
-inline constexpr float GroundSettleS = 1.f;
 // Wind: the local drift (m) is the wind (m/s) times DriftPerWindS, at most MaxDriftM long (EJECT.md: length at most 2).
 inline constexpr float DriftPerWindS = 1.f;
 inline constexpr float MaxDriftM = 2.f;
