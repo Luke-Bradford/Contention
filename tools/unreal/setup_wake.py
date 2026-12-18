@@ -53,6 +53,9 @@ def check():
     with open(RELEASE, encoding="utf-8") as f:
         pins = json.load(f)["sha256"]
     png = SOURCE / "T_Wake.png"
+    if not png.is_file():
+        # The pack is Codex's private delivery (not in git): set CONTENTION_WAKE to where it is on this machine.
+        raise SystemExit(f"{png} not found: set CONTENTION_WAKE to the folder holding Codex's Wake1062 pack")
     got = sha256(png)
     if got != pins["T_Wake.png"]:
         raise SystemExit(f"{png}: sha256 {got} is not wake_release.json's {pins['T_Wake.png']}")

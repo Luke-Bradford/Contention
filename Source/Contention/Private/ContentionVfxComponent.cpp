@@ -2713,6 +2713,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	{
 		ExpireMissiles(Now);
 		TrailMissiles(Now, DeltaSeconds, true);
+		PeakLinger = FMath::Max(PeakLinger, LingerLive); // LayTrail counted this frame's new segments into LingerLive
 	}
 	TArray<FTransform> WakeXf;
 	TArray<float> WakeData, WakeDist;
