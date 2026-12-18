@@ -271,3 +271,15 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      or skipped build is retried next frame (#1035, PR #1069).
 111. A lambda parameter or local in Unreal draw code never reuses an enclosing local's name; MSVC treats the shadow
      as an error in the editor build (#1035, PR #1069).
+112. A new optional config block lists every assumption its readers make (order, no overlap) and checks each in
+     `worldConfigError` with a test, even when the loaders already guarantee it (#938, PR #1086).
+113. A rule checked in seconds but run on rounded ticks is checked again on the ticks; rounding each time separately
+     can break it by one tick (#938, PR #1086).
+114. A pass that writes cells from several overlapping sources into one list has a test that each cell is listed
+     once (#939, PR #1093).
+115. A uniqueness rule on a data key has a load-error test, or the PR names what already enforces it (the JSON
+     parser refuses repeated keys) (#939, PR #1093).
+116. A test that pins a round-half result uses binary-exact values, or asserts the floating-point product it relies
+     on, checked by a run before the push (#1087, PR #1096).
+117. A new `SetNum(FMath::Min(...))` or similar size call has a non-negative lower bound on its config value, or
+     names where the config load clamps it (#1075, PR #1090).
