@@ -17,9 +17,9 @@ PARAMS = {'Lift': COMMON+HEIGHTS, 'Jet': COMMON}
 DIMS = {'Lift': (512, 512, 48), 'Jet': (256, 128, 128)}
 
 
-def upload(folder, name, grey=False):
+def upload(folder, name, grey=False, *, root=ROOT):
     job = ue.AssetImportTask()
-    for k, v in dict(filename=str(folder/(name+'.png')), destination_path=ROOT, destination_name=name,
+    for k, v in dict(filename=str(folder/(name+'.png')), destination_path=root, destination_name=name,
                      automated=True, replace_existing=False, save=False).items():
         job.set_editor_property(k, v)
     TOOLS.import_asset_tasks([job])
@@ -37,10 +37,10 @@ def upload(folder, name, grey=False):
     return tex
 
 
-def volume(tex, name):
-    field = TOOLS.create_asset('V_'+name, ROOT, ue.VolumeTexture, ue.VolumeTextureFactory())
-    for k, v in dict(source2d_texture=tex, source2d_tile_size_x=DIMS[name][0],
-                     source2d_tile_size_y=DIMS[name][1],
+def volume(tex, name, *, root=ROOT, dims=DIMS):
+    field = TOOLS.create_asset('V_'+name, root, ue.VolumeTexture, ue.VolumeTextureFactory())
+    for k, v in dict(source2d_texture=tex, source2d_tile_size_x=dims[name][0],
+                     source2d_tile_size_y=dims[name][1],
                      srgb=False, compression_settings=ue.TextureCompressionSettings.TC_MASKS,
                      mip_gen_settings=ue.TextureMipGenSettings.TMGS_NO_MIPMAPS,
                      filter=ue.TextureFilter.TF_BILINEAR, never_stream=True).items():
@@ -49,8 +49,8 @@ def volume(tex, name):
     return field
 
 
-def make(name, tex):
-    mat = TOOLS.create_asset('M_'+name, ROOT, ue.Material, ue.MaterialFactoryNew())
+def make(name, tex, *, root=ROOT, slots=PARAMS, shaders=CODE, fallout=None):
+    mat = TOOLS.create_asset('M_'+name, root, ue.Material, ue.MaterialFactoryNew())
     mat.set_editor_property('used_with_instanced_static_meshes', True)
     mat.set_editor_property('blend_mode', ue.BlendMode.BLEND_TRANSLUCENT)
     mat.set_editor_property('shading_model', ue.MaterialShadingModel.MSM_UNLIT)
@@ -95,7 +95,10 @@ def make(name, tex):
         inputs['Bed'] = node(ue.MaterialExpressionTextureObjectParameter, -1150, -1490,
                              parameter_name='GroundAtlas', texture=asset(ROOT+'/T_Bed'),
                              sampler_type=KIND.SAMPLERTYPE_LINEAR_GRAYSCALE)
-    params, code = PARAMS[name], CODE[name]
+    if fallout is not None:
+        inputs['Fallout'] = node(ue.MaterialExpressionTextureObject, -1150, -1490,
+                                 texture=fallout, sampler_type=masks)
+    params, code = slots[name], shaders[name]
     for i, key in enumerate(params):
         data = node(ue.MaterialExpressionPerInstanceCustomData, -1250, i*160, data_index=i, const_default_value=0.)
         link(scalar(key, -1540, i*160), data)

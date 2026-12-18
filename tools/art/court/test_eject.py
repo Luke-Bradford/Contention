@@ -68,6 +68,6 @@ class SurfaceBursts(unittest.TestCase):
     def test_effect_inputs(self):
         self.assertEqual(data(0., .5)[:2], (0., .5))
         for bad in (dict(seed=1.), dict(seed=-.1), dict(sun=(.7, .9)), dict(drift=(0., 2.1)),
-                    dict(bed=1.1), dict(amount=-.1), dict(light=-1.), dict(age=math.inf)):
+                    dict(busy=.5), dict(bed=1.1), dict(amount=-.1), dict(light=-1.), dict(age=math.inf)):
             with self.assertRaises(ValueError):
                 data(**(dict(age=.5, seed=.3) | bad))

@@ -5,18 +5,18 @@ CUES = ('road', 'verge')
 AGES = (*range(32), *range(33, 64, 2))
 DIMS = {cue: (512, 512, 48) for cue in CUES}
 SECONDS = 63/24
-PARAMS = ('AgeS', 'Seed', 'Amount', 'BedAmount', 'Light', 'SunX', 'SunY', 'DriftX', 'DriftY')
+PARAMS = ('AgeS', 'Seed', 'Amount', 'BedAmount', 'Light', 'SunX', 'SunY', 'DriftX', 'DriftY', 'Busy')
 BOX = (16., 16., 7.6)
 CENTRE = 3.6
 
 
-def data(age, seed, amount=1., bed=1., light=1., sun=(.6, -.8), drift=(0., 0.)):
+def data(age, seed, amount=1., bed=1., light=1., sun=(.6, -.8), drift=(0., 0.), busy=0.):
     """Use a tangent frame at the contact. Keep the first two floats on the fragment instance."""
     sx, sy = sun
     dx, dy = drift
-    floats = (age, seed, amount, bed, light, sx, sy, dx, dy)
+    floats = (age, seed, amount, bed, light, sx, sy, dx, dy, busy)
     if (not all(isfinite(v) for v in floats) or not 0 <= seed < 1 or not 0 <= amount <= 1
-            or not 0 <= bed <= 1 or light < 0 or sx*sx+sy*sy > 1.001 or dx*dx+dy*dy > 4):
+            or busy not in (0., 1.) or not 0 <= bed <= 1 or light < 0 or sx*sx+sy*sy > 1.001 or dx*dx+dy*dy > 4):
         raise ValueError('Invalid surface burst data')
     return floats
 
@@ -64,7 +64,8 @@ float remain=1., lit=0.;
     float3 extent = r*max(0.,nearT-farT);
     float lengthM = length(extent*float3(16.,16.,7.6));
     float farView = smoothstep(6800.,16800.,RearDepth);
-    int count = (int)clamp(ceil(lengthM*lerp(3.3,2.2,farView)),4.,lerp(21.,13.,farView));
+    float quality = Busy>.5 ? .55 : 1.;
+    int count = (int)clamp(ceil(lengthM*quality*lerp(3.3,2.2,farView)),4.,ceil(quality*lerp(21.,13.,farView)));
     float ds = lengthM/count;
     float3 delta = extent/count;
     float3 q = p+r*nearT-.5*delta;
