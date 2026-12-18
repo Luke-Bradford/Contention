@@ -34,6 +34,123 @@ world rotation and subtract it from the hull socket's world position.
 The sidecar mount and separation describe the unturned pose. The older
 Motorpool mount table is specific to that kit.
 
+## Wreck13 finish · #907 and #916
+
+The Wreck13 paint retains the run 13 camouflage under ash and oxide.
+Feeding it directly into the old kit's material made pale wrecks.
+`M_Wreck13Char` maps the vertex RGB into the darker burnt range using
+a per-channel quadratic. It keeps a small floor for soot, a steeper
+slope in the ash, the original roughness and metallic settings and
+one material slot. `M_BurntSteel` stays on the older Vehicles kit.
+The FBX slot is still named BurntSteel on both kits.
+
+The private delivery `Saved/Court/Char907/Install` holds the one
+material and the optional 78 door packages. Check the [79 SHA-256
+pins](wreck_char_release.json) from that directory before copying any
+files. The original Wreck1040 and Body916 FBXs are unchanged. The
+source rebuild below also works without the new binary delivery.
+
+In a private UE 5.8 project put `tools/art/court` on the Python path.
+Run these calls on a copy of the Wreck13 install. Retain the original
+packages for rollback. Successful calls save the changed packages
+one by one. If a save fails, close without saving. Retry the upgrade
+on the private copy. Restore the backup first if a mesh no longer
+passes preflight. Verify the complete set before promotion.
+
+```python
+from pathlib import Path
+import wreck_import as wreck
+
+court = Path("D:/Repos/Contention/Saved/Court")
+root = court / "Wreck1040/Import"
+ash = court / "Body916/Ash"
+# Existing 48 pieces. For an empty project use wreck.run(root) instead.
+wreck.run(root, upgrade=True)
+wreck.run(root, doors=ash)     # Optional. Adds the split light vehicle kit.
+```
+
+For a prebuilt install, copy the pinned files under their listed
+Content paths in your own project while the editor is closed. Then
+run just the 48-piece upgrade (or import) and verify the panel kit
+after restart. Skip the optional panel import in this case.
+
+The light vehicle bodies and split carriers also get a minimum Nanite
+residency target of 256 KiB each. The first visible shape can otherwise
+lose detail around the doors. This is a 3 MiB target across twelve
+distinct meshes, shared by repeated vehicles. Higher settings stay in
+place. Check actual memory and streaming with the Unreal lane.
+
+Upgrade checks all 48 paths, bounds, slots, Nanite use, current
+material paths and sockets before changing a mesh. It accepts both
+the legacy and corrected materials so a repeat can finish a partial
+update. The [builder](wreck_char.py) validates the graph when reusing
+the corrected material. It refuses to replace an unexpected graph.
+Upgrade needs the handoff records and their FBXs. It reimports
+only light vehicle bodies below the residency target (six on the
+original install). A settings-only rebuild changed the reported
+bounds on the ADC body. Importing the same FBX preserves the
+authored measurements. The other pieces take a material change
+only. The optional [door pass](DOORS.md) uses the same finish and
+needs the corrected Wreck13 meshes first.
+
+Restart on an empty untitled level for verification. Repeat the
+import statements and path definitions above. Omit `doors=ash` and
+the probe for a base-only install.
+
+```python
+wreck.run(root, verify=True, doors=ash)
+import wreck_probe
+wreck_probe.run()
+```
+
+Run with Editor Scripting Utilities and commandlet rendering enabled
+(D3D12, SM6) for the private check. It uses a 320 × 256 crop at
+1920-wide pixel scale and 50° horizontal FOV. Each view compares
+an unsplit wreck against a carrier and four whole panels. Then
+one panel changes to broken glass, bent metal and missing. The
+camera leaves and returns before the panel resets. The test rejects
+a missing response, drift on return or reset, or less than 90%
+silhouette intersection over union against the matching unsplit
+wreck. It exercises visibility and fit on two sides of the model.
+Actual damage events and loose door motion need the battle.
+
+For the commandlet entry point use `CONTENTION_WRECK_UPGRADE=1`
+alone to upgrade. Clear it afterwards. Set `CONTENTION_WRECK_DOORS`
+to the absolute Ash directory for the panel import and its later
+verification. Use the legacy FBX importer for both mesh passes.
+
+## Private UE checks · 18 December 2026
+
+I reopened the upgraded set in UE 5.8 with all 48 main parts.
+Across the eight assembled burnt vehicles at both heights (16 views,
+29° seated bearing), mean base-colour luminance fell from .2153 with
+the old material on Wreck13 to .0291 with the new material. The
+older Vehicles kit averaged .0329. These linear measurements exclude
+the sky and do not include lighting or the fire. The smallest loose
+top occupied just 80 pixels at 150 m. Check it in shadow.
+
+In a second UE 5.8 project I installed the 79 pinned packages,
+upgraded the 48 main pieces and checked the new and old bounds
+against the handoff. The optional kit contains six lower bodies
+and 72 doors. It adds no intact vehicles. Each vehicle in the test
+draws at most four door meshes, one body and one seated top.
+
+Across the 24 panel comparisons (two factions, three fates, two
+views and two heights) all three changes registered at both
+heights. The lowest overlap of the complete split body with the
+unsplit wreck was 96.58% at 40 m and 96.90% at 150 m in the second project. On
+reopening the first, the minima were 96.31% and 96.72%. Camera
+return and reset errors printed as zero to five decimals. The
+test measures summed absolute differences in linear base colour
+luminance. Some variation remains between the one-piece body and
+the assembled panels. Use the same selected body on camera return.
+
+A separate daylight and warm point-light check used four wreck
+bodies with the light 95 cm above Fire. All four responded at
+both heights. This checks the steel shader only. Check shadows,
+fire and smoke placement, visible hits, part motion and five-wreck
+cost under actual battle lights before acceptance.
+
 ## Rebuild and verify
 
 Use a new output directory. Blender 5.3 in background mode reads the GLBs,

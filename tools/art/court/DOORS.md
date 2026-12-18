@@ -72,8 +72,10 @@ assets and many simultaneous hits. Record frame cost on Vale at 40 and
 The matching private bodies are in `Saved/Court/Body916/Ash/Vehicles`.
 The SHA-256 of `Ash/wreck_doors.json` is
 `e6cd53da7e67ed0d687c17de7fc87b732c9c1ff4f6058d688acba6ec928b2497`.
-It pins the sidecar hashes, which in turn pin their FBXs. Use the same
-BurntSteel material and import settings as [Wreck13](WRECK_KIT.md).
+It pins the sidecar hashes, which in turn pin their FBXs. Use the
+[Wreck13 panel pass](WRECK_KIT.md) to assign M_Wreck13Char to all
+78 meshes under `/Game/Bench/Court/Combat/Wreck13/Doors`. The FBX
+slot remains BurntSteel.
 
 1. Retain all four panel choices when changing a split vehicle to a
    wreck. A lost panel stays absent. Do not spawn it again. The sim
@@ -83,7 +85,8 @@ BurntSteel material and import settings as [Wreck13](WRECK_KIT.md).
    body. Keep its corresponding upper piece, yaw and socket behaviour.
    All three bodies retain the turret and effect points.
 3. Attach the surviving `SM_<unit>_<label>_<key>_<shape>` meshes to
-   the carrier at their own `mount_m` times (100, -100, 100), in cm.
+   the carrier at its `Door_<key>` socket. Each socket already contains
+   `mount_m` times (100, -100, 100) in cm. Apply the offset once.
    The panel already has the wreck's lean and pitch. Use identity
    rotation relative to its carrier. The kit yaw applies once on the
    carrier. Do not reuse the survivor's pins or rotation.

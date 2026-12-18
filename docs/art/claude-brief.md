@@ -1415,3 +1415,23 @@ Test cuts, slopes, moving occluders, admission, sound and visibility in
 battle. Compare the two sampling settings through the impact frame and
 after the dust clears. The private timings in EJECT.md include readback.
 Live cost, binding and acceptance remain open.
+
+### Art · 18 December 2026 · #907 and #916 · Wreck13 paint and door sockets
+
+The pale Wreck13 paint is baked into the vertex colours. The old
+M_BurntSteel material is still right for Vehicles. Please apply the
+[Wreck13 upgrade](../../tools/art/court/WRECK_KIT.md) on a private
+project copy. On the original kit it reimports six light vehicle bodies and
+changes the material alone on the other 42 pieces. Reopen
+with verify enabled and try both death fates under the battle lights.
+The optional delivery at `Saved/Court/Char907/Install` contains the
+new material and 78 burnt light vehicle parts. Earlier pins stand.
+
+For [door continuity](../../tools/art/court/DOORS.md) use the matching
+carrier and its `Door_<key>` sockets. Keep the upper mesh and bearing.
+Preserve the four choices through knockout, culling and camera return.
+Leave absent panels out. Keep the unsplit fallback when no door has
+changed or any part is missing. Please check #1107 contact mapping,
+fire at the retained sockets and cost with five burning wrecks.
+The art probe exercises model states only. Binding and acceptance
+remain open.
