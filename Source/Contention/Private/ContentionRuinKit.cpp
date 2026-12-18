@@ -510,7 +510,7 @@ FPlan PlanRuin(const FBuildingSpec& Spec, EFamily Family)
 	const int32 Soot[] = {0, 4, 2, 1, 0};
 	const int32 Pock[] = {0, 5, 2, 1, 0};
 	const int32 Blast[] = {0, 2, 2, 0, 0};
-	WallDecals(TEXT("soot_plume"), Soot[State], 2.8f, 1.3f, 1.f, 1);
+	WallDecals(TEXT("soot_plume"), Spec.bNoSoot ? 0 : Soot[State], 2.8f, 1.3f, 1.f, 1); // #1105: a burning building's soot is Codex's
 	WallDecals(TEXT("shell_pocks_small"), Pock[State], 0.52f, 1.5f, 0.9f, 2);
 	WallDecals(TEXT("shell_pocks_blast"), Blast[State], 1.66f, 1.4f, 0.95f, 3);
 	if (State >= StateStructural)

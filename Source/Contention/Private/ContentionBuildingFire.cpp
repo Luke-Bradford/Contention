@@ -125,9 +125,14 @@ bool WindowAlight(uint32 Seed, int32 Window, float Share)
 	{
 		return true;
 	}
-	// A rank in [0, 1) per window: the windows burn in the order of their ranks as the share grows.
+	// The windows burn in the order of their ranks as the share grows.
+	return WindowRank(Seed, Window) < Share;
+}
+
+float WindowRank(uint32 Seed, int32 Window)
+{
 	const uint32 H = HashCombine(GetTypeHash(Seed), GetTypeHash(Window * 2654435761u));
-	return static_cast<float>(H >> 8) / static_cast<float>(1u << 24) < Share;
+	return static_cast<float>(H >> 8) / static_cast<float>(1u << 24);
 }
 
 FIntPoint CloudCentreCell(TConstArrayView<FVector2f> Polygon)

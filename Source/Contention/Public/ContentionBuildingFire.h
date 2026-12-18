@@ -105,6 +105,8 @@ CONTENTION_API TArray<FWindow> WindowPoints(TConstArrayView<FVector2f> Polygon, 
 // Whether window I of a building (stable cosmetic Seed) is alight when Share of its windows are: a fixed order per building, so
 // the same windows burn first and the set only grows as the share does.
 CONTENTION_API bool WindowAlight(uint32 Seed, int32 Window, float Share);
+// The window's rank in [0, 1): WindowAlight is true once Share passes it (#1105 reads it for when a window lit).
+CONTENTION_API float WindowRank(uint32 Seed, int32 Window);
 
 // The cell of the fire cloud's centre (building-fire.md 9): (floor((xmin + xmax) / 4), floor((ymin + ymax) / 4)) of the
 // footprint's bounding box in sim metres. The column rises from that cell's centre.

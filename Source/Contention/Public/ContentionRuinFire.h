@@ -69,6 +69,14 @@ struct FAnchor
 	FVector SmokeAt = FVector::ZeroVector;
 	FVector FlameAt = FVector::ZeroVector;
 	FVector Out = FVector::ZeroVector;
+	// #1105: which opening it is (KitAnchors fills these): the group's index in the groups given, the instance's in its group, the
+	// opening's in its piece's record (ruin_fire.json order, the slot Codex's M_Streak and payload address), and the instance's
+	// world transform and the opening, for the fire volume inside it.
+	int32 Group = INDEX_NONE;
+	int32 Instance = INDEX_NONE;
+	int32 Slot = INDEX_NONE;
+	FTransform InstanceToWorld = FTransform::Identity;
+	FOpening Opening;
 };
 CONTENTION_API FAnchor OpeningAnchor(const FOpening& Opening, const FTransform& InstanceToWorld);
 

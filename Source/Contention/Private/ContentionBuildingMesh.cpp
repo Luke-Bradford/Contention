@@ -168,11 +168,48 @@ struct FEdge
 	int32 Src = 0;           // index of this edge in FBuildingSpec::Polygon (for FaceState)
 };
 
-// Builds openings, doors and frames on a facade, in a frame (s along the edge from A, z up from the base, out = n).
+// #1105: an opening drawn on a facade (a window, or a door or shopfront that only bounds the windows' free wall), for FitFrames.
+struct FOpeningRec
+{
+	FVector2f A = FVector2f::ZeroVector, U = FVector2f(1.f, 0.f), N = FVector2f(0.f, -1.f);
+	float Length = 0.f; // the facade's
+	float BaseM = 0.f;
+	float TopM = 0.f;   // the wall's top over this opening, above BaseM
+	float S = 0.f, Z0 = 0.f, W = 0.f, H = 0.f;
+	bool bWindow = true;
+	bool bEntry = false;
+};
+
+// Builds openings, doors and frames on a facade, in a frame (s along the edge from A, z up from the base, out = n). With a Log,
+// every opening drawn is recorded there too (#1105), under a wall TopM high.
 class FFacadeWriter
 {
 public:
-	FFacadeWriter(FSurfaces& InOut, const FEdge& InEdge, float InBase) : Out(InOut), E(InEdge), Base(InBase) {}
+	FFacadeWriter(FSurfaces& InOut, const FEdge& InEdge, float InBase, TArray<FOpeningRec>* InLog = nullptr, float InTopM = 0.f)
+		: Out(InOut), E(InEdge), Base(InBase), Log(InLog), TopM(InTopM)
+	{
+	}
+
+	// Records an opening (S, Z0, W, H) of this facade in the Log, if there is one.
+	void Record(float S, float Z0, float W, float H, bool bWindow, bool bEntry = false)
+	{
+		if (Log)
+		{
+			FOpeningRec& R = Log->AddDefaulted_GetRef();
+			R.A = E.A;
+			R.U = E.U;
+			R.N = E.N;
+			R.Length = E.Length;
+			R.BaseM = Base;
+			R.TopM = TopM;
+			R.S = S;
+			R.Z0 = Z0;
+			R.W = W;
+			R.H = H;
+			R.bWindow = bWindow;
+			R.bEntry = bEntry;
+		}
+	}
 
 	FVector P(float S, float Z, float Out_ = 0.f) const
 	{
@@ -209,8 +246,9 @@ public:
 		Box(Surface::Frame, S + W / 2 + T / 2, Z0 + H / 2, 0.03f, T / 2, 0.04f, H / 2);
 	}
 
-	void Window(float S, float Sill, float W, float H, bool bBroken, bool bMullion = true)
+	void Window(float S, float Sill, float W, float H, bool bBroken, bool bMullion = true, bool bEntry = false)
 	{
+		Record(S, Sill, W, H, true, bEntry);
 		Panel(bBroken ? Surface::Opening : Surface::Glass, S, Sill, W, H);
 		Surround(S, Sill, W, H, true);
 		if (bMullion && !bBroken)
@@ -222,7 +260,58 @@ public:
 	FSurfaces& Out;
 	const FEdge& E;
 	float Base;
+	TArray<FOpeningRec>* Log;
+	float TopM;
 };
+
+// #1105: the window frames of a building from the openings drawn (FWindowFrame): each window's free wall beside it (half the gap to
+// a neighbouring window on the same facade whose height overlaps, the whole gap to a door or the facade's end) and over it (to the
+// next opening above, less its 8 cm sill, or to its wall's top less 15 cm, as the old soot panel stopped).
+void FitFrames(TConstArrayView<FOpeningRec> Recs, TArray<FWindowFrame>& Out)
+{
+	auto SameFacade = [](const FOpeningRec& P, const FOpeningRec& Q) {
+		return FVector2f::DistSquared(P.A, Q.A) < 1e-4f && FVector2f::DistSquared(P.U, Q.U) < 1e-6f && FMath::IsNearlyEqual(P.BaseM, Q.BaseM, 1e-3f);
+	};
+	for (const FOpeningRec& R : Recs)
+	{
+		if (!R.bWindow)
+		{
+			continue;
+		}
+		const float Head = R.Z0 + R.H;
+		float Side = FMath::Min(R.S - R.W / 2, R.Length - (R.S + R.W / 2));
+		float Above = R.TopM - Head - 0.15f;
+		for (const FOpeningRec& O : Recs)
+		{
+			if (&O == &R || !SameFacade(R, O))
+			{
+				continue;
+			}
+			const float Apart = FMath::Abs(O.S - R.S);
+			if (O.Z0 < Head && R.Z0 < O.Z0 + O.H && Apart >= (O.W + R.W) / 2 - 1e-3f)
+			{
+				const float Gap = Apart - (O.W + R.W) / 2;
+				Side = FMath::Min(Side, O.bWindow ? Gap / 2 : Gap);
+			}
+			if (Apart < (O.W + R.W) / 2 && O.Z0 >= Head - 0.01f)
+			{
+				Above = FMath::Min(Above, O.Z0 - 0.08f - Head);
+			}
+		}
+		FWindowFrame& F = Out.AddDefaulted_GetRef();
+		F.A = R.A;
+		F.U = R.U;
+		F.N = R.N;
+		F.BaseM = R.BaseM;
+		F.AlongM = R.S;
+		F.SillM = R.Z0;
+		F.WidthM = R.W;
+		F.HeightM = R.H;
+		F.SideM = FMath::Max(0.f, Side);
+		F.AboveM = FMath::Max(0.f, Above);
+		F.bEntry = R.bEntry;
+	}
+}
 
 float EntranceWidth(FName Kind, const FEdge& E)
 {
@@ -423,7 +512,7 @@ float ColumnHeight(int32 ColState, const FBuildingSpec& Spec, float EavesM, uint
 // house with more floors left than a kit wall has (3), the intact wall under the kit's crown, windows and all. The wall
 // tops, rubble and roof pieces are ContentionRuinKit's, placed by AContentionMapView.
 void BuildKitBase(const FBuildingSpec& Spec, TConstArrayView<FEdge> Edges, float Base,
-	FBuildingResult& Out)
+	FBuildingResult& Out, TArray<FOpeningRec>& Log)
 {
 	FSurfaces& S = Out.Surfaces;
 	const float BodyM = Spec.KitBodyM;
@@ -438,7 +527,7 @@ void BuildKitBase(const FBuildingSpec& Spec, TConstArrayView<FEdge> Edges, float
 			{E.PerimeterAt, -BodyM}};
 		const float Sh[4] = {0.72f, 0.72f, 1.f, 1.f};
 		S.FindOrAdd(Out.WallSurface).AddQuad(Q, Uv, FVector(E.N.X, E.N.Y, 0.f), Sh);
-		FFacadeWriter F(S, E, Base);
+		FFacadeWriter F(S, E, Base, &Log, BodyM);
 		const int32 Slots = FMath::Max(1, FMath::RoundToInt(E.Length / WindowSpacingM));
 		for (int32 Floor = 0; (Floor + 1) * Spec.StoreyM <= BodyM + 0.01f; ++Floor)
 		{
@@ -455,7 +544,7 @@ void BuildKitBase(const FBuildingSpec& Spec, TConstArrayView<FEdge> Edges, float
 // States 2 to 4: the walls as torn columns, the roof gone, rubble inside and round the foot. `Poly` is counter-clockwise and
 // `Edges` its edges in order.
 void BuildDamaged(const FBuildingSpec& Spec, TConstArrayView<FVector2f> Poly, TConstArrayView<FEdge> Edges, const FLook& L,
-	float Base, float EavesM, FBuildingResult& Out)
+	float Base, float EavesM, FBuildingResult& Out, TArray<FOpeningRec>& Log)
 {
 	FSurfaces& S = Out.Surfaces;
 	const int32 State = FMath::Clamp(Spec.State, StateIntact, StateRuined);
@@ -509,7 +598,7 @@ void BuildDamaged(const FBuildingSpec& Spec, TConstArrayView<FVector2f> Poly, TC
 		// Windows still in the standing columns: black openings, no glass.
 		if (State < StateRuined)
 		{
-			FFacadeWriter F(S, E, Base);
+			FFacadeWriter F(S, E, Base, &Log);
 			const int32 Slots = FMath::Max(1, FMath::RoundToInt(E.Length / WindowSpacingM));
 			for (int32 Floor = 0; Floor < FMath::Max(1, Spec.FloorsKept); ++Floor)
 			{
@@ -520,6 +609,7 @@ void BuildDamaged(const FBuildingSpec& Spec, TConstArrayView<FVector2f> Poly, TC
 					const float ColH = Heights[FMath::Min(Cols - 1, FMath::FloorToInt(Along / W))];
 					if (ColH >= Sill + 1.4f + 0.3f && E.Length >= 2.2f)
 					{
+						F.TopM = ColH; // the torn column it stands in
 						F.Window(Along, Sill, 1.2f, 1.4f, true, false);
 						++Out.Windows;
 					}
@@ -729,12 +819,16 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 
 	if (State >= StateStructural && !Edges.IsEmpty() && Spec.bKitRuin)
 	{
-		BuildKitBase(Spec, Edges, Base, Out);
+		TArray<FOpeningRec> Log;
+		BuildKitBase(Spec, Edges, Base, Out, Log);
+		FitFrames(Log, Out.Frames);
 		return true;
 	}
 	if (State >= StateStructural && !Edges.IsEmpty())
 	{
-		BuildDamaged(Spec, Poly, Edges, L, Base, H, Out);
+		TArray<FOpeningRec> Log;
+		BuildDamaged(Spec, Poly, Edges, L, Base, H, Out, Log);
+		FitFrames(Log, Out.Frames);
 		return true;
 	}
 
@@ -793,10 +887,11 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 	}
 
 	// Windows on every facade and storey, about every WindowSpacingM; entrances replace ground-floor windows.
+	TArray<FOpeningRec> Log; // #1105: every opening drawn, for the window frames
 	for (int32 I = 0; I < Edges.Num(); ++I)
 	{
 		const FEdge& E = Edges[I];
-		FFacadeWriter F(S, E, Base);
+		FFacadeWriter F(S, E, Base, &Log, H);
 		const int32 Slots = FMath::Max(1, FMath::RoundToInt(E.Length / WindowSpacingM));
 		struct FTier
 		{
@@ -844,7 +939,8 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 				++Out.Windows;
 				const float SootTop = Tier.Sill + Tier.Height;
 				const float SootH = FMath::Min(2.2f, H - 0.15f - SootTop);
-				if (State >= StateLight && SootH > 0.4f && !Spec.bKitRuin) // the kit draws soot as decals (#633)
+				// The kit draws soot as decals (#633); a burning building's soot is Codex's streak (#1105).
+				if (State >= StateLight && SootH > 0.4f && !Spec.bKitRuin && !Spec.bNoSoot)
 				{
 					F.Panel(L.Wall, Along, SootTop, Tier.Width + 1.2f, SootH, 0.02f, 0.12f);
 				}
@@ -858,7 +954,7 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 			if (Kind == TEXT("entry_window"))
 			{
 				// Glass out, shutters open flat against the wall (map01-dressing.md 2.5).
-				F.Window(Along, 0.9f, W, 1.4f, true, false);
+				F.Window(Along, 0.9f, W, 1.4f, true, false, true);
 				F.Panel(Surface::Boards, Along - W / 2 - 0.37f, 0.9f, 0.6f, 1.4f, 0.04f);
 				F.Panel(Surface::Boards, Along + W / 2 + 0.37f, 0.9f, 0.6f, 1.4f, 0.04f);
 			}
@@ -866,6 +962,7 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 			{
 				F.Panel(Surface::Glass, Along, 0.5f, W, 2.1f);
 				F.Surround(Along, 0.5f, W, 2.1f, true);
+				F.Record(Along, 0.5f, W, 2.8f, false); // with its sign board
 				F.Panel(Surface::Concrete, Along, 2.8f, W + 0.4f, 0.5f, 0.05f, 0.55f); // blank sign board
 			}
 			else
@@ -875,6 +972,7 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 				F.Panel(bBig ? (L.bRollerDoor ? Surface::RoofSheet : Surface::Boards) : Surface::Door, Along, 0.02f, W,
 					DoorH, 0.02f);
 				F.Surround(Along, 0.02f, W, DoorH, false);
+				F.Record(Along, 0.02f, W, DoorH, false);
 				if (!bBig)
 				{
 					F.Box(Surface::Concrete, Along, 0.07f, 0.15f, W / 2 + 0.2f, 0.15f, 0.08f); // step, 0.3 m deep
@@ -1028,7 +1126,7 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 			S.FindOrAdd(L.Upper.IsNone() ? L.Wall : L.Upper).AddTriangle(T, Uv, FVector(G->N.X, G->N.Y, 0.f), 1.f);
 			if (!L.bChurch && Ridge - H > 1.8f)
 			{
-				FFacadeWriter F(S, *G, Base);
+				FFacadeWriter F(S, *G, Base, &Log, Ridge);
 				F.Window(G->Length / 2, H + 0.35f, 0.7f, 0.8f, State >= StateLight, false);
 				++Out.Windows;
 			}
@@ -1115,7 +1213,7 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 			const FVector2D Uv[4] = {{0, -From}, {Side, -From}, {Side, -Top}, {0, -Top}};
 			const float Sh[4] = {1.f, 1.f, 1.f, 1.f};
 			S.FindOrAdd(L.Wall).AddQuad(Q, Uv, FVector(TE.N.X, TE.N.Y, 0.f), Sh);
-			FFacadeWriter F(S, TE, Base);
+			FFacadeWriter F(S, TE, Base, &Log, Top);
 			F.Window(Side / 2, Top - 4.5f, 1.0f, 2.0f, true, false); // belfry openings
 			if (I == 0)
 			{
@@ -1130,6 +1228,7 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 		Ridge = FMath::Max(Ridge, Top + 8.f);
 	}
 	Out.RidgeM = Ridge;
+	FitFrames(Log, Out.Frames);
 	return true;
 }
 

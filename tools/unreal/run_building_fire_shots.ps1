@@ -38,18 +38,28 @@
 #                   1) and without (0)
 #   -Column -CostOnly  the frame windows only, repeated: no column, M_RoofPlume and M_RoofSmoke in turn, three rounds at each
 #                   height, and one "after" still per view
+#   -Hearth 0|1     #1105 (Codex's window fire and fallen roof packs, ContentionHearth): sets Contention.Hearth from the start, so
+#                   the default shot list runs once without the packs ("before": flipbook flames, rectangular soot, the roof
+#                   flame) and once with them ("after"). The default list adds an oblique pair per building at stage 2: 150 m
+#                   from its long south wall, 45 deg up and 45 deg round (60 deg off the wall's normal), game field of view,
+#                   two frames 0.25 s apart (pane flicker shows as a difference between them)
+#   -Budget -HearthAB  the budget views toggle Contention.Hearth 1 / 0 / 1 in place of Contention.BurntRuin
 # Usage (PowerShell tool, from the repo root):
 #   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1035\cal -Calibrate
 #   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1035\fire -HouseFireS 137.8 -BarnFireS 318.3
 #   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1035\budget -HouseFireS 137.8 -BarnFireS 318.3 -Budget
 #   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1106\column -HouseFireS 137.8 -BarnFireS 318.3 -Column `
 #       -HouseRoot 489,467,6
+#   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1105\after -HouseFireS 137.8 -BarnFireS 318.3 -Hearth 1
+#   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1105\budget -HouseFireS 137.8 -BarnFireS 318.3 -Budget -HearthAB
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [switch]$Calibrate,
     [switch]$Budget,
     [switch]$Column,
     [switch]$CostOnly,
+    [switch]$HearthAB,
+    [int]$Hearth = -1,
     [double[]]$HouseRoot = @(),
     [double]$HouseFireS = 0,
     [double]$BarnFireS = 0,
@@ -82,7 +92,8 @@ $schedule = @(
     "100.3=Contention.Order mission $mortarHouse5 $($house5[0]) $($house5[1])"
 )
 $gameArgs = @("-ContentionScenario=slice", "-ContentionNoFog", "-ContentionNoAI")
-$logPattern = "Fire:|Building|Orders|Garrison|Frame window|hash|fps|burnt|Error"
+$logPattern = "Fire:|Building|Orders|Garrison|Frame window|hash|fps|burnt|hearth|gable|Error"
+if ($Hearth -ge 0) { $schedule += "1=Contention.Hearth $Hearth" }
 if ($Calibrate) {
     $schedule += @("230=Contention.CameraPreset rts150", "230.3=Contention.CameraLook 525 500 -90", "235=Shot showui",
         "370=Shot showui")
@@ -109,10 +120,13 @@ if ($Budget) {
     # 150 m: the slice camera over the village (all three and the wrecks in view); 40 m: between house 5 and the barn (both in view).
     foreach ($view in @(@{ T = $at; H = 150; At = "525 500" }, @{ T = $at + $step; H = 40; At = "551 533" })) {
         $t = $view.T; $h = $view.H
+        # -HearthAB: the same windows with Codex's window fire and fallen roof on, off and on again (#1105).
+        $toggle = if ($HearthAB) { "Contention.Hearth" } else { "Contention.BurntRuin" }
+        $arm = if ($HearthAB) { "hearth" } else { "burnt" }
         $schedule += @("$(F ($t - 2))=Contention.CameraGame $h", "$(F ($t - 1.8))=Contention.CameraLook $($view.At) -90",
-            "$(F ($t + 2))=Contention.FrameWindow 8 burnt_on_$($h)m",
-            "$(F ($t + 11))=Contention.BurntRuin 0", "$(F ($t + 13))=Contention.FrameWindow 8 burnt_off_$($h)m",
-            "$(F ($t + 22))=Contention.BurntRuin 1", "$(F ($t + 24))=Contention.FrameWindow 8 burnt_on_again_$($h)m",
+            "$(F ($t + 2))=Contention.FrameWindow 8 $($arm)_on_$($h)m",
+            "$(F ($t + 11))=$toggle 0", "$(F ($t + 13))=Contention.FrameWindow 8 $($arm)_off_$($h)m",
+            "$(F ($t + 22))=$toggle 1", "$(F ($t + 24))=Contention.FrameWindow 8 $($arm)_on_again_$($h)m",
             "$(F ($t + 33))=Shot")
     }
     $o = $at + 2 * $step
@@ -233,18 +247,33 @@ $shots = @(
     @{ B = "barn"; Age = 120.6; Tag = "barn_s3_roof_falls" },
     @{ B = "barn"; Age = 200; Tag = "barn_s3_fallen" },
     @{ B = "barn"; Age = 205; Tag = "barn_s3_redrawn"; Pre = @{ -1.6 = "Contention.BuildingModels 0"; -1.4 = "Contention.BuildingModels 1" } },
-    @{ B = "barn"; Age = 606; Tag = "barn_s4_out" }
+    @{ B = "barn"; Age = 606; Tag = "barn_s4_out" },
+    # Oblique pairs (#1105): eye 150 m from the long south wall's centre (y 462 / 536, outward normal -y), 45 deg up and 45 deg
+    # round toward +x: offset (75, -75, 106 m), looking back at yaw -135, pitch -45, the game's 50 deg field of view.
+    @{ B = "house"; Age = 100; Tag = "house_s2_oblique150"; Match = "563 387 110 -45 -135 50" },
+    @{ B = "barn"; Age = 60; Tag = "barn_s2_oblique150"; Match = "637 461 110 -45 -135 50" }
 )
 $timed = foreach ($s in $shots) {
     $t = ($(if ($s.B -eq "barn") { $BarnFireS } else { $HouseFireS })) + $s.Age
-    [pscustomobject]@{ T = [math]::Round($t, 1); B = $s.B; Tag = $s.Tag; Ui = [bool]$s.Ui; Cursor = [bool]$s.Cursor; Pre = $s.Pre; Post = $s.Post }
+    [pscustomobject]@{ T = [math]::Round($t, 1); B = $s.B; Tag = $s.Tag; Ui = [bool]$s.Ui; Cursor = [bool]$s.Cursor; Pre = $s.Pre; Post = $s.Post
+        Match = $s.Match }
 }
 $timed = @($timed | Sort-Object T)
-# Two views need their own camera moves: a shot within 1.6 s of the one before waits (the stage it shows lasts tens of seconds).
+# Two views need their own camera moves: a shot within 1.6 s of the one before waits (the stage it shows lasts tens of seconds);
+# after an oblique pair (two frames and the release) 2 s.
 for ($i = 1; $i -lt $timed.Count; $i++) {
-    if ($timed[$i].T - $timed[$i - 1].T -lt 1.6) { $timed[$i].T = [math]::Round($timed[$i - 1].T + 1.6, 1) }
+    $gap = if ($timed[$i - 1].Match) { 2.0 } else { 1.6 }
+    if ($timed[$i].T - $timed[$i - 1].T -lt $gap) { $timed[$i].T = [math]::Round($timed[$i - 1].T + $gap, 1) }
 }
+$shotNames = @()
 foreach ($s in $timed) {
+    if ($s.Match) {
+        $schedule += @("$(F ($s.T - 1.0))=Contention.CameraMatch $($s.Match)", "$(F $s.T)=Shot", "$(F ($s.T + 0.25))=Shot",
+            "$(F ($s.T + 0.5))=Contention.CameraMatch off")
+        $shotNames += @("$($s.Tag)_a", "$($s.Tag)_b")
+        continue
+    }
+    $shotNames += $s.Tag
     $at = if ($s.B -eq "barn") { $barn } elseif ($s.B -eq "house2") { $house2 } else { $house }
     $schedule += @("$(F ($s.T - 1.2))=Contention.CameraPreset off", "$(F ($s.T - 1.0))=Contention.CameraLook $($at[0]) $($at[1]) -90",
         "$(F ($s.T - 0.8))=Contention.CameraHeight 45", "$(F ($s.T - 0.6))=Contention.CameraPitch -45")
@@ -258,7 +287,6 @@ foreach ($s in $timed) {
 }
 # The schedule in time order, and the shot names in the same order as its Shot entries.
 $all = @($schedule | Sort-Object { [double](($_ -split '=', 2)[0]) })
-$shotNames = @($timed | ForEach-Object { $_.Tag })
 $end = [math]::Ceiling([math]::Max($BarnFireS + 612, $HouseFireS + 492))
 $null = Invoke-ContentionCapture -Out $Out -Name $Name -Schedule $all -ShotNames $shotNames -Seconds $end -MaxFps 0 `
     -GameArgs $gameArgs -LogPattern $logPattern -Engine $Engine

@@ -43,7 +43,6 @@ bool UContentionVfxComponent::BuildingFireAnchors(FBuildingFireFx& F) const
 	const int32 Index = static_cast<int32>(F.Building);
 	const int32 Drawn = MapView->GetBuildingStateDrawn(Index);
 	const bool bRuin = Drawn >= ContentionBuildingMesh::StateRuined;
-	const int32 Storeys = bRuin ? 0 : FMath::Clamp(Spec->FloorsKept, 1, FMath::Max(1, Spec->Floors));
 	F.FloorsKept = bRuin ? 0 : Spec->FloorsKept; // as EmitBuildingFires compares it: the anchors are remade when the drawn storeys change
 	F.DrawSerial = MapView->GetBuildingDrawSerial(Index); // and when the building is drawn anew (a new kit, the same storeys)
 	F.Windows.Reset();
@@ -51,41 +50,97 @@ bool UContentionVfxComponent::BuildingFireAnchors(FBuildingFireFx& F) const
 	F.WindowOut.Reset();
 	F.WindowIndex.Reset();
 	F.WindowKit.Reset();
-	// Walls drawn by the ruin kit (#1073): the window fire stands in the kit's real openings, and the footprint's windows apply only
-	// to the intact body under the kit (FBuildingSpec::KitBodyM). A solid kit wall gets no guessed window; a full ruin burns low on
-	// its rubble with no window fire at all. An intact model or the procedural shell keeps the footprint's windows.
+	F.WindowCube.Reset();
+	F.WindowRatio.Reset();
+	F.WindowSlot.Reset();
+	F.KitInstances.Reset();
+	F.bStreak = false; // a new draw has the kit's own materials: SetKitStreak again (AddHearth)
+	auto AddWindow = [&F](const FVector& Foot, const FVector& SmokeAt, const FVector& Out, int32 Ordinal, uint8 Kind) {
+		F.Windows.Add(Foot);
+		F.WindowSmoke.Add(SmokeAt);
+		F.WindowOut.Add(Out);
+		F.WindowIndex.Add(Ordinal);
+		F.WindowKit.Add(Kind);
+		F.WindowCube.Add(FTransform::Identity);
+		F.WindowRatio.Add(FVector2f::UnitVector);
+		F.WindowSlot.Add(FIntVector(INDEX_NONE));
+	};
+	// Walls drawn by the ruin kit (#1073): the window fire stands in the kit's real openings. The procedural mesh's windows (#1105)
+	// are its real frames (FFacadeWriter::Window: every storey it draws, entrances skipped, the kit body's windows under a kit), so a
+	// fire never stands on a pier or a door. An intact model or the grey box keeps the footprint's points; a solid kit wall gets no
+	// guessed window; a full ruin burns low on its rubble with no window fire at all.
 	TArray<ContentionRuinFire::FAnchor> Kit;
 	const bool bKitWalls = !bRuin && MapView->GetKitOpenings(Index, Kit);
-	const float FootprintTopM = bKitWalls ? Spec->KitBodyM : Spec->HeightM;
-	const TArray<ContentionBuildingFire::FWindow> Windows =
-		ContentionBuildingFire::WindowPoints(Spec->Polygon, FireLook.WindowSpacingM, FireLook.WindowOutsetM);
-	for (int32 S = 0; S < Storeys; ++S)
+	const TArray<ContentionBuildingMesh::FWindowFrame>* Frames = MapView->GetWindowFrames(Index);
+	int32 Points = 0;
+	if (Frames)
 	{
-		const float ZCm = (Spec->BaseM + static_cast<float>(S) * Spec->StoreyM + WindowSillM) * CmPerMetre + LiftCm;
-		if (ZCm > (Spec->BaseM + FootprintTopM) * CmPerMetre + LiftCm)
+		for (int32 K = 0; K < Frames->Num(); ++K)
 		{
-			break; // a storey over the eaves (a loft under the roof) or in the kit's walls has no footprint windows
-		}
-		for (int32 W = 0; W < Windows.Num(); ++W)
-		{
-			const FVector At = ContentionCoords::ToWorld(Windows[W].AtM, ZCm);
-			F.Windows.Add(At);
-			F.WindowSmoke.Add(At + FVector(0.f, 0.f, WindowSmokeLiftCm));
-			F.WindowOut.Add((ContentionCoords::ToWorld(Windows[W].AtM + Windows[W].Normal, 0.f) - ContentionCoords::ToWorld(Windows[W].AtM, 0.f)).GetSafeNormal());
-			F.WindowIndex.Add(W);
-			F.WindowKit.Add(0);
+			const ContentionBuildingMesh::FWindowFrame& Fr = (*Frames)[K];
+			const FVector2f SillM = Fr.A + Fr.U * Fr.AlongM;
+			const float SillCm = (Fr.BaseM + Fr.SillM) * CmPerMetre + LiftCm;
+			const FVector Out = (ContentionCoords::ToWorld(SillM + Fr.N, 0.f) - ContentionCoords::ToWorld(SillM, 0.f)).GetSafeNormal();
+			// The #1073 flame (no pack): a quarter up the window, out of the wall as the footprint points stood; smoke from the head.
+			const FVector Foot = ContentionCoords::ToWorld(SillM + Fr.N * FireLook.WindowOutsetM, SillCm + 0.25f * Fr.HeightM * CmPerMetre);
+			AddWindow(Foot, Foot + FVector(0.f, 0.f, WindowSmokeLiftCm), Out, K, 2);
+			// Codex's pane (HEARTH.md): +X along the wall, +Y out of it, +Z up, from the sill's midpoint on the wall plane.
+			ContentionHearth::FPane Pane;
+			if (ContentionHearth::Panel(Fr.WidthM, Fr.HeightM, Fr.SideM, Fr.AboveM, Pane))
+			{
+				// Along from out and up, so the frame is a rotation whichever way the facade was walked (the church tower's run clockwise).
+				const FVector Along = FVector::CrossProduct(Out, FVector::UpVector).GetSafeNormal();
+				const FMatrix Basis(Along, Out, FVector::UpVector, ContentionCoords::ToWorld(SillM, SillCm));
+				F.WindowCube.Last() = ContentionHearth::CubeToWorld(Pane.Cube, FTransform(Basis));
+				F.WindowRatio.Last() = FVector2f(Pane.WidthRatio, Pane.HeightRatio);
+			}
 		}
 	}
+	else
+	{
+		const int32 Storeys = bRuin ? 0 : FMath::Clamp(Spec->FloorsKept, 1, FMath::Max(1, Spec->Floors));
+		const float FootprintTopM = bKitWalls ? Spec->KitBodyM : Spec->HeightM;
+		const TArray<ContentionBuildingFire::FWindow> Windows =
+			ContentionBuildingFire::WindowPoints(Spec->Polygon, FireLook.WindowSpacingM, FireLook.WindowOutsetM);
+		for (int32 S = 0; S < Storeys; ++S)
+		{
+			const float ZCm = (Spec->BaseM + static_cast<float>(S) * Spec->StoreyM + WindowSillM) * CmPerMetre + LiftCm;
+			if (ZCm > (Spec->BaseM + FootprintTopM) * CmPerMetre + LiftCm)
+			{
+				break; // a storey over the eaves (a loft under the roof) or in the kit's walls has no footprint windows
+			}
+			for (int32 W = 0; W < Windows.Num(); ++W)
+			{
+				const FVector At = ContentionCoords::ToWorld(Windows[W].AtM, ZCm);
+				AddWindow(At, At + FVector(0.f, 0.f, WindowSmokeLiftCm),
+					(ContentionCoords::ToWorld(Windows[W].AtM + Windows[W].Normal, 0.f) - ContentionCoords::ToWorld(Windows[W].AtM, 0.f)).GetSafeNormal(),
+					W, 0);
+			}
+		}
+		Points = Windows.Num();
+	}
+	const int32 Before = F.Windows.Num();
+	const int32 KitOrdinal0 = Frames ? Frames->Num() : Points; // the kit openings' WindowAlight ordinals follow the others'
 	for (int32 K = 0; K < Kit.Num(); ++K)
 	{
-		F.Windows.Add(Kit[K].FlameAt);
-		F.WindowSmoke.Add(Kit[K].SmokeAt);
-		F.WindowOut.Add(Kit[K].Out);
-		F.WindowIndex.Add(Windows.Num() + K);
-		F.WindowKit.Add(1);
+		AddWindow(Kit[K].FlameAt, Kit[K].SmokeAt, Kit[K].Out, KitOrdinal0 + K, 1);
+		ContentionHearth::FCube Box;
+		if (ContentionHearth::Bounds(Kit[K].Opening, Box))
+		{
+			F.WindowCube.Last() = ContentionHearth::CubeToWorld(Box, Kit[K].InstanceToWorld);
+		}
+		F.WindowSlot.Last() = FIntVector(Kit[K].Group, Kit[K].Instance, Kit[K].Slot);
+		if (F.KitInstances.Num() <= Kit[K].Group)
+		{
+			F.KitInstances.SetNumZeroed(Kit[K].Group + 1);
+		}
+		F.KitInstances[Kit[K].Group] = FMath::Max(F.KitInstances[Kit[K].Group], Kit[K].Instance + 1);
 	}
-	UE_LOG(LogContention, Display, TEXT("Fire: building %u anchors at stage %d (draw %d): %d kit openings, %d footprint windows%s"), F.Building,
-		F.Stage, F.DrawSerial, Kit.Num(), F.Windows.Num() - Kit.Num(), bKitWalls ? TEXT(", kit walls") : TEXT(""));
+	UE_LOG(LogContention, Display, TEXT("Fire: building %u anchors at stage %d (draw %d): %d kit openings, %d %s%s"), F.Building,
+		F.Stage, F.DrawSerial, Kit.Num(), Before, Frames ? TEXT("drawn window frames") : TEXT("footprint windows"),
+		bKitWalls ? TEXT(", kit walls") : TEXT(""));
+	GableBays(F, *Spec);
+	const int32 Storeys = bRuin ? 0 : FMath::Clamp(Spec->FloorsKept, 1, FMath::Max(1, Spec->Floors));
 	// Over the roof, or once the roof is in (stage 3) on the top of the walls left standing; a ruin burns low on its rubble.
 	const bool bRoofGone = ContentionBuildingFire::RoofGone(F.Stage);
 	const float TopM = bRuin ? 0.6f
@@ -149,13 +204,244 @@ ContentionBuildingFire::FLevels UContentionVfxComponent::BuildingFireLevels(uint
 	return ContentionBuildingFire::LevelsAt(Stage, StageAgeS, FireLook);
 }
 
+bool UContentionVfxComponent::BuildingFireClock(uint32 Building, float& OutAgeS, float& OutUntenableS) const
+{
+	const simcore::World& Sim = *Subsystem->GetSim();
+	const simcore::DataTables* Data = Subsystem->GetData();
+	const int32 Class = Sim.buildingFireClass(Building);
+	if (!Data || !Data->combat || Class <= 0 || Class > static_cast<int32>(simcore::kFireClassCount) || Sim.buildingFireTick(Building) < 0)
+	{
+		return false;
+	}
+	const simcore::FireClassRule& Rule = Data->combat->buildingFire.cls(static_cast<simcore::FireClass>(Class));
+	// The view draws between the last tick and this one (GetAlpha): the clock the panes and volumes animate by, from the sim's t_i, so
+	// a loaded game draws the same.
+	const double Ticks = static_cast<double>(static_cast<int64>(Sim.tick()) - Sim.buildingFireTick(Building)) - 1.0 + Subsystem->GetAlpha();
+	OutAgeS = static_cast<float>(FMath::Max(0.0, Ticks) / simcore::kTicksPerSecond);
+	OutUntenableS = static_cast<float>(Rule.untenableS);
+	return true;
+}
+
+void UContentionVfxComponent::GableBays(FBuildingFireFx& F, const ContentionBuildingMesh::FBuildingSpec& Spec) const
+{
+	F.BayCube.Reset();
+	F.BayTile.Reset();
+	F.BayMirror.Reset();
+	F.BaySources.Reset();
+	const AContentionMapView* MapView = Subsystem->GetMapView();
+	const int32 Index = static_cast<int32>(F.Building);
+	// The roof bays the kit lays from state 2 are the fallen roof (GABLE.md: use the actual fallen instances); state 1's burnt bays
+	// lie under holes in a standing roof and are left alone.
+	if (!MapView || MapView->GetBuildingStateDrawn(Index) < ContentionBuildingMesh::StateStructural)
+	{
+		return;
+	}
+	TArray<ContentionRuinFire::FKitGroup> Groups;
+	MapView->GetKitPieces(Index, Groups);
+	TArray<const ContentionHearth::FGableContact*> Contacts;
+	TArray<FTransform> Placed;
+	TArray<FVector2f> Centres;
+	for (const ContentionRuinFire::FKitGroup& G : Groups)
+	{
+		const ContentionHearth::FGableContact* C = ContentionHearth::FindContact(G.PieceId);
+		if (!C)
+		{
+			continue; // not a fallen roof piece
+		}
+		for (const FTransform& Xf : G.Instances)
+		{
+			Contacts.Add(C);
+			Placed.Add(Xf);
+			Centres.Add(ContentionCoords::ToSim(Xf.TransformPosition(C->CentreM * 100.0)));
+		}
+	}
+	for (int32 I : ContentionHearth::KeepBays(Spec.Polygon, Centres))
+	{
+		const int32 Bay = F.BayCube.Num();
+		const bool bMirror = ContentionHearth::GableMirror(F.Seed, Bay);
+		F.BayCube.Add(ContentionHearth::CubeToWorld({Contacts[I]->CentreM, Contacts[I]->SizeM}, Placed[I]));
+		F.BayTile.Add(Contacts[I]->Tile);
+		F.BayMirror.Add(bMirror ? 1 : 0);
+		for (const FVector& P : Contacts[I]->SourcesM[bMirror ? 1 : 0])
+		{
+			F.BaySources.Add(Placed[I].TransformPosition(P * 100.0) + FVector(0.f, 0.f, ContentionHearth::GableLiftCm));
+		}
+	}
+	if (Centres.Num() > 0 || F.BayCube.Num() > 0)
+	{
+		UE_LOG(LogContention, Display, TEXT("Fire: building %u gable bays: %d of %d fallen roof pieces"), F.Building, F.BayCube.Num(), Centres.Num());
+	}
+}
+
+bool UContentionVfxComponent::HearthDraws(const FBuildingFireFx& F, int32 W) const
+{
+	if (!ContentionHearth::Enabled())
+	{
+		return false;
+	}
+	switch (F.WindowKit[W])
+	{
+	case 1:
+		return HearthHoles != nullptr && F.WindowSlot[W].X != INDEX_NONE;
+	case 2:
+		return HearthPanes != nullptr && !F.WindowCube[W].Equals(FTransform::Identity, 0.0);
+	default:
+		return false; // a model's footprint point: the #1073 flipbook
+	}
+}
+
+bool UContentionVfxComponent::GableDraws(const FBuildingFireFx& F) const
+{
+	return ContentionHearth::Enabled() && Gables != nullptr && F.BayCube.Num() > 0;
+}
+
+void UContentionVfxComponent::AddHearth(FBuildingFireFx& F, int32 Stage, const ContentionBuildingFire::FLevels& L)
+{
+	using namespace ContentionHearth;
+	float AgeS = 0.f, UntenableS = 0.f;
+	if (!BuildingFireClock(F.Building, AgeS, UntenableS))
+	{
+		return;
+	}
+	// The kit walls' soot (M_Streak) in stages 1 and 2; from stage 3 the walls are burnt (CharBuilding puts the kit's own back first).
+	AContentionMapView* MapView = Subsystem->GetMapViewForPresentation();
+	const bool bStreak = Enabled() && (Stage == ContentionBuildingFire::StageBurning || Stage == ContentionBuildingFire::StageUntenable)
+		&& !F.KitInstances.IsEmpty();
+	if (MapView && bStreak != F.bStreak)
+	{
+		const int32 Groups = MapView->SetKitStreak(static_cast<int32>(F.Building), bStreak);
+		NumStreakGroups = FMath::Max(NumStreakGroups, Groups);
+		F.bStreak = bStreak;
+	}
+	TArray<TArray<float>> Walls; // by kit group: every instance's ten floats
+	if (F.bStreak)
+	{
+		Walls.SetNum(F.KitInstances.Num());
+		for (int32 G = 0; G < F.KitInstances.Num(); ++G)
+		{
+			Walls[G].SetNumZeroed(F.KitInstances[G] * WallFloats);
+		}
+	}
+	float Ten[WallFloats];
+	TArray<FFlame> Flames;
+	TArray<TOptional<FSource>> Group;
+	for (int32 W = 0; W < F.Windows.Num();)
+	{
+		if (!HearthDraws(F, W))
+		{
+			++W;
+			continue;
+		}
+		// One window (a pane), or one kit piece instance's openings in slot order (consecutive in KitAnchors' order).
+		int32 End = W + 1;
+		if (F.WindowKit[W] == 1)
+		{
+			while (End < F.Windows.Num() && F.WindowKit[End] == 1 && F.WindowSlot[End].X == F.WindowSlot[W].X && F.WindowSlot[End].Y == F.WindowSlot[W].Y)
+			{
+				++End;
+			}
+		}
+		Group.Reset();
+		for (int32 K = W; K < End; ++K)
+		{
+			const int32 Slot = F.WindowKit[K] == 1 ? F.WindowSlot[K].Z : 0;
+			if (Group.Num() <= Slot)
+			{
+				Group.SetNum(Slot + 1);
+			}
+			const bool bAlight = L.WindowFlame > 0.f && ContentionBuildingFire::WindowAlight(F.Seed, F.WindowIndex[K], L.FlameShare);
+			Group[Slot] = SourceAt(F.Seed, F.WindowIndex[K], AgeS, bAlight, L.WindowFlame, FireLook, UntenableS);
+		}
+		if (!Payload(AgeS, Stage, Group, Ten, Flames))
+		{
+			UE_LOG(LogContention, Warning, TEXT("Fire: building %u window %d: the window fire's clock disagrees with the sim's (age %.3f s)"),
+				F.Building, W, AgeS);
+			W = End;
+			continue;
+		}
+		if (F.WindowKit[W] == 2)
+		{
+			// The pane: its flame (if alight), its own coat and heat, its shape and the streak template it borrows.
+			const FFlame* Lit = Flames.IsEmpty() ? nullptr : &Flames[0];
+			if (Lit || Ten[0] > 0.f)
+			{
+				const FTemplate& T = TemplateFor(F.Building, F.WindowIndex[W]);
+				PaneXf.Add(F.WindowCube[W]);
+				PaneData.Append({Lit ? Lit->Cycle : 0.f, Lit ? Lit->Level : 0.f, Lit ? Lit->Mirror : 0.f, Ten[0], Ten[Slots],
+					F.WindowRatio[W].X, F.WindowRatio[W].Y, static_cast<float>(T.Tile), T.XM, T.TopM});
+			}
+		}
+		else
+		{
+			for (const FFlame& Fl : Flames)
+			{
+				const int32 K = W + Fl.Slot; // the openings of one instance are consecutive, slot 0 first
+				if (K < End && F.WindowSlot[K].Z == Fl.Slot)
+				{
+					HoleXf.Add(F.WindowCube[K]);
+					HoleData.Append({Fl.Cycle, Fl.Level, Fl.Mirror});
+				}
+			}
+			const FIntVector& At = F.WindowSlot[W];
+			if (F.bStreak && Walls.IsValidIndex(At.X) && At.Y < F.KitInstances[At.X])
+			{
+				FMemory::Memcpy(&Walls[At.X][At.Y * WallFloats], Ten, sizeof(Ten));
+			}
+		}
+		W = End;
+	}
+	if (F.bStreak && MapView)
+	{
+		for (int32 G = 0; G < Walls.Num(); ++G)
+		{
+			if (!Walls[G].IsEmpty())
+			{
+				MapView->SetKitStreakData(static_cast<int32>(F.Building), G, Walls[G]); // once per group, after all its writes
+			}
+		}
+	}
+	// The fallen roof's fire in its bays while the roof burns (stage 3), one bay from far off (GABLE.md: begin with one at distance).
+	if (GableDraws(F) && L.RoofFlame > 0.f)
+	{
+		const float GameS = static_cast<float>((static_cast<double>(Subsystem->GetSim()->tick()) - 1.0 + Subsystem->GetAlpha()) / simcore::kTicksPerSecond);
+		const int32 Bays = IsFar() ? 1 : F.BayCube.Num();
+		for (int32 B = 0; B < Bays; ++B)
+		{
+			GableXf.Add(F.BayCube[B]);
+			GableData.Append({GableCycle(GameS, F.Seed, B), FMath::Clamp(L.RoofFlame, 0.f, 1.f), static_cast<float>(F.BayMirror[B]),
+				static_cast<float>(F.BayTile[B])});
+		}
+		// The ground light follows the gas's own flux (GABLE.md: normalised light per phase frame).
+		F.Light = L.Light * Sample(GableFlux(), GableCycle(GameS, F.Seed, 0));
+	}
+}
+
 void UContentionVfxComponent::EmitBuildingFires(float Now)
 {
 	ColumnXf.Reset();
 	ColumnData.Reset();
+	for (TArray<FTransform>* Xf : {&HoleXf, &PaneXf, &GableXf})
+	{
+		Xf->Reset();
+	}
+	for (TArray<float>* Data : {&HoleData, &PaneData, &GableData})
+	{
+		Data->Reset();
+	}
+	// A fire no longer drawn gives its kit walls their own materials back (#1105).
+	auto Release = [this](const FBuildingFireFx& F) {
+		if (F.bStreak && Subsystem && Subsystem->GetMapViewForPresentation())
+		{
+			Subsystem->GetMapViewForPresentation()->SetKitStreak(static_cast<int32>(F.Building), false);
+		}
+	};
 	const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
 	if (!Sim || !Sim->fireOn() || CVarBuildingFireFx.GetValueOnGameThread() == 0)
 	{
+		for (const FBuildingFireFx& F : BuildingFires)
+		{
+			Release(F);
+		}
 		BuildingFires.Reset();
 		return;
 	}
@@ -177,7 +463,7 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 	{
 		while (BuildingFires.IsValidIndex(Old) && BuildingFires[Old].Building < B)
 		{
-			++Old;
+			Release(BuildingFires[Old++]);
 		}
 		const int32 Stage = Sim->buildingFireStage(B);
 		if (Stage == StageNone || (Stage == StageOut && BuildingFireLevels(B, Stage).Smoulder <= 0.f))
@@ -186,7 +472,7 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 		}
 		if (BuildingFires.IsValidIndex(Old) && BuildingFires[Old].Building == B)
 		{
-			Next.Add(MoveTemp(BuildingFires[Old]));
+			Next.Add(MoveTemp(BuildingFires[Old++]));
 		}
 		else
 		{
@@ -195,6 +481,10 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 			F.Seed = HashCombine(B, 0xF1BEu);
 			F.Random.Initialize(static_cast<int32>(F.Seed));
 		}
+	}
+	while (BuildingFires.IsValidIndex(Old))
+	{
+		Release(BuildingFires[Old++]);
 	}
 	BuildingFires = MoveTemp(Next);
 	PeakBuildingFires = FMath::Max(PeakBuildingFires, BuildingFires.Num());
@@ -226,6 +516,8 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 		F.LastNow = Now;
 		const FLevels L = BuildingFireLevels(F.Building, Stage);
 		F.Light = L.Light;
+		AddHearth(F, Stage, L); // #1105: Codex's panes, opening volumes, kit soot and gable bays (it may set F.Light from the gas)
+		const bool bGable = GableDraws(F);
 		FRandomStream& R = F.Random;
 		auto Due = [&](EFirePart Part, float Rate) {
 			F.Carry[Part] += FMath::Max(0.f, Rate) * Dt;
@@ -306,18 +598,20 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 				Smoke(F.WindowSmoke[W], F.WindowOut[W], FireLook.SmokeM * 0.7f, FireLook.SmokeColour, 0.5f, FireLook.SmokeRiseMps,
 					F.WindowKit[W] ? 0.f : WindowSmokeJitterCm);
 			}
-			// Flames at the lit windows: the first few in stage 1, all of them from 2 (the same windows on every storey).
+			// Flames at the lit windows: the first few in stage 1, all of them from 2. A window Codex's pack draws (#1105: a pane, a
+			// kit opening's volume) has no flipbook flame: only the others (a model's footprint points, or no pack) get one.
+			auto Flipped = [&](int32 W) { return WindowAlight(F.Seed, F.WindowIndex[W], L.FlameShare) && !HearthDraws(F, W); };
 			int32 Lit = 0;
 			for (int32 W = 0; W < F.Windows.Num(); ++W)
 			{
-				Lit += WindowAlight(F.Seed, F.WindowIndex[W], L.FlameShare) ? 1 : 0;
+				Lit += Flipped(W) ? 1 : 0;
 			}
 			for (int32 K = Lit > 0 ? Due(PartWindowFlame, FlameRate * Lit * (L.WindowFlame > 0.f ? 1.f : 0.f)) : 0; K > 0; --K)
 			{
 				int32 Pick = R.RandRange(0, Lit - 1);
 				for (int32 W = 0; W < F.Windows.Num(); ++W)
 				{
-					if (WindowAlight(F.Seed, F.WindowIndex[W], L.FlameShare) && Pick-- == 0)
+					if (Flipped(W) && Pick-- == 0)
 					{
 						Flame(F.Windows[W], F.WindowOut[W], FireLook.FlameM, L.WindowFlame, F.WindowKit[W] != 0);
 						break;
@@ -333,13 +627,16 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 				Smoke(F.RoofPoints[R.RandRange(0, F.RoofPoints.Num() - 1)], FVector::ZeroVector, FireLook.SmokeM, FireLook.SmokeColour, 0.55f,
 					FireLook.SmokeRiseMps * 1.3f);
 			}
-			for (int32 K = Due(PartRoofFlame, FlameRate * F.RoofPoints.Num() * 0.6f * (L.RoofFlame > 0.f ? 1.f : 0.f)); K > 0; --K)
+			// The roof's flames are the gable bays' when there are any (#1105, GABLE.md: PartRoofFlame suppressed there); the embers and
+			// the smoulder then rise from the bays' fuel points, else from the roof points.
+			for (int32 K = bGable ? 0 : Due(PartRoofFlame, FlameRate * F.RoofPoints.Num() * 0.6f * (L.RoofFlame > 0.f ? 1.f : 0.f)); K > 0; --K)
 			{
 				Flame(F.RoofPoints[R.RandRange(0, F.RoofPoints.Num() - 1)], FVector::ZeroVector, FireLook.FlameM * FireLook.RoofFlameScale, L.RoofFlame);
 			}
+			const TArray<FVector>& Fuel = bGable ? F.BaySources : F.RoofPoints;
 			for (int32 K = Due(PartEmbers, 8.f * L.RoofFlame); K > 0; --K)
 			{
-				FParticle& P = Add(EKind::Glow, F.RoofPoints[R.RandRange(0, F.RoofPoints.Num() - 1)], Now, R.FRandRange(1.5f, 3.f), 14.f, 6.f,
+				FParticle& P = Add(EKind::Glow, Fuel[R.RandRange(0, Fuel.Num() - 1)], Now, R.FRandRange(1.5f, 3.f), 14.f, 6.f,
 					SparkColour * SparkGlow, 0);
 				P.Vel = Wind * 0.5f + FVector(R.FRandRange(-60.f, 60.f), R.FRandRange(-60.f, 60.f), R.FRandRange(250.f, 550.f));
 				P.Drag = 0.4f;
@@ -349,7 +646,7 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 			// Stage 4: a thin grey thread off the ashes, dying away.
 			for (int32 K = Due(PartSmoulder, 1.2f * L.Smoulder); K > 0; --K)
 			{
-				Smoke(F.RoofPoints[R.RandRange(0, F.RoofPoints.Num() - 1)], FVector::ZeroVector, FireLook.SmokeM * 0.6f, FireLook.SmoulderColour,
+				Smoke(Fuel[R.RandRange(0, Fuel.Num() - 1)], FVector::ZeroVector, FireLook.SmokeM * 0.6f, FireLook.SmoulderColour,
 					0.35f * L.Smoulder + 0.1f, FireLook.SmokeRiseMps * 0.6f);
 			}
 		}

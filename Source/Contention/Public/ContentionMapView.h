@@ -82,6 +82,20 @@ public:
 	// The window fire's anchors in the openings of building `Index`'s drawn ruin kit (ContentionRuinFire::KitAnchors over its
 	// wall and breach groups): false when its walls are not the kit's (an intact model, the procedural shell, no kit drawn).
 	bool GetKitOpenings(int32 Index, TArray<ContentionRuinFire::FAnchor>& Out) const;
+	// #1105: every instanced group of building `Index`'s drawn ruin kit (piece id and world transforms), in KitParts order: the
+	// groups GetKitOpenings and SetKitStreakData number.
+	void GetKitPieces(int32 Index, TArray<ContentionRuinFire::FKitGroup>& Out) const;
+	// #1105: the windows building `Index`'s procedural mesh draws (ContentionBuildingMesh::FWindowFrame), null when it is not drawn by
+	// the procedural mesh (an intact model, the grey box, not drawn).
+	const TArray<ContentionBuildingMesh::FWindowFrame>* GetWindowFrames(int32 Index) const;
+	// #1105: Codex's soot on the opaque wall slot (M_Ruin_<family>) of building `Index`'s kit wall and breach groups with openings:
+	// M_Streak_<family> with the piece's FirstTile and WindowCount and ten floats per instance (bOn), or the kit's own material
+	// back (off). Returns the groups wearing it; 0 when off, when the kit is not drawn or M_Streak is not built
+	// (tools/unreal/setup_hearth.py). The dust skirt keeps its material.
+	int32 SetKitStreak(int32 Index, bool bOn);
+	// The ten floats (Coat0..4, Heat0..4) of every instance of group Group (GetKitOpenings' FAnchor::Group) wearing M_Streak, in
+	// instance order, uploaded once.
+	void SetKitStreakData(int32 Index, int32 Group, TConstArrayView<float> Data);
 	// The run-20 model standing for building `Index` (#683: drawn at the intact state when imported and fitting), else null.
 	UStaticMeshComponent* GetBuildingModel(int32 Index) const;
 	// Look-dev (Contention.BuildingState): draw building `Index` in `State` whatever the sim says; a negative state ends it.
@@ -213,6 +227,9 @@ private:
 		TMap<uint32, ContentionDestructionFx::FSection> MarkedAt; // FSection::Key -> where
 		TArray<TWeakObjectPtr<UActorComponent>> SectionParts;
 		bool bCharred = false; // CharBuilding ran on what is drawn now (DrawBuilding draws it fresh, uncharred)
+		bool bFireSoot = false; // #1105: the building burns with Codex's soot (FBuildingSpec::bNoSoot on what is drawn, but a model's)
+		bool bStreak = false;   // #1105: SetKitStreak put M_Streak on the kit drawn now
+		TArray<ContentionBuildingMesh::FWindowFrame> Frames; // #1105: the procedural mesh's windows (none while a model is drawn)
 		int32 Serial = 0;      // DrawBuilding's count (GetBuildingDrawSerial)
 	};
 	// Buildings by section (#852): the ledger of the sim's events, the grey-box pieces by section key, and what was last read.
@@ -296,6 +313,14 @@ private:
 	UPROPERTY() TMap<FString, TObjectPtr<UMaterialInstanceDynamic>> BurntRuinMaterials; // "<original path>#<tile>" -> instance (#1073)
 	TSet<FString> BurntRuinMissing;                                                       // burnt material paths that failed to load
 	int32 BurntRuinSeen = 1; // Contention.BurntRuin as last drawn: a change redraws the charred buildings
+	// #1105: M_Streak instances by "<streak path>#<piece id>" (FirstTile and WindowCount set), streak paths that failed to load, and
+	// whether Codex's soot replaces the old one (Contention.Hearth on and M_HearthPane built), loaded once.
+	UPROPERTY() TMap<FString, TObjectPtr<UMaterialInstanceDynamic>> StreakMaterials;
+	TSet<FString> StreakMissing;
+	int32 HearthPane = -1; // -1 not looked for yet, 0 missing, 1 built
+	bool HearthSootOn();
+	// The kit's instanced groups with a mesh, in KitParts order (the groups GetKitOpenings numbers).
+	void KitGroups(int32 Index, TArray<UInstancedStaticMeshComponent*>& Out) const;
 	TArray<FBuildingDraw> BuildingDraws;            // by sim building index (= map.buildings order)
 	UPROPERTY() TMap<FString, TObjectPtr<UStaticMesh>> BuildingModels; // run-20 models by building id (#683)
 	TSet<FString> BuildingModelsTried;
