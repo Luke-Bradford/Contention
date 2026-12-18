@@ -1567,17 +1567,25 @@ bool World::readSnapshot(SnapshotReader& in) {
     }
     in.array(smokeSet_);
     std::fill(smokeLayer_.begin(), smokeLayer_.end(), Scalar(0));
+    // A density is a cloud's d(a): finite, in [0, 1] (#939, checked for the smoke layer too).
+    const auto density = [](Scalar d) { return std::isfinite(d) && d >= 0 && d <= 1; };
     for (const auto c : smokeSet_) {
         const Scalar d = in.f32();
-        if (!in.require(c < smokeLayer_.size())) return false;
+        if (!in.require(c < smokeLayer_.size() && density(d))) return false;
         smokeLayer_[c] = d;
     }
-    if (!dustLayer_.empty()) { // #939: smokeSet_ is already checked against the layer size
+    // #939: the dust block is there exactly when this World has the dust layer, which the blast_dust block
+    // and a grid decide; the save's data hash (blast_dust is in it only when present) and grid flag were
+    // checked equal to this World's at the top of readSnapshot, so no flag of its own. smokeSet_ is checked
+    // above.
+    if (!dustLayer_.empty()) {
         std::fill(dustLayer_.begin(), dustLayer_.end(), Scalar(0));
         std::fill(seenLayer_.begin(), seenLayer_.end(), Scalar(0));
         for (const auto c : smokeSet_) {
-            dustLayer_[c] = in.f32();
-            seenLayer_[c] = std::max(smokeLayer_[c], dustLayer_[c]);
+            const Scalar d = in.f32();
+            if (!in.require(density(d))) return false;
+            dustLayer_[c] = d;
+            seenLayer_[c] = std::max(smokeLayer_[c], d);
         }
     }
     return in.ok();

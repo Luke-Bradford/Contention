@@ -78,7 +78,8 @@ const DataTables& tables() {
     return r.tables;
 }
 
-// The same tables with `edit` applied to the blast_dust rules.
+// The same tables with `edit` applied to the blast_dust rules. The copy is deep (DataTables::combat is a
+// std::optional<CombatRules>, held by value), so the shared tables() never change: the data test checks it.
 template <typename Edit> DataTables tablesWith(Edit edit) {
     DataTables t = tables();
     edit(t.combat->blastDust);
@@ -224,6 +225,8 @@ TEST_CASE("blast dust: the repository block loads with the designed numbers and 
     CHECK(tablesWith([](BlastDustRules& r) { r.weapons[1].fadeS = 9; }).contentHash() != base);
     CHECK(tablesWith([](BlastDustRules& r) { r.weapons[2].weapon = "mortar_12"; }).contentHash() != base);
     CHECK(tablesWith([](BlastDustRules& r) { r.weapons.pop_back(); }).contentHash() != base);
+    CHECK(tables().contentHash() == base); // the edits were on copies
+    CHECK(tables().combat->blastDust.weapons.size() == 6);
     // Absent, the block adds nothing: the repository's data without it hashes as the rules with it emptied.
     const DataLoadResult without = load(rulesWith(R"("blast_dust": {)", R"("blast_dust_off": {)"));
     REQUIRE(without.ok()); // an unknown top-level block is ignored, as before S-WX2
@@ -576,6 +579,33 @@ TEST_CASE("blast dust: a save mid-cloud loads with the same layers and hash, and
     }
     CHECK(WorldTestAccess::sight(*loaded, {10, 64}, {190, 64}) ==
           WorldTestAccess::sight(f.w, {10, 64}, {190, 64}));
+    // A layer density that is not finite or not in [0, 1] is refused. The dust values are the save's last
+    // bytes (World::saveSnapshot writes them last); without the block the smoke values are.
+    const auto refusedWithLast = [](std::vector<std::uint8_t> bytes, const WorldConfig& cfg,
+                                    std::uint32_t bits) {
+        for (std::size_t k = 0; k < 4; ++k)
+            bytes[bytes.size() - 4 + k] = static_cast<std::uint8_t>(bits >> (8 * k)); // little-endian f32
+        return !World::loadSnapshot(bytes, cfg).has_value();
+    };
+    CHECK_FALSE(refusedWithLast(blob, config, 0x3F000000u)); // 0.5 loads
+    CHECK(refusedWithLast(blob, config, 0x7FC00000u));       // NaN
+    CHECK(refusedWithLast(blob, config, 0x40000000u));       // 2
+    CHECK(refusedWithLast(blob, config, 0xBF800000u));       // -1
+    const DataTables noDust = tablesWith([](BlastDustRules& b) { b = {}; });
+    Field s(noDust);
+    WorldTestAccess::addCloud(s.w, SmokeSource::Grenade, {96, 64}, s.w.tick() + 1);
+    s.runThrough(60);
+    const WorldConfig smokeConfig{.seed = 1, .data = &noDust, .grid = &s.grid};
+    const std::vector<std::uint8_t> smokeBlob = s.w.saveSnapshot();
+    CHECK_FALSE(refusedWithLast(smokeBlob, smokeConfig, 0x3F000000u));
+    CHECK(refusedWithLast(smokeBlob, smokeConfig, 0x7FC00000u));
+    CHECK(refusedWithLast(smokeBlob, smokeConfig, 0x40000000u));
+    // A save with dust does not load into a World without the block (the data hash differs), nor the reverse.
+    CHECK_FALSE(
+        World::loadSnapshot(blob, WorldConfig{.seed = 1, .data = &noDust, .grid = &f.grid}).has_value());
+    CHECK_FALSE(World::loadSnapshot(smokeBlob, WorldConfig{.seed = 1, .data = &tables(), .grid = &s.grid})
+                    .has_value());
+
     for (int k = 0; k < 300; ++k) {
         f.w.step();
         loaded->step();
