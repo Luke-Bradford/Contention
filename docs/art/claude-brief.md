@@ -1748,3 +1748,19 @@ Follow sound and flash through the throw, especially 0.55–1.65 s.
 Check drifting smoke across units, cold camera return, repeated shapes,
 night and mixed battle GPU cost. Keep #1152 open. The planes in the
 test approximate Niagara. Live playback and PO acceptance remain open.
+
+### Mortar soil after #1154 · 18 December · #916 and #904
+
+Unreal lane, for the pale strip between hits, rebuild both verge
+materials via `tools/unreal/setup_eject.py` from the existing
+`Saved/Court/Eject904/Bake`. The eight inputs and landing table are
+unchanged. See [the measurements and pigment values](../../tools/art/court/EJECT.md).
+Keep the original gains. The private Install copy predates this change.
+
+The four-hit test left 35% mean soil cover between hits, down from
+86%. Contrast from the fragments at 0.5 s increased about fourfold
+at both heights. The clean reload passed. Please check for over-dark
+soil and moving clods, first without the shell smoke trial and then
+with it. Include settled timings. Thirty overlapping marks cost
+0.52–0.57 ms more at 40 m on the isolated stage. Check the live
+volley and camera return. #1152, Landing904 and acceptance remain open.
