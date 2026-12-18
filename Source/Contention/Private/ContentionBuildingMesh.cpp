@@ -307,8 +307,12 @@ void FitFrames(TConstArrayView<FOpeningRec> Recs, TArray<FWindowFrame>& Out)
 		{
 			const float Rise = (R.TopM - R.EavesM) / (R.Length / 2); // per metre along, from either end
 			const float Left = R.S - R.W / 2, Right = R.S + R.W / 2;
-			const float Low = (Head + 0.15f - R.EavesM) / Rise; // where a roof line is 15 cm over the head, from its end
-			Side = FMath::Min(Side, FMath::Min(Left - Low, R.Length - Low - Right) / 2);
+			// Where a roof line is 15 cm over the head, from its end; a head under the eaves has the full wall beside it.
+			const float Low = (Head + 0.15f - R.EavesM) / Rise;
+			if (Low > 0.f)
+			{
+				Side = FMath::Min(Side, FMath::Min(Left - Low, R.Length - Low - Right) / 2);
+			}
 			const float S0 = Left - FMath::Max(0.f, Side), S1 = Right + FMath::Max(0.f, Side);
 			const float Nearest = FMath::Min(FMath::Min(S0, R.Length - S0), FMath::Min(S1, R.Length - S1)); // the lower corner's run
 			Above = FMath::Min(Above, R.EavesM + Rise * Nearest - 0.15f - Head);
@@ -778,6 +782,11 @@ FVector2f SideNormal(ESide Side)
 	case ESide::S: return FVector2f(0, -1);
 	default: return FVector2f(-1, 0);
 	}
+}
+
+float RoofPitchDeg(const FBuildingSpec& Spec)
+{
+	return LookFor(Spec).PitchDeg;
 }
 
 bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)

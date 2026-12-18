@@ -301,15 +301,16 @@ bool FContentionHearthFramesTest::RunTest(const FString&)
 			}
 		}
 	}
-	// A gable's attic window on a narrow house (6 m gable ends: house_rendered's 40 deg pitch rises 3 tan 40 = 2.5 m over the eaves):
-	// its pane's top corners stay 15 cm under both roof lines, with some wall left beside it.
+	// A gable's attic window on a narrow house (6 m gable ends: house_rendered's pitch, 40 deg now, rises 3 tan 40 = 2.5 m over the
+	// eaves): its pane's top corners stay 15 cm under both roof lines, with some wall left beside it.
 	FBuildingSpec Narrow = House(StateIntact);
 	Narrow.Polygon = {{476, 460}, {486, 460}, {486, 466}, {476, 466}};
 	Narrow.Entrances = {};
 	FBuildingResult NarrowOut;
 	if (TestTrue(TEXT("the narrow house"), BuildBuilding(Narrow, NarrowOut)))
 	{
-		const float HalfGable = 3.f, Rise = HalfGable * FMath::Tan(FMath::DegreesToRadians(40.f));
+		const float HalfGable = 3.f, Rise = HalfGable * FMath::Tan(FMath::DegreesToRadians(RoofPitchDeg(Narrow)));
+		TestTrue(TEXT("a gable tall enough for an attic window"), Rise > 1.8f);
 		int32 Attic = 0;
 		for (const FWindowFrame& F : NarrowOut.Frames)
 		{

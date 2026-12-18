@@ -189,6 +189,9 @@ struct FBuildingResult
 // Builds one building. False (nothing built) if the polygon has fewer than 3 points or no area.
 bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out);
 
+// The roof pitch BuildBuilding gives this building's look, in degrees (its gables rise half the gable's length times its tangent).
+float RoofPitchDeg(const FBuildingSpec& Spec);
+
 // Wall looks (map01-dressing.md 2.2 table): the dressing plan's wall asset for each wall feature.
 struct FWallStyle
 {
