@@ -1714,3 +1714,21 @@ Please check the broken timber silhouettes and rising embers on the
 house and barn, including any gaps between burning bays. Keep the
 night, wind, redraw, extinction and mixed battle timings open.
 The private timings were noisy. Live rebuild and acceptance remain open.
+
+### Bent LTV doors · 18 December · #916 and #907
+
+Unreal lane, please try the [folded finish](../../tools/art/court/CREASE.md)
+after the #1147 split kit. Private `Saved/Court/Crease907` is ready.
+Keep the Metal907 and Body916 files unchanged. Build into a dedicated
+vehicle folder and verify all 32 instances before changing slot 0 of
+the bent meshes only. The presenter already follows mesh defaults.
+Leave the other states and the original fallback alone. A future
+per-impact override needs to preserve this fold in the same material.
+
+Please check broken glass beside bent steel on both sides, in motion,
+in firelight, after knockout and after camera return. The difference
+from a broken door increased in all 40 mounted cases at 40 m. At 150 m
+it decreased in nine wreck views, most on ADC disabled neg_rear.
+Check that one in Vale. Measure GPU time and material changes with
+multiple hits and fires. Private tests only. Battle and PO acceptance
+remain open.
