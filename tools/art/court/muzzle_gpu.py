@@ -45,8 +45,14 @@ def check_tips():
     ue.log('BORE checked twelve barrel lips')
 
 
-def run(timing=False, profile_folder=None):
+def run(timing=False, profile_folder=None, *, front=False, compare=False):
+    if compare and (timing or front or profile_folder is not None):
+        raise ValueError('Run the paired check separately')
+    root = '/Game/Bench/Court/Front' if front else ROOT
+    ue.log(f'BORE testing {root}')
     width, height = (1920, 1080) if timing else (512, 320)
+    if compare:
+        width, height = 1024, 640
     world = ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world()
     if not world.get_path_name().startswith('/Temp/Untitled'):
         raise ValueError('Run on a private blank level')
@@ -89,7 +95,7 @@ def run(timing=False, profile_folder=None):
         batches = {}
         for name in PARAMS:
             owner, b = component(cube, len(PARAMS[name]))
-            b.set_material(0, asset(ROOT+'/M_'+name))
+            b.set_material(0, asset(root+'/M_'+name))
             batches[name] = (owner, b)
 
         def slab():
@@ -195,6 +201,55 @@ def run(timing=False, profile_folder=None):
                 raise ValueError('Invalid scene colour')
             return total
 
+        if compare:
+            from front_mask import barrel_pixels
+
+            # Measure dust alone on the unlit stage. The relief, amount, shot
+            # clock, instance, camera and gun stay fixed for each material pair.
+            # A wide crop at 150 m still needs finite ground depth at the corners.
+            ground.set_actor_scale3d(ue.Vector(210., 210., .5))
+            lift = batches['Lift'][1]
+            mats = [asset(path+'/M_Lift') for path in (ROOT, '/Game/Bench/Court/Front')]
+            for side in ('adc', 'edp'):
+                for b in tanks.values():
+                    b.clear_instances()
+                for _, b in batches.values():
+                    b.clear_instances()
+                init_shot(0., 0., 0., side, flat)
+                turret = tanks[side, 'Turret']
+                for h in (40, 150):
+                    view(h, 0.)
+                    c.set_editor_property('capture_source', ue.SceneCaptureSource.SCS_SCENE_DEPTH)
+                    take()
+                    near = [p.r for p in take()]
+                    turret.set_visibility(False)
+                    far = [p.r for p in take()]
+                    turret.set_visibility(True)
+                    tip = barrel_pixels(near, far, width)
+                    c.set_editor_property('capture_source', ue.SceneCaptureSource.SCS_SCENE_COLOR_HDR)
+                    write(0, 0., 'earth', flat, 41)
+                    if power(take()) > .001:
+                        raise ValueError('Expected dark unlit stage')
+                    for t in (.21, .512, .838):
+                        write(0, t, 'earth', flat, 41, jet=False)
+                        pair = []
+                        for mat in mats:
+                            lift.set_material(0, mat)
+                            ue.SystemLibrary.execute_console_command(world, 'Editor.AsyncAssetCompilationFinishAll')
+                            take()
+                            pixels = take()
+                            total = power(pixels)
+                            peak = max(pixels[i].r for i in tip)
+                            if total <= .01:
+                                raise ValueError('Missing dust')
+                            pair.append((total, peak))
+                        ratio = pair[1][0]/pair[0][0]
+                        ue.log(f'BORE pair {side} {h} {t} tip={len(tip)} ratio={ratio:.3f} '
+                               f'old,new peak red on tip={pair[0][1]:.5f},{pair[1][1]:.5f}')
+                        if not .7 < ratio < 1.35 or pair[1][1] > .005:
+                            raise ValueError('Lost dust or obscured barrel')
+            return
+
         for h in (40, 150):
             view(h, 0.)
             take()
@@ -260,15 +315,15 @@ def run(timing=False, profile_folder=None):
         import json
         from muzzle_import import LIB, upload
 
-        path = ROOT+'/T_TestGrade'
+        path = root+'/T_TestGrade'
         if LIB.does_asset_exist(path):
             raise FileExistsError('Use a clean test copy for the terrain fixture')
-        atlas = upload(profile_folder, 'T_TestGrade', True)
+        atlas = upload(profile_folder, 'T_TestGrade', True, root=root)
         for batch in tanks.values():
             batch.clear_instances()
         ground.set_actor_hidden_in_game(True)
         b = batches['Lift'][1]
-        mid = b.create_dynamic_material_instance(0, asset(ROOT+'/M_Lift'))
+        mid = b.create_dynamic_material_instance(0, asset(root+'/M_Lift'))
         mid.set_texture_parameter_value('GroundAtlas', atlas)
         _, patch = component(None, 0)
         # Both sides so back-face orientation cannot conceal a failed contact test.
