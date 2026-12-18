@@ -230,9 +230,9 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> StartZoneLines;
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> StartZoneMaterials;
 	ContentionStartZones::FFade StartZoneFade;
-	float StartZoneFromS = 0.f;        // battle second the fade counts from: 0, or a deployment phase's release
+	float StartZoneFromS = 0.f;        // battle second the fade counts from: 0, or a deployment phase's release (kept by a redraw)
 	float StartZoneOpacityDrawn = 1.f;
-	bool bStartZonesHeld = false;
+	bool bStartZonesHeld = false;      // SetStartZonesHeld (kept by a redraw)
 	bool bStartZonesShown = false;
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Ground;
 	// One mesh per map building, redrawn when the sim's state for it changes (#297).

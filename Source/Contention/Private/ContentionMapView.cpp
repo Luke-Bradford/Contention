@@ -1272,7 +1272,10 @@ void AContentionMapView::SetKitStreakData(int32 Index, int32 Group, TConstArrayV
 
 void AContentionMapView::BuildStartZones()
 {
-	// Called once from BeginPlay; a second call starts over: the old outlines go and the fade's state is reset.
+	// Called once from BeginPlay; a second call redraws: the old outline components are destroyed (each with the material instances
+	// NewBlocks and the loop below gave it) and the drawn state is reset. Kept on purpose: bStartZonesHeld and StartZoneFromS are the
+	// battle's (a deployment phase's hold and its release second), not the drawing's, so a redraw during a phase keeps the phase.
+	// StartZoneFade is read again below (when there is a scenario).
 	for (UInstancedStaticMeshComponent* Old : StartZoneLines)
 	{
 		if (Old)
