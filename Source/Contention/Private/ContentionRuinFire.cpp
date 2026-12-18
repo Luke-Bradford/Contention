@@ -101,7 +101,7 @@ FAnchor OpeningAnchor(const FOpening& Opening, const FTransform& InstanceToWorld
 	// A normal goes through the inverse transpose: with the piece's axis scale that is (0, 1 / Sy, 0) turned by the rotation, so
 	// only the sign of the Y scale matters (a piece mirrored across its wall faces the other way); X and Z scale leave it alone.
 	const double Sy = InstanceToWorld.GetScale3D().Y;
-	A.Out = InstanceToWorld.GetRotation().RotateVector(FVector(0.0, Sy < 0.0 ? -1.0 : 1.0, 0.0));
+	A.Out = InstanceToWorld.GetRotation().RotateVector(FVector(0.0, Sy < 0.0 ? -1.0 : 1.0, 0.0)).GetSafeNormal(); // unit even if the quat is not
 	return A;
 }
 
