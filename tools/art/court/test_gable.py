@@ -1,14 +1,34 @@
 """Fallen-roof contacts, orientation and fire volume packing."""
+import re
 import unittest
 
 import numpy as np
 
-from gable import FUELS, PARAMS, ROOFS, box, sources
+from gable import FUELS, PARAMS, ROOFS, box, check_offset, sources
 from gable_bake import SIZE, downsample, section, slices, transfer
+from gable_shader import CODE
 from gable_bed import N, anchors, contact, heights
 
 
 class RafterFire(unittest.TestCase):
+    def test_shader_matches_both_proxies(self):
+        line = next(s for s in CODE.splitlines() if s.startswith('float3 extent'))
+        extents = [tuple(map(float, v.split(','))) for v in re.findall(r'float3\(([^)]+)\)', line)]
+        origins = re.search(r'extent\.z\+\(sag \? ([.0-9]+) : ([.0-9]+)\)', CODE)
+        self.assertIsNotNone(origins)
+        self.assertEqual(len(extents), 2)
+        for i, name in enumerate(ROOFS):
+            centre, extent = box(name)
+            self.assertEqual(extents[i//3], extent)
+            self.assertEqual(float(origins.group(1+i//3)), centre[2])
+
+    def test_missing_surface_or_excessive_embedding(self):
+        for d in (-.08, 0., .035):
+            check_offset(d)
+        for d in (-.081, .036, np.inf, -np.inf, np.nan):
+            with self.assertRaises(ValueError):
+                check_offset(d)
+
     def test_axis_order_and_mirroring(self):
         self.assertEqual(PARAMS, ('Cycle', 'Fire', 'MirrorFire', 'RoofTile'))
         for tile, name in enumerate(ROOFS):

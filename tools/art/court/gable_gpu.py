@@ -3,7 +3,7 @@ from math import atan, cos, degrees, isfinite, radians, sin, tan
 
 import unreal as ue
 
-from gable import PARAMS, ROOFS, box
+from gable import PARAMS, ROOFS, box, check_offset
 from gable_import import ROOT, asset
 from muzzle_gpu import R, set_data, transform
 
@@ -39,9 +39,10 @@ def check_sources(folder):
                     t = ((y-a[1])*ux-(x-a[0])*uy)/det
                     if min(s, t, 1-s-t) >= 0:
                         top = max(top, a[2]+s*(b[2]-a[2])+t*(c[2]-a[2]))
+                check_offset(z-top)
                 errors.append(z-top)
-    if len(errors) != 216 or min(errors) < -.10 or max(errors) > .04:
-        raise ValueError('Fire detached from roof')
+    if len(errors) != 216:
+        raise ValueError('Incomplete roof contact check')
     ue.log(f'GABLE {len(errors)} fuel contacts, offsets {min(errors):.4f} to {max(errors):.4f} m')
 
 

@@ -86,7 +86,7 @@ def slices(field):
 
 
 def examine(field):
-    # Front view integrated along Y. Check energy continuity without requiring identical frames.
+    # Front view integrated along Y. Compare every frame step, including the wrap, with the median.
     views = []
     for i in range(FRAMES):
         a = field[section(i)]
@@ -99,17 +99,17 @@ def examine(field):
     delta = np.abs(views-np.roll(views, 1, axis=0)).mean((1, 2))
     print('Min/median/max energy and median/seam change', np.round(
         [power.min(), np.median(power), power.max(), np.median(delta), delta[0]], 5))
-    if power.min() <= 0 or delta.min() <= 0 or delta[0] > 2.5*np.median(delta):
+    if power.min() <= 0 or delta.min() <= 0 or delta.max() > 2.5*np.median(delta):
         raise ValueError('Empty, frozen or broken loop')
     return np.round(power.astype(float)/power.max(), 4).tolist()
 
 
-def publish(raw, root, out):
+def publish(field_path, root, out):
     from PIL import Image
     from gable_bed import atlas
     from ruin_burn import SOURCE
 
-    field = np.load(raw, allow_pickle=False)
+    field = np.load(field_path, allow_pickle=False)
     light = examine(field)
     contacts, beds = atlas(root)
     with release(out) as folder:
