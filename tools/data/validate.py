@@ -949,12 +949,14 @@ def destruction_v2_errors(doc: dict, weapons: dict[str, dict], units: dict[str, 
 
 def vfx_errors(doc: dict, weapon_ids: set[str], surface_ids: set[str], he_weapons: set[str] | None,
                smoke_keys: set[str] | None, faction_ids: set[str] | None,
-               optional_blasts: set[str] = frozenset()) -> list[str]:
+               optional_blasts: set[str] = frozenset(), weather_presets: set[str] | None = None) -> list[str]:
     """Cross-checks on a schema-valid data/vfx.json (#245, docs/design/combat-vfx.md; #255). `surface_ids`
     is the terrain classes plus the features.csv ids. `he_weapons` and `smoke_keys` (blast_weapons(): the
     combat_rules.json he.weapons keys and breach.weapon; smoke.sources plus smoke.shells keys) are None when
     combat_rules.json failed its schema, and `faction_ids` when factions.json did: those checks are skipped
     rather than report every key. `optional_blasts` (optional_blast_weapons()) may have a blasts entry.
+    `weather_presets` is the combat_rules.json weather.presets keys, None when that file has no weather block
+    or failed its schema (#1118).
     """
     errors: list[str] = []
     w = "vfx.json"
@@ -993,6 +995,10 @@ def vfx_errors(doc: dict, weapon_ids: set[str], surface_ids: set[str], he_weapon
     if not weight["blast"] <= weight["secondary"] <= weight["primary"]:  # blasts are sized by §5 already
         errors.append(f"{w}: readability.distance.weight must be blast <= secondary <= primary, got "
                       f"blast {weight['blast']}, secondary {weight['secondary']}, primary {weight['primary']}")
+    if weather_presets is not None and "weather" in doc:                                              # 12 (#1118)
+        # Unreal draws a preset with no look as engine defaults (no tint, no rain): every sim preset needs one.
+        errors += key_set_errors(f"{w}: weather.presets", doc["weather"]["presets"], weather_presets,
+                                 "a combat_rules.json weather preset")
     return errors
 
 
@@ -1320,7 +1326,8 @@ def main() -> int:
                 blast_weapons(rules_doc) if rules_ok else None,
                 set(rules_doc["smoke"]["sources"]) | set(rules_doc["smoke"]["shells"]) if rules_ok else None,
                 faction_ids if factions_ok else None,
-                optional_blast_weapons(rules_doc) if rules_ok else set()))
+                optional_blast_weapons(rules_doc) if rules_ok else set(),
+                weather_presets if rules_ok and "weather" in rules_doc else None))
 
     # Combat audio (#321, #352): presentation only, like vfx.json. Keys follow vfx.json, every set named must
     # exist and fit its use, and every source file names a real set and licence. A check against a file that
