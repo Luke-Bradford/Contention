@@ -1,5 +1,8 @@
 # Battle art handoff
 
+For the separate heavy shell smoke trial see [BILLOW.md](BILLOW.md).
+It leaves this Combat package and its manifest unchanged.
+
 For the separate #904 crew MG pulse, tracer and sound package see
 [MG_BURST.md](MG_BURST.md). It has its own frame selection and import.
 
