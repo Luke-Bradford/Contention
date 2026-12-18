@@ -3,30 +3,13 @@ import unreal as ue
 
 from combat_import import FOLDER, LIB, MEL, TOOLS
 from wreck_char import LOW, LINEAR, EXPOSED, SURFACE
+from plate_shader import CHART
 
 ROOT = FOLDER+'/Plate13'
 PROP = ue.MaterialProperty
 TYPE = ue.CustomMaterialOutputType
 SAMPLER = ue.MaterialSamplerType
 NAMES = ('LatchBase', 'HingeBase', 'HingeTop', 'LatchTop', 'Mark0', 'Mark1', 'Mark2', 'Mark3')
-
-# The two faces bend about the AC diagonal. Solve once per vertex in the
-# FBX's own frame. The coarse LOD extends slightly beyond the rolled edges.
-CHART = """
-float3 e = C - A, v = PositionCm - A;
-float3 t = cross(e,v);
-bool lower = dot(t,cross(e,B-A)) >= 0.;
-float3 f = lower ? B-A : D-A;
-float3 n = cross(e,f);
-float inv = rcp(max(1.,dot(n,n)));
-float diag = dot(cross(v,f),n)*inv;
-float side = dot(t,n)*inv;
-float2 uv = diag + (lower ? float2(side,0.) : float2(0.,side));
-float outside = max(abs(uv.x-.5),abs(uv.y-.5))-.5;
-float height = abs(dot(v,n))*sqrt(inv);
-bool sheet = outside < .035 && (height < .10 || (outside > .01 && height < .55));
-return float3(uv, sheet ? 1. : 0.);
-"""
 
 # Sheet.xy increases towards the hinge and up. Sheet.z rejects hardware,
 # glazing, the back face and triangles sharing only an edge of the plate.

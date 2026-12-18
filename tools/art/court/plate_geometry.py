@@ -3,6 +3,7 @@ import numpy as np
 
 from door_geometry import DOORS
 from door_mass import vector
+from plate_shader import PLANE_CM
 from wreck_records import PAIRS
 
 SHAPES = ('whole', 'broken', 'bent')
@@ -41,7 +42,7 @@ def verify(q, faces, name):
     side = dot(t, n)/dot(n, n)
     uv = np.stack([along+lower*side, along+(~lower)*side], axis=-1)
     outside = abs(uv-.5).max(2)-.5
-    valid = (outside < .035) & ((height < .10) | ((outside > .01) & (height < .55)))
+    valid = (outside < .035) & ((height < PLANE_CM) | ((outside > .01) & (height < .55)))
     ok = valid.all(1)
     chart = uv[ok]
     p, r, s = chart.transpose(1, 0, 2)

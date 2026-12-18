@@ -10,7 +10,20 @@
 
 namespace CourtDoor::Paint
 {
-struct Quad { Vec a, b, c, d; };
+// Matched by plate_shader.PLANE_CM and checked at the strict boundary.
+inline constexpr double planeToleranceCm = .10;
+
+struct Quad
+{
+    Vec a, b, c, d;
+
+    bool valid() const
+    {
+        const Vec e = c-a;
+        const Vec first = e.cross(b-a), second = e.cross(d-a);
+        return first.finite() && second.finite() && first.square()>1. && second.square()>1.;
+    }
+};
 
 struct Sheets
 {
@@ -50,7 +63,7 @@ inline Slot project(const Quad& sheet, Key key, Vec point, Vec incoming, Finish 
     const bool lower = e.cross(v).dot(e.cross(b-a))>=0;
     const Vec f = (lower ? b : d)-a, n = e.cross(f);
     const double area = n.square();
-    if (!(area>1. && std::abs(n.dot(v))<=.01*std::sqrt(area))) return {};
+    if (!(area>1. && std::abs(n.dot(v))<planeToleranceCm*std::sqrt(area))) return {};
     const Vec diag = f.cross(n)*(1./area), edge = n.cross(e)*(1./area);
     const Vec du = lower ? diag+edge : diag, dv = lower ? diag : diag+edge;
     const double u = du.dot(v), h = dv.dot(v);
@@ -112,9 +125,11 @@ struct History
     PaintData pack(const Sheets& drawn, Key key, Skin shape) const
     {
         const Quad* q = drawn.get(key,shape);
-        if (!q) return {};
+        if (!q || !q->valid()) return {};
         const auto& slots = doors[static_cast<int>(key)].slots;
-        if (!slots[0].radius) return {};
+        bool marked = false;
+        for (Slot s : slots) marked |= s.radius!=0;
+        if (!marked) return {};
         PaintData values{};
         int i = 0;
         for (Vec p : {q->a,q->b,q->c,q->d})

@@ -57,10 +57,12 @@ The first four vectors are local sheet corners in cm with width in
 the first W. The other four are normalized U,V, tangent angle in radians
 and signed radius (positive pit, negative scrape, zero unused). U runs
 toward the hinge, V up. Project each half of the folded sheet separately.
-The vertex shader selects the face using the shared diagonal. Allow
-1 mm plane error for cooked vertices and 5.5 mm only outside the
-original rim where LOD2 drops the bevel. Interpolated validity rejects
-triangles that share only one edge with the skin.
+The vertex shader selects the face using the shared diagonal. Both
+contact and sheet checks require a plane error below 1 mm. Only the
+coarse vertices outside the original rim, where LOD2 drops the bevel,
+get a 5.5 mm allowance. Interpolated validity rejects triangles that
+share only one edge with the skin. Use the complete pack. An invalid
+triangle on either half clears the width so the shader skips the panel.
 
 ## Private delivery and rebuild
 

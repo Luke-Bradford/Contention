@@ -6,8 +6,8 @@
 
 #include <cmath>
 #include <cstdio>
-#include <initializer_list>
 #include <cstdlib>
+#include <initializer_list>
 #include <limits>
 
 namespace
@@ -58,6 +58,21 @@ void synthetic()
     auto record = [&] { return h.record(pose,s,panels,c,heading,Finish::scrape,3.); };
     require(record() && !record(),"single mark");
     const PaintData old = h.pack(s,key,Skin::whole);
+    History sparse{};
+    sparse.doors[0].slots[3] = h.doors[0].slots[0];
+    const PaintData last = sparse.pack(s,key,Skin::whole);
+    require(last[3]==160 && last[19]==0 && last[31]==-3,"only last slot populated");
+    for (bool first : {true,false})
+    {
+        Sheets bad = s;
+        (first ? bad.panel[0][0].b : bad.panel[0][0].d) = q.c;
+        require(h.pack(bad,key,Skin::whole)==PaintData{},"suppress both halves of degenerate sheet");
+    }
+    for (double distance : {.05,.0999,.10,.1001})
+    {
+        const Slot mark = project(q,key,c.local+Vec{0.,distance,0.},heading,Finish::penetration,3.);
+        require((mark.radius>0)==(distance<.10),"strict one millimetre limit");
+    }
     require(old[3]==160 && old[19]==-3 && std::abs(old[18]-std::atan2(1.,-1.))<1.e-6,"travel direction");
     require(change(panels,c,Skin::bent) && !record(),"stale pose");
     const PaintData bent = h.pack(s,key,Skin::bent);
