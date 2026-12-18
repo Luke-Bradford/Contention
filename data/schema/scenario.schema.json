@@ -63,7 +63,7 @@
     },
     "weather": {
       "type": "object",
-      "description": "Optional weather schedule (#913). Rules: docs/design/weather.md sections 2.3 and 3. Absent = no weather (no sight limit, smoke and dust lives as in data). Cross-file and order checks (validator L-WX): start and every to are combat_rules.json weather.presets keys; at_s[i] + over_s[i] <= at_s[i+1]. Read by the sim from S-WX1.",
+      "description": "Optional weather schedule (#913). Rules: docs/design/weather.md sections 2.3 and 3. Absent = no weather (no sight limit, smoke and dust lives as in data). Cross-file and order checks (validator L-WX): start and every to are combat_rules.json weather.presets keys; at_s[i] + over_s[i] <= at_s[i+1]; the sim also checks it on rounded 0.05 s ticks, and so does the validator (#1087), so write every at_s and over_s as a whole number of ticks (weather.md 2.3). Read by the sim from S-WX1 (#938). The slice uses it (#1066).",
       "required": ["start"],
       "additionalProperties": false,
       "properties": {

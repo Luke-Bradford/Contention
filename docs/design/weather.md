@@ -1,12 +1,12 @@
-# Weather and visibility: fog, mist, rain and blast dust as sim state (v1: #913 designed; issues in §11)
+# Weather and visibility: fog, mist, rain and blast dust as sim state (v1: #913 designed; issues in §11; the slice opens in lifting fog, #1066, §9.4)
 
 *The weather of a battle is sim data: a scenario names a starting preset (clear, haze, mist, fog, dense fog,
 rain, heavy rain) and timed changes; every rule that reads sight reads it. Fog and rain cut how far anyone
 sees, change how long smoke hangs, and a shell's burst raises a short cloud of dust that blinds like thin
 smoke. Unreal draws the fog, rain and dust from the same numbers, so the picture never hides what the sim
 shows (CLAUDE.md golden rule 3). Numbers: `data/combat_rules.json` → `weather` and `blast_dust` (§2).
-Research, real values and sources: `docs/research/48-weather-visibility.md`. Designed here, not built: §11
-lists the issues.*
+Research, real values and sources: `docs/research/48-weather-visibility.md`. Built in the sim (#937, #938,
+#939); not yet drawn (#940). §11 lists the issues.*
 
 Design aim: **weather changes where the fight happens, not who wins it.** In fog the long sight lines close:
 tanks and machine guns lose their reach, infantry can cross ground that would kill them on a clear day, and
@@ -107,12 +107,23 @@ barrage blinds a position while it lands and a little after, and the fight resum
 
 Rules (each a load error): `start` and every `to` are preset keys; for consecutive changes i and i + 1,
 `at_s[i] + over_s[i] ≤ at_s[i+1]` (no change starts before the last one has finished; equal is allowed).
+The sim's loader checks the same rule on the rounded ticks of §3.1 as well, `T_i + D_i ≤ T_{i+1}` (PR #1086),
+because §3.2 starts a change from the value the last one finished at. The two forms differ only for times
+finer than a tick (`at_s` 0.025, `over_s` 0.025, next `at_s` 0.05: equal in seconds, 1 + 1 > 1 in ticks).
+**Write every `at_s` and `over_s` as a whole number of 0.05 s ticks** (whole seconds always are); the
+validator checks the tick form too (#1087, PR #1096).
 A scenario without `weather` has no weather: every value is as for a preset with no `sight_m` and both
 multipliers 1 (the same as `clear`), and nothing about the world changes (§8.3). Battle files of the
 campaign (`campaign-battles.md`) get the same block later (§10).
 
-**The slice ships without weather.** `scenario_slice.json` gets no `weather` block in v1: whether the slice
-battle should play in mist is a taste call for the PO, after a playtest (§9.3).
+**The slice opens in weather fog that lifts (#1066, §9.4).** `scenario_slice.json`:
+```json
+"weather": {"start": "fog", "changes": [{"at_s": 0, "to": "mist", "over_s": 120},
+                                        {"at_s": 120, "to": "haze", "over_s": 240}]}
+```
+Fog (sight 300 m) thins to mist (1,000 m) over the first two minutes, mist to haze (2,000 m) from 2:00 to
+6:00, and haze holds for the rest of the battle. One preset step at a time, each over minutes, as the PO asked
+on 2026-12-15 (§9.3). (Weather fog, not fog of war: hidden enemies stay hidden in every weather, §6.)
 
 ## 3. The schedule
 ### 3.1 Ticks
@@ -360,8 +371,11 @@ the smoke overlay does.
 - **S-WX2 (dust):** every run with indirect HE fire changes behaviour (slice, mortar duel, the map 01
   battle file, Brodek Vale's valley scenario if its AI fires mortars). Runs without indirect HE: only the
   data hash.
+- **The slice's schedule (#1066):** the two reference runs that load `scenario_slice.json` move, slice
+  `7eec3d62e9432752` → `10cc8d939d4da23d` and breach `6cc9cbc32857826e` → `49c1e5a57e2b9c17` (the
+  schedule joins `stateHash()`, §8.2); the other eleven hold (stock `simcli` of main `a9baa41`).
 
-## 9. Measured (prototype)
+## 9. Measured (§9.1-§9.3 on a prototype, §9.4 on the built sim)
 Scratch copy of simcore on main `123913b` with environment switches for each rule
 (a scratch prototype outside the repo, not in git), slice AI vs AI, seeds 1-600, 36,000
 ticks, 22 games at a time. With every switch off the prototype's hashes equal the base build's (seeds
@@ -416,16 +430,65 @@ What changes in the fight (means over seeds 1-66, same prototype):
   ticket bleed after it, so every preset ends at about 16 min. ADC's share swings 45.7-55.5 % with no
   trend in `sight_m`: with 250-290 of 600 winners changing, a ±6 point swing is what a re-roll of the
   seeds does (the difference of two independent 600-seed shares has a 95 % range of about ±5.7 points). **No preset is
-  a balance lever, and none is needed: the slice ships without weather (§2.3).**
-- **Taste call for the PO** (through the lead, after the slice playtest): should the slice battle (or a
-  second scenario on map 01) play in mist, or start in fog that lifts at 10:00? Mist is the gentlest
-  change a player will notice (tanks seen at half the range, §4.4); fog makes the opening a close fight.
-  A weather scenario gets its own 1,800-seed soak before it ships.
+  a balance lever.** §9.4 corrects this for the opening of today's slice: on 1,800 seeds, fog still
+  thinning after 2:00, when the first contacts begin, costs ADC 4-5 points, because it takes away the
+  long-range opening exchange ADC wins.
+- **Taste call, answered by the PO on 2026-12-15:** asked whether the slice should play in mist or start in
+  fog that lifts ten minutes into the battle, the PO set the rule for all weather: gentle and dynamic, a
+  fog lifts or rain eases over minutes, one preset step at a time. The slice opens in fog that lifts (the
+  lead's reading of his example). Weather fog is not fog of war. Schedule: §2.3; its soak: §9.4 (#1066).
 - **Dust as shipped is neutral** (49.5 %, 190 winners changed: the same 297 / 303 split by coincidence of a
   re-roll). Without the §5.3 exception dust cut the observed share of launches (ADC's guided mortar 30 → 26 %,
   EDP's mortar 24 → 19 %) and tilted 2.8 points to ADC; with it, both sides' observed shares
   are back to the no-dust values. Dust from direct HE changes little (48.8 %) but would blind a tank's
   next shot at its own target: kept cosmetic (§5.4).
+
+### 9.4 The slice's schedule (#1066), main `a9baa41`
+Built sim this time (S-WX1 #938 and S-WX2 #939 merged, dust on): `simcli` of main `a9baa41` with a scratch
+patch that only prints (each match's first direct shot: its tick and the shooter-to-target range; kills
+credited to each side before 4:00 and 8:00); its seed-1 hashes equal the stock build's. Each schedule is a
+`weather` block in a data copy's `scenario_slice.json`. `--scenario slice --ticks 36000 --ai 0,1`, seeds
+1-1,800, every match decided. Band 44-52 % (`slice.md` §9); a 1,800-seed share's 95 % range is ±2.3 points.
+
+| Schedule (start; each change: to, from-to) | ADC / EDP | ADC % (seeds 1-600 / 601-1,200 / 1,201-1,800) | winners changed vs none | median end tick | first shot tick, median (quartiles) | its range m, median (quartiles) |
+| --- | --- | --- | --- | --- | --- | --- |
+| none (main) | 865 / 935 | 48.1 (45.7 / 49.0 / 49.5) | – | 19,120 | 4,570 (2,525-6,215) | 485 (204-605) |
+| A: fog; mist 2:00-5:00; haze 5:00-8:00 | 776 / 1,024 | 43.1 (44.7 / 43.7 / 41.0) | 807 | 18,880 | 5,614 (5,148-6,328) | 293 (198-348) |
+| C: fog; mist 0:00-3:00; haze 3:00-6:00 | 789 / 1,011 | 43.8 (45.2 / 40.7 / 45.7) | 798 | 18,920 | 5,370 (4,994-6,300) | 320 (194-392) |
+| B: mist; haze 2:00-6:00 | 836 / 964 | 46.4 (46.0 / 45.7 / 47.7) | 767 | 18,920 | 5,365 (4,798-6,300) | 316 (194-364) |
+| **D: fog; mist 0:00-2:00; haze 2:00-6:00 (shipped)** | 836 / 964 | 46.4 (46.0 / 45.7 / 47.7) | 767 | 18,920 | 5,365 (4,798-6,300) | 316 (194-364) |
+
+1,800 of 1,800 hashes change in every weather row. Means per match:
+
+| Schedule | shots | hits | kills | indirect launches | kills by ADC / EDP before 4:00 (seeds 1-600) | before 8:00 (seeds 1-600) | ADC takes the village first (of 1,800) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| none | 1,634 | 214 | 105.4 | 92.5 | 3.26 / 1.88 | 37.75 / 40.41 | 448 |
+| A | 1,893 | 235 | 105.1 | 76.7 | – | – | 287 |
+| C | 1,800 | 224 | 105.0 | 79.2 | 0.06 / 0.08 | 37.98 / 40.53 | 305 |
+| B and D | 1,757 | 218 | 105.0 | 78.9 | 0.13 / 0.09 | 38.37 / 40.20 | 334 |
+
+- **D is B.** The two differ only before 2:00 (fog thinning to mist against mist), and every number the run
+  prints is the same in all 1,800 matches (winner, end tick, shots, hits, kills, launches, point captures,
+  first shot); only the hash differs (the schedule is hashed, §8.2). Under mist the earliest first shot of
+  1,800 matches is at tick 4,340 (3:37), so in AI vs AI the fog of the first two minutes is a look. A player
+  can use it: his men cross the first fields unseen.
+- **What the weather does to the opening.** In clear weather the first shots come early and long (230 of
+  1,800 matches fire before 2:00 and 757 before 3:00, median range 485 m): vehicles and the recon team see
+  across the fields and down the road (#499), and ADC wins that exchange, 3.26 kills to 1.88 before 4:00.
+  With mist or fog nobody fires before 3:37 and the first shots come at about 300 m, so contact moves
+  from 3:48 to 4:28 (median) and closes in; the kills by 8:00 are the same in the rows measured.
+- **Why fog through the first contacts costs ADC.** Without its opening exchange ADC reaches the village
+  first less often (448 of 1,800 matches, 334 in B and D, 287-305 in A and C), and the village decides the
+  match as before: ADC wins 90-94 % of the matches where it takes the village first and 34-36 % of the
+  rest, in every row. A and C still have fog thinning after 2:00, when the first contacts begin; both
+  land below the band on 1,800 seeds (43.1, 43.8). B and D have mist by then: 46.4 %, inside the band on
+  every set, 1.7 points under no weather.
+- **Decision: D ships** (§2.3). It opens in fog as the PO asked, plays the same battle as the mist start,
+  and keeps the slice in its band. Fog that lasts past 2:00 would need a balance change to
+  ADC to ship, and the slice's balance is not reopened for a look. Haze from 6:00 is the end state: the sun
+  coming out in a 16-minute battle; haze against clear after 6:00 was not measured on its own.
+- **Realism, fun first:** a real morning fog clears over the morning, not in minutes (research §5); ours
+  thins in two minutes and is gone by six so that a 16-minute battle shows the whole change.
 
 ## 10. Not in v1
 - **Night** and dusk sight (a time-of-day sight multiplier, flares, night sights): its own design.
@@ -442,7 +505,7 @@ What changes in the fight (means over seeds 1-66, same prototype):
 - **AI:** the opponent AI reads spotting only (`opponent-ai.md` §3), so it plays fog as it finds it; it does
   not choose to attack under fog or smoke its own advance more in mist.
 
-## 11. Build order (issues filed by the #913 PR; all `Post-slice`, not `ai-ready`, until the lead moves them: the sim freeze of 2026-12-15 holds)
+## 11. Build order (issues filed by the #913 PR; the lead moved them into M5 Slice: #937, #938, #939 merged, #940 open; then #1066 gave the slice its schedule, §2.3)
 1. **L-WX, #937 (`role:lead`, validator):** the cross-file checks of §2: scenario `weather.start` and every `to`
    are `weather.presets` keys and the changes keep `at_s[i] + over_s[i] ≤ at_s[i+1]`; `blast_dust.weapons`
    keys are `he.weapons` ids with `delivery: indirect`, `radius_m` even, `build_s + fade_s ≤ life_s`;

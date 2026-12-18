@@ -62,6 +62,14 @@ the one the picture shows.
 See `docs/design/weather.md` §9 for the tables; scratch copy of simcore on `123913b` with switches for
 each rule (outside the repo, not in git), AI vs AI, seeds 1-600, 36,000 ticks.
 
+## 5. How fast a morning fog lifts (#1066)
+Radiation fog (the still, clear-night ground fog of a valley morning) usually clears soon after sunrise as the
+ground warms; in colder, calmer weather it can last into the afternoon (Met Office, types of fog). Thin, shallow
+fog lifts first; a deep fog lasts longer (Smith, UEA thesis). Real fog clears over the morning, not in
+minutes. **Fun first:** the slice's fog thins to mist in two minutes and to haze by six (`weather.md` §2.3), so a
+16-minute battle sees the whole change. The order is the real one, fog then mist then haze, one step at a
+time, as the PO asked (2026-12-15).
+
 ## Sources
 - [WMO International Cloud Atlas: fog compared with mist](https://cloudatlas.wmo.int/en/fog-compared-with-mist.html)
 - [Met Office: what is the difference between mist, fog and haze?](https://metoffice.gov.uk/learning/fog/difference-mist-and-fog)
@@ -72,3 +80,5 @@ each rule (outside the repo, not in git), AI vs AI, seeds 1-600, 36,000 ticks.
 - [Thermal pedestrian detection in fog, *Journal of Imaging* (2022), DOAJ](https://doaj.org/article/b52f28fd6abb4a6da4c9ac6e24915ef8)
 - [DTIC ADA073330 (Dusty Infrared Test I)](https://apps.dtic.mil/sti/pdfs/ADA073330.pdf)
 - [DTIC ADA111994 (crater and dust comparisons)](https://apps.dtic.mil/sti/tr/pdf/ADA111994.pdf)
+- [Met Office: what are the different types of fog?](https://weather.metoffice.gov.uk/learn-about/weather/types-of-weather/fog/types-of-fog)
+- [D. Smith, radiation fog life cycle, PhD thesis, University of East Anglia (2020)](https://ueaeprints.uea.ac.uk/id/eprint/79753/1/2020SmithDPhD.pdf)
