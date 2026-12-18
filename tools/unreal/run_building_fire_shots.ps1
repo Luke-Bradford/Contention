@@ -25,14 +25,32 @@
 #                   frame windows with the burnt materials, the flat fallback and the burnt materials again (Contention.BurntRuin
 #                   1 / 0 / 1, the same moment, in session, the effects held as they are), and the 150 m view with and without the
 #                   buildings overlay (F / ignite_points and the stage)
+#   -Column         #1106 (Codex's volume column, ContentionRoofColumn): while all three burn (the barn caught, house 5 not yet
+#                   out) and 5 wrecks burn beside them, at 150 m over the village and at 40 m between house 5 and the barn: frame
+#                   windows with no column (Contention.RoofColumn -1), M_RoofPlume (1), M_RoofSmoke (2) and #1035's puffs (0,
+#                   after 18 s for the puffs to build), the same moment, in session; an "after" still (M_RoofPlume) and a "before"
+#                   still (puffs) of each view; the overhead stress view (150 m, straight down) before and after. House 1 is
+#                   drawn on its intact model throughout (Contention.BuildingState 3 0: look-dev, the sim's damage and fire are
+#                   untouched), so its column rises from Codex's measured root (house 5 stands on the ruin kit and the barn has no
+#                   model: both on the #1035 point). Then house 1's column close, with -HouseRoot (its "Fire: building 3 column
+#                   root ... measured" line, as sim metres and metres up): an eye 10 m over the root flown across the leaning plume
+#                   and out again (looking back at it) and an orbit 20 m round it, with the near fade (Contention.RoofColumnNearFade
+#                   1) and without (0)
+#   -Column -CostOnly  the frame windows only, repeated: no column, M_RoofPlume and M_RoofSmoke in turn, three rounds at each
+#                   height, and one "after" still per view
 # Usage (PowerShell tool, from the repo root):
 #   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1035\cal -Calibrate
 #   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1035\fire -HouseFireS 137.8 -BarnFireS 318.3
 #   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1035\budget -HouseFireS 137.8 -BarnFireS 318.3 -Budget
+#   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1106\column -HouseFireS 137.8 -BarnFireS 318.3 -Column `
+#       -HouseRoot 489,467,6
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [switch]$Calibrate,
     [switch]$Budget,
+    [switch]$Column,
+    [switch]$CostOnly,
+    [double[]]$HouseRoot = @(),
     [double]$HouseFireS = 0,
     [double]$BarnFireS = 0,
     [string]$Name = "fire",
@@ -103,6 +121,96 @@ if ($Budget) {
     $all = @($schedule | Sort-Object { [double](($_ -split '=', 2)[0]) })
     $null = Invoke-ContentionCapture -Out $Out -Name "$($Name)_budget" -Schedule $all -ShotNames @("budget_150m", "budget_40m", "overlay_150m") `
         -Seconds ([math]::Ceiling($o + 5)) -MaxFps 0 -GameArgs $gameArgs -LogPattern $logPattern -Engine $Engine
+    return
+}
+if ($Column) {
+    if ($HouseRoot.Count -ne 3) { throw "give -HouseRoot x,y,z (sim metres and metres up) from a run's 'Fire: building 3 column root' line" }
+    # All three burn from the barn's stage 1 until house 5 goes out (BarnFireS + 240): 5 wrecks first, then each view 84 s.
+    $t0 = [math]::Round($BarnFireS + 22, 1)
+    $step = 84
+    if ($t0 + 2 * $step + 25 -ge $BarnFireS + 240) { throw "the column views need 3 fires burning for $(2 * $step + 25) s: check the fire times" }
+    $schedule += @("$(F ($t0 - 4))=Contention.FxWreck brew 470 500", "$(F ($t0 - 3.9))=Contention.FxWreck brew 505 515",
+        "$(F ($t0 - 3.8))=Contention.FxWreck brew 515 485", "$(F ($t0 - 3.7))=Contention.FxWreck brew 585 505",
+        "$(F ($t0 - 3.6))=Contention.FxWreck brew 590 470")
+    $names = @()
+    $schedule += "$(F ($t0 - 30))=Contention.BuildingState 3 0"
+    if ($CostOnly) {
+        # Frame-time repeats: per view no column, M_RoofPlume and M_RoofSmoke in turn, three rounds of 8 s windows (no puffs, so no
+        # lead-in), then one "after" still; the next view's camera moves after that still.
+        $t = $t0
+        foreach ($view in @(@{ H = 150; At = "525 500" }, @{ H = 40; At = "551 533" })) {
+            $h = $view.H
+            $schedule += @("$(F ($t - 2))=Contention.CameraGame $h", "$(F ($t - 1.8))=Contention.CameraLook $($view.At) -90")
+            $k = $t
+            foreach ($round in 1..3) {
+                foreach ($arm in @(@{ V = -1; N = "none" }, @{ V = 1; N = "plume" }, @{ V = 2; N = "smoke" })) {
+                    $schedule += @("$(F $k)=Contention.RoofColumn $($arm.V)", "$(F ($k + 1))=Contention.FrameWindow 8 column_$($arm.N)_$($h)m_$round")
+                    $k += 10
+                }
+            }
+            $schedule += @("$(F $k)=Contention.RoofColumn 1", "$(F ($k + 1))=Shot")
+            $names += "cost_after_$($h)m"
+            $t = $k + 4
+        }
+        if ($t -ge $BarnFireS + 240) { throw "the cost rounds run past house 5's fire (out at BarnFireS + 240)" }
+        $all = @($schedule | Sort-Object { [double](($_ -split '=', 2)[0]) })
+        $null = Invoke-ContentionCapture -Out $Out -Name "$($Name)_column_cost" -Schedule $all -ShotNames $names `
+            -Seconds ([math]::Ceiling($t)) -MaxFps 0 -GameArgs $gameArgs -LogPattern "$logPattern|column|RoofColumn" -Engine $Engine
+        return
+    }
+    # Each view: no column from 20 s before (old puffs gone), the camera 2 s before, then 8 s windows; the "after" still between the
+    # plume and smoke windows; the puffs get 18 s to build (a puff lives up to 18.4 s) before their window and the "before" still.
+    foreach ($view in @(@{ T = $t0; H = 150; At = "525 500" }, @{ T = $t0 + $step; H = 40; At = "551 533" })) {
+        $t = $view.T; $h = $view.H
+        $schedule += @("$(F ($t - 20))=Contention.RoofColumn -1", "$(F ($t - 2))=Contention.CameraGame $h",
+            "$(F ($t - 1.8))=Contention.CameraLook $($view.At) -90",
+            "$(F ($t + 2))=Contention.FrameWindow 8 column_none_$($h)m",
+            "$(F ($t + 11))=Contention.RoofColumn 1", "$(F ($t + 13))=Contention.FrameWindow 8 column_plume_$($h)m",
+            "$(F ($t + 22))=Shot",
+            "$(F ($t + 23))=Contention.RoofColumn 2", "$(F ($t + 25))=Contention.FrameWindow 8 column_smoke_$($h)m",
+            "$(F ($t + 34))=Contention.RoofColumn 0", "$(F ($t + 52))=Contention.FrameWindow 8 column_puffs_$($h)m",
+            "$(F ($t + 61))=Shot")
+        $names += @("after_$($h)m", "before_$($h)m")
+    }
+    # Overhead stress view: all fires and wrecks from straight above; the puffs are built (RoofColumn 0 since the 40 m view).
+    $o = $t0 + 2 * $step
+    $schedule += @("$(F ($o - 2))=Contention.CameraTo 0 525 500 150 -90 -89", "$(F ($o + 1))=Shot",
+        "$(F ($o + 2))=Contention.RoofColumn 1", "$(F ($o + 21))=Shot")
+    $names += @("before_overhead", "after_overhead")
+    # House 1's column close: the axis leans with the wind (vfx.json brew_up: 3 m/s toward 60 deg, so along sim (0.866, 0.5)) by
+    # wind / rise (3 / 4.5) per metre of rise. Eye 10 m over the root, on the axis' point at that height.
+    $lean = 3.0 / 4.5; $w = @(0.866, 0.5); $p = @(-0.5, 0.866)
+    $ax = $HouseRoot[0] + $lean * 10 * $w[0]; $ay = $HouseRoot[1] + $lean * 10 * $w[1]; $z = $HouseRoot[2] + 10
+    # Sim direction (dx, dy) to the camera's yaw (yaw 0 looks east, -90 north).
+    function Yaw([double]$dx, [double]$dy) { [math]::Atan2(-$dy, $dx) * 180 / [math]::PI }
+    $c = $o + 24
+    foreach ($fade in 1, 0) {
+        $schedule += "$(F $c)=Contention.RoofColumnNearFade $fade"
+        $c += 1
+        # Across: from 28 m on one side to 28 m on the other, looking ahead until the axis, then back at it.
+        foreach ($d in -28, -14, -6, 0, 6, 14, 28) {
+            $ex = $ax + $d * $p[0]; $ey = $ay + $d * $p[1]
+            $yaw = if ($d -le 0) { Yaw $p[0] $p[1] } else { Yaw (-$p[0]) (-$p[1]) }
+            $schedule += @("$(F $c)=Contention.CameraMatch $(F $ex) $(F $ey) $(F $z) -5 $(F $yaw) 60", "$(F ($c + 0.6))=Shot")
+            $names += "near_fade$($fade)_across_$($d)m"
+            $c += 1.6
+        }
+        # Round it at 20 m, looking at the axis.
+        foreach ($a in 0, 90, 180, 270) {
+            $r = $a * [math]::PI / 180
+            $ex = $ax + 20 * [math]::Cos($r); $ey = $ay + 20 * [math]::Sin($r)
+            $schedule += @("$(F $c)=Contention.CameraMatch $(F $ex) $(F $ey) $(F $z) -5 $(F (Yaw ($ax - $ex) ($ay - $ey))) 60",
+                "$(F ($c + 0.6))=Shot")
+            $names += "near_fade$($fade)_orbit_$($a)"
+            $c += 1.6
+        }
+    }
+    $schedule += @("$(F $c)=Contention.CameraMatch off", "$(F ($c + 0.2))=Contention.RoofColumnNearFade 1",
+        "$(F ($c + 0.4))=Contention.BuildingState 3 -1")
+    if ($c -ge $HouseFireS + 478) { throw "house 1's column views run past its stage 3 (out 480 s after it caught)" }
+    $all = @($schedule | Sort-Object { [double](($_ -split '=', 2)[0]) })
+    $null = Invoke-ContentionCapture -Out $Out -Name "$($Name)_column" -Schedule $all -ShotNames $names `
+        -Seconds ([math]::Ceiling($c + 3)) -MaxFps 0 -GameArgs $gameArgs -LogPattern "$logPattern|column|RoofColumn|CameraMatch" -Engine $Engine
     return
 }
 # Ages of the shots after each building's stage 1 (building_fire: shell 30 / 240 / 480 s, upper 10 / 120 / 600 s). House 1's

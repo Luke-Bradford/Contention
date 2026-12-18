@@ -8,6 +8,7 @@
 #include "ContentionBattleView.h"
 #include "ContentionBore.h"
 #include "ContentionBuildingMesh.h"
+#include "ContentionBuildingModel.h"
 #include "ContentionCameraPawn.h"
 #include "ContentionCoords.h"
 #include "ContentionFactions.h"
@@ -15,6 +16,7 @@
 #include "ContentionHudSettings.h"
 #include "ContentionMapMesh.h"
 #include "ContentionMapView.h"
+#include "ContentionRoofColumn.h"
 #include "ContentionRuinFire.h"
 #include "ContentionSimSubsystem.h"
 #include "ContentionSmoke.h"
@@ -370,6 +372,14 @@ TAutoConsoleVariable<int32> CVarVfx(TEXT("Contention.Vfx"), 1,
 // the slice's fire budget). The sim's fire and its ground-level smoke cloud are not affected.
 TAutoConsoleVariable<int32> CVarBuildingFireFx(TEXT("Contention.BuildingFireFx"), 1,
 	TEXT("Building fire (#1035): 1 draws the flames, smoke, column, embers and light of burning buildings; 0 hides them (frame-time A/B)."));
+
+// #1106: the burning building's column. Read every frame, so an in-session A/B swaps it at once.
+TAutoConsoleVariable<int32> CVarRoofColumn(TEXT("Contention.RoofColumn"), 1,
+	TEXT("Burning building column (#1106): 1 Codex's volume with M_RoofPlume (default), 2 the same volume with M_RoofSmoke (PLUME.md's "
+		 "comparison), 0 the #1035 column puffs (also drawn when the chosen material is not built), -1 no column at all (the cost "
+		 "baseline of an A/B)."));
+TAutoConsoleVariable<int32> CVarRoofColumnNearFade(TEXT("Contention.RoofColumnNearFade"), 1,
+	TEXT("Roof column near fade (#1106): 1 thins a column within 28 m of the eye to a tenth by 12 m (default); 0 draws it full (A/B)."));
 } // namespace
 
 UContentionVfxComponent::UContentionVfxComponent()
@@ -516,6 +526,20 @@ bool UContentionVfxComponent::Init(UContentionSimSubsystem* InSubsystem, AConten
 	{
 		UE_LOG(LogContention, Warning, TEXT("Combat effects: %s or %s missing (run tools/unreal/setup_bore.py); tank gun shots draw the "
 			"#904 dust domes"), ContentionBore::LiftMaterialPath, ContentionBore::JetMaterialPath);
+	}
+	// #1106: Codex's roof column, made now (before any view) and kept: its material is swapped by Contention.RoofColumn. Sort
+	// priority 0, under the puffs and flames (1+): the window smoke and the flames in front of the column stay over it.
+	RoofPlumeMaterial = LoadObject<UMaterialInterface>(nullptr, ContentionRoofColumn::PlumeMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	RoofSmokeMaterial = LoadObject<UMaterialInterface>(nullptr, ContentionRoofColumn::SmokeMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if ((RoofPlumeMaterial || RoofSmokeMaterial) && bUnitCube)
+	{
+		RoofColumn = MakeIsm(RoofPlumeMaterial ? RoofPlumeMaterial.Get() : RoofSmokeMaterial.Get(), ContentionRoofColumn::Floats, 0);
+		RoofColumn->SetStaticMesh(Cube);
+	}
+	else
+	{
+		UE_LOG(LogContention, Warning, TEXT("Combat effects: %s missing (run tools/unreal/setup_roof_column.py); burning buildings' "
+			"columns draw as #1035's puffs"), ContentionRoofColumn::PlumeMaterialPath);
 	}
 	for (int32 I = 0; I < MuzzleLightPool + BlastLightPool + FireLightPool; ++I)
 	{
@@ -2996,6 +3020,10 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	{
 		Isms.Add(Wake);
 	}
+	if (RoofColumn)
+	{
+		Isms.Add(RoofColumn);
+	}
 	if (BoreLift && BoreJet)
 	{
 		Isms.Add(BoreLift);
@@ -3032,6 +3060,15 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		FlushInstances(BoreLift, LiftXf, LiftData, ContentionBore::LiftFloats);
 		FlushInstances(BoreJet, JetXf, JetData, ContentionBore::JetFloats);
 	}
+	if (RoofColumn)
+	{
+		// EmitBuildingFires filled this frame's columns (none with Contention.RoofColumn 0 or the fire hidden: every slot parked).
+		if (UMaterialInterface* Mat = RoofColumnMaterial(); Mat && RoofColumn->GetMaterial(0) != Mat)
+		{
+			RoofColumn->SetMaterial(0, Mat);
+		}
+		FlushInstances(RoofColumn, ColumnXf, ColumnData, ContentionRoofColumn::Floats);
+	}
 	if (!bOn)
 	{
 		LightRequests.Reset();
@@ -3054,12 +3091,12 @@ FString UContentionVfxComponent::Summary() const
 								"peak %d particles, up to %d smoke clouds; armour: %d bounces, %d penetrations, %d brewed up, %d knocked out; "
 								"missiles: %d launched, %d struck, %d lost, %d missed; %d fireballs, peak %d lingering smoke puffs "
 								"(up to %d trail segments on the wake strip); "
-								"buildings: up to %d burning at once, %d roofs fell in; MG burst: %d rounds (%d on a crew gun's muzzle), %d tracers; "
+								"buildings: up to %d burning at once, %d roofs fell in, up to %d volume columns (%d on a measured root); MG burst: %d rounds (%d on a crew gun's muzzle), %d tracers; "
 								"tank gun blasts: %d (%d from a drawn barrel; %d on rough ground with a profile, %d rough without one, %d on "
 								"water), up to %d at once"),
 		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds, NumBounces, NumPenetrations,
 		NumBrewUps, NumKnockouts, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger, PeakWake,
-		PeakBuildingFires, NumRoofFalls, NumMgPulses, NumMgAnchored, NumMgTracers, NumBore, NumBoreBarrel, NumBoreProfiles,
+		PeakBuildingFires, NumRoofFalls, PeakColumns, PeakColumnsMeasured, NumMgPulses, NumMgAnchored, NumMgTracers, NumBore, NumBoreBarrel, NumBoreProfiles,
 		NumBoreNoSlot, NumBoreWater, PeakBoreLive);
 }
 

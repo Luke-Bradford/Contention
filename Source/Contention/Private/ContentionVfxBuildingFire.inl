@@ -104,6 +104,32 @@ bool UContentionVfxComponent::BuildingFireAnchors(FBuildingFireFx& F) const
 	const simcore::Vec2 Centre = simcore::GameplayGrid::cellCentre(static_cast<uint32>(FMath::Max(0, F.CloudCell.X)),
 		static_cast<uint32>(FMath::Max(0, F.CloudCell.Y)));
 	F.Column = ContentionCoords::ToWorld(FVector2f(Centre.x, Centre.y), RoofZCm + 100.f);
+	// #1106: the volume column's root. Codex's measured root (ROOF_SMOKE.md) while a listed model stands intact (the drawn mesh is
+	// SM_<model> itself, at state 0 or under state 1's soot and debris) on the footprint it was measured on: the cloud cell's centre,
+	// east_m east (2 m only for the L-shaped village_house_2), base + root_m high (the model's 10 cm sink is in root_m; no
+	// GroundLiftCm, no extra metre, no jitter). Otherwise (a damage state's SM_<model>_s<N>, the procedural building, a ruin kit, an
+	// unknown model or a changed footprint) the #1035 point without the puffs' extra metre, which follows the storeys left standing
+	// and then the rubble. The sim's cloud (cell, density, footprint) is not moved.
+	F.ColumnModel = nullptr;
+	F.ColumnRoot = F.Column - FVector(0.f, 0.f, 100.f);
+	const UStaticMeshComponent* Model = MapView->GetBuildingModel(Index);
+	const UStaticMesh* Mesh = Model ? Model->GetStaticMesh() : nullptr;
+	if (const ContentionRoofColumn::FRoot* Root = Mesh ? ContentionRoofColumn::RootOf(Mesh->GetName()) : nullptr)
+	{
+		const FVector2f CellCentreM(Centre.x, Centre.y);
+		if (ContentionRoofColumn::FitsFootprint(*Root, CellCentreM, ContentionBuildingModel::PolygonCentroid(Spec->Polygon)))
+		{
+			F.ColumnModel = Root->Model;
+			F.ColumnRoot = ContentionCoords::ToWorld(CellCentreM + FVector2f(Root->EastM, 0.f), (Spec->BaseM + Root->RootM) * CmPerMetre);
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("Fire: building %u's model %s stands on a footprint column_roots.json was not measured on; "
+				"its column rises from the #1035 point"), F.Building, Root->Model);
+		}
+	}
+	UE_LOG(LogContention, Display, TEXT("Fire: building %u column root (%.0f, %.0f, %.0f) cm, %s"), F.Building, F.ColumnRoot.X, F.ColumnRoot.Y,
+		F.ColumnRoot.Z, F.ColumnModel ? *FString::Printf(TEXT("measured for %s"), F.ColumnModel) : TEXT("the #1035 point"));
 	return true;
 }
 
@@ -125,6 +151,8 @@ ContentionBuildingFire::FLevels UContentionVfxComponent::BuildingFireLevels(uint
 
 void UContentionVfxComponent::EmitBuildingFires(float Now)
 {
+	ColumnXf.Reset();
+	ColumnData.Reset();
 	const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
 	if (!Sim || !Sim->fireOn() || CVarBuildingFireFx.GetValueOnGameThread() == 0)
 	{
@@ -172,6 +200,9 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 	PeakBuildingFires = FMath::Max(PeakBuildingFires, BuildingFires.Num());
 	const bool bFlips = FlipsReady();
 	const FVector Wind = WindCmps();
+	const bool bColumnVolume = RoofColumnMaterial() != nullptr; // #1106: the volume column instead of the column puffs, never both
+	const bool bNoColumn = CVarRoofColumn.GetValueOnGameThread() < 0; // look-dev: neither (the cost baseline)
+	int32 Columns = 0, Measured = 0;
 	for (FBuildingFireFx& F : BuildingFires)
 	{
 		const int32 Stage = Sim->buildingFireStage(F.Building);
@@ -323,8 +354,22 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 			}
 		}
 		// The dark column over the fire cloud's centre, as strong as the cloud is dense (it builds over its first 30 s); drawn
-		// freely above the ground: the sim's smoke does not block above it (building-fire.md 9, 12).
+		// freely above the ground: the sim's smoke does not block above it (building-fire.md 9, 12). #1106: Codex's volume column
+		// when its material is built and Contention.RoofColumn is on, else #1035's puffs.
 		const float* Density = CloudDensity.Find(F.CloudCell);
+		if (bColumnVolume)
+		{
+			if (AddRoofColumn(F, Stage, L.Column, L.Light, Density, Now))
+			{
+				++Columns;
+				Measured += F.ColumnModel ? 1 : 0;
+			}
+			continue;
+		}
+		if (bNoColumn)
+		{
+			continue;
+		}
 		const float ColumnLevel = L.Column * (Density ? FMath::Max(0.25f, *Density) : 0.25f);
 		for (int32 K = Due(PartColumn, FireLook.ColumnPerS * ColumnLevel); K > 0; --K)
 		{
@@ -341,4 +386,66 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 			P.Read = Config.ReadSecondary;
 		}
 	}
+	PeakColumns = FMath::Max(PeakColumns, Columns);
+	PeakColumnsMeasured = FMath::Max(PeakColumnsMeasured, Measured);
+}
+
+UMaterialInterface* UContentionVfxComponent::RoofColumnMaterial() const
+{
+	if (!RoofColumn)
+	{
+		return nullptr;
+	}
+	switch (CVarRoofColumn.GetValueOnGameThread())
+	{
+	case 1:
+		return RoofPlumeMaterial;
+	case 2:
+		return RoofSmokeMaterial;
+	default:
+		return nullptr;
+	}
+}
+
+bool UContentionVfxComponent::AddRoofColumn(const FBuildingFireFx& F, int32 Stage, float ColumnLevel, float Ember, const float* Density,
+	float Now)
+{
+	using namespace ContentionRoofColumn;
+	// The fire's age from the sim's tick and t_i (a loaded game draws the same column), and how long it has been out (stage 4).
+	const simcore::World& Sim = *Subsystem->GetSim();
+	const simcore::DataTables* Data = Subsystem->GetData();
+	const int32 Class = Sim.buildingFireClass(F.Building);
+	if (!Data || !Data->combat || Class <= 0 || Class > static_cast<int32>(simcore::kFireClassCount) || Sim.buildingFireTick(F.Building) < 0)
+	{
+		return false;
+	}
+	const simcore::FireClassRule& Rule = Data->combat->buildingFire.cls(static_cast<simcore::FireClass>(Class));
+	const float AgeS = static_cast<float>(static_cast<int64>(Sim.tick()) - Sim.buildingFireTick(F.Building)) / simcore::kTicksPerSecond;
+	const float OutAgeS = Stage == ContentionBuildingFire::StageOut
+		? AgeS - ContentionBuildingFire::StageStartS(Stage, Rule.untenableS, Rule.fallS, Rule.burnS)
+		: -1.f;
+	FPayload P;
+	P.Span = SpanAt(AgeS, OutAgeS, FireLook.ColumnRiseMps);
+	P.Heading = HeadingFor(WindCmps(), FireLook.ColumnRiseMps);
+	const float Fade = CVarRoofColumnNearFade.GetValueOnGameThread() != 0
+		? NearFade(AxisDistanceM(CameraView.Location, F.ColumnRoot, P.Heading, P.Span))
+		: 1.f;
+	P.Load01 = Load(Stage, ColumnLevel, Density) * Fade;
+	if (P.Span.IsEmpty() || !(P.Load01 > 0.f))
+	{
+		return false;
+	}
+	P.Cycle = Cycle(Now, F.Seed);
+	// Toward the sun (the level's directional light), dimmed to nothing as the weather dims the sun (ROOF_SMOKE.md: zero in full
+	// overcast); the sky's ambient at FLook's gain.
+	const simcore::WeatherConfig* Schedule = Subsystem->GetWeather();
+	const float SunDim = Schedule
+		? FMath::Clamp(ContentionWeather::LookAt(*Schedule, Sim.tick(), Config.Weather, Config.WeatherDefault).SunDim, 0.f, 1.f)
+		: 0.f;
+	P.Sun = SunAxes(BoreSunDir() * (1.f - SunDim), P.Heading);
+	P.Skylight = FireLook.ColumnSkylight;
+	P.Ember = FMath::Clamp(Ember, 0.f, 1.f);
+	ColumnXf.Add(CubeTransform(F.ColumnRoot, P.Heading));
+	Pack(P, ColumnData);
+	return true;
 }
