@@ -90,8 +90,19 @@ void exercise()
     const Plane slope{pose.hinge, {0,.28,.96}};
     check(burst.prepare(kit,hit,pose,pose.axes.world(direction),{1250,0,0},slope,303),"slope");
     track(burst,pose.hinge+pose.axes.world(hit.point));
-    // At least one flake gets through the height check before a low one fails.
-    check(!burst.prepare(kit,hit,{},direction,{},{{0,0,132},{0,0,1}},3)
+    // Verify the raised-floor fixture actually reaches a partial release.
+    // Raising the plane cannot change origins, speeds or restitution.
+    const Plane high{{0,0,132},street.normal};
+    check(burst.prepare(kit,hit,{},direction,{},street,3),"partial release control");
+    for (int i=0; i<6; ++i)
+    {
+        auto chip = burst.pieces[i];
+        const double height = chip.start.z-high.point.z;
+        const double spring = 490*chip.hop/(980*chip.strike-chip.velocity.z);
+        check(height>65 && chip.land(height,high.normal,spring),"land before partial failure");
+    }
+    check(burst.pieces[6].start.z-high.point.z<=65,"seventh chip fails height gate");
+    check(!burst.prepare(kit,hit,{},direction,{},high,3)
         && !burst.read(0,.1,d) && burst.first==0 && burst.settled==0 && burst.leading==0
         && burst.floor.normal.square()==0 && burst.pieces[0].start.square()==0
         && burst.pieces.back().strike==0, "partial failure clears the pool slot");
