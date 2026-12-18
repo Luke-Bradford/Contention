@@ -8,6 +8,7 @@
 #include "ContentionSections.h"
 #include "ContentionTerrainMesh.h"
 #include "ContentionGroundDamage.h"
+#include "ContentionRuinFire.h"
 #include "simcore/data.h"
 #include "simcore/grid.h"
 
@@ -15,7 +16,9 @@
 
 class UActorComponent;
 class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UMeshComponent;
 class UProceduralMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -73,6 +76,12 @@ public:
 	// Building damage (#297): the state building `Index` (sim index) is drawn in, -1 if it is not drawn; and its spec.
 	int32 GetBuildingStateDrawn(int32 Index) const;
 	const ContentionBuildingMesh::FBuildingSpec* GetBuildingSpec(int32 Index) const;
+	// Building fire (#1073): bumped every time building `Index` is drawn anew (DrawBuilding), so the fire's window anchors are
+	// remade when the drawn kit changes, even at the same state and storeys; -1 if it is not drawn.
+	int32 GetBuildingDrawSerial(int32 Index) const;
+	// The window fire's anchors in the openings of building `Index`'s drawn ruin kit (ContentionRuinFire::KitAnchors over its
+	// wall and breach groups): false when its walls are not the kit's (an intact model, the procedural shell, no kit drawn).
+	bool GetKitOpenings(int32 Index, TArray<ContentionRuinFire::FAnchor>& Out) const;
 	// The run-20 model standing for building `Index` (#683: drawn at the intact state when imported and fitting), else null.
 	UStaticMeshComponent* GetBuildingModel(int32 Index) const;
 	// Look-dev (Contention.BuildingState): draw building `Index` in `State` whatever the sim says; a negative state ends it.
@@ -139,10 +148,16 @@ private:
 	void BuildValePlants(); // Brodek Vale only (#935): Codex's supplemental planting as hierarchical instances, cosmetic
 	void BuildValeStreet(); // Brodek Vale only (#915): the one street mesh with its footway, signs and churchyard path
 	void DrawBuilding(int32 Index, int32 State); // (re)draws one building in a damage state
-	// The grey-box burnt look (#1035, building-fire.md 8 and 12): from fire stage 3 every material slot of the building's drawn
-	// parts that has a tint (M_Surface's Tint, the grey box's Color) is multiplied by ContentionBuildingFire::FLook::CharTint, until
-	// Codex's burnt kit exists. Returns the slots charred.
-	int32 CharBuilding(int32 Index);
+	// The burnt look (#1035, building-fire.md 8 and 12): from fire stage 3 every material slot of the building's drawn parts is
+	// charred. A ruin kit slot (M_Ruin_<family>[_Dust]) gets Codex's burnt material with its piece's BurnTile (#1073,
+	// BurntRuinMaterial) while Contention.BurntRuin is 1; else a slot with a tint (M_Surface's Tint, the grey box's Color) has it
+	// multiplied by ContentionBuildingFire::FLook::CharTint, and any other slot is drawn flat in CharColour. Returns the slots
+	// charred; OutBurnt the ones on a burnt kit material.
+	int32 CharBuilding(int32 Index, int32& OutBurnt);
+	// The burnt material for a slot drawn with Original on Mesh (a kit piece: its mesh name gives the tile), one instance per
+	// material and tile shared by every building; null when Original is not a kit material or the burnt one is not imported
+	// (tools/unreal/setup_ruin_fire.py).
+	UMaterialInterface* BurntRuinMaterial(UMaterialInterface* Original, const UMeshComponent* Mesh);
 	// The ruin kit's pieces and decals of a building in its drawn state (#633): false if the kit is not imported
 	// (tools/unreal/setup_ruins.py), when the caller draws the procedural ruin instead. Nothing is added then.
 	// The state per face of building `Index` drawn in `State` into Out (FBuildingSpec::FaceState, #614): the sim's fallen half
@@ -198,6 +213,7 @@ private:
 		TMap<uint32, ContentionDestructionFx::FSection> MarkedAt; // FSection::Key -> where
 		TArray<TWeakObjectPtr<UActorComponent>> SectionParts;
 		bool bCharred = false; // CharBuilding ran on what is drawn now (DrawBuilding draws it fresh, uncharred)
+		int32 Serial = 0;      // DrawBuilding's count (GetBuildingDrawSerial)
 	};
 	// Buildings by section (#852): the ledger of the sim's events, the grey-box pieces by section key, and what was last read.
 	void SyncSections();
@@ -277,6 +293,9 @@ private:
 	TSet<FString> RuinMeshesTried;                                         // kit mesh ids that failed to load
 	UPROPERTY() TMap<FName, TObjectPtr<UMaterialInterface>> RuinDecals;
 	TSet<FName> RuinDecalsTried;
+	UPROPERTY() TMap<FString, TObjectPtr<UMaterialInstanceDynamic>> BurntRuinMaterials; // "<path>#<tile>" -> instance (#1073)
+	TSet<FString> BurntRuinMissing;                                                       // burnt material paths that failed to load
+	int32 BurntRuinSeen = 1; // Contention.BurntRuin as last drawn: a change redraws the charred buildings
 	TArray<FBuildingDraw> BuildingDraws;            // by sim building index (= map.buildings order)
 	UPROPERTY() TMap<FString, TObjectPtr<UStaticMesh>> BuildingModels; // run-20 models by building id (#683)
 	TSet<FString> BuildingModelsTried;
