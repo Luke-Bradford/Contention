@@ -288,13 +288,22 @@ private:
 		TArray<FVector> RoofPoints; // world cm: over the roof (on the wall tops once the roof is in)
 		FVector Column = FVector::ZeroVector; // world cm: the fire cloud's centre at the roof's height
 		FIntPoint CloudCell = FIntPoint::ZeroValue; // building-fire.md 9: the fire cloud's centre cell
+		// #1106: where Codex's volume column rises (world cm). Measured (ContentionRoofColumn::RootOf) while a listed model stands
+		// intact on the footprint Codex measured; otherwise Column without the puffs' extra metre (following the storeys, then rubble).
+		FVector ColumnRoot = FVector::ZeroVector;
+		const TCHAR* ColumnModel = nullptr; // the measured root's model, null on the fallback point
 		uint32 Seed = 0;
 		float Carry[7] = {}; // fractional emissions carried to the next frame, by part
 		float Light = 0.f;   // this frame's light level (ContentionBuildingFire::FLevels::Light), for UpdateLights
 		FRandomStream Random;
 	};
-	// This frame's fire, smoke and embers for every building the sim says is burning or out (smouldering).
+	// This frame's fire, smoke and embers for every building the sim says is burning or out (smouldering); with the roof column on
+	// (RoofColumnOn), each fire's volume column goes into ColumnXf / ColumnData instead of the column puffs.
 	void EmitBuildingFires(float Now);
+	// #1106: the material Contention.RoofColumn asks for, if it is loaded and the batch exists (null: the #1035 column puffs).
+	UMaterialInterface* RoofColumnMaterial() const;
+	// #1106: one fire's volume column for this frame, appended to ColumnXf / ColumnData; false when there is nothing to draw.
+	bool AddRoofColumn(const FBuildingFireFx& F, int32 Stage, float ColumnLevel, float Ember, const float* Density, float Now);
 	// (Re)makes F's anchors from the drawn building; false when the building is not drawn.
 	bool BuildingFireAnchors(FBuildingFireFx& F) const;
 	// How much each part of b's fire shows now (ContentionBuildingFire::LevelsAt from the sim's tick and t_i).
@@ -355,6 +364,14 @@ private:
 		FVector2f DustSun = FVector2f::ZeroVector, GasSun = FVector2f::ZeroVector; // toward the sun in each frame
 		float Light = 1.f;
 	};
+	// #1106: Codex's roof smoke column (ContentionRoofColumn): one 100 cm cube per burning building with eleven floats, made here
+	// at Init (ROOF_SMOKE.md: a batch created after other draws read zero per-instance values) and its slots reused. Null when
+	// neither material is built: the column then draws as #1035's puffs. ColumnXf / ColumnData: this frame's instances.
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> RoofColumn;
+	UPROPERTY() TObjectPtr<UMaterialInterface> RoofPlumeMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> RoofSmokeMaterial;
+	TArray<FTransform> ColumnXf;
+	TArray<float> ColumnData;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> BoreLift;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> BoreJet;
 	// The rough-ground profiles (ContentionBore::AtlasSide, R8 linear, 8 x 8 slots), on BoreLift's material instance.
@@ -414,6 +431,8 @@ private:
 	int32 PeakWake = 0; // #1104: most trail segments drawn with the wake strip in one frame
 	// #1035: buildings drawn burning at once (peak), and roofs seen falling in (the spark burst).
 	int32 PeakBuildingFires = 0, NumRoofFalls = 0;
+	// #1106: most volume columns drawn in one frame, and of them on a measured root.
+	int32 PeakColumns = 0, PeakColumnsMeasured = 0;
 	// #1075: MG rounds drawn from the burst atlas, and of them those anchored to a crew weapon's muzzle; MG tracers drawn with it.
 	int32 NumMgPulses = 0, NumMgAnchored = 0, NumMgTracers = 0;
 	// #1081: tank gun blasts laid (of them from a drawn barrel's lip), on rough ground with a profile, rough without one
