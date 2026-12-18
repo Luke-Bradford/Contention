@@ -978,7 +978,8 @@ TEST_CASE(
         Scalar supp = 0;
         std::array<std::uint64_t, 4> rng{};
         std::size_t clouds = 0;
-        Tick startAfter = kNeverTick; // the cloud's startTick minus the impact tick
+        SmokeSource source = SmokeSource::None; // the first cloud's
+        Tick startAfter = kNeverTick;           // the cloud's startTick minus the impact tick
     };
     // One step with a round of `shell` landing exactly on the man, or (nullopt) with no round at all.
     const auto land = [](std::optional<Shell> shell) {
@@ -1005,7 +1006,10 @@ TEST_CASE(
             out.rng[k] = after.state()[k];
         const auto clouds = f.w.smokeClouds();
         out.clouds = clouds.size();
-        if (!clouds.empty()) out.startAfter = clouds[0].startTick - t;
+        if (!clouds.empty()) {
+            out.startAfter = clouds[0].startTick - t;
+            out.source = clouds[0].source;
+        }
         return out;
     };
     const Landing none = land(std::nullopt), smoke = land(Shell::Smoke), he = land(Shell::HE);
@@ -1013,11 +1017,15 @@ TEST_CASE(
     CHECK(smoke.supp == 0);
     CHECK(smoke.rng == none.rng); // no blast roll: the same draws as a step with no round
     CHECK(smoke.clouds == 1);
+    CHECK(smoke.source == SmokeSource::Shell);
     CHECK(smoke.startAfter == 1); // startTick = impact tick + 1
     // The control: the same HE round rolls for the man (inside outer_m) and suppresses him.
     CHECK(he.supp > 0);
     CHECK(he.rng != none.rng);
-    CHECK(he.clouds == 0);
+    // No smoke cloud: the HE burst's one cloud is its blast dust (weather.md 5.1, #939), drawing nothing
+    // either (T-DUST-2 and test_dust.cpp's Rng check).
+    CHECK(he.clouds == 1);
+    CHECK(he.source == SmokeSource::Dust);
 }
 
 TEST_CASE("T-SMK-7: smoke launches draw the same four values as HE (same I)") {
@@ -1034,7 +1042,9 @@ TEST_CASE("T-SMK-7: smoke launches draw the same four values as HE (same I)") {
         CHECK(a.impacts[k].at.y == b.impacts[k].at.y);
         CHECK(a.impacts[k].shell == Shell::HE);
     }
-    CHECK(he.f.w.smokeClouds().empty());
+    // No smoke cloud from the HE mission: only its rounds' blast dust (#939).
+    for (const SmokeCloudView& c : he.f.w.smokeClouds())
+        CHECK(c.source == SmokeSource::Dust);
 }
 
 TEST_CASE("T-SMK-7: rule 2b, an out-of-range shell, and a new mission replaces a smoke one") {
@@ -1118,6 +1128,56 @@ TEST_CASE("T-SMK-8: the observer's ray through the cloud has opacity 2.25") {
     m.f.w.stepN(200); // full size (age >= 79), d = 1
     CHECK(WorldTestAccess::sight(m.f.w, {375, 250}, {400, 250}) == doctest::Approx(2.25).epsilon(1e-4));
     CHECK_FALSE(WorldTestAccess::observed(m.f.w, 0, {800, 500}));
+}
+
+// ---- Blast dust (#939, weather.md 5.3; test 12 T-DUST-5) ----
+
+namespace {
+// mortar_81's dust cloud (rc 3, d 0.4), held for the whole mission (life 600 s): the cloud of 5.4 at full
+// size.
+const BlastDustWeapon kHeldDust{.weapon = "mortar_81", .radiusM = 6, .buildS = 1, .lifeS = 600, .fadeS = 8};
+} // namespace
+
+TEST_CASE("T-DUST-5: dust on the aim point does not hide it from the observer: T-HE-4's timeline") {
+    for (const Vec2 eye :
+         {Vec2{800, 550}, Vec2{750, 500}}) { // T-HE-4's observer, and T-SMK-8's 50 m short of P
+        CAPTURE(eye.x);
+        Mission m(true);
+        WorldTestAccess::place(m.f.w, 4, eye);
+        WorldTestAccess::addDust(m.f.w, kMortar81, cellOf({800, 500}), &kHeldDust); // active from tick 2
+        SmokeRun r;
+        bool dusty = true;
+        r.run(m.f.w, 1220, [&](Tick t) {
+            if (t >= 30) dusty = dusty && m.f.w.dustDensity(cellOf({800, 500})) > 0;
+        });
+        CHECK(dusty);
+        const long want[] = {160, 322, 484, 564, 644, 724, 804, 884, 964, 1044};
+        const Scalar spread[] = {50, 31, 12, 12, 12, 12, 12, 12, 12};
+        REQUIRE(r.launches.size() == 10);
+        for (std::size_t k = 0; k < 10; ++k) {
+            CHECK(long(r.launches[k].tick) == want[k]);
+            if (k < 9) CHECK(r.launches[k].spread == doctest::Approx(spread[k]));
+        }
+        CHECK(m.f.w.squads()[0].rangedCount >= 2);
+    }
+}
+
+TEST_CASE("T-DUST-5: the observed ray reads smoke only; a spotting ray through the same dust is blocked") {
+    // The observer 50 m short of P (cell (375, 250)); a full dust cloud astride the ray at cell (387, 250): 7
+    // intermediate cells of d 0.4 = 1.4 on the ray gameplay reads, 0 on the observed check's.
+    Mission m(true);
+    WorldTestAccess::place(m.f.w, 4, {750, 500});
+    WorldTestAccess::addDust(m.f.w, kMortar81, {387, 250}, &kHeldDust);
+    m.f.w.stepN(100);
+    CHECK(WorldTestAccess::sight(m.f.w, {375, 250}, {400, 250}) == doctest::Approx(1.4).epsilon(1e-4));
+    CHECK(WorldTestAccess::smokeSight(m.f.w, {375, 250}, {400, 250}) == 0);
+    CHECK(WorldTestAccess::observed(m.f.w, 0, {800, 500}));
+    // Isolation: a grenade smoke cloud in the same place blinds the observer (T-SMK-8).
+    Mission s(true);
+    WorldTestAccess::place(s.f.w, 4, {750, 500});
+    WorldTestAccess::addCloud(s.f.w, SmokeSource::Grenade, {387, 250}, 0);
+    s.f.w.stepN(100);
+    CHECK_FALSE(WorldTestAccess::observed(s.f.w, 0, {800, 500}));
 }
 
 TEST_CASE("T-SMK-10: a mortar smoke mission is deterministic, replays and is in the state hash") {

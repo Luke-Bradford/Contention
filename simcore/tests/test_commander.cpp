@@ -3207,8 +3207,11 @@ TEST_CASE("ai: T-AI-ENG-3 v2 AI vs AI on the slice: garrison invariants, seeds 1
     // goes to a rifle squad whose job is Guard or Hold, to a building with no living enemy soldier spotted by
     // that side on its cells (rule 5); no two of its squads share a `building` in intent(); two Garrisons to
     // one squad that stayed a holder of the same point and never entered in between are at least regroup_s
-    // (600 ticks) apart. Over the 20 seeds at least 3 have a GarrisonEntered for a commander squad. Each
-    // match stops at its end.
+    // (600 ticks) apart. "Entered" is the commander's own rule 1 (opponent-ai.md 5.7): at one of its thinks
+    // the squad was Entering, Garrisoned or Exiting (some men got in), not only a GarrisonEntered (all of
+    // them in): a squad that got halfway in and was pushed out was not refused (#939: slice seed 13, squad 1,
+    // Entering at 5,920, out at 6,128, its next Garrison at 6,160). Over the 20 seeds at least 3 have a
+    // GarrisonEntered for a commander squad. Each match stops at its end.
     const std::string dir = std::string(CONTENTION_DATA_DIR) + "/maps/greybox_01/";
     const MapLoadResult map = loadMapFile(dir + "map.json", tables().terrain);
     REQUIRE(map.ok());
@@ -3253,6 +3256,16 @@ TEST_CASE("ai: T-AI-ENG-3 v2 AI vs AI on the slice: garrison invariants, seeds 1
                 }
                 return out;
             }();
+            // Rule 1 reads the squad's state at the commander's think (the World before the step).
+            for (const Commander& c : m.commanders) {
+                if (now % c.thinkTicks() != c.thinkOffset()) continue;
+                for (std::size_t q = 0; q < track.size(); ++q) {
+                    const Squad& sq = w.squads()[q];
+                    if (sq.owner == c.player() && sq.garrisonState != GarrisonState::None &&
+                        sq.garrisonState != GarrisonState::Approaching)
+                        track[q].entered = true;
+                }
+            }
             m.step();
             track.resize(m.world.squads().size());
             for (std::size_t k = logged; k < m.log.size(); ++k) {

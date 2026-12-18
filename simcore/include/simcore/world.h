@@ -1063,10 +1063,14 @@ class World {
     // Smoke (#195, combat.md 6.7), pure reads for the presentation, evaluated at tick(): what the next step's
     // line of sight will read (step 1b cannot add a cloud active this tick, and drops exactly the expired
     // ones). smokeClouds(): every cloud not yet expired, in id order, waiting ones included (radius and
-    // density 0). smokeDensity(c): the largest d of the active clouds covering cell c, 0 if none, outside the
-    // map or without a grid. The squad fields are on squads().
+    // density 0). smokeDensity(c): the largest d of the active smoke clouds covering cell c, 0 if none,
+    // outside the map or without a grid. The squad fields are on squads().
+    // Blast dust (#939, weather.md 5): smokeClouds() lists dust clouds too (source Dust, the weapon index,
+    // r and d with d = blast_dust.density x the built fade); smokeDensity(c) reads smoke clouds only and
+    // dustDensity(c) dust clouds only (the line of sight reads the larger, weather.md 5.2).
     std::vector<SmokeCloudView> smokeClouds() const;
     Scalar smokeDensity(CellXY c) const;
+    Scalar dustDensity(CellXY c) const;
 
     // Buildings (#225, buildings.md 3 and 12), pure reads. Buildings b = 0 .. buildingCount() - 1 in map file
     // order; none without a grid or WorldConfig::buildings. buildingAt(c): the building whose cell c is, or
@@ -1835,14 +1839,28 @@ class World {
     void addShellCloud(std::uint32_t weapon, const SmokeShellRule& r, CellXY centre, Tick startTick);
     // building-fire.md 9: building b's fire cloud (source Fire), active from t_i + 1; outside the cap.
     void addFireCloud(std::uint32_t b);
+    // weather.md 5.1 (#939): the dust cloud of an HE burst of `weapon` (rule `r`) on cell `centre`, source
+    // Dust, active from tick_ + 1, life and fade x md(tick_); counted against blast_dust.max_clouds only.
+    void addDustCloud(std::uint32_t weapon, const BlastDustWeapon& r, CellXY centre);
+    // The blast_dust.weapons row for weapon index w, or nullptr (no rules, no block, or not listed).
+    const BlastDustWeapon* dustRule(std::uint32_t weapon) const;
+    // d(a) of cloud c at age a (combat.md 6.2), x blast_dust.density for a Dust cloud (weather.md 5.2).
+    Scalar cloudDensity(const SmokeCloud& c, Tick age) const;
+    Scalar layerDensity(CellXY c, bool dust) const; // smokeDensity (dust false) and dustDensity (true)
     void pushCloud(SmokeCloud c); // 6.2's cap, then append with the next id (addCloud and addShellCloud)
-    void updateSmoke();           // step 1b: drop expired clouds, rebuild smokeLayer_ for tick_
+    void updateSmoke();           // step 1b: drop expired clouds, rebuild smoke(c) and dust(c) for tick_
     // los(a, b) as gameplay reads it: the grid and this tick's smoke (6.6), plus the weather's k(t) x L
     // (weather.md 4.1; in weather.cpp). Taking cover ignores smoke and weather and calls losOpacity() without
     // the layer. `elevated`: buildings.md 7.2 (see elevatedPair).
+    // Blast dust (weather.md 5.2, #939): reads seen(c) = max(smoke(c), dust(c)).
     Scalar sightOpacity(CellXY a, CellXY b, bool elevated = false) const;
-    // weather.md 4.3: ms(tick_), 1 without weather (weather.cpp).
+    // weather.md 5.3 (#939): the same, but reading smoke(c) only: the observed check's ray (dust does not
+    // hide the fall of shot from its observer). Equal to sightOpacity() when no dust cloud covers the ray.
+    Scalar smokeSightOpacity(CellXY a, CellXY b, bool elevated = false) const;
+    Scalar sightOpacityOver(std::span<const Scalar> layer, CellXY a, CellXY b, bool elevated) const;
+    // weather.md 4.3: ms(tick_), 1 without weather (weather.cpp). 5.1: md(tick_), the same for dust.
     Scalar weatherSmokeMult() const;
+    Scalar weatherDustMult() const;
 
     WorldConfig config_;
     std::string configError_;            // worldConfigError(config_): not empty = this World is inert (#96)
@@ -2075,6 +2093,8 @@ class World {
     std::vector<std::uint32_t> heRuleOf_;
     // smokeShellOf_[weapon] indexes rules_->smoke.shells (kNoWeapon = none), like heRuleOf_ (#196).
     std::vector<std::uint32_t> smokeShellOf_;
+    // dustOf_[weapon] indexes rules_->blastDust.weapons (kNoWeapon = none), resolved the same way (#939).
+    std::vector<std::uint32_t> dustOf_;
     // topAttack_[weapon] = 1 for a vehicle_damage.top_attack_weapons id (#149), resolved like heRuleOf_.
     std::vector<std::uint8_t> topAttack_;
     // crewUnitOf_[unit] = the unit a bailed-out crew of `unit` becomes (vehicle_damage.crew_units by the
@@ -2090,6 +2110,12 @@ class World {
     std::uint32_t nextCloudId_ = 0;
     std::vector<Scalar> smokeLayer_;
     std::vector<std::uint32_t> smokeSet_;
+    // Blast dust (#939, weather.md 5.2): dustLayer_ is dust(c), seenLayer_ is seen(c) = max(smoke(c),
+    // dust(c)) (what the line of sight reads), both rebuilt with smokeLayer_ over the same smokeSet_.
+    // Derived, not hashed; empty without a grid or without the blast_dust block (then the line of sight reads
+    // smokeLayer_).
+    std::vector<Scalar> dustLayer_;
+    std::vector<Scalar> seenLayer_;
     std::vector<std::optional<SmokeCarrier>> smokeOverride_;
 
     // Breaching (#448, engineers.md 6-7, 12). charges_: placed charges in placing order; breaches_: the gaps

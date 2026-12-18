@@ -113,11 +113,26 @@ Scalar World::weatherSmokeMult() const {
     return config_.weather ? weatherAt(*config_.weather, tick_).ms : Scalar(1);
 }
 
+Scalar World::weatherDustMult() const { // 5.1 (#939)
+    return config_.weather ? weatherAt(*config_.weather, tick_).md : Scalar(1);
+}
+
 // 4.1: the built opacity (terrain, features, smoke), then k(t) x L, L the distance between the two cell
 // centres exactly as losOpacity() computes it. Nothing is added for A = B or k = 0, so a world without
 // weather (or under a preset without sight_m) gets the built bits. Works with or without a grid.
+// 5.2-5.3 (#939): gameplay's line of sight reads seen(c) = max(smoke(c), dust(c)); the observed check reads
+// smoke(c) only (smokeSightOpacity). Without the blast_dust block there is no seen layer and both read
+// smoke(c).
 Scalar World::sightOpacity(CellXY a, CellXY b, bool elevated) const {
-    const Scalar built = losOpacity(config_.grid, *rules_, a, b, smokeLayer_, elevated);
+    return sightOpacityOver(seenLayer_.empty() ? smokeLayer_ : seenLayer_, a, b, elevated);
+}
+
+Scalar World::smokeSightOpacity(CellXY a, CellXY b, bool elevated) const {
+    return sightOpacityOver(smokeLayer_, a, b, elevated);
+}
+
+Scalar World::sightOpacityOver(std::span<const Scalar> layer, CellXY a, CellXY b, bool elevated) const {
+    const Scalar built = losOpacity(config_.grid, *rules_, a, b, layer, elevated);
     if (!config_.weather || a == b) return built;
     const Scalar k = weatherAt(*config_.weather, tick_).k;
     if (k == 0) return built;

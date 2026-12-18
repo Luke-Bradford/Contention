@@ -818,6 +818,11 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
     out.array(smokeSet_);
     for (const auto c : smokeSet_)
         out.f32(smokeLayer_[c]);
+    // Blast dust (#939, version 33): dust(c) of the same cells, only when the World has the dust layer (the
+    // blast_dust block and a grid, both fixed by the config); seen(c) is their max, rebuilt on load.
+    if (!dustLayer_.empty())
+        for (const auto c : smokeSet_)
+            out.f32(dustLayer_[c]);
     return out.take();
 }
 
@@ -1551,7 +1556,9 @@ bool World::readSnapshot(SnapshotReader& in) {
     clouds_.assign(nClouds, SmokeCloud{});
     for (SmokeCloud& c : clouds_) {
         c.id = in.u32();
-        c.source = in.enumU8<SmokeSource>(static_cast<std::uint8_t>(SmokeSource::Fire)); // #1036
+        c.source = in.enumU8<SmokeSource>(static_cast<std::uint8_t>(SmokeSource::Dust)); // #1036, #939
+        // #939: a Dust cloud only with the blast_dust block (the only maker, landRound, needs a dustRule).
+        if (!in.require(c.source != SmokeSource::Dust || (rules_ && rules_->blastDust.present))) return false;
         c.weapon = in.u32();
         c.centre = readCell(in);
         c.startTick = in.u32();
@@ -1562,10 +1569,26 @@ bool World::readSnapshot(SnapshotReader& in) {
     }
     in.array(smokeSet_);
     std::fill(smokeLayer_.begin(), smokeLayer_.end(), Scalar(0));
+    // A density is a cloud's d(a): finite, in [0, 1] (#939, checked for the smoke layer too).
+    const auto density = [](Scalar d) { return std::isfinite(d) && d >= 0 && d <= 1; };
     for (const auto c : smokeSet_) {
         const Scalar d = in.f32();
-        if (!in.require(c < smokeLayer_.size())) return false;
+        if (!in.require(c < smokeLayer_.size() && density(d))) return false;
         smokeLayer_[c] = d;
+    }
+    // #939: the dust block is there exactly when this World has the dust layer, which the blast_dust block
+    // and a grid decide; the save's data hash (blast_dust is in it only when present) and grid flag were
+    // checked equal to this World's at the top of readSnapshot, so no flag of its own. smokeSet_ is checked
+    // above.
+    if (!dustLayer_.empty()) {
+        std::fill(dustLayer_.begin(), dustLayer_.end(), Scalar(0));
+        std::fill(seenLayer_.begin(), seenLayer_.end(), Scalar(0));
+        for (const auto c : smokeSet_) {
+            const Scalar d = in.f32();
+            if (!in.require(density(d))) return false;
+            dustLayer_[c] = d;
+            seenLayer_[c] = std::max(smokeLayer_[c], d);
+        }
     }
     return in.ok();
 }

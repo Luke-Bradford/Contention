@@ -1162,7 +1162,9 @@ TEST_CASE("vpath snapshot: a save with manoeuvre state that cannot be is refused
     std::vector<std::uint8_t> blob = w.saveSnapshot();
     REQUIRE(blob.size() > 8);
     REQUIRE(blob[4] == kSnapshotVersion);
-    CHECK(kSnapshotVersion == 32);
+    CHECK(kSnapshotVersion == 33);
+    blob[4] = 32; // before blast dust (#939)
+    CHECK_FALSE(World::loadSnapshot(blob, config).has_value());
     blob[4] = 31; // before the commander's garrison record (#1061)
     CHECK_FALSE(World::loadSnapshot(blob, config).has_value());
     blob[4] = 30; // before building fire (#1036)

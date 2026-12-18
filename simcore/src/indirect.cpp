@@ -37,6 +37,7 @@ const HeWeaponRule* World::indirectRule(const Squad& s) const {
 // 1 "observed": some living ground soldier o of the side has distance(o, P) <= its eye (combat.md 2.6) and
 // opacity(cell(o), cell(P)) < 1. Suppression, posture, signature and concealment do not apply. An elevated
 // observer (buildings.md 7.2) counts out to eye x elevated_spot_mult with elevated LOS.
+// weather.md 5.3 (#939): the ray reads smoke(c) only, not blast dust: the observer sees the fall of shot.
 bool World::observed(PlayerId side, Vec2 p) const {
     const CellXY pc = cellOf(p);
     for (std::uint32_t o = 0; o < posX_.size(); ++o) {
@@ -46,7 +47,7 @@ bool World::observed(PlayerId side, Vec2 p) const {
         const bool up = elevated(o);
         const Scalar range = soldierEye(o); // combat.md 2.6: the unit's optics count for the mortar too
         if (lengthSq(p - at) > range * range) continue;
-        if (sightOpacity(cellOf(at), pc, up) < Scalar(1)) return true;
+        if (smokeSightOpacity(cellOf(at), pc, up) < Scalar(1)) return true;
     }
     return false;
 }
@@ -152,6 +153,9 @@ void World::resolveImpacts() {
 // lands even if its squad is gone; its firer keeps the kill credit. A smoke round (combat.md 6.5) has no
 // blast: after the ranging count it adds one cloud at cell(I), active from the next tick (no Hit, damage,
 // suppression or vehicle effect, and no RNG draw).
+// Blast dust (#939, weather.md 5.1): an HE round of a blast_dust.weapons weapon, after the blast and the
+// ranging count, adds a dust cloud at cell(I) unless that cell's terrain is in no_dust_terrain (a building
+// cell's terrain is not: plaster and brick raise dust). No RNG draw. Direct HE (fireHe) raises none.
 void World::landRound(const RoundInFlight& r) {
     if (r.shell == Shell::HE)
         if (const HeWeaponRule* w = heRule(r.weapon)) blast(r.firer, r.weapon, *w, r.impact, r.impact);
@@ -163,6 +167,12 @@ void World::landRound(const RoundInFlight& r) {
     if (r.shell == Shell::Smoke)
         if (const SmokeShellRule* sm = smokeShellRule(r.weapon))
             addShellCloud(r.weapon, *sm, cellOf(r.impact), tick_ + 1);
+    if (r.shell == Shell::HE)
+        if (const BlastDustWeapon* d = dustRule(r.weapon)) {
+            const CellXY c = cellOf(r.impact);
+            if (!rules_->blastDust.noDust[static_cast<std::size_t>(terrainOfCell(config_.grid, c))])
+                addDustCloud(r.weapon, *d, c);
+        }
     events_.push_back({.type = CombatEventType::Impact,
                        .shooter = r.firer,
                        .target = kNoSoldier,
