@@ -111,7 +111,7 @@ The sim's loader checks the same rule on the rounded ticks of §3.1 as well, `T_
 because §3.2 starts a change from the value the last one finished at. The two forms differ only for times
 finer than a tick (`at_s` 0.025, `over_s` 0.025, next `at_s` 0.05: equal in seconds, 1 + 1 > 1 in ticks).
 **Write every `at_s` and `over_s` as a whole number of 0.05 s ticks** (whole seconds always are); the
-validator's tick check is #1087.
+validator checks the tick form too (#1087, PR #1096).
 A scenario without `weather` has no weather: every value is as for a preset with no `sight_m` and both
 multipliers 1 (the same as `clear`), and nothing about the world changes (§8.3). Battle files of the
 campaign (`campaign-battles.md`) get the same block later (§10).
