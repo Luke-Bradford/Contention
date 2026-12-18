@@ -3,7 +3,7 @@ from math import atan, cos, degrees, radians, sin, tan
 
 import unreal as ue
 
-from belt import measure, summary
+from belt import measure, require_contrast
 from belt_import import ROOT, SIDES, asset, gun, original, run as check_materials
 
 R = ue.RenderingLibrary
@@ -76,14 +76,23 @@ def run(low_sun=False):
                 ue.Vector(x-d*cos(radians(yaw)), y-d*sin(radians(yaw)), 100*h),
                 ue.Rotator(pitch=-pitch, yaw=yaw), False, True)
 
-        def compare(stock, worn):
+        def compare(stock, worn, dark=False):
+            def sample():
+                if dark:
+                    take()
+                    take()
+                pixels = take()
+                if dark and max(pixels) > .001:
+                    raise ValueError('Residual light in dark control')
+                return pixels
+
             prop.set_actor_hidden_in_game(True)
-            empty = take()
+            empty = sample()
             prop.set_actor_hidden_in_game(False)
             body.set_material(0, stock)
-            old = take()
+            old = sample()
             body.set_material(0, worn)
-            new = take()
+            new = sample()
             return measure(width, empty, old, new)
 
         results = []
@@ -105,26 +114,25 @@ def run(low_sun=False):
                         for angle in views:
                             view(x, y, h, angle)
                             results.append((side, h, *compare(stock, worn)))
-            for force in (1, 2, 3):
-                body.set_forced_lod_model(force)
+                # At each site check all three LODs under the second light bearing.
+                sun.set_actor_rotation(ue.Rotator(pitch=-elevation, yaw=bearings[-1]), False)
                 view(x, y, 40, 32.)
-                stats = summary([compare(stock, worn)])
-                ue.log(f'BELT {side} LOD{force-1} {stats}')
-                if min(s[0] for s in stats) <= 1.:
-                    raise ValueError('Lost contrast during LOD check')
-        light.set_intensity(0.)
-        take()
-        if compare(stock, worn)[0]:
-            raise ValueError('Gun still visible with the light off')
+                for force in (1, 2, 3):
+                    body.set_forced_lod_model(force)
+                    stats = require_contrast([compare(stock, worn)], 40)
+                    ue.log(f'BELT {side} {x},{y} LOD{force-1} {stats}')
+                light.set_intensity(0.)
+                seen, changed, _, _ = compare(stock, worn, dark=True)
+                if seen or changed:
+                    raise ValueError('Gun still visible with the light off')
+                light.set_intensity(8.)
         for h in (40, 150):
             for side in SIDES:
                 subset = [q[2:] for q in results if q[:2] == (side, h)]
-                stats = summary(subset)
+                stats = require_contrast(subset, h)
                 ue.log(f'BELT {side} {h}m sun {elevation} seen {min(q[0] for q in subset)}..{max(q[0] for q in subset)} '
                        f'changed {min(q[1] for q in subset)}..{max(q[1] for q in subset)} '
-                       f'contrast (min, median, wins) {stats}')
-                if min(row[1] for row in stats) <= 1. or (h == 40 and stats[1][0] <= 1.):
-                    raise ValueError('Check readability against Vale grass')
+                       f'contrast (min, median, wins, zero baselines) {stats}')
         ue.log('BELT checked both cameras')
         return results
     finally:

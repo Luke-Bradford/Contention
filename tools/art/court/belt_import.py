@@ -119,11 +119,14 @@ def master(defaults):
 
 def run(verify=False):
     source = {side: inputs(side) for side in SIDES}
+    editor = ue.new_object(ue.StaticMeshEditorSubsystem)  # commandlets have no live mesh editor
     for side in SIDES:
         mesh = gun(side)
         if mesh.get_num_lods() != 3 or mesh.get_material(0) != original(side):
             raise ValueError(f'Check input gun and kit for {side}')
         for lod in range(3):
+            if mesh.get_num_sections(lod) != 1 or editor.get_lod_material_slot(mesh, lod, 0) != 0:
+                raise ValueError(f'Expected one Kit section on slot 0 for {side} LOD{lod}')
             points = ue.ProceduralMeshLibrary.get_section_from_static_mesh(mesh, lod, 0)[0]
             check_frame([(v.x, v.y, v.z) for v in points])
     if not verify:

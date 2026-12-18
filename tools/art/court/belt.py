@@ -41,11 +41,23 @@ def measure(width, empty, stock, worn):
 
 
 def summary(rows):
-    """Pairwise comparison. A median is only useful when both finishes rendered."""
-    if not rows or any(not changed or min(old) <= 0 or min(new) <= 0 for _, changed, old, new in rows):
+    """Count absolute gains. Only pairs with a nonzero baseline define a ratio."""
+    if not rows or any(not seen or not changed for seen, changed, _, _ in rows):
         raise ValueError('Missing or unchanged gun in lit scene')
     stats = []
     for k in (0, 1):
-        ratios = [new[k]/old[k] for _, _, old, new in rows]
-        stats.append((min(ratios), median(ratios), sum(v > 1. for v in ratios)))
+        ratios = [new[k]/old[k] for _, _, old, new in rows if old[k] > 0.]
+        wins = sum(new[k] > old[k] for _, _, old, new in rows)
+        stats.append((min(ratios, default=None), median(ratios) if ratios else None, wins, len(rows)-len(ratios)))
+    return stats
+
+
+def require_contrast(rows, height):
+    """A near view must pass both checks. At distance compare across headings."""
+    stats = summary(rows)
+    for _, middle, wins, _ in stats:
+        if height == 40 and wins != len(rows):
+            raise ValueError('Expected both contrasts to improve in every near view')
+        if height == 150 and (wins <= len(rows)//2 or (middle is not None and middle <= 1.)):
+            raise ValueError('Check median and majority of distant views')
     return stats

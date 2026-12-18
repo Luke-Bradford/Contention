@@ -2,7 +2,7 @@
 import math
 import unittest
 
-from belt import check_frame, measure, summary
+from belt import check_frame, measure, require_contrast, summary
 
 
 class ContrastTests(unittest.TestCase):
@@ -47,9 +47,30 @@ class ContrastTests(unittest.TestCase):
         a = (20, 6, (.25, .1), (.375, .05))
         b = (3, 1, (.4, .1), (.2, .25))
         internal, ground = summary([a, b])
-        self.assertEqual(internal, (.5, 1., 1))
-        self.assertEqual(ground, (.5, 1.5, 1))
-        for row in ((0, 0, (0., 0.), (0., 0.)), (5, 0, (1., 1.), (1., 1.)),
-                    (3, 2, (0., 1.), (1., 1.)), (3, 2, (1., 1.), (1., 0.))):
+        self.assertEqual(internal, (.5, 1., 1, 0))
+        self.assertEqual(ground, (.5, 1.5, 1, 0))
+        for row in ((0, 0, (0., 0.), (0., 0.)), (5, 0, (1., 1.), (1., 1.))):
             with self.assertRaises(ValueError):
                 summary([a, row])
+
+    def test_flat_stock_has_no_ratio_but_still_counts_gains(self):
+        flat = measure(2, [0., 0.], [1., 1.], [.5, 1.5])
+        self.assertEqual(summary([flat])[0], (None, None, 1, 1))
+        loss = measure(2, [0., 0.], [.5, 1.5], [1., 1.])
+        self.assertEqual(summary([flat, loss])[0], (0., 0., 1, 1))
+        tie = measure(2, [0., 0.], [1., 1.], [.5, .5])
+        self.assertEqual(summary([tie])[0], (None, None, 0, 1))
+
+    def test_each_metric_must_gain_near_and_win_a_majority_far(self):
+        win = (10, 5, (1., 1.), (2., 2.))
+        for values in ((1., 2.), (2., 1.)):
+            tie = (10, 5, (1., 1.), values)
+            with self.assertRaises(ValueError):
+                require_contrast([win, win, tie], 40)
+            require_contrast([win, win, tie], 150)
+            with self.assertRaises(ValueError):
+                require_contrast([win, tie], 150)
+        flat = (10, 5, (0., 1.), (1., 2.))
+        require_contrast([flat], 150)
+        with self.assertRaises(ValueError):
+            require_contrast([flat, flat, (10, 5, (1., 1.), (.5, 2.))], 150)

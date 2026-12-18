@@ -46,6 +46,17 @@ the empty view and between direct neighbours within the mask.
 These are contrast checks before display processing. They cannot
 prove that someone can identify the weapon during play.
 
+At 40 m both measurements must improve in every view. At 150 m
+the mask is small enough that a single blade can change the result.
+Require a majority of gains and a median ratio above one for each
+side and metric at each elevation. A zero baseline counts towards
+wins or ties by direct comparison and is reported separately. Omit
+it from ratios. If all baselines are zero, only the win count applies.
+
+Each patch also gets a 40 m check of every LOD at camera yaw 32°
+with the second light bearing. With the light off, discard two frames
+after each state change, then require dark pixels and no visible gun.
+
 ### 18 December 2026 · private UE 5.8
 
 LOD2 with both sides, two patches, two bearings per sun elevation
