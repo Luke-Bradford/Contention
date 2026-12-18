@@ -26,7 +26,12 @@ class RoofFire(unittest.TestCase):
         dim = [.25, .5, 0., 0.]
         bright = [.5, 1., 0., 0.]
         self.assertEqual(footprint(dim), footprint(bright))
-        self.assertAlmostEqual(expansion(dim, [.25, .5, .25, .5]), 2.)
+        for gain in (.01, 1., 100.):
+            before = [q*gain for q in dim]
+            after = [q*gain for q in bright[:2]]*2
+            self.assertAlmostEqual(expansion(before, after), 2.)
+            with self.assertRaises(ValueError):
+                expansion(before, [q*2 for q in after])
         for bad in (bright, [5.]*4, [0.]*4, [math.nan]*4, [-1., 4.]*2, [math.inf]*4, [1.]*5, []):
             with self.assertRaises(ValueError):
                 expansion(dim, bad)
@@ -45,8 +50,7 @@ class RoofFire(unittest.TestCase):
         dark = [.04, .05]
         self.assertAlmostEqual(smoke_ratio(old, dark, True)[0], .09/.21)
         self.assertEqual(smoke_ratio(old, old, False), (1., 0.))
-        smoke_ratio(old, [.1601, .05], False)
-        for new, developed in ((old, True), (dark, False), ([.05, .16], False),
+        for new, developed in ((old, True), (dark, False), ([.05, .16], False), ([.1601, .05], False),
                                ([], True), ([0., 0.], True), ([.1, math.nan], True)):
             with self.assertRaises(ValueError):
                 smoke_ratio(old, new, developed)

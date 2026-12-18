@@ -15,8 +15,9 @@ def expansion(before, after):
     if len(before) != len(after):
         raise ValueError('Changed fire target size')
     ratio = footprint(after)/footprint(before)
-    if ratio <= 1.5 or max(after) > 4.:
-        raise ValueError(f'Check flame coverage ({ratio}) or peak ({max(after)})')
+    peak_ratio = max(after)/max(before)
+    if ratio <= 1.5 or peak_ratio > 3.:
+        raise ValueError(f'Check flame coverage ({ratio}) or relative peak ({peak_ratio})')
     return ratio
 
 
@@ -39,10 +40,9 @@ def smoke_ratio(before, after, developed):
     if not isfinite(a+b) or min(a, b) <= 0 or min(before) < 0 or min(after) < 0:
         raise ValueError('Invalid or blank smoke')
     peak = max(abs(x-y) for x, y in zip(before, after))
-    # Allow two binary16 rounding steps at the peak in the HDR target.
     if developed:
         if not .1 < b/a < .85:
             raise ValueError('Check daylight soot response')
-    elif peak > .002*max(before):
+    elif peak != 0:
         raise ValueError(f'Changed cold smoke or glow by {peak}')
     return b/a, peak

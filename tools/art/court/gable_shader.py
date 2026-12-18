@@ -29,6 +29,9 @@ def geometry():
     return params
 
 
+# Limit amplification of weak alpha when converting energy to source
+# colour. The denominator is continuous at .003, with a change of slope.
+# Light and opacity both use absorb, so a zero fade extinguishes both.
 CODE = OPEN_RAY + Template("""
 float slot = floor(RoofTile+.5);
 if (slot < 0. || slot > 5.) return float4(0,0,0,0);

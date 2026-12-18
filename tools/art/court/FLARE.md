@@ -56,8 +56,9 @@ and [steady plume](plume_release.json) remain available for comparison.
 Eight phases, alternating mirror, on each of six roofs at both
 heights gave 96 matched pairs. Effective area is the square of summed
 linear red divided by the sum of squared red. Uniform gain cancels.
-Area increased by 2.35–3.29×. A second measure counts pixels over 0.1
-linear red. The brick bay medians across the eight phases follow.
+Area increased by 2.35–3.29×. The test also limits each red peak to
+three times its paired original. The counts below use 0.1 linear red
+for reporting only. Each cell is the median across eight phases.
 
 | Bay | 40 m original | 40 m revised | 150 m original | 150 m revised |
 | --- | ---: | ---: | ---: | ---: |
@@ -73,8 +74,17 @@ in each run. Battle anti-aliasing and bloom can still affect the result.
 
 At phase 0.29, full fire and full skylight, the steady plume retained
 49% of its old summed green at 40 m and 40% at 150 m. These are
-values inside the test crop. With zero heat or zero skylight, neither
-column showed a measurable green difference.
+values inside the test crop. At zero heat or zero skylight both
+materials matched the original per pixel in all three RGB channels.
+
+A separate UE check exercised a single integration step. A 257×257
+float target swept the side distance from 0 to 0.12 and density
+from 0 to 0.006. It used the shader's fade and accumulation lines
+with red and alpha both set to density, green and blue zero, Fire 1,
+step 0.14 and stretch 0.76. At each density, emitted red and opacity
+fell together to zero at the boundary. The largest absolute difference
+between red and opacity times `1.95*density/max(.003,density)` was
+below 3e-9. The floor changes the slope without a jump in light.
 
 Six burning bays and three steady columns at 1920×1080 gave the
 following changes in milliseconds per draw. Each entry is the median

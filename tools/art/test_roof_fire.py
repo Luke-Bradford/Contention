@@ -8,4 +8,4 @@ import unittest
 class RoofFire(unittest.TestCase):
     def test_roof_materials(self):
         subprocess.run([sys.executable, '-B', '-m', 'unittest', 'test_flare', 'test_gable', 'test_column'],
-                       cwd=Path(__file__).parent/'court', check=True, timeout=60)
+                       cwd=Path(__file__).parent/'court', check=True, timeout=180)

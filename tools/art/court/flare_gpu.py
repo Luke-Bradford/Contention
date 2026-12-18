@@ -36,10 +36,12 @@ def compare_smoke(take, batch, h):
     def sample(path, name, heat, sky):
         batch.set_material(0, asset(path+'/'+name))
         set_data(batch, 0, (.29, 1., 1., 0., 0., .4, .3, sky, heat, 0., 32.))
-        return [p.g for p in take()]
+        pixels = take()
+        return tuple(array('f', (getattr(p, channel) for p in pixels)) for channel in 'rgb')
 
     for name in COLUMNS:
         for heat, sky in ((0., 1.), (1., 0.), (1., 1.)):
             before, after = (sample(path, name, heat, sky) for path in (BASE, NEW))
-            ratio, peak = smoke_ratio(before, after, bool(heat and sky))
-            ue.log(f'FLARE {name} {h} heat={heat} sky={sky} green ratio {ratio:.6f} peak delta {peak:.8f}')
+            for channel, a, b in zip('rgb', before, after):
+                ratio, peak = smoke_ratio(a, b, bool(heat and sky))
+                ue.log(f'FLARE {name} {h} heat={heat} sky={sky} {channel} ratio {ratio:.6f} peak delta {peak:.8f}')
