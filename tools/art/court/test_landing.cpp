@@ -1,3 +1,7 @@
+// Test translation unit only. Keep the checks live under release build flags.
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include "landing.h"
 
 #include <cassert>
@@ -58,11 +62,17 @@ int main()
         assert(fit(out,slot,site,-1180.,0.,.37,withRim,grade));
         assert(out.tile==first.tile && out.data==first.data);
     }
+    // Fine relief at a large base must survive a launch point 200 cm higher.
+    // At that offset a float would lose the sub-micrometre steps before encoding.
+    constexpr double base = 99999000.;
+    auto tiny = [&](double x, double) { return base+(x+25.)/25.*1.e-6; };
+    assert(fit(out,0,site,base+200.,0.,0.,true,tiny));
+    for (int i=1; i<69; ++i) assert(out.tile[i]>out.tile[i-1]);
     auto small = site;
     small.size = Size::small;
     const auto level = [](double,double){return 0.;};
     assert(fit(out,0,small,250.,0.,.9999999999,true,level));
-    assert(out.data[8]==180 && out.data[4]==0 && out.data[1]<1.f);
+    assert(out.data[8]==180 && out.data[4]==0 && out.data[1]==std::nextafter(1.f,0.f));
     assert(!fit(out,0,small,250.1,0.,0.,true,level));
     assert(!fit(out,0,small,-250.1,0.,0.,true,level));
     for (int bad : {-1,2048}) assert(!fit(out,bad,site,0.,0.,0.,true,level));

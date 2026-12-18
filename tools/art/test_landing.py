@@ -17,7 +17,7 @@ class Landing(unittest.TestCase):
         source = Path(__file__).parent/'court/test_landing.cpp'
         with tempfile.TemporaryDirectory() as folder:
             program = Path(folder)/'test_landing'
-            subprocess.run(['c++', '-std=c++20', '-Wall', '-Wextra', '-Werror', '-O0',
+            subprocess.run(['c++', '-std=c++20', '-Wall', '-Wextra', '-Werror', '-O0', '-DNDEBUG',
                             '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
                             '-fno-omit-frame-pointer', source, '-o', program],
                            check=True, timeout=60)

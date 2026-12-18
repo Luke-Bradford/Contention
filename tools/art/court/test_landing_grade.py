@@ -38,6 +38,8 @@ class LandingGrade(unittest.TestCase):
 
     def test_persistent_scatter(self):
         np.testing.assert_allclose(landing(.25,.5,.5),(-398.66473,59.38921),atol=.0001)
+        self.assertEqual(landing(.25,.5,1.-2.**-35),landing(.25,.5,1.-2.**-24))
+        self.assertNotEqual(landing(.25,.5,1.-2.**-35),landing(.25,.5,1.-2.**-16-2.**-24))
         for bad in (np.inf,np.nan,-1.,1.):
             with self.assertRaises(ValueError):
                 landing(.25,.5,bad)

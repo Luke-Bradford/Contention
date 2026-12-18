@@ -36,8 +36,10 @@ bool fit(Patch& out, int slot, const CourtRim::Site& site, double launchZ,
     constexpr int n = Patch::side;
     constexpr int pitch = Patch::stride;
     constexpr int face = CourtRim::Stamp::side;
-    static_assert(n*pitch+face*face < pitch*pitch);
-    std::array<float,n*n> h{};
+    constexpr int rimStart = n*pitch;
+    static_assert(n<=pitch && face<=CourtRim::Stamp::stride);
+    static_assert(rimStart+face*face <= pitch*pitch-1); // Leave the final byte for readiness.
+    std::array<double,n*n> h{};
     double low = 1.e8, high = -1.e8;
     for (int j=0; j<n; ++j)
     for (int i=0; i<n; ++i)
@@ -48,7 +50,7 @@ bool fit(Patch& out, int slot, const CourtRim::Site& site, double launchZ,
             out = {};
             return false;
         }
-        h[j*n+i] = static_cast<float>(z-launchZ);
+        h[j*n+i] = z;
         low = std::min(low,z);
         high = std::max(high,z);
     }
@@ -62,7 +64,7 @@ bool fit(Patch& out, int slot, const CourtRim::Site& site, double launchZ,
     for (int j=0; j<n; ++j)
     for (int i=0; i<n; ++i)
     {
-        const double d = h[j*n+i]+(launchZ-low);
+        const double d = h[j*n+i]-low;
         const double q = range>0. ? std::clamp(d/range,0.,1.) : 0.;
         out.tile[j*pitch+i] = static_cast<std::uint8_t>(q*255.+.5);
     }
@@ -71,11 +73,11 @@ bool fit(Patch& out, int slot, const CourtRim::Site& site, double launchZ,
     {
         for (int j=0; j<face; ++j)
         for (int i=0; i<face; ++i)
-            out.tile[n*pitch+j*face+i] = out.rim.tile[j*CourtRim::Stamp::stride+i];
+            out.tile[rimStart+j*face+i] = out.rim.tile[j*CourtRim::Stamp::stride+i];
     }
     out.tile.back() = 255; // The default black texture must never show a batch.
     // Float 0 stays parked until the texture upload completes.
-    out.data[1] = std::min(static_cast<float>(seed),.99999994f);
+    out.data[1] = std::min(static_cast<float>(seed),std::nextafter(1.f,0.f));
     out.data[2] = static_cast<float>(std::cos(yaw));
     out.data[3] = static_cast<float>(std::sin(yaw));
     out.data[4] = static_cast<float>(range);

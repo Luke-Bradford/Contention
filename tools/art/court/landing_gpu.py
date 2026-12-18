@@ -2,6 +2,7 @@
 import json
 from math import atan, degrees, isfinite, radians, tan
 from statistics import median
+from time import perf_counter_ns
 
 import unreal as ue
 
@@ -29,7 +30,6 @@ def anchors(uv, data, varied):
 
 
 def bench(world,camera,groups,terrain,rim,bed,component,fixture):
-    from time import perf_counter_ns
     from eject import BOX, CENTRE, PARAMS, data
 
     put(terrain,fixture['terrain'],241,bed)

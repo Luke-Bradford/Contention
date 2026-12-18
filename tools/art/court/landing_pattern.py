@@ -11,7 +11,9 @@ def landing(u, v, seed):
     if not .01<r<=800.:
         raise ValueError('Bad reach')
     key = floor(u*8192.+.5) | (floor(v*8192.+.5)<<14)
-    code = floor(unpack('f',pack('f',seed))[0]*65536.)
+    # The event double can round to exactly one when passed to the GPU.
+    # Match fit()'s clamp to the preceding float before building the key.
+    code = min(65535,floor(unpack('f',pack('f',seed))[0]*65536.))
     k = key ^ ((code*0x9e3779b9)&0xffffffff)
     k = ((k^(k>>16))*0x7feb352d)&0xffffffff
     k = ((k^(k>>15))*0x846ca68b)&0xffffffff
