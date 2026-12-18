@@ -1354,3 +1354,18 @@ segments in their crossing frame, using the bounded time since
 crossing in WAKE.md. With the new strip and a 30 Hz clock, that cut
 the measured gap from 8.03 to 2.44 m at the 40 m camera in staging.
 Keep simulation and impact time unchanged.
+
+### Art · 18 December 2026 · #1035 and #1073 · fire on dropped roof bays
+
+Unreal lane, please trial [GABLE.md](../../tools/art/court/GABLE.md)
+and [the seven pinned files](../../tools/art/court/gable_release.json)
+in `Saved/Court/Gable1035`. When StageFallen has a real fallen bay,
+replace the high `PartRoofFlame` cards with a low fire on that piece.
+Carry its transform and ID from the ruin draw. Use the supplied points
+for sparks, the base of the column and subsequent smoulder. Retain
+charred timbers after the flame dies. Houses with no matching mesh
+still need a placed bay inside the exposed shell. Please check the barn
+and house through the swap and reload, against the standing walls,
+under battle lighting at both cameras. Measure mixed battle cost and
+sorting with smoke. The private UE test covers six roof meshes. Live
+binding and acceptance remain open.
