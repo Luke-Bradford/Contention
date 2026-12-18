@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from crease import KEYS, PIN, POSES, SIDES, SIZE, bindings, checked, records, width
+from crease import KEYS, MASK_PIN, PIN, POSES, SIDES, SIZE, bindings, checked, records, width
 from crease_check import camera, outside, screen
 from crease_bake import field
 
@@ -23,6 +23,22 @@ class Fold(unittest.TestCase):
                 self.assertEqual({(n, s) for n, s, p in entries if p == side+'_'+key}, expected)
         with self.assertRaises(ValueError):
             records(b'{}')
+
+    def test_release_matches_the_loader(self):
+        release = json.loads(Path(__file__).with_name('crease_release.json').read_bytes())
+        self.assertEqual(release['path'], 'Saved/Court/Crease907')
+        self.assertEqual(release['plates'], PIN)
+        files = release['sha256']
+        self.assertTrue(all(len(s) == 64 and bytes.fromhex(s) for s in files.values()))
+        names = [f'T_Fold_{s}_{k}' for s in SIDES for k in KEYS]
+        slots = ['MI_'+name[3:] for name, _, _ in bindings()]
+        assets = names+slots+['M_Fold_adc', 'M_Fold_edp', 'M_Fold_char']
+        masks = {name+'.png': files[name+'.png'] for name in names}
+        install = {f'Install/Content/Bench/Court/Crease/{n}.uasset' for n in assets}
+        self.assertEqual(set(files), install | masks.keys() | {'crease.json'})
+        doc = json.dumps({'plates': PIN, 'files': masks}, indent=2)+'\n'
+        self.assertEqual(files['crease.json'], MASK_PIN)
+        self.assertEqual(sha256(doc.encode()).hexdigest(), MASK_PIN)
 
     def test_refuse_substitution_before_import(self):
         folder = Path('private')
