@@ -45,7 +45,8 @@ struct FLook
 	float ColumnM = 6.f;
 	float ColumnGrow = 3.5f;
 	float ColumnLifeS = 16.f;
-	float ColumnRiseMps = 4.5f;  // the column stands about ColumnLifeS x this tall
+	float ColumnRiseMps = 4.5f;  // the column stands about ColumnLifeS x this tall; #1106's volume column rises (and lifts off) at it
+	float ColumnSkylight = 1.f;  // #1106: the volume column's ambient gain (ROOF_SMOKE.md: start at 1 in daylight)
 	// The roof falls in (stage 3 begins): a burst of sparks over the roof.
 	int32 FallSparks = 90;
 	float FallSparkSpeedCm = 900.f;
