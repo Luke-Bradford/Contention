@@ -13,8 +13,8 @@ ROOT = '/Game/Bench/Court/Eject'
 SLOTS = {cue: PARAMS for cue in CUES}
 
 
-def solid(cue):
-    m = TOOLS.create_asset('M_Chip_'+cue, ROOT, ue.Material, ue.MaterialFactoryNew())
+def solid(cue, *, root=ROOT, slots=PARAMS[:2], move_code=MOVE, textures=()):
+    m = TOOLS.create_asset('M_Chip_'+cue, root, ue.Material, ue.MaterialFactoryNew())
     m.set_editor_property('used_with_instanced_static_meshes', True)
     m.set_editor_property('tangent_space_normal', False)
 
@@ -45,8 +45,11 @@ def solid(cue):
     flight = node(ue.MaterialExpressionTextureCoordinate, -940, -80, coordinate_index=1)
     pos = node(ue.MaterialExpressionPreSkinnedPosition, -940, -390)
     data = {key: node(ue.MaterialExpressionPerInstanceCustomData, -940, 160*i+80, data_index=i)
-            for i, key in enumerate(PARAMS[:2])}
-    move = shader(MOVE, -300, Landing=uv, Flight=flight, LocalCm=pos, **data)
+            for i, key in enumerate(slots)}
+    for i, (name, tex, kind) in enumerate(textures):
+        data[name] = node(ue.MaterialExpressionTextureObjectParameter, -940, -600-i*210,
+                          texture=tex, parameter_name=name, sampler_type=kind)
+    move = shader(move_code, -300, Landing=uv, Flight=flight, LocalCm=pos, **data)
     world = node(ue.MaterialExpressionTransform, -240, -280,
                  transform_source_type=ue.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_INSTANCE,
                  transform_type=ue.MaterialVectorCoordTransform.TRANSFORM_WORLD)
@@ -65,7 +68,7 @@ def solid(cue):
     return m
 
 
-def import_chips(path, material):
+def import_chips(path, material, *, root=ROOT, extensions=((100., 100., 650.), (100., 100., 20.))):
     ui = ue.FbxImportUI()
     for key, value in dict(import_mesh=True, import_as_skeletal=False, import_materials=False,
                            import_textures=False, import_animations=False,
@@ -75,7 +78,7 @@ def import_chips(path, material):
                            normal_import_method=ue.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS).items():
         ui.static_mesh_import_data.set_editor_property(key, value)
     job = ue.AssetImportTask()
-    for k, v in dict(filename=str(path), destination_path=ROOT, destination_name=path.stem,
+    for k, v in dict(filename=str(path), destination_path=root, destination_name=path.stem,
                      automated=True, replace_existing=False, save=False, options=ui).items():
         job.set_editor_property(k, v)
     TOOLS.import_asset_tasks([job])
@@ -83,8 +86,8 @@ def import_chips(path, material):
     if mesh.get_name() != path.stem:
         raise ValueError(path.name)
     mesh.set_material(0, material)
-    mesh.set_editor_property('positive_bounds_extension', ue.Vector(100., 100., 650.))
-    mesh.set_editor_property('negative_bounds_extension', ue.Vector(100., 100., 20.))
+    mesh.set_editor_property('positive_bounds_extension', ue.Vector(*extensions[0]))
+    mesh.set_editor_property('negative_bounds_extension', ue.Vector(*extensions[1]))
     save(mesh)
 
 
