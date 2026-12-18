@@ -59,8 +59,9 @@ struct FLook
 	FLinearColor SmokeColour = FLinearColor(0.08f, 0.075f, 0.07f);
 	FLinearColor SmoulderColour = FLinearColor(0.3f, 0.29f, 0.27f);
 	FLinearColor FlameColour = FLinearColor(1.f, 0.45f, 0.12f);
-	// The grey-box burnt look (8, until Codex's burnt kit): every material slot's tint is multiplied by this from stage 3; a slot
-	// whose material has no tint (the ruin kit's textured M_Ruin_*) is drawn flat in CharColour instead.
+	// The burnt look's fallback (8): from stage 3 a ruin kit slot wears Codex's burnt material (#1073, ContentionRuinFire); every
+	// other slot's tint is multiplied by this, and a slot with neither (a kit slot whose burnt material is not imported, or with
+	// Contention.BurntRuin 0) is drawn flat in CharColour instead.
 	FLinearColor CharTint = FLinearColor(0.28f, 0.26f, 0.25f);
 	FLinearColor CharColour = FLinearColor(0.05f, 0.045f, 0.04f);
 };

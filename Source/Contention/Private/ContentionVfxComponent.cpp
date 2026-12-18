@@ -14,6 +14,7 @@
 #include "ContentionHudSettings.h"
 #include "ContentionMapMesh.h"
 #include "ContentionMapView.h"
+#include "ContentionRuinFire.h"
 #include "ContentionSimSubsystem.h"
 #include "ContentionSmoke.h"
 #include "Engine/GameViewportClient.h"
@@ -2523,7 +2524,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	// A flipbook quad: the clip grows from its foot along Axis, so the quad is turned for the tile's up to follow Axis on screen
 	// and slid for the foot to sit on Foot (Drop = FlipFootDrop; 0 centres the tile on Foot: the MG burst's front view, #1075).
 	// Axis seen end-on (straight at the camera) falls back to screen up. Age: 0..1 through the clip.
-	auto AxisQuad = [&](const FVector& Foot, const FVector& Axis, float Size, float Drop) {
+	auto AxisQuad = [&](const FVector& Foot, const FVector& Axis, float Size, float Drop, float Pull = 0.5f) {
 		const float Sx = static_cast<float>(FVector::DotProduct(Axis, CameraView.Right));
 		const float Sy = static_cast<float>(FVector::DotProduct(Axis, CameraView.Up));
 		const float Len2 = Sx * Sx + Sy * Sy;
@@ -2533,13 +2534,13 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		const FVector OnScreen = CameraView.Right * Cos + CameraView.Up * Sin;
 		// Slid toward the camera by half its size: a quad turned down the screen (a shot toward the camera) otherwise reaches
 		// below the ground, which cuts it off in a straight line (calib2: flat-bottomed flashes).
-		const FVector Centre = Foot + OnScreen * (Size * Drop) - CameraView.Forward * (Size * 0.5f);
+		const FVector Centre = Foot + OnScreen * (Size * Drop) - CameraView.Forward * (Size * Pull);
 		return Billboard(Centre, Size, FMath::RadiansToDegrees(FMath::Atan2(Sin, Cos)) - 90.f + FlipRoll);
 	};
 	auto PushFlip = [&](EBook Book, const FVector& Foot, const FVector& Axis, float Size, const FLinearColor& Colour, float Alpha,
-						float Age, float FlipX = 1.f) {
+						float Age, float FlipX = 1.f, bool bPull = true) {
 		const int32 B = static_cast<int32>(Book);
-		FTransform Xf = AxisQuad(Foot, Axis, Size, FlipFootDrop);
+		FTransform Xf = AxisQuad(Foot, Axis, Size, FlipFootDrop, bPull ? 0.5f : 0.f);
 		if (FlipX != 1.f)
 		{
 			// Wider or narrower, or mirrored (negative): the quad's X runs across the clip. A mirrored quad shows its back to the
@@ -2591,7 +2592,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		if (P.Kind == EKind::Flip)
 		{
 			const float In = P.FadeIn > 0.f ? FMath::Min(1.f, T / P.FadeIn) : 1.f;
-			PushFlip(P.Book, P.Pos, P.Axis, Size, P.Colour, P.Alpha0 * In, P.bFastStart ? FastStartAge(T) : T, P.FlipX);
+			PushFlip(P.Book, P.Pos, P.Axis, Size, P.Colour, P.Alpha0 * In, P.bFastStart ? FastStartAge(T) : T, P.FlipX, !P.bNoPull);
 			continue;
 		}
 		const bool bLine = P.Kind == EKind::Puff && P.ExtraCm > 0.f;
