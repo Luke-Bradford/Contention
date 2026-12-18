@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from plate_geometry import corners, rotation, verify
-from plate_shader import CHART, PLANE_CM
+from plate_shader import CHART, PLANE_CM, PLANE_CM_TEXT
 
 
 class PlateGeometry(unittest.TestCase):
@@ -41,8 +41,10 @@ class PlateGeometry(unittest.TestCase):
 
     def test_plane_tolerance(self):
         source = Path(__file__).with_name('plate_scars.h').read_text(encoding='utf-8')
+        # The public limit uses unsuffixed decimal syntax in both languages.
         for text, pattern in ((source, r'planeToleranceCm = ([.0-9]+);'), (CHART, r'height < ([.0-9]+) \|\|')):
             value, = re.findall(pattern, text)
+            self.assertEqual(value, PLANE_CM_TEXT)
             self.assertEqual(float(value), PLANE_CM)
         self.assertEqual(PLANE_CM, .10)
         flat = self.q.copy()
@@ -54,6 +56,17 @@ class PlateGeometry(unittest.TestCase):
         for offset in (.10, .1001):
             with self.assertRaises(ValueError):
                 verify(flat, faces+[0., offset, 0.], name)
+
+    def test_normal_at_reciprocal_clamp(self):
+        name = 'adc_ltv_neg_front_whole_lod0.fbx'
+        for x in (.9999, 1., 1.0001):
+            q = np.array([[0., 0., 0.], [x, 0., 0.], [x, 0., 1.], [0., 0., 1.]])
+            faces = q[[[0, 1, 2], [0, 2, 3]]]
+            if x > 1.:
+                self.assertEqual(verify(q, faces, name), 0.)
+            else:
+                with self.assertRaises(ValueError):
+                    verify(q, faces, name)
 
     def test_coarse_panel(self):
         flat = self.q.copy()

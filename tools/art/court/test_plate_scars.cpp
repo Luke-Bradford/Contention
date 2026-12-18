@@ -45,6 +45,17 @@ void synthetic()
     constexpr Key key = Key::neg_front;
     const Quad q{{0,0,0},{160,0,0},{160,0,52},{4,18,40}};
     checkSheet(q,key);
+    for (double x : {.9999, 1., 1.0001})
+    {
+        // Both cross products have length x in cm squared.
+        const Quad tiny{{0,0,0},{x,0,0},{x,0,1},{0,0,1}};
+        require(tiny.valid()==(x>1.),"minimum squared normal");
+        for (double u : {.25, .75})
+        {
+            const Slot m = project(tiny,key,sample(tiny,u,.5),{0,1,0},Finish::penetration,1.);
+            require((m.radius>0)==(x>1.),"reject either face at reciprocal clamp");
+        }
+    }
     Sheets s{};
     s.panel[0][0] = q;
     s.panel[0][2] = q;

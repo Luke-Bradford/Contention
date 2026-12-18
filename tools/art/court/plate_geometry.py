@@ -32,14 +32,15 @@ def verify(q, faces, name):
     lower = t @ np.cross(e, b-a) >= 0
     f = np.where(lower[..., None], b-a, d-a)
     n = np.cross(e, f)
-    check(np.isfinite(n).all() and (np.linalg.norm(n, axis=-1) > 1).all(), name)
 
     def dot(x, y):
         return (x*y).sum(-1)
 
-    height = abs(dot(v, n))/np.linalg.norm(n, axis=-1)
-    along = dot(np.cross(v, f), n)/dot(n, n)
-    side = dot(t, n)/dot(n, n)
+    area2 = dot(n, n)
+    check(np.isfinite(area2).all() and (area2 > 1).all(), name)
+    height = abs(dot(v, n))/np.sqrt(area2)
+    along = dot(np.cross(v, f), n)/area2
+    side = dot(t, n)/area2
     uv = np.stack([along+lower*side, along+(~lower)*side], axis=-1)
     outside = abs(uv-.5).max(2)-.5
     valid = (outside < .035) & ((height < PLANE_CM) | ((outside > .01) & (height < .55)))
