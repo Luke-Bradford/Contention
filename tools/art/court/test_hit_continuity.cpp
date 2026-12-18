@@ -187,6 +187,37 @@ void fallback()
 }
 
 #ifdef COURT_CONTACTS
+// Catch a crossed side, shape or hinge at compile time with the private tables.
+consteval bool aligned(const Model& family, int i)
+{
+    const auto& mounted = family.intact.doors[i];
+    const auto& lowered = family.damaged.doors[i];
+    const Vec pivot = mounted.hinge;
+    const auto& shape = *family.loose[i];
+    if (shape.outwardY*pivot.y<=0 || shape.count<4 || shape.count>Shape::capacity) return false;
+    if (pivot.x!=lowered.hinge.x || pivot.y!=lowered.hinge.y || pivot.z!=lowered.hinge.z) return false;
+    for (int k=0; k<3; ++k)
+    {
+        const auto mesh = mounted.shape[k];
+        if (mesh.vertices.data()!=lowered.shape[k].vertices.data()) return false;
+        const auto& q = family.driving.panel[i][k];
+        for (const auto point : {q.a,q.b,q.c,q.d})
+        {
+            bool found = false;
+            for (auto v : mesh.vertices)
+            {
+                const double x = v.x-pivot.x-point.x, y = v.y-pivot.y-point.y, z = v.z-pivot.z-point.z;
+                if (x*x+y*y+z*z<1.e-6) { found = true; break; }
+            }
+            if (!found) return false;
+        }
+    }
+    return true;
+}
+
+static_assert(aligned(adc,0) && aligned(adc,1) && aligned(adc,2) && aligned(adc,3));
+static_assert(aligned(edp,0) && aligned(edp,1) && aligned(edp,2) && aligned(edp,3));
+
 void real(const Model& family)
 {
     for (auto body : {Body::intact,Body::damaged})
