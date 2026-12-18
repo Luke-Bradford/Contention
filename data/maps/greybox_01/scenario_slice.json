@@ -2,7 +2,7 @@
   "version": 1,
   "id": "slice",
   "map": "greybox_01",
-  "doc": "M5 vertical-slice battle (#322), docs/design/slice.md: ADC (player 0, south) against EDP (player 1, north), ten unit types a side; six line squads for ADC and five for EDP, whose rifle squad in the far west became a third MG team (#506). #1010 made EDP's east MG team a rifle squad once crew weapons stopped firing on the move; #1015 gave it back when the AI's support teams began to move careful and set up on contact (balance passes #327, #506, #1010, #1015, slice.md 4, 9.1, 9.8, 9.12 and 9.13). The vehicles start off the main road, ADC's west of it and EDP's east (#492, slice.md 9.7). Control of farm, village and ridge, all neutral at tick 0 (scenarios.md): the same battle a campaign meeting engagement on Brodek writes (campaign-battles.md 5.2, slice.md 5). No orders: the player and the AI give them.",
+  "doc": "M5 vertical-slice battle (#322), docs/design/slice.md: ADC (player 0, south) against EDP (player 1, north), ten unit types a side; six line squads for ADC and five for EDP, whose rifle squad in the far west became a third MG team (#506). #1010 made EDP's east MG team a rifle squad once crew weapons stopped firing on the move; #1015 gave it back when the AI's support teams began to move careful and set up on contact (balance passes #327, #506, #1010, #1015, slice.md 4, 9.1, 9.8, 9.12 and 9.13). The vehicles start off the main road, ADC's west of it and EDP's east (#492, slice.md 9.7). Control of farm, village and ridge, all neutral at tick 0 (scenarios.md): the same battle a campaign meeting engagement on Brodek writes (campaign-battles.md 5.2, slice.md 5). The battle opens in weather fog that lifts: fog thinning to mist over the first two minutes, then mist to haze from 2:00 to 6:00, haze for the rest (#1066, weather.md 2.3 and 9.4, slice.md 9.14; weather fog is not fog of war). No orders: the player and the AI give them.",
   "sides": [
     {"player": 0, "faction": "adc", "start_zone": [[0, 0], [1023, 0], [1023, 120], [0, 120]]},
     {"player": 1, "faction": "edp", "start_zone": [[0, 904], [1023, 904], [1023, 1023], [0, 1023]]}
@@ -19,6 +19,7 @@
       {"id": "ridge", "name": "Ridge", "at": [690, 720], "radius_m": 30, "owner": null}
     ]
   },
+  "weather": {"start": "fog", "changes": [{"at_s": 0, "to": "mist", "over_s": 120}, {"at_s": 120, "to": "haze", "over_s": 240}]},
   "forces": [
     {"player": 0, "unit": "adc_rifle_squad", "at": [200, 60]},
     {"player": 0, "unit": "adc_rifle_squad", "at": [400, 60]},

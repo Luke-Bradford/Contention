@@ -1,4 +1,4 @@
-# The M5 vertical-slice battle (v1: #322 designed; v2: #327 balance pass; re-measured #336, §9.6; vehicle start boxes off the road #492, §9.7; EDP's fourth rifle squad becomes a third MG team #506, §9.8; mortars against tanks #530, §9.9; the +flank farm plan and the Bulwark at the road gap #539, §9.10; 50.5 % after #560 and the flank-draw rule measured, §9.10; re-tuned after the M5 combat batch, `stage_m` 150, #873, §9.11; after crew-weapon arcs EDP's east MG team becomes a rifle squad, #1010, §9.12; the AI's support teams move careful and the MG team is back, #1015, §9.13)
+# The M5 vertical-slice battle (v1: #322 designed; v2: #327 balance pass; re-measured #336, §9.6; vehicle start boxes off the road #492, §9.7; EDP's fourth rifle squad becomes a third MG team #506, §9.8; mortars against tanks #530, §9.9; the +flank farm plan and the Bulwark at the road gap #539, §9.10; 50.5 % after #560 and the flank-draw rule measured, §9.10; re-tuned after the M5 combat batch, `stage_m` 150, #873, §9.11; after crew-weapon arcs EDP's east MG team becomes a rifle squad, #1010, §9.12; the AI's support teams move careful and the MG team is back, #1015, §9.13; the battle opens in lifting weather fog, #1066, §9.14)
 
 *The one battle every lane builds toward for the M5 go/no-go playtest (`docs/00-master-plan.md` §8: "2
 factions × ~10 units, played on one map against the AI"). Data: `data/maps/greybox_01/scenario_slice.json`.
@@ -71,6 +71,7 @@ The slice is playable today with every type on the map; these make each type do 
 | scenario sides into Unreal; AI in Unreal | #234, #209 | unreal | yes: the AI opponent must run in the game |
 | strategic zoom with unit symbols (skirmish) | #330 | unreal | yes (master plan M5) |
 | time of day and weather looks | #331 | unreal | yes (master plan M5), looks only |
+| weather as sim state: the battle opens in fog that lifts (`weather.md`) | #938, #939 **done**; schedule #1066 **done** (§9.14); drawn and on the HUD #940; the game passes the schedule to the sim #940; the slice tests pass it too #1102 (Post-slice) | sim, design, unreal | no: until #940 the game runs the slice without weather (its sim and its picture agree); `simcli` and the soaks play the schedule |
 | combat effects, audio | #223, #321 | unreal, design | yes |
 | models: soldiers and the eight vehicles | #43 | unreal / PO (art) | yes |
 
@@ -195,6 +196,10 @@ Written from ADC's chair against the AI; EDP's is the mirror. "Today" says what 
 **gap** items need §3.
 
 **Minutes 0–5: the race and the first contact.**
+- The battle opens in weather fog (sight 300 m) that thins to mist (1,000 m) by 2:00 and to haze (2,000 m)
+  by 6:00 (`weather.md` §2.3, #1066). The race is run half blind: the long sight lines across the fields
+  are closed, so the first shots come later and closer than on a clear day (AI vs AI median 4:28 at 316 m
+  against 3:48 at 485 m, §9.14). Weather fog is not fog of war: an enemy not spotted is hidden in any weather.
 - Rifle squads ride forward in the Bulwark and the Warden (built, #400; the AI rides too, #401), dismount
   behind the hedge line at y 300, and one squad peels off to the farm (taken by about
   minute 4–5). The recon team runs ahead into the hedge line or the farm and watches the village (built,
@@ -1206,6 +1211,33 @@ Reference runs that load this scenario: slice `c39ce19196f9b6e5` → `69785d63eb
 `9716aa733db690d0` → `69c1384553e6c2f5` (its value before #1010: breach sends no AI order, so only the roster
 moves it); AI vs AI and delegate move with the rule (`docs/determinism-runs.md`).
 
+### 9.14 The battle opens in lifting weather fog (#1066), main `a9baa41`
+The PO's direction of 2026-12-15 (`weather.md` §9.3): weather is gentle and dynamic, one preset step at a
+time over minutes, and the slice opens in fog that lifts. Four schedules on 1,800 seeds each, `--scenario
+slice --ai 0,1 --ticks 36000`, against no weather (main, with blast dust); every match decided. Full tables,
+contact times and the kills before 4:00 in `weather.md` §9.4.
+
+| Schedule | ADC % of decided (sets of 600) | winners changed | median end tick | first shot tick / range, medians |
+| --- | --- | --- | --- | --- |
+| none (main) | 48.1 (45.7 / 49.0 / 49.5) | – | 19,120 | 4,570 / 485 m |
+| fog; mist 2:00-5:00; haze 5:00-8:00 | 43.1 (44.7 / 43.7 / 41.0) | 807 | 18,880 | 5,614 / 293 m |
+| fog; mist 0:00-3:00; haze 3:00-6:00 | 43.8 (45.2 / 40.7 / 45.7) | 798 | 18,920 | 5,370 / 320 m |
+| mist; haze 2:00-6:00 | 46.4 (46.0 / 45.7 / 47.7) | 767 | 18,920 | 5,365 / 316 m |
+| **fog; mist 0:00-2:00; haze 2:00-6:00 (shipped)** | **46.4 (46.0 / 45.7 / 47.7)** | 767 | 18,920 | 5,365 / 316 m |
+
+**Decision: the shipped schedule** (data only, `scenario_slice.json` → `weather`). In clear weather ADC wins
+the long-range opening exchange (3.26 kills to 1.88 before 4:00, seeds 1-600) and takes the village first
+in 448 matches of 1,800; mist or fog removes that exchange. Fog still thinning after 2:00, when the first
+contacts begin, leaves ADC under the band (43.1, 43.8); mist by 2:00 keeps it at
+46.4 %, inside the band on every set. The shipped fog is mist by 2:00, before anyone fires, so in AI vs AI it
+plays exactly as the mist start (every printed number of all 1,800 matches equal; only the hash
+differs). **What the player meets:** a battle that opens in thick fog, with the first fields crossed unseen,
+the fog thinning to mist over the first two minutes, first contact around 4:30 at about 300 m instead of
+long shots at 500 m, and a hazy, open field by six minutes.
+
+Reference runs that load this scenario: slice `7eec3d62e9432752` → `10cc8d939d4da23d` and breach
+`6cc9cbc32857826e` → `49c1e5a57e2b9c17`; the other eleven hold.
+
 ## 10. Tests
 Sim (#329): **T-SLICE-1** (load: 28 forces, 13 + 15, soldiers per side derived from the file since #519, now
 62 + 58; force 13 an `edp_mg_team`; three neutral points. History of the soldier counts: v1 29 forces, 13 + 16, 62 + 71;
@@ -1223,8 +1255,10 @@ CI reference run: #328. The tests assert no hash and no winner, so a change to t
    company team (research §1), so one player
    can command every squad.
 4. **Unlimited ammunition** in the slice (no logistics truck); ammunition counters come with the campaign (#284).
-5. **Weather and time of day are looks only** in the slice (#331): no rain-cuts-sight rule yet. Weather as
-   sim state is designed in `weather.md` (#913, built Post-slice); the slice scenario ships without it.
+5. **The slice opens in weather fog that lifts** (PO, 2026-12-15: weather gentle and dynamic, one step at a
+   time over minutes; #1066, §9.14): fog to mist over 0:00–2:00, mist to haze over 2:00–6:00. Weather is sim
+   state (`weather.md`, #938, #939); time of day stays a look (#331). Fog still thinning after 2:00, when the
+   first contacts begin, costs ADC 4–5 points and leaves the band, so it is mist by then.
 6. **15–25 minute matches** from 300 tickets and a 30-minute limit, at the short end of the genre.
 7. **Line squads matched, not points (v2, #327):** EDP loses its fifth rifle squad (six line squads a side,
    62 v 63 soldiers, ADC 2,610 v EDP 2,435 points); AI vs AI goes from ADC 32 / EDP 68 to 46 / 54 over 100
@@ -1276,5 +1310,5 @@ CI reference run: #328. The tests assert no hash and no winner, so a change to t
 
 ## 12. Not in the slice
 Deployment phase before the battle (forces start where the file puts them), buying or calling in units,
-reinforcements, off-map artillery and air, ammunition and fuel, weather rules, night, a second map, more than
+reinforcements, off-map artillery and air, ammunition and fuel, rain, night, a second map, more than
 two players. Each is campaign or M6+ work.
