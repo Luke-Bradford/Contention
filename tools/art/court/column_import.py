@@ -15,7 +15,7 @@ TOOLS = ue.AssetToolsHelpers.get_asset_tools()
 MEL = ue.MaterialEditingLibrary
 INPUTS = dict(Cycle=.1, Load01=1., CosYaw=1., SinYaw=0., Lean=0.,
               SunX=.6, SunY=.5, Skylight=1., Ember=1., StartM=0., EndM=32.)
-CODE = """
+RAY = """
 // March back faces only. Clip against the camera and opaque scene in view-depth space.
 if (Side > 0 || Load01 <= 0 || EndM <= StartM || RearDepth <= 0) return float4(0,0,0,0);
 float3 toward = (EyeCm - HitCm) * 0.01;
@@ -46,7 +46,11 @@ float day = max(0,Skylight);
 float heat = saturate(Ember);
 float span = nearM-farM;
 float lod = smoothstep(65.,155.,toEye);
+"""
+LEGACY = """\
 int count = (int)clamp(ceil(span*lerp(1.42,.84,lod)),5.,lerp(36.,20.,lod));
+"""
+UNIFORM = """\
 float ds = span / count;
 float3 delta = ray*ds;
 float3 marchPos = p + ray*(nearM-0.5*ds);
@@ -54,6 +58,8 @@ float3 colour = 0;
 float remain = 1;
 [loop]
 for(int i=0;i<count;i++) {
+"""
+SHADE = """\
     float3 inset = float3(.5/48.,.5/48.,.5/64.);
     float3 uv = clamp(marchPos,inset,1-inset);
     float4 a = Field.SampleLevel(FieldSampler,(tileA+uv)*.25,0);
@@ -67,11 +73,16 @@ for(int i=0;i<count;i++) {
     float3 radiance = float3(.088,.082,.075)*day*(.14+light*1.32) + float3(.36,.084,.016)*glow;
     colour += remain*absorb*radiance;
     remain *= 1-absorb;
+"""
+FINISH = """\
     if (remain < .008) break;
     marchPos -= delta;
 }
+"""
+RESULT = """\
 return float4(colour/max(1-remain,1e-5),1-remain);
 """
+CODE = RAY + LEGACY + UNIFORM + SHADE + FINISH + RESULT
 
 
 def save(asset):
@@ -102,8 +113,8 @@ def new_volume(file):
     return vol
 
 
-def make(vol):
-    mat = TOOLS.create_asset(NAME, BASE, ue.Material, ue.MaterialFactoryNew())
+def make(vol, output=NAME, program=CODE):
+    mat = TOOLS.create_asset(output, BASE, ue.Material, ue.MaterialFactoryNew())
     for k, v in dict(blend_mode=ue.BlendMode.BLEND_TRANSLUCENT,
                      shading_model=ue.MaterialShadingModel.MSM_UNLIT, two_sided=True,
                      used_with_instanced_static_meshes=True, disable_depth_test=True).items():
@@ -138,7 +149,7 @@ def make(vol):
         vary = node(ue.MaterialExpressionVertexInterpolator, -740, i*158)
         link(instance, vary)
         inputs.append((name, vary))
-    expr = node(ue.MaterialExpressionCustom, -570, -160, description='Roof smoke', code=CODE,
+    expr = node(ue.MaterialExpressionCustom, -570, -160, description='Roof smoke', code=program,
                 output_type=ue.CustomMaterialOutputType.CMOT_FLOAT4)
     pins = []
     for name, _ in inputs:
