@@ -24,6 +24,7 @@ public class Contention : ModuleRules
 		// Combat audio (#353): the /Game/Audio file index.
 		PrivateDependencyModuleNames.Add("AssetRegistry");
 		PrivateDependencyModuleNames.Add("Niagara"); // #904: combat effects as Niagara systems
+		PrivateDependencyModuleNames.Add("RHI"); // #1081: GPU frame time in Contention.FrameWindow
 
 		// The run-20 building models' tests read the imported meshes' source vertices (#683): editor only.
 		if (Target.bBuildEditor)

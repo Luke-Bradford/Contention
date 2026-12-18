@@ -115,6 +115,10 @@ public:
 	// A crew weapon in action (#1031): the muzzle of the deployed or shouldered prop as drawn now (world, cm), where its flash and
 	// tracer start. False when he has none out (the muzzle is then his stance's, GetSoldierMuzzleCm).
 	bool GetCrewMuzzle(uint32 Soldier, FVector& Out) const;
+	// A run-13 MBT's main gun as drawn now (#1081, ContentionBore::Barrel): its trunnion and barrel lip (world, cm) through the
+	// turret's transform at the drawn gun pitch, the damaged turret's own angles when immobilised. False for a vehicle without
+	// a measured barrel (another model, the placeholder shapes, a wreck) or one not drawn yet.
+	bool GetVehicleBarrel(uint32 Soldier, FVector& OutPivot, FVector& OutLip) const;
 
 private:
 	enum class EPose : uint8 { None, Alive, Dead };
