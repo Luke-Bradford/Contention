@@ -6,6 +6,7 @@
 // units cheap to update and trivially hashable. The engine never writes here;
 // it reads snapshots/events and sends Commands (ADR-0002, ADR-0005).
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -495,6 +496,10 @@ enum class CombatEventType : std::uint8_t {
     // every Hit on an armoured target; VehicleDamaged (`target` = the vehicle, `outcome`) when an outcome or
     // a fate is applied: the death fate (knocked_out or brewed_up, with the Kill), mobility, firepower or
     // shaken (each the first time; shaken every time it is refreshed). Output only, never read by the sim.
+    // All three carry `contact` (#1107): on Bounce / Penetration the HullContact the armour roll used; on
+    // VehicleDamaged the contact of the hit that caused it (the last hit this tick that set that outcome's
+    // mark; for a death by hp with no fate mark, the last Penetration this tick), or none (`hit` false) for
+    // a shake from a near miss and a death with no hit this tick.
     Bounce,
     Penetration,
     VehicleDamaged,
@@ -638,6 +643,9 @@ struct CombatEvent {
     // BuildingFire (#1036): the stage reached and, on stage 1 only, the cause (-1 = HE; stages 2-4 carry -1).
     std::int32_t fireStage = 0;
     std::int32_t fireCause = -1;
+    // Bounce, Penetration, VehicleDamaged (#1107): where on the hull the hit struck (see Bounce above); a
+    // default HullContact (`hit` false) on every other event.
+    HullContact contact{};
 };
 
 // A hand grenade in the air (#850, destruction-v2.md 7.2, 12). Sim state, hashed and saved with the
@@ -1409,7 +1417,9 @@ class World {
     // 8.4 steps 3-6 after the Hit on armoured `target`: P from `pen` against the facing's armour, u3 always,
     // Bounce (and a shaken mark for a heavy round) or Penetration (damage, lastHitBy, u4 and its outcome
     // mark).
-    void armourHit(std::uint32_t firer, std::uint32_t target, std::uint32_t weapon, ArmourFacing facing,
+    // `contact` is the hit's HullContact; its facing is the one the roll reads, and the events carry it
+    // whole.
+    void armourHit(std::uint32_t firer, std::uint32_t target, std::uint32_t weapon, HullContact contact,
                    std::int32_t pen);
     // The one place a hit's damage is queued for the apply step (#448): the damage, who gets the kill and the
     // weapon the Kill will name are always set together, so a Kill never reads a weapon no hit set.
@@ -1418,12 +1428,16 @@ class World {
         lastHitBy_[target] = firer;
         lastHitWeapon_[target] = weapon;
     }
-    void markVehicle(std::uint32_t soldier, VehicleOutcome o) {
+    // A mark from a hit records the hit's contact for that outcome (the last such hit this tick wins); one
+    // with no contact (a near-miss shake) keeps whatever a hit recorded (#1107).
+    void markVehicle(std::uint32_t soldier, VehicleOutcome o, HullContact contact = {}) {
         vdMarks_[soldier] |= std::uint8_t(1u << static_cast<unsigned>(o));
+        if (contact.hit) vdMarkContact_[soldier][static_cast<std::size_t>(o)] = contact;
     }
     // 8.5 step 2 for a vehicle that lives on: its marks (bits as vdMarks_) in order mobility, firepower,
-    // shaken.
-    void applyVehicleMarks(std::uint32_t soldier, std::uint8_t marks);
+    // shaken. `contacts` (#1107): per outcome, the contact its VehicleDamaged carries.
+    void applyVehicleMarks(std::uint32_t soldier, std::uint8_t marks,
+                           const std::array<HullContact, kVehicleOutcomeCount>& contacts);
     // A living member of the squad is immobilised: Move, FallBack and Face are dropped (8.5).
     bool hasImmobilised(const Squad& s) const;
     // 8.6, at the end of the apply step: each vehicle that died in it, in index order, draws for its crew,
@@ -1967,6 +1981,13 @@ class World {
     std::vector<std::uint32_t> lastHitWeapon_;
     // Vehicle outcome marks of this tick (bit = VehicleOutcome), applied and cleared in applyDamage (#149).
     std::vector<std::uint8_t> vdMarks_;
+    // #1107, output only (read only to fill VehicleDamaged's `contact`): per outcome, the contact of the
+    // last hit this tick that set its mark, and the contact of the last Penetration this tick. Written only
+    // together with a mark bit (a Penetration always sets one, no_effect included), so applyDamage visits and
+    // resets every entry it wrote: empty between steps, hence neither hashed nor saved (snapshot load sizes
+    // them).
+    std::vector<std::array<HullContact, kVehicleOutcomeCount>> vdMarkContact_;
+    std::vector<HullContact> vdPenContact_;
     std::vector<Scalar> pendingSupp_;            // points gained this tick
     std::vector<std::uint8_t> pendingHasThreat_; // 1 if a shot gave points this tick (then pendingThreat*)
     std::vector<Scalar> pendingThreatX_, pendingThreatY_;

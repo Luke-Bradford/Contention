@@ -332,14 +332,19 @@ std::size_t pursuePath(VehicleState& v, const ChassisParams& c, std::span<const 
 
 ArmourFacing facingOf(Vec2 heading, Vec2 target, Vec2 shooter, bool topAttack,
                       const VehicleDamageRules& rules) {
-    if (topAttack) return ArmourTop;
+    return hullContactOf(heading, target, shooter, topAttack, rules).facing;
+}
+
+HullContact hullContactOf(Vec2 heading, Vec2 target, Vec2 shooter, bool topAttack,
+                          const VehicleDamageRules& rules) {
+    if (topAttack) return {.hit = true, .facing = ArmourTop};
     const Vec2 d = shooter - target;
     const Scalar dist = length(d);
-    if (dist == 0) return ArmourFront;
+    if (dist == 0) return {.hit = true, .facing = ArmourFront};
     const Scalar c = dot(heading, d);
-    if (c >= rules.cosF * dist) return ArmourFront;
-    if (c <= -rules.cosR * dist) return ArmourRear;
-    return ArmourSide;
+    if (c >= rules.cosF * dist) return {.hit = true, .facing = ArmourFront};
+    if (c <= -rules.cosR * dist) return {.hit = true, .facing = ArmourRear};
+    return {.hit = true, .facing = ArmourSide, .side = std::int8_t(cross(heading, d) > 0 ? 1 : -1)};
 }
 
 Scalar penetrationChance(std::int32_t margin, std::int32_t penBand) {
