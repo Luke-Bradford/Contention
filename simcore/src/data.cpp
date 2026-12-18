@@ -1964,6 +1964,76 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
             }
         }
     }
+    // blast_dust (#939, weather.md 2.2), optional: exactly the schema's keys, density in (0, 1], max_clouds
+    // 1 to 256, no_dust_terrain known terrain names, each weapons row exactly radius_m, build_s, life_s and
+    // fade_s in the smoke shells' ranges (the file is untrusted: the cap bounds the per-tick layer rebuild
+    // and the ticks are computed from the seconds). That a weapons key is an indirect he.weapons id, radius_m
+    // even and build_s + fade_s <= life_s are the validator's cross-checks (weather.md 11 L-WX).
+    if (const JsonValue* bd = doc->find("blast_dust")) {
+        constexpr std::string_view p = "blast_dust";
+        BlastDustRules& b = c.blastDust;
+        if (bd->kind != JsonValue::Kind::Object) {
+            r.fail(p, "must be an object");
+        } else {
+            b.present = true;
+            for (const auto& member : bd->members)
+                if (member.first != "doc" && member.first != "density" && member.first != "max_clouds" &&
+                    member.first != "no_dust_terrain" && member.first != "weapons")
+                    r.fail(p, "unknown key '" + member.first + "'");
+            if (const JsonValue* d = r.member(*bd, "doc", p); d && d->kind != JsonValue::Kind::String)
+                r.fail("blast_dust.doc", "must be a string");
+            b.density = r.number(*bd, "density", p);
+            if (!(b.density > 0 && b.density <= 1))
+                r.fail("blast_dust.density", "must be greater than 0 and at most 1");
+            b.maxClouds = r.integer(*bd, "max_clouds", p);
+            if (b.maxClouds < 1 || b.maxClouds > 256)
+                r.fail("blast_dust.max_clouds", "must be between 1 and 256");
+            if (const JsonValue* nd = r.member(*bd, "no_dust_terrain", p)) {
+                if (nd->kind != JsonValue::Kind::Array)
+                    r.fail("blast_dust.no_dust_terrain", "must be an array");
+                else
+                    for (const JsonValue& item : nd->items) {
+                        const auto t = item.kind == JsonValue::Kind::String ? terrainClassFromName(item.text)
+                                                                            : std::nullopt;
+                        if (!t) {
+                            r.fail("blast_dust.no_dust_terrain",
+                                   "every entry must be a terrain class name (terrain.csv id)");
+                            continue;
+                        }
+                        b.noDust[static_cast<std::size_t>(*t)] = true;
+                    }
+            }
+            if (const JsonValue* we = r.object(*bd, "weapons", p)) {
+                for (const auto& [id, row] : we->members) {
+                    const std::string path = "blast_dust.weapons." + id;
+                    if (row.kind != JsonValue::Kind::Object) {
+                        r.fail(path, "must be an object");
+                        continue;
+                    }
+                    for (const auto& member : row.members)
+                        if (member.first != "radius_m" && member.first != "build_s" &&
+                            member.first != "life_s" && member.first != "fade_s")
+                            r.fail(path, "unknown key '" + member.first + "'");
+                    BlastDustWeapon e;
+                    e.weapon = id;
+                    const std::int32_t radius = r.integer(row, "radius_m", path);
+                    e.radiusM = static_cast<Scalar>(radius);
+                    e.buildS = r.number(row, "build_s", path);
+                    e.lifeS = r.number(row, "life_s", path);
+                    e.fadeS = r.number(row, "fade_s", path);
+                    if (radius < 2 || radius > kMaxSmokeRadiusM)
+                        r.fail(path + ".radius_m",
+                               "must be between 2 and " + std::to_string(kMaxSmokeRadiusM));
+                    for (const auto& [key, v] : {std::pair{"build_s", e.buildS}, std::pair{"life_s", e.lifeS},
+                                                 std::pair{"fade_s", e.fadeS}})
+                        if (!(v >= 0 && v <= kMaxRuleSeconds))
+                            r.fail(path + "." + key, "must be between 0 and " +
+                                                         std::to_string(int(kMaxRuleSeconds)) + " seconds");
+                    b.weapons.push_back(std::move(e));
+                }
+            }
+        }
+    }
     // garrison (#225, buildings.md 2). Every key, with the schema's ranges: buildings are computed from them
     // at map load (a zero floor height or area per soldier would divide by zero) and S2/S3 turn the seconds
     // into ticks. The cross-checks door_radius_m >= 1 and reslot_hold_s < reslot_s are the validator's (18
@@ -3340,6 +3410,19 @@ std::uint64_t DataTables::contentHash() const {
             for (const WeatherPreset& w : c.weather.presets) {
                 hashString(h, w.name);
                 for (Scalar v : {w.sightM, w.smokeLifeMult, w.dustLifeMult})
+                    h.add(v);
+            }
+        }
+        // #939 (weather.md 8.2): only when the block is there, so data without it keeps its hash.
+        if (const BlastDustRules& b = c.blastDust; b.present) {
+            h.add(b.density);
+            h.add(b.maxClouds);
+            for (const bool v : b.noDust)
+                h.add(static_cast<std::uint8_t>(v));
+            h.add(static_cast<std::uint64_t>(b.weapons.size()));
+            for (const BlastDustWeapon& e : b.weapons) {
+                hashString(h, e.weapon);
+                for (Scalar v : {e.radiusM, e.buildS, e.lifeS, e.fadeS})
                     h.add(v);
             }
         }

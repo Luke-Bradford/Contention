@@ -761,8 +761,11 @@ TEST_CASE("T-DESTR-15: the cell damage table: the cap, sorted order, the hash, t
         CHECK(r->world->cellPoints({5, 5}, kGround) == 0);
     }
     {
-        // The table is sorted whatever the order the impacts came in, and so is the hash.
-        auto a = rig(lines), b = rig(lines);
+        // The table is sorted whatever the order the impacts came in, and so is the hash. Without blast dust:
+        // its clouds take ids in landing order (weather.md 5.1, #939), which the cloud hash rightly sees.
+        DataTables noDust = tables();
+        noDust.combat->blastDust = {};
+        auto a = rig(lines, &noDust), b = rig(lines, &noDust);
         const std::uint32_t fa = spawn(*a->world, 1, {120, 120}, unit("test_dummy"));
         const std::uint32_t fb = spawn(*b->world, 1, {120, 120}, unit("test_dummy"));
         WorldTestAccess::queueRound(*a->world, fa, weapon("howitzer_155"), {61, 51});

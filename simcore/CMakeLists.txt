@@ -125,6 +125,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_slice.cpp
         tests/test_victory.cpp
         tests/test_weather.cpp
+        tests/test_dust.cpp
         tests/test_determinism.cpp
     )
     target_link_libraries(simcore_tests PRIVATE simcore doctest::doctest)

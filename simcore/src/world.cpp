@@ -338,6 +338,13 @@ World::World(const WorldConfig& config)
             if (const auto w = config.data->weaponIndex(rules_->smoke.shells[k].weapon);
                 w && smokeShellOf_[*w] == kNoWeapon)
                 smokeShellOf_[*w] = k;
+        // weather.md 5.1: blast_dust.weapons rows by weapon index, resolved the same way (#939); none without
+        // the block.
+        dustOf_.assign(config.data->weapons.size(), kNoWeapon);
+        for (std::uint32_t k = 0; k < rules_->blastDust.weapons.size(); ++k)
+            if (const auto w = config.data->weaponIndex(rules_->blastDust.weapons[k].weapon);
+                w && dustOf_[*w] == kNoWeapon)
+                dustOf_[*w] = k;
         // vehicles.md 8.2: top-attack weapons by weapon index (an unknown id is the validator's error).
         topAttack_.assign(config.data->weapons.size(), 0);
         for (const auto& id : rules_->vehicleDamage.topAttackWeapons)
@@ -432,8 +439,13 @@ World::World(const WorldConfig& config)
                 if (o.stationaryPosture) opticsStill_[*u] = *o.stationaryPosture;
             }
     }
-    if (rules_ && config.grid)
+    if (rules_ && config.grid) {
         smokeLayer_.assign(std::size_t(config.grid->width()) * config.grid->height(), Scalar(0));
+        if (rules_->blastDust.present) { // weather.md 5.2 (#939): dust(c) and seen(c)
+            dustLayer_.assign(smokeLayer_.size(), Scalar(0));
+            seenLayer_.assign(smokeLayer_.size(), Scalar(0));
+        }
+    }
     // formations.md 11.4: candidates are visited in tie order (nearest first, then lowest y, then lowest x),
     // which for a fixed `at` is the order of (dx^2 + dy^2, dy, dx).
     // formations.md 13.4 (#823): the under-fire search has its own list (radius 3 is not a prefix of radius
