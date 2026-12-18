@@ -2,7 +2,7 @@
 from math import atan2, cos, expm1, hypot, sin
 
 
-def profile(point, normal, speed, wind, age, *, end=3., sky=.8, seed=7):
+def curve(point, normal, speed, wind, age, *, end=3.):
     """The point is the hole's position in cm at the instant of the hit."""
     young, old = max(0., age-end), min(1.5, age)
     if not 0. <= young < old or not 0. < end <= 60.:
@@ -22,6 +22,11 @@ def profile(point, normal, speed, wind, age, *, end=3., sky=.8, seed=7):
     x, y, z = [(min(a)+max(a))*.5 for a in rows]
     centre = (c*x-s*y, s*x+c*y, z)
     size = [(max(a)-min(a)+46.+110.*old)*1.001 for a in rows]
+    return centre, yaw, size, rows, young, old
+
+
+def profile(point, normal, speed, wind, age, *, end=3., sky=.8, seed=7):
+    centre, yaw, size, rows, young, old = curve(point, normal, speed, wind, age, end=end)
     data = []
     for k in (0, 2, 4):
         for a, width in zip(rows, size):

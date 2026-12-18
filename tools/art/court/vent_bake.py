@@ -1,10 +1,24 @@
 """Bake a periodic 3D curl field and a soot channel for the hit wisp."""
+from hashlib import sha256
+import json
 from pathlib import Path
 import sys
 
 NAME = 'Vent'
 SIZE = 64
 DIMS = {NAME: (SIZE,)*3}
+RELEASE = Path(__file__).with_name('vent_release.json')
+FILES = ('T_Vent.png', *(f'Install/Content/Bench/Court/Vent/{k}_Vent.uasset' for k in 'MTV'))
+
+
+def check(folder, *, source_only=False):
+    """A fresh rebuild has only the source sheet. A delivery needs all four."""
+    pins = json.loads(RELEASE.read_bytes())['sha256']
+    if set(pins) != set(FILES):
+        raise ValueError('Incorrect vent manifest')
+    for name in (FILES[:1] if source_only else FILES):
+        if sha256((folder/name).read_bytes()).hexdigest() != pins[name]:
+            raise ValueError('Unexpected vent file '+name)
 
 
 def field():

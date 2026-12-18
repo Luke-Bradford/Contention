@@ -68,8 +68,13 @@ third-party content. The hashes describe this delivery only.
   `python -B tools/art/court/vent_bake.py <folder>` using NumPy and
   Pillow. RGB carries curl and alpha carries the soot variation.
 * Add `tools/art/court` to the private editor Python path and call
-  `vent_import.run(Path(folder))`. Restart, then call it with
-  `verify=True`. Use the shared editor lock and 60 second gap.
+  `vent_import.run(Path(folder), source_only=True)` on a fresh bake.
+  Restart and repeat with `verify=True` as well. When reopening the
+  supplied delivery use `vent_import.run(Path(release), verify=True)`.
+  By default the importer verifies all four files under the supplied
+  folder before loading the assets. The source-only option checks the
+  PNG alone because new UE packages have fresh identifiers. Use the
+  shared editor lock and 60 second gap.
 * Run `python -B -m unittest discover -s tools/art/court -p test_vent.py`
   for the field. On Linux or macOS run
   `python -B -m unittest discover -s tools/art -p test_hit_continuity.py`

@@ -1,7 +1,10 @@
 """Check the flow source and the controls sent to M_Vent."""
+from hashlib import sha256
+import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
@@ -31,6 +34,33 @@ class PenetrationSmoke(unittest.TestCase):
         div = sum((np.roll(values[..., k], -1, 2-k)-np.roll(values[..., k], 1, 2-k))
                   for k in range(3))
         self.assertLess(div.std(), .14)
+
+    def test_delivery_pins(self):
+        self.assertEqual(set(json.loads(bake.RELEASE.read_bytes())['sha256']), set(bake.FILES))
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            manifest = folder/'pins.json'
+            pins = {name: sha256(name.encode()).hexdigest() for name in bake.FILES}
+            manifest.write_text(json.dumps({'sha256': pins}), encoding='utf8')
+            with patch.object(bake, 'RELEASE', manifest):
+                for name in bake.FILES:
+                    path = folder/name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(name.encode())
+                bake.check(folder)
+                for name in bake.FILES:
+                    path = folder/name
+                    path.write_bytes(b'changed')
+                    with self.assertRaises(ValueError):
+                        bake.check(folder)
+                    path.write_bytes(name.encode())
+                (folder/bake.FILES[-1]).unlink()
+                with self.assertRaises(FileNotFoundError):
+                    bake.check(folder)
+                bake.check(folder, source_only=True)
+                manifest.write_text('{"sha256": {}}', encoding='utf8')
+                with self.assertRaises(ValueError):
+                    bake.check(folder, source_only=True)
 
     def test_controls_and_age(self):
         point = (0., 102., 140.)

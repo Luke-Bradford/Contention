@@ -1,26 +1,19 @@
 """Import and recheck the penetration smoke volume in a private Unreal stage."""
-from hashlib import sha256
-import json
-from pathlib import Path
-
 import unreal as ue
 
 from muzzle_import import LIB, MEL, asset, make, upload, volume
-from vent_bake import DIMS, NAME
+from vent_bake import DIMS, NAME, check
 from vent_shader import SHADERS, SLOTS
 
 ROOT = '/Game/Bench/Court/Vent'
 
 
-def run(folder, verify=False):
-    sheet = 'T_'+NAME
-    pins = json.loads(Path(__file__).with_name('vent_release.json').read_bytes())['sha256']
-    if sha256((folder/(sheet+'.png')).read_bytes()).hexdigest() != pins[sheet+'.png']:
-        raise ValueError('Wrong vent field')
+def run(folder, verify=False, *, source_only=False):
+    check(folder, source_only=source_only)
     if not verify:
         if LIB.does_directory_exist(ROOT):
             raise FileExistsError('Use a private project without '+ROOT)
-        tex = upload(folder, sheet, root=ROOT)
+        tex = upload(folder, 'T_'+NAME, root=ROOT)
         field = volume(tex, NAME, root=ROOT, dims=DIMS)
         make(NAME, field, root=ROOT, slots=SLOTS, shaders=SHADERS)
     tex, field, mat = [asset(f'{ROOT}/{k}_{NAME}') for k in 'TVM']
