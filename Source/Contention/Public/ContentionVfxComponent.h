@@ -4,6 +4,7 @@
 #include "Components/SceneComponent.h"
 #include "ContentionBore.h"
 #include "ContentionBuildingFire.h"
+#include "ContentionBuildingMesh.h"
 #include "ContentionUnitArt.h"
 #include "ContentionVfx.h"
 
@@ -284,7 +285,22 @@ private:
 		// The window's ordinal for WindowAlight: a footprint window's (ContentionBuildingFire::WindowPoints, so storeys are alight
 		// together); a kit opening's count after them, in ContentionRuinFire::KitAnchors' order.
 		TArray<int32> WindowIndex;
-		TArray<uint8> WindowKit;     // 1: a ruin kit opening (no jitter, lift, outset or camera pull: RUIN_FIRE.md step 4)
+		// 1: a ruin kit opening (no jitter, lift, outset or camera pull: RUIN_FIRE.md step 4); 2 (#1105): a window the procedural mesh
+		// draws (its real frame); 0: a footprint point (an intact model or the grey box).
+		TArray<uint8> WindowKit;
+		// #1105, parallel to Windows: Codex's fire volume (world; a kit opening's M_Hearth box, a frame's M_HearthPane), a frame's
+		// WidthRatio and HeightRatio, and a kit opening's group, instance and slot (FAnchor's). KitInstances: by group, its instances.
+		TArray<FTransform> WindowCube;
+		TArray<FVector2f> WindowRatio;
+		TArray<FIntVector> WindowSlot;
+		TArray<int32> KitInstances;
+		bool bStreak = false; // this frame: the kit wears M_Streak (AContentionMapView::HasKitStreak, read after AddHearth syncs it)
+		// #1105: the fallen roof bays Codex's gable fire stands in (GABLE.md): the M_Gable box (world), RoofTile, mirror bit, and the
+		// bay's six fuel points for its mirror (world cm, lifted), BaySources[6 * bay + k].
+		TArray<FTransform> BayCube;
+		TArray<int32> BayTile;
+		TArray<uint8> BayMirror;
+		TArray<FVector> BaySources;
 		TArray<FVector> RoofPoints; // world cm: over the roof (on the wall tops once the roof is in)
 		FVector Column = FVector::ZeroVector; // world cm: the fire cloud's centre at the roof's height
 		FIntPoint CloudCell = FIntPoint::ZeroValue; // building-fire.md 9: the fire cloud's centre cell
@@ -306,6 +322,17 @@ private:
 	bool AddRoofColumn(const FBuildingFireFx& F, int32 Stage, float ColumnLevel, float Ember, const float* Density, float Now);
 	// (Re)makes F's anchors from the drawn building; false when the building is not drawn.
 	bool BuildingFireAnchors(FBuildingFireFx& F) const;
+	// #1105: the fallen roof bays of F's drawn kit (GABLE.md), into F's Bay arrays.
+	void GableBays(FBuildingFireFx& F, const ContentionBuildingMesh::FBuildingSpec& Spec) const;
+	// #1105: the fire's age (seconds since ignition, between ticks as the view draws) and its class's untenable age; false when the
+	// building has no fire clock.
+	bool BuildingFireClock(uint32 Building, float& OutAgeS, float& OutUntenableS) const;
+	// #1105: this frame's window fire with Codex's pack (panes, kit opening volumes, the kit walls' soot) and the gable bays; true
+	// for a window the pack draws (no flipbook flame there).
+	void AddHearth(FBuildingFireFx& F, int32 Stage, const ContentionBuildingFire::FLevels& L);
+	bool HearthDraws(const FBuildingFireFx& F, int32 W) const;
+	// True from stage 3 (the roof's fall) for a building whose drawn kit has fallen roof pieces in its footprint (GableBays).
+	bool GableDraws(const FBuildingFireFx& F) const;
 	// How much each part of b's fire shows now (ContentionBuildingFire::LevelsAt from the sim's tick and t_i).
 	ContentionBuildingFire::FLevels BuildingFireLevels(uint32 Building, int32 Stage) const;
 	// A wreck from now: its fire, smoke and light (look-dev, and the sim's VehicleDamaged events).
@@ -372,6 +399,14 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInterface> RoofSmokeMaterial;
 	TArray<FTransform> ColumnXf;
 	TArray<float> ColumnData;
+	// #1105: Codex's window fire and fallen-roof fire (ContentionHearth), each a batch of 100 cm cubes made at Init: M_Hearth in kit
+	// openings, M_HearthPane over procedural windows, M_Gable in fallen roof bays. Null when its material is not built (that part
+	// then draws as #1073 did). This frame's instances beside each.
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> HearthHoles;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> HearthPanes;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Gables;
+	TArray<FTransform> HoleXf, PaneXf, GableXf;
+	TArray<float> HoleData, PaneData, GableData;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> BoreLift;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> BoreJet;
 	// The rough-ground profiles (ContentionBore::AtlasSide, R8 linear, 8 x 8 slots), on BoreLift's material instance.
@@ -433,6 +468,8 @@ private:
 	int32 PeakBuildingFires = 0, NumRoofFalls = 0;
 	// #1106: most volume columns drawn in one frame, and of them on a measured root.
 	int32 PeakColumns = 0, PeakColumnsMeasured = 0;
+	// #1105: most window fire volumes (kit openings, panes) and gable bays drawn in one frame; kit groups put on M_Streak.
+	int32 PeakHoles = 0, PeakPanes = 0, PeakGables = 0, PeakStreakGroups = 0;
 	// #1075: MG rounds drawn from the burst atlas, and of them those anchored to a crew weapon's muzzle; MG tracers drawn with it.
 	int32 NumMgPulses = 0, NumMgAnchored = 0, NumMgTracers = 0;
 	// #1081: tank gun blasts laid (of them from a drawn barrel's lip), on rough ground with a profile, rough without one

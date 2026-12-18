@@ -109,19 +109,25 @@ bool KitAnchors(TConstArrayView<FKitGroup> Groups, TArray<FAnchor>& Out)
 {
 	Out.Reset();
 	bool bWalls = false;
-	for (const FKitGroup& G : Groups)
+	for (int32 Group = 0; Group < Groups.Num(); ++Group)
 	{
+		const FKitGroup& G = Groups[Group];
 		const FPiece* P = FindPiece(G.PieceId);
 		if (!P)
 		{
 			continue;
 		}
 		bWalls = true;
-		for (const FTransform& Xf : G.Instances)
+		for (int32 Instance = 0; Instance < G.Instances.Num(); ++Instance)
 		{
-			for (const FOpening& O : P->Openings)
+			for (int32 Slot = 0; Slot < P->Openings.Num(); ++Slot)
 			{
-				Out.Add(OpeningAnchor(O, Xf));
+				FAnchor& A = Out.Add_GetRef(OpeningAnchor(P->Openings[Slot], G.Instances[Instance]));
+				A.Group = Group;
+				A.Instance = Instance;
+				A.Slot = Slot;
+				A.InstanceToWorld = G.Instances[Instance];
+				A.Opening = P->Openings[Slot];
 			}
 		}
 	}

@@ -7,6 +7,7 @@
 #include "ContentionAppearance.h"
 #include "ContentionBuildingFire.h"
 #include "ContentionBuildingModel.h"
+#include "ContentionHearth.h"
 #include "ContentionRuinKit.h"
 #include "Contention.h"
 #include "ContentionBattleView.h"
@@ -610,6 +611,8 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 	}
 	Draw.Drawn = State;
 	Draw.bCharred = false; // every part below is drawn anew
+	Draw.bStreak = false;
+	Draw.Frames.Reset();
 	++Draw.Serial;
 	if (UStaticMeshComponent* OldModel = Draw.Model.Get())
 	{
@@ -626,6 +629,7 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 		Spec.FloorsKept = ContentionBuildingMesh::FloorsKept(Spec.Floors, Rule.floorsLost, Rule.floorsCap);
 	}
 	checkSlow(Spec.State == State); // set above: PlanRuin and DrawRuinKit read Spec.State
+	Spec.bNoSoot = Draw.bFireSoot; // #1105: Codex's soot instead of the panels and the kit's soot decals (not on a model, below)
 	FaceStatesFor(Index, State, Spec.FaceState);
 	ClearRuinKit(Index);
 	ClearSections(Index);
@@ -659,6 +663,7 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 		}
 		if (bModelState && Spec.FaceState.IsEmpty() && bModels && DrawBuildingModel(Index, ContentionBuildingMesh::StateIntact))
 		{
+			Spec.bNoSoot = false; // a model keeps the #1073 fire (ContentionHearth binds no pane to it): its kit soot stays
 			if (State == ContentionBuildingMesh::StateLight)
 			{
 				DrawRuinKit(Index, {}); // decals and debris only: the model has no roof holes
@@ -675,6 +680,7 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 		}
 		BuildingMeshes[Index] = NewSurfaceMesh(*FString::Printf(TEXT("Building_%s_s%d"), *Spec.Id, State), Built.Surfaces,
 			Built.WallSurface, Built.WallTint);
+		Draw.Frames = MoveTemp(Built.Frames);
 		const bool bKit = Spec.bKitRuin && DrawRuinKit(Index, Built.RoofHoles);
 		UE_LOG(LogContention, Display, TEXT("Map view: building %s (%s, %d floors, state %d): %d windows, %d entrances, %d rubble, top %.1f m%s"),
 			*Spec.Id, *Spec.Look, Spec.Floors, State, Built.Windows, Built.Entrances, Built.RubblePieces, Built.RidgeM,
@@ -951,8 +957,12 @@ void AContentionMapView::SyncBuildings()
 		const int32* Forced = ForcedStates.Find(I);
 		const int32 State = Forced ? *Forced : SimWorld->buildingState(static_cast<uint32>(I));
 		FaceStatesFor(I, State, FaceScratch);
+		// #1105: a building that catches (or with Contention.Hearth switched) is drawn again without the old soot, or with it back.
+		const bool bFireSoot = SimWorld->buildingFireStage(static_cast<uint32>(I)) != ContentionBuildingFire::StageNone && HearthSootOn();
+		const bool bSootChanged = bFireSoot != BuildingDraws[I].bFireSoot;
+		BuildingDraws[I].bFireSoot = bFireSoot;
 		if (State != BuildingDraws[I].Drawn || bModelsChanged || FaceScratch != BuildingDraws[I].Spec.FaceState
-			|| (bBurntChanged && BuildingDraws[I].bCharred))
+			|| (bBurntChanged && BuildingDraws[I].bCharred) || bSootChanged)
 		{
 			DrawBuilding(I, State);
 		}
@@ -979,6 +989,7 @@ int32 AContentionMapView::CharBuilding(int32 Index, int32& OutBurnt)
 	{
 		return 0;
 	}
+	SetKitStreak(Index, false); // the kit's own materials back first: they decide the burnt ones (#1105)
 	FBuildingDraw& Draw = BuildingDraws[Index];
 	Draw.bCharred = true;
 	TArray<UMeshComponent*> Parts;
@@ -1101,23 +1112,157 @@ bool AContentionMapView::GetKitOpenings(int32 Index, TArray<ContentionRuinFire::
 	}
 	// The kit's instanced groups as drawn (DrawRuinKit adds them in sorted piece-id order, so the windows' ordinals are stable).
 	TArray<ContentionRuinFire::FKitGroup> Groups;
-	for (const TWeakObjectPtr<UActorComponent>& Part : BuildingDraws[Index].KitParts)
+	GetKitPieces(Index, Groups);
+	return ContentionRuinFire::KitAnchors(Groups, Out);
+}
+
+void AContentionMapView::GetKitPieces(int32 Index, TArray<ContentionRuinFire::FKitGroup>& Out) const
+{
+	Out.Reset();
+	TArray<UInstancedStaticMeshComponent*> Isms;
+	KitGroups(Index, Isms);
+	for (const UInstancedStaticMeshComponent* Ism : Isms)
 	{
-		const UInstancedStaticMeshComponent* Ism = Cast<UInstancedStaticMeshComponent>(Part.Get());
-		const UStaticMesh* Mesh = Ism ? Ism->GetStaticMesh() : nullptr;
-		if (!Mesh)
-		{
-			continue;
-		}
-		ContentionRuinFire::FKitGroup& G = Groups.AddDefaulted_GetRef();
-		G.PieceId = FString(ContentionRuinFire::PieceIdOfMesh(Mesh->GetName()));
+		ContentionRuinFire::FKitGroup& G = Out.AddDefaulted_GetRef();
+		G.PieceId = FString(ContentionRuinFire::PieceIdOfMesh(Ism->GetStaticMesh()->GetName()));
 		G.Instances.SetNum(Ism->GetInstanceCount());
 		for (int32 I = 0; I < G.Instances.Num(); ++I)
 		{
 			Ism->GetInstanceTransform(I, G.Instances[I], true);
 		}
 	}
-	return ContentionRuinFire::KitAnchors(Groups, Out);
+}
+
+void AContentionMapView::KitGroups(int32 Index, TArray<UInstancedStaticMeshComponent*>& Out) const
+{
+	Out.Reset();
+	if (!BuildingDraws.IsValidIndex(Index))
+	{
+		return;
+	}
+	for (const TWeakObjectPtr<UActorComponent>& Part : BuildingDraws[Index].KitParts)
+	{
+		UInstancedStaticMeshComponent* Ism = Cast<UInstancedStaticMeshComponent>(Part.Get());
+		if (Ism && Ism->GetStaticMesh())
+		{
+			Out.Add(Ism);
+		}
+	}
+}
+
+const TArray<ContentionBuildingMesh::FWindowFrame>* AContentionMapView::GetWindowFrames(int32 Index) const
+{
+	if (!BuildingDraws.IsValidIndex(Index) || !BuildingMeshes.IsValidIndex(Index) || !BuildingMeshes[Index] || BuildingDraws[Index].Model.IsValid())
+	{
+		return nullptr;
+	}
+	return &BuildingDraws[Index].Frames;
+}
+
+bool AContentionMapView::HearthSootOn()
+{
+	if (HearthPane < 0)
+	{
+		HearthPane = LoadObject<UMaterialInterface>(nullptr, ContentionHearth::PaneMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet) ? 1 : 0;
+	}
+	return HearthPane == 1 && ContentionHearth::Enabled();
+}
+
+int32 AContentionMapView::SetKitStreak(int32 Index, bool bOn)
+{
+	if (!BuildingDraws.IsValidIndex(Index))
+	{
+		return 0;
+	}
+	FBuildingDraw& Draw = BuildingDraws[Index];
+	if (!bOn && !Draw.bStreak)
+	{
+		return 0;
+	}
+	TArray<UInstancedStaticMeshComponent*> Isms;
+	KitGroups(Index, Isms);
+	int32 Groups = 0;
+	for (UInstancedStaticMeshComponent* Ism : Isms)
+	{
+		const UStaticMesh* Mesh = Ism->GetStaticMesh();
+		const FString MeshName = Mesh->GetName(); // the view below points into it: it must outlive the view
+		const FStringView Piece = ContentionRuinFire::PieceIdOfMesh(MeshName);
+		const ContentionRuinFire::FPiece* Record = ContentionRuinFire::FindPiece(Piece);
+		const int32 First = ContentionHearth::FirstTile(Piece);
+		if (!Record || First <= 0 || Record->Openings.IsEmpty())
+		{
+			continue;
+		}
+		bool bAny = false;
+		for (int32 Slot = 0; Slot < Mesh->GetStaticMaterials().Num(); ++Slot)
+		{
+			const UMaterialInterface* Own = Mesh->GetMaterial(Slot); // the kit's own (an override is ours)
+			const FString Path = Own ? ContentionHearth::StreakMaterialPath(Own->GetName()) : FString();
+			if (Path.IsEmpty())
+			{
+				continue; // the dust skirt and any other slot keep what they wear
+			}
+			if (!bOn)
+			{
+				Ism->SetMaterial(Slot, nullptr); // back to the mesh's own
+				continue;
+			}
+			if (StreakMissing.Contains(Path))
+			{
+				continue;
+			}
+			const FString Key = FString::Printf(TEXT("%s#%.*s"), *Path, Piece.Len(), Piece.GetData());
+			UMaterialInstanceDynamic* Mid = nullptr;
+			if (const TObjectPtr<UMaterialInstanceDynamic>* Found = StreakMaterials.Find(Key))
+			{
+				Mid = *Found;
+			}
+			else if (UMaterialInterface* Parent = LoadObject<UMaterialInterface>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet))
+			{
+				Mid = UMaterialInstanceDynamic::Create(Parent, this);
+				Mid->SetScalarParameterValue(ContentionHearth::FirstTileParameter, static_cast<float>(First));
+				Mid->SetScalarParameterValue(ContentionHearth::WindowCountParameter, static_cast<float>(Record->Openings.Num()));
+				StreakMaterials.Add(Key, Mid);
+			}
+			else
+			{
+				StreakMissing.Add(Path);
+				UE_LOG(LogContention, Warning, TEXT("Map view: %s is not built (run tools/unreal/setup_hearth.py): the kit walls keep their soot"), *Path);
+				continue;
+			}
+			if (Ism->NumCustomDataFloats != ContentionHearth::WallFloats)
+			{
+				Ism->SetNumCustomDataFloats(ContentionHearth::WallFloats); // every instance's ten floats zero: no deposit yet
+			}
+			Ism->SetMaterial(Slot, Mid);
+			bAny = true;
+		}
+		Groups += bAny ? 1 : 0;
+	}
+	Draw.bStreak = bOn && Groups > 0;
+	return Groups;
+}
+
+bool AContentionMapView::HasKitStreak(int32 Index) const
+{
+	return BuildingDraws.IsValidIndex(Index) && BuildingDraws[Index].bStreak;
+}
+
+void AContentionMapView::SetKitStreakData(int32 Index, int32 Group, TConstArrayView<float> Data)
+{
+	if (!BuildingDraws.IsValidIndex(Index) || !BuildingDraws[Index].bStreak)
+	{
+		return;
+	}
+	TArray<UInstancedStaticMeshComponent*> Isms;
+	KitGroups(Index, Isms);
+	UInstancedStaticMeshComponent* Ism = Isms.IsValidIndex(Group) ? Isms[Group] : nullptr;
+	const int32 Count = Ism ? Ism->GetInstanceCount() : 0;
+	if (Count == 0 || Ism->NumCustomDataFloats != ContentionHearth::WallFloats || Data.Num() != Count * ContentionHearth::WallFloats)
+	{
+		return;
+	}
+	Ism->SetCustomData(0, Count - 1, Data, true);
 }
 
 void AContentionMapView::BuildStartZones()

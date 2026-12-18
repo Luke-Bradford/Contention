@@ -16,6 +16,7 @@
 #include "ContentionHudSettings.h"
 #include "ContentionMapMesh.h"
 #include "ContentionMapView.h"
+#include "ContentionHearth.h"
 #include "ContentionRoofColumn.h"
 #include "ContentionRuinFire.h"
 #include "ContentionSimSubsystem.h"
@@ -540,6 +541,27 @@ bool UContentionVfxComponent::Init(UContentionSimSubsystem* InSubsystem, AConten
 	{
 		UE_LOG(LogContention, Warning, TEXT("Combat effects: %s missing (run tools/unreal/setup_roof_column.py); burning buildings' "
 			"columns draw as #1035's puffs"), ContentionRoofColumn::PlumeMaterialPath);
+	}
+	// #1105: Codex's window fire and fallen-roof fire, one batch per material, made now and kept (a batch made after other draws reads
+	// zero per-instance values: ROOF_SMOKE.md). Under the puffs (1): window smoke passes in front of the flames. Each missing material
+	// leaves its part on the #1073 flipbooks.
+	if (bUnitCube)
+	{
+		auto Batch = [&](const TCHAR* Path, int32 Floats) -> UInstancedStaticMeshComponent* {
+			UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (!M)
+			{
+				UE_LOG(LogContention, Warning, TEXT("Combat effects: %s missing (run tools/unreal/setup_hearth.py); that part of the "
+					"building fire draws as #1073 did"), Path);
+				return nullptr;
+			}
+			UInstancedStaticMeshComponent* Ism = MakeIsm(M, Floats, 0);
+			Ism->SetStaticMesh(Cube);
+			return Ism;
+		};
+		HearthHoles = Batch(ContentionHearth::HoleMaterialPath, ContentionHearth::HoleFloats);
+		HearthPanes = Batch(ContentionHearth::PaneMaterialPath, ContentionHearth::PaneFloats);
+		Gables = Batch(ContentionHearth::GableMaterialPath, ContentionHearth::GableFloats);
 	}
 	for (int32 I = 0; I < MuzzleLightPool + BlastLightPool + FireLightPool; ++I)
 	{
@@ -3024,6 +3046,13 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	{
 		Isms.Add(RoofColumn);
 	}
+	for (UInstancedStaticMeshComponent* Ism : {HearthHoles.Get(), HearthPanes.Get(), Gables.Get()})
+	{
+		if (Ism)
+		{
+			Isms.Add(Ism);
+		}
+	}
 	if (BoreLift && BoreJet)
 	{
 		Isms.Add(BoreLift);
@@ -3069,6 +3098,22 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		}
 		FlushInstances(RoofColumn, ColumnXf, ColumnData, ContentionRoofColumn::Floats);
 	}
+	// #1105: EmitBuildingFires filled this frame's window fire and gable bays (none with Contention.Hearth 0: every slot parked).
+	PeakHoles = FMath::Max(PeakHoles, HoleXf.Num());
+	PeakPanes = FMath::Max(PeakPanes, PaneXf.Num());
+	PeakGables = FMath::Max(PeakGables, GableXf.Num());
+	if (HearthHoles)
+	{
+		FlushInstances(HearthHoles, HoleXf, HoleData, ContentionHearth::HoleFloats);
+	}
+	if (HearthPanes)
+	{
+		FlushInstances(HearthPanes, PaneXf, PaneData, ContentionHearth::PaneFloats);
+	}
+	if (Gables)
+	{
+		FlushInstances(Gables, GableXf, GableData, ContentionHearth::GableFloats);
+	}
 	if (!bOn)
 	{
 		LightRequests.Reset();
@@ -3091,13 +3136,14 @@ FString UContentionVfxComponent::Summary() const
 								"peak %d particles, up to %d smoke clouds; armour: %d bounces, %d penetrations, %d brewed up, %d knocked out; "
 								"missiles: %d launched, %d struck, %d lost, %d missed; %d fireballs, peak %d lingering smoke puffs "
 								"(up to %d trail segments on the wake strip); "
-								"buildings: up to %d burning at once, %d roofs fell in, up to %d volume columns (%d on a measured root); "
+								"buildings: up to %d burning at once, %d roofs fell in, up to %d volume columns (%d on a measured root), "
+								"up to %d opening fires, %d window panes and %d gable bays, up to %d kit groups sooted on one building; "
 								"MG burst: %d rounds (%d on a crew gun's muzzle), %d tracers; "
 								"tank gun blasts: %d (%d from a drawn barrel; %d on rough ground with a profile, %d rough without one, %d on "
 								"water), up to %d at once"),
 		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds, NumBounces, NumPenetrations,
 		NumBrewUps, NumKnockouts, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger, PeakWake,
-		PeakBuildingFires, NumRoofFalls, PeakColumns, PeakColumnsMeasured, NumMgPulses, NumMgAnchored, NumMgTracers, NumBore, NumBoreBarrel,
+		PeakBuildingFires, NumRoofFalls, PeakColumns, PeakColumnsMeasured, PeakHoles, PeakPanes, PeakGables, PeakStreakGroups, NumMgPulses, NumMgAnchored, NumMgTracers, NumBore, NumBoreBarrel,
 		NumBoreProfiles, NumBoreNoSlot, NumBoreWater, PeakBoreLive);
 }
 

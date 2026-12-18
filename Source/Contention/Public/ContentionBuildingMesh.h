@@ -115,6 +115,29 @@ struct FBuildingSpec
 	// The ruin kit draws states 2 to 4 (#633, ContentionRuinKit): BuildBuilding then makes only KitBodyM of intact wall (FPlan::BodyM), not the torn columns and the rubble.
 	bool bKitRuin = false;
 	float KitBodyM = 0.f;
+	// #1105: a burning building whose soot is Codex's (the panes' and kit walls' streaks, ContentionHearth): no rectangular soot
+	// panel over the windows and no kit soot decal, so the soot is not drawn twice.
+	bool bNoSoot = false;
+};
+
+// #1105: a window as drawn on a facade (every window FFacadeWriter draws, the entry windows too; no door or shopfront), for
+// Codex's pane over it (HEARTH.md "Solid procedural window panels"). Sim metres: the facade's start, along and outward unit
+// vectors; the sill's midpoint is A + U * AlongM at BaseM + SillM. SideM is the smaller free wall beside it (half the gap to a
+// neighbouring window, the whole gap to a door or the facade's end); AboveM the clear wall over its head before the next opening
+// above or the wall's top. Never negative.
+struct FWindowFrame
+{
+	FVector2f A = FVector2f::ZeroVector;
+	FVector2f U = FVector2f(1.f, 0.f);
+	FVector2f N = FVector2f(0.f, -1.f);
+	float BaseM = 0.f;
+	float AlongM = 0.f;
+	float SillM = 0.f;
+	float WidthM = 0.f;
+	float HeightM = 0.f;
+	float SideM = 0.f;
+	float AboveM = 0.f;
+	bool bEntry = false; // an entry_window entrance (shutters open beside it)
 };
 
 // The state the wall column centred on P (sim metres) of edge `Edge` (index into Spec.Polygon) is drawn in; see
@@ -156,6 +179,7 @@ struct FBuildingResult
 	int32 Windows = 0;             // window openings drawn (entry windows not counted)
 	int32 Entrances = 0;           // entrances drawn
 	TArray<FRoofHole> RoofHoles;   // light damage drawn with the kit (Spec.bKitRuin): holes cut in a gable roof
+	TArray<FWindowFrame> Frames;   // #1105: every window drawn, in the order drawn (entry windows too)
 	int32 RubblePieces = 0;        // rubble boxes and roof sheets laid (states 2 to 4)
 	float RidgeM = 0.f;            // highest roof point above BaseM
 	FVector2f MinM = FVector2f(TNumericLimits<float>::Max());   // footprint of everything drawn below 2.5 m
@@ -164,6 +188,9 @@ struct FBuildingResult
 
 // Builds one building. False (nothing built) if the polygon has fewer than 3 points or no area.
 bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out);
+
+// The roof pitch BuildBuilding gives this building's look, in degrees (its gables rise half the gable's length times its tangent).
+float RoofPitchDeg(const FBuildingSpec& Spec);
 
 // Wall looks (map01-dressing.md 2.2 table): the dressing plan's wall asset for each wall feature.
 struct FWallStyle
