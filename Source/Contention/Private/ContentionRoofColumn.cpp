@@ -1,5 +1,7 @@
 #include "ContentionRoofColumn.h"
 
+#include "ContentionBuildingFire.h"
+
 namespace
 {
 #include "ContentionRoofColumnTable.inl"
@@ -111,8 +113,7 @@ float NearFade(float DistanceM)
 
 float Load(int32 Stage, float ColumnLevel, const float* Density)
 {
-	constexpr int32 StageOut = 4; // ContentionBuildingFire::StageOut
-	const float Level = Stage == StageOut ? 1.f : ColumnLevel;
+	const float Level = Stage == ContentionBuildingFire::StageOut ? 1.f : ColumnLevel;
 	const float Cloud = Density && FMath::IsFinite(*Density) ? FMath::Max(0.25f, *Density) : 0.25f;
 	const float L = Level * Cloud;
 	return FMath::IsFinite(L) ? FMath::Clamp(L, 0.f, 1.f) : 0.f;

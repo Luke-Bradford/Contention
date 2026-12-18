@@ -364,26 +364,24 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 				++Columns;
 				Measured += F.ColumnModel ? 1 : 0;
 			}
-			continue;
 		}
-		if (bNoColumn)
+		else if (!bNoColumn) // #1035 puffs (an else, not a continue: code added after this runs for the volume too)
 		{
-			continue;
-		}
-		const float ColumnLevel = L.Column * (Density ? FMath::Max(0.25f, *Density) : 0.25f);
-		for (int32 K = Due(PartColumn, FireLook.ColumnPerS * ColumnLevel); K > 0; --K)
-		{
-			const float Size = FireLook.ColumnM * CmPerMetre * R.FRandRange(0.8f, 1.2f);
-			FParticle& P = Add(EKind::Puff, F.Column + FVector(R.FRandRange(-150.f, 150.f), R.FRandRange(-150.f, 150.f), 0.f), Now,
-				FireLook.ColumnLifeS * R.FRandRange(0.85f, 1.15f), Size, Size * FireLook.ColumnGrow, FireLook.SmokeColour, 0);
-			P.Vel = Wind + FVector(R.FRandRange(-50.f, 50.f), R.FRandRange(-50.f, 50.f), FireLook.ColumnRiseMps * CmPerMetre);
-			P.Drag = 0.05f;
-			P.Alpha0 = 0.6f * FMath::Min(1.f, ColumnLevel + 0.2f);
-			P.FadeIn = 0.1f;
-			P.Cell = static_cast<uint8>(R.RandRange(0, 3));
-			P.Roll = R.FRandRange(0.f, 360.f);
-			P.Spin = R.FRandRange(-8.f, 8.f);
-			P.Read = Config.ReadSecondary;
+			const float ColumnLevel = L.Column * (Density ? FMath::Max(0.25f, *Density) : 0.25f);
+			for (int32 K = Due(PartColumn, FireLook.ColumnPerS * ColumnLevel); K > 0; --K)
+			{
+				const float Size = FireLook.ColumnM * CmPerMetre * R.FRandRange(0.8f, 1.2f);
+				FParticle& P = Add(EKind::Puff, F.Column + FVector(R.FRandRange(-150.f, 150.f), R.FRandRange(-150.f, 150.f), 0.f), Now,
+					FireLook.ColumnLifeS * R.FRandRange(0.85f, 1.15f), Size, Size * FireLook.ColumnGrow, FireLook.SmokeColour, 0);
+				P.Vel = Wind + FVector(R.FRandRange(-50.f, 50.f), R.FRandRange(-50.f, 50.f), FireLook.ColumnRiseMps * CmPerMetre);
+				P.Drag = 0.05f;
+				P.Alpha0 = 0.6f * FMath::Min(1.f, ColumnLevel + 0.2f);
+				P.FadeIn = 0.1f;
+				P.Cell = static_cast<uint8>(R.RandRange(0, 3));
+				P.Roll = R.FRandRange(0.f, 360.f);
+				P.Spin = R.FRandRange(-8.f, 8.f);
+				P.Read = Config.ReadSecondary;
+			}
 		}
 	}
 	PeakColumns = FMath::Max(PeakColumns, Columns);
