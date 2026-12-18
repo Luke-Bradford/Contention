@@ -294,7 +294,7 @@ private:
 		TArray<FVector2f> WindowRatio;
 		TArray<FIntVector> WindowSlot;
 		TArray<int32> KitInstances;
-		bool bStreak = false; // M_Streak asked of the map view for the kit drawn now
+		bool bStreak = false; // this frame: the kit wears M_Streak (AContentionMapView::HasKitStreak, read after AddHearth syncs it)
 		// #1105: the fallen roof bays Codex's gable fire stands in (GABLE.md): the M_Gable box (world), RoofTile, mirror bit, and the
 		// bay's six fuel points for its mirror (world cm, lifted), BaySources[6 * bay + k].
 		TArray<FTransform> BayCube;

@@ -1243,6 +1243,11 @@ int32 AContentionMapView::SetKitStreak(int32 Index, bool bOn)
 	return Groups;
 }
 
+bool AContentionMapView::HasKitStreak(int32 Index) const
+{
+	return BuildingDraws.IsValidIndex(Index) && BuildingDraws[Index].bStreak;
+}
+
 void AContentionMapView::SetKitStreakData(int32 Index, int32 Group, TConstArrayView<float> Data)
 {
 	if (!BuildingDraws.IsValidIndex(Index) || !BuildingDraws[Index].bStreak)

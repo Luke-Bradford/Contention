@@ -93,6 +93,8 @@ public:
 	// back (off). Returns the groups wearing it; 0 when off, when the kit is not drawn or M_Streak is not built
 	// (tools/unreal/setup_hearth.py). The dust skirt keeps its material.
 	int32 SetKitStreak(int32 Index, bool bOn);
+	// Whether building `Index`'s kit wears M_Streak now (the one record of it: a redraw or CharBuilding clears it).
+	bool HasKitStreak(int32 Index) const;
 	// The ten floats (Coat0..4, Heat0..4) of every instance of group Group (GetKitOpenings' FAnchor::Group) wearing M_Streak, in
 	// instance order, uploaded once.
 	void SetKitStreakData(int32 Index, int32 Group, TConstArrayView<float> Data);

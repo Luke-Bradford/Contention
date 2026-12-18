@@ -54,7 +54,6 @@ bool UContentionVfxComponent::BuildingFireAnchors(FBuildingFireFx& F) const
 	F.WindowRatio.Reset();
 	F.WindowSlot.Reset();
 	F.KitInstances.Reset();
-	F.bStreak = false; // a new draw has the kit's own materials: SetKitStreak again (AddHearth)
 	auto AddWindow = [&F](const FVector& Foot, const FVector& SmokeAt, const FVector& Out, int32 Ordinal, uint8 Kind) {
 		F.Windows.Add(Foot);
 		F.WindowSmoke.Add(SmokeAt);
@@ -305,15 +304,16 @@ void UContentionVfxComponent::AddHearth(FBuildingFireFx& F, int32 Stage, const C
 		return;
 	}
 	// The kit walls' soot (M_Streak) in stages 1 and 2; from stage 3 the walls are burnt (CharBuilding puts the kit's own back first).
+	// The map view's record is the only one: a redraw or CharBuilding can drop the soot between frames, so compare with it each frame.
 	AContentionMapView* MapView = Subsystem->GetMapViewForPresentation();
+	const int32 Index = static_cast<int32>(F.Building);
 	const bool bStreak = Enabled() && (Stage == ContentionBuildingFire::StageBurning || Stage == ContentionBuildingFire::StageUntenable)
 		&& !F.KitInstances.IsEmpty();
-	if (MapView && bStreak != F.bStreak)
+	if (MapView && bStreak != MapView->HasKitStreak(Index))
 	{
-		const int32 Groups = MapView->SetKitStreak(static_cast<int32>(F.Building), bStreak);
-		PeakStreakGroups = FMath::Max(PeakStreakGroups, Groups);
-		F.bStreak = bStreak;
+		PeakStreakGroups = FMath::Max(PeakStreakGroups, MapView->SetKitStreak(Index, bStreak)); // on again only where M_Streak is built
 	}
+	F.bStreak = MapView && MapView->HasKitStreak(Index);
 	TArray<TArray<float>> Walls; // by kit group: every instance's ten floats
 	if (F.bStreak)
 	{
@@ -397,7 +397,7 @@ void UContentionVfxComponent::AddHearth(FBuildingFireFx& F, int32 Stage, const C
 		{
 			if (!Walls[G].IsEmpty())
 			{
-				MapView->SetKitStreakData(static_cast<int32>(F.Building), G, Walls[G]); // once per group, after all its writes
+				MapView->SetKitStreakData(Index, G, Walls[G]); // once per group, after all its writes
 			}
 		}
 	}
@@ -431,7 +431,7 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 	}
 	// A fire no longer drawn gives its kit walls their own materials back (#1105).
 	auto Release = [this](const FBuildingFireFx& F) {
-		if (F.bStreak && Subsystem && Subsystem->GetMapViewForPresentation())
+		if (Subsystem && Subsystem->GetMapViewForPresentation()) // a no-op unless the kit wears it (HasKitStreak)
 		{
 			Subsystem->GetMapViewForPresentation()->SetKitStreak(static_cast<int32>(F.Building), false);
 		}
