@@ -23,6 +23,7 @@
 #include "ContentionBreachComponent.h"
 #include "ContentionDestructionFxComponent.h"
 #include "ContentionVfxComponent.h"
+#include "ContentionWeatherComponent.h"
 #include "ContentionAudioComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
@@ -341,6 +342,8 @@ AContentionBattleView::AContentionBattleView()
 	DestructionFx->SetupAttachment(RootComponent);
 	Breach = CreateDefaultSubobject<UContentionBreachComponent>(TEXT("BreachCharges"));
 	Breach->SetupAttachment(RootComponent);
+	WeatherFx = CreateDefaultSubobject<UContentionWeatherComponent>(TEXT("Weather"));
+	WeatherFx->SetupAttachment(RootComponent);
 }
 
 float AContentionBattleView::GetCameraShake() const
@@ -3021,6 +3024,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		bBreachReady = Breach->Init(Subsystem);
 		DestructionFx->Init(Subsystem, Vfx);
 		Audio->Init(Subsystem, this); // logs and plays nothing if data/audio.json does not load; sets with no files are silent
+		WeatherFx->Init(Subsystem, this);
 	}
 	DrawEvents(Now);
 	if (GLookDevAt.IsSet())
@@ -3087,6 +3091,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		}
 	}
 	Vfx->Render(Now, DeltaSeconds);
+	WeatherFx->Update(Now, DeltaSeconds);
 	Audio->Update(Now, DeltaSeconds);
 	DestructionFx->Render(Now, DeltaSeconds);
 	if (bBreachReady)

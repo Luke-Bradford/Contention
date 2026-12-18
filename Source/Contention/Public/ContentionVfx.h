@@ -137,6 +137,16 @@ struct FSmokeLook
 	FString Burst;
 };
 
+// vfx.json -> weather.presets.<preset> (#940, weather.md 7.1-7.2): how one sim weather preset is drawn. Look values
+// only: the sim reads none of them. The fog's density is not here: it is the sim's k = 1 / sight_m (ContentionWeather).
+struct FWeatherLook
+{
+	float HeightFalloffM = 20.f;               // the weather fog's density falls to 1/e every this many metres of height
+	FLinearColor FogTint = FLinearColor::White; // x the level fog's own in-scattering colour, by the weather's share of the fog
+	float SunDim = 0.f;                         // 0..1: the sun's intensity x (1 - SunDim)
+	float Rain = 0.f;                           // 0..1: share of weather.rain_drops drawn around the camera
+};
+
 struct FConfig
 {
 	TMap<FString, FWeaponClass> Classes;
@@ -147,6 +157,12 @@ struct FConfig
 	FBrewUp BrewUp;
 	TMap<FString, FBlast> Blasts; // he weapon id -> blast
 	TMap<FString, FSmokeLook> Smoke; // grenade, discharger, mortar_81, mortar_120
+	// weather (#940): per sim preset (combat_rules.json weather.presets keys), the blast dust clouds' look (weather.md 7.3),
+	// and the rain drops drawn at rain 1. A preset not listed draws as WeatherDefault.
+	TMap<FString, FWeatherLook> Weather;
+	FWeatherLook WeatherDefault;
+	FSmokeLook Dust = {FLinearColor(0.33f, 0.27f, 0.2f), 5.f, 0.9f, FString()};
+	int32 RainDrops = 3000;
 	// camera
 	float CloseMaxM = 40.f;
 	float FarMinM = 400.f;

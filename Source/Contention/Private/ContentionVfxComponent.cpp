@@ -2213,7 +2213,10 @@ void UContentionVfxComponent::DrawSmoke(float Now, float DeltaSeconds, TArray<FT
 		{
 			Key = TEXT("fire");
 		}
-		const FSmokeLook* Look = Config.Smoke.Find(Key);
+		// A blast dust cloud (#939, weather.md 5 and 7.3): drawn like smoke over exactly its footprint, in the dust look
+		// (vfx.json weather.dust). Its density already peaks at blast_dust.density, so its opacity does too.
+		const bool bDust = C.source == simcore::SmokeSource::Dust;
+		const FSmokeLook* Look = bDust ? &Config.Dust : Config.Smoke.Find(Key);
 		if (!Look)
 		{
 			Look = bFire ? &FireSmoke : Config.Smoke.Find(TEXT("grenade"));

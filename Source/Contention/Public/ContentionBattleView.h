@@ -24,6 +24,7 @@ class UContentionDestructionFxComponent;
 class UContentionVfxComponent;
 class UContentionAudioComponent;
 class UContentionBreachComponent;
+class UContentionWeatherComponent;
 namespace simcore
 {
 class GameplayGrid;
@@ -385,6 +386,7 @@ private:
 	UPROPERTY() TObjectPtr<UContentionAudioComponent> Audio; // combat audio (#353), fed the same steps as Vfx
 	UPROPERTY() TObjectPtr<UContentionDestructionFxComponent> DestructionFx; // dust, debris, chips, sections, shake (#616)
 	UPROPERTY() TObjectPtr<UContentionBreachComponent> Breach; // own placed charges as props (#450)
+	UPROPERTY() TObjectPtr<UContentionWeatherComponent> WeatherFx; // the sim's weather as fog, sun and rain (#940)
 	UPROPERTY() TArray<TObjectPtr<UObject>> Loaded; // keeps the assets below alive
 
 	TArray<FSoldierArt> Placeholders; // Manny and Quinn, tinted by side

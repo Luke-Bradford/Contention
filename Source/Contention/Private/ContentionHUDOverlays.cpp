@@ -13,6 +13,7 @@
 #include "ContentionOverlay.h"
 #include "ContentionPlayerController.h"
 #include "ContentionSimSubsystem.h"
+#include "ContentionWeather.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
@@ -136,6 +137,10 @@ void AContentionHUD::DrawOverlays()
 	if (IsOn(Smoke))
 	{
 		DrawSmokeCells();
+	}
+	if (IsOn(Dust))
+	{
+		DrawSmokeCells(true);
 	}
 	if (IsOn(Ai))
 	{
@@ -273,6 +278,7 @@ void AContentionHUD::DrawLineOfSight()
 	const simcore::CombatRules& Rules = *Data->combat;
 	const simcore::GameplayGrid* Grid = C.Subsystem->GetGrid();
 	int32 Rays = 0;
+	const float SightM = ContentionWeather::SightM(Sim.weather());
 	for (uint32 Q : PC->GetSelection())
 	{
 		if (Q >= Sim.squads().size())
@@ -292,7 +298,9 @@ void AContentionHUD::DrawLineOfSight()
 			const float Range = Sim.soldierEye(M);
 			if (M == S.leader)
 			{
-				DrawGroundRing(A, 0.f, Range * CmPerMetre, OwnColour * FLinearColor(1.f, 1.f, 1.f, 0.35f));
+				// Under weather the ring shrinks to eye x S / (eye + S), where a moving man in the open is seen (weather.md 6).
+				DrawGroundRing(A, 0.f, ContentionWeather::SightRingM(Range, SightM) * CmPerMetre,
+					OwnColour * FLinearColor(1.f, 1.f, 1.f, 0.35f));
 			}
 			const simcore::CellXY FromCell = simcore::cellOf(From);
 			for (uint32 E = 0; E < Count && Rays < MaxLosRays; ++E)
@@ -450,7 +458,7 @@ void AContentionHUD::DrawGridCells()
 	DrawWorldText(Label, FVector(Centre.X, Centre.Y, Z), TextColour);
 }
 
-void AContentionHUD::DrawSmokeCells()
+void AContentionHUD::DrawSmokeCells(bool bDust)
 {
 	const FOverlayContext C = GetContext(GetWorld());
 	if (!C.Sim || !C.View || !Canvas)
@@ -465,9 +473,9 @@ void AContentionHUD::DrawSmokeCells()
 	const float CellM = static_cast<float>(simcore::kCellSizeM);
 	for (const simcore::SmokeCloudView& Cloud : C.Sim->smokeClouds())
 	{
-		if (Cloud.density <= 0)
+		if (Cloud.density <= 0 || (Cloud.source == simcore::SmokeSource::Dust) != bDust)
 		{
-			continue; // waiting to start: no cell has smoke yet
+			continue; // waiting to start: no cell has smoke yet; or the other layer's cloud
 		}
 		const int32 R = static_cast<int32>(Cloud.radius);
 		for (int32 Dy = -R; Dy <= R; ++Dy)
@@ -475,7 +483,7 @@ void AContentionHUD::DrawSmokeCells()
 			for (int32 Dx = -R; Dx <= R; ++Dx)
 			{
 				const simcore::CellXY Cell{Cloud.centre.x + Dx, Cloud.centre.y + Dy};
-				const float D = static_cast<float>(C.Sim->smokeDensity(Cell));
+				const float D = static_cast<float>(bDust ? C.Sim->dustDensity(Cell) : C.Sim->smokeDensity(Cell));
 				bool bSeen = false;
 				Done.Add((static_cast<int64>(Cell.y) << 32) | static_cast<uint32>(Cell.x), &bSeen);
 				if (D <= 0.f || bSeen)
@@ -499,7 +507,8 @@ void AContentionHUD::DrawSmokeCells()
 				T1.V0_Pos = FVector2D(Corner[0].X, Corner[0].Y);
 				T1.V1_Pos = FVector2D(Corner[1].X, Corner[1].Y);
 				T1.V2_Pos = FVector2D(Corner[2].X, Corner[2].Y);
-				T1.V0_Color = T1.V1_Color = T1.V2_Color = ContentionOverlay::SmokeCellColour(D);
+				T1.V0_Color = T1.V1_Color = T1.V2_Color =
+					bDust ? ContentionOverlay::DustCellColour(D) : ContentionOverlay::SmokeCellColour(D);
 				FCanvasUVTri T2 = T1;
 				T2.V1_Pos = FVector2D(Corner[2].X, Corner[2].Y);
 				T2.V2_Pos = FVector2D(Corner[3].X, Corner[3].Y);

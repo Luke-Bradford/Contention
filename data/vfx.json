@@ -77,6 +77,20 @@
     "mortar_81":  {"colour": "#F2F2EE", "top_m": 12, "max_alpha": 0.95, "burst": "streamers"},
     "mortar_120": {"colour": "#F2F2EE", "top_m": 15, "max_alpha": 0.95, "burst": "streamers"}
   },
+  "weather": {
+    "doc": "How Unreal draws the sim's weather (#940, docs/design/weather.md 7). Look values only: the fog's density is the sim's k = 1 / sight_m at 2 m above the map's lowest ground, less the level fog's own (the cap of 7.1), and changes as the sim's schedule does. presets: one per combat_rules.json weather.presets key. height_falloff_m: the weather fog thins to 1/e every this many metres up (7.1's starting values; the rts150 and close40 views keep at least 0.6 transmittance to their focus). fog_tint: x the level fog's in-scattering colour, by the weather's share of the fog. sun_dim: the sun's intensity x (1 - sun_dim). rain: the share of rain_drops drawn in a box around the camera (7.2). dust: blast dust clouds, drawn like smoke clouds inside their footprint (7.3). Starting values for the look pass.",
+    "rain_drops": 3000,
+    "dust": {"colour": "#8A7A63", "top_m": 5, "max_alpha": 0.9},
+    "presets": {
+      "clear":      {"height_falloff_m": 20,  "fog_tint": "#FFFFFF", "sun_dim": 0,    "rain": 0},
+      "haze":       {"height_falloff_m": 300, "fog_tint": "#F4F1EA", "sun_dim": 0.1,  "rain": 0},
+      "mist":       {"height_falloff_m": 20,  "fog_tint": "#EEF0F2", "sun_dim": 0.25, "rain": 0},
+      "fog":        {"height_falloff_m": 20,  "fog_tint": "#E6E8EA", "sun_dim": 0.5,  "rain": 0},
+      "dense_fog":  {"height_falloff_m": 20,  "fog_tint": "#DCDEE0", "sun_dim": 0.7,  "rain": 0},
+      "rain":       {"height_falloff_m": 200, "fog_tint": "#C8CDD2", "sun_dim": 0.5,  "rain": 0.35},
+      "heavy_rain": {"height_falloff_m": 200, "fog_tint": "#B4BAC0", "sun_dim": 0.7,  "rain": 1}
+    }
+  },
   "camera": {
     "close_max_m": 40,
     "far_min_m": 400,
