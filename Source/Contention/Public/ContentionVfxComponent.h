@@ -120,6 +120,9 @@ private:
 		// front view, centred on the muzzle rather than standing on it.
 		int32 Anchor = INDEX_NONE;
 		bool bFront = false;
+		// EKind::Flip: drawn on its foot, not slid half its size toward the camera (a window flame in a ruin kit opening, #1073:
+		// the slide would pull its base 1.1 m out of the 5 cm recess the surround is meant to hide it in).
+		bool bNoPull = false;
 	};
 
 	struct FTracer
@@ -257,10 +260,17 @@ private:
 		uint32 Building = 0;
 		int32 Stage = 0;       // the stage drawn last frame (0: first frame seen, no roof-fall burst for a fire already fallen)
 		int32 FloorsKept = -1; // the drawn storeys the window anchors were made for
+		int32 DrawSerial = -1; // the building's draw (AContentionMapView::GetBuildingDrawSerial) they were made for
 		float LastNow = -1.f;
-		TArray<FVector> Windows;   // world cm: one anchor per window per standing storey, window-high and out of the wall
-		TArray<FVector> WindowOut; // the window's outward unit normal (world), parallel to Windows
-		TArray<int32> WindowIndex; // the footprint window (ContentionBuildingFire::WindowPoints) of each anchor: storeys alight together
+		// World cm: the flame's foot of each window. A footprint window (one per window per standing storey) is window-high and out
+		// of the wall; a ruin kit opening (#1073) is 5 cm inside its hole, a quarter of its smaller side under the clear centre.
+		TArray<FVector> Windows;
+		TArray<FVector> WindowSmoke; // world cm: where its smoke starts (a kit opening: a quarter of its smaller side over the centre)
+		TArray<FVector> WindowOut;   // the window's outward unit normal (world), parallel to Windows
+		// The window's ordinal for WindowAlight: a footprint window's (ContentionBuildingFire::WindowPoints, so storeys are alight
+		// together); a kit opening's count after them, in ContentionRuinFire::KitAnchors' order.
+		TArray<int32> WindowIndex;
+		TArray<uint8> WindowKit;     // 1: a ruin kit opening (no jitter, lift, outset or camera pull: RUIN_FIRE.md step 4)
 		TArray<FVector> RoofPoints; // world cm: over the roof (on the wall tops once the roof is in)
 		FVector Column = FVector::ZeroVector; // world cm: the fire cloud's centre at the roof's height
 		FIntPoint CloudCell = FIntPoint::ZeroValue; // building-fire.md 9: the fire cloud's centre cell
