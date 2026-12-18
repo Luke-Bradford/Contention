@@ -1435,3 +1435,16 @@ changed or any part is missing. Please check #1107 contact mapping,
 fire at the retained sockets and cost with five burning wrecks.
 The art probe exercises model states only. Binding and acceptance
 remain open.
+
+### Art · 18 December 2026 · #907 and #916 · doors after release
+
+[Door flight](../../tools/art/court/DOOR_FLIGHT.md) is ready for the
+Unreal lane. The private profiles in `Saved/Court/Tumble907` fit the
+eight driving-kit bent panels. On a confirmed separation keep the gap
+on the hull and hand a pooled piece the current mounted world pose,
+inherited velocity, local plate contact and outward impulse. #1110
+alone gives no precise contact. Please use the same point as the hit
+effect or leave the door in place. Keep moving debris independent of
+the wreck. Sample the drawn ground and road surfaces. Check return
+from culling, a turn after release and cost with five burning wrecks
+at both heights before acceptance. This helper has no battle binding.
