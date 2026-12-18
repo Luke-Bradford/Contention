@@ -126,10 +126,10 @@ def run(folder, verify=False):
         raise FileExistsError(f'{ROOT} exists. Use verify=True or restart in a fresh private project per EJECT.md')
     try:
         _build(folder, world)
-        check(world, verify)
     except Exception as exc:
         raise RuntimeError(f'Incomplete import at {ROOT}. Close without saving and retry in a fresh private '
                            'project per EJECT.md') from exc
+    check(world, verify)
 
 
 def check(world, verify):

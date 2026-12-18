@@ -16,11 +16,14 @@ def blank_stage():
         raise ValueError('Use a private blank stage')
     actors = ue.get_editor_subsystem(ue.EditorActorSubsystem)
     defaults = {'WorldSettings', 'Brush', 'DefaultPhysicsVolume', 'GameplayDebuggerPlayerManager'}
+    seen = set()
     for actor in ue.GameplayStatics.get_all_actors_of_class(world, ue.Actor):
         kind = actor.get_class().get_name()
         if kind not in defaults:
             raise ValueError('Test level is occupied by '+actor.get_path_name())
-        defaults.remove(kind)
+        if kind in seen:
+            raise ValueError('Duplicate default actor in test level '+actor.get_path_name())
+        seen.add(kind)
     return world, actors
 
 
