@@ -1,0 +1,65 @@
+"""Asset-free coverage of the bent steel finish."""
+from hashlib import sha256
+import unittest
+
+import numpy as np
+
+from crease import KEYS, POSES, SIDES, SIZE, bindings, records, width
+from crease_check import camera, outside, screen
+from crease_bake import field
+
+
+class Fold(unittest.TestCase):
+    def test_one_sheet_for_each_bent_panel(self):
+        entries = list(bindings())
+        self.assertEqual(len(entries), 32)
+        self.assertEqual(len(dict.fromkeys(row[0] for row in entries)), 32)
+        for side in SIDES:
+            for key in KEYS:
+                expected = {(f'SM_{side}_ltv_{pose}{key}_bent', 'char' if pose else side) for pose in POSES}
+                self.assertEqual({(n, s) for n, s, p in entries if p == side+'_'+key}, expected)
+        with self.assertRaises(ValueError):
+            records(b'{}')
+
+    def test_project_both_exterior_faces_and_verify_wreck_yaw(self):
+        q = [(-160., 0., -20.), (0., 0., -20.), (0., 0., 32.), (-160., 0., 32.)]
+        self.assertEqual(width(q), 160.)
+        for h in (40, 150):
+            for sign in (-1, 1):
+                original = screen(q, h, sign, False)
+                wreck = screen([(-y, x, z) for x, y, z in q], h, sign, True)
+                self.assertEqual(original, wreck)
+                self.assertLess(sign*original[0][0], 0.)
+                self.assertGreater(original[0][1], 0.)
+                self.assertFalse(outside(0., 0., original, 0.))
+                self.assertTrue(outside(0., -40., original, 2.))
+                x, y = original[0]
+                self.assertFalse(outside(x-sign, y+1., original, 2.))
+                self.assertTrue(outside(x-5.*sign, y+5., original, 2.))
+        with self.assertRaises(ValueError):
+            camera(0)
+
+    def test_pressure_along_fold_and_broken_paint(self):
+        hashes = set()
+        w, h = SIZE
+        y, x = np.mgrid[:h, :w]
+        distance = np.abs((x+.5)/w-(y+.5)/h)
+        interior = (x > .14*w) & (x < .86*w) & (y > .12*h) & (y < .88*h)
+        centre = interior & (distance < .045)
+        wings = interior & (distance > .25)
+        for _, side, pattern in bindings():
+            if side == 'char':
+                continue
+            span = 158. if pattern.endswith('front') else 135.
+            a = field(pattern, span)
+            self.assertEqual(a.shape, (h, w, 4))
+            self.assertTrue(np.isfinite(a).all() and a.min() >= 0 and a.max() <= 1)
+            np.testing.assert_array_equal(a, field(pattern, span))
+            hashes.add(sha256(a.tobytes()).digest())
+            slope = a[:, :, :2]-.5
+            steel, soot = a[:, :, 2], a[:, :, 3]
+            self.assertGreater(soot[centre].mean(), soot[wings].mean()+.32)
+            self.assertGreater(np.abs(slope[centre]).mean(), np.abs(slope[wings]).mean()*3)
+            self.assertTrue(.025 < steel.mean() < .12)
+            self.assertLess(steel[wings].mean(), .03)
+        self.assertEqual(len(hashes), 8)
