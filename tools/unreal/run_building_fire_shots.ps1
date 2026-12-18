@@ -21,10 +21,10 @@
 #                   building is drawn anew (Contention.BuildingModels 0 then 1: the burnt materials and the kit's window anchors
 #                   are made again)
 #   -Budget         the same times; while all three burn at stage 3 (on Codex's burnt materials, #1073): 5 burning wrecks
-#                   (Contention.FxWreck) beside them, then at the slice camera's 150 m and at 40 m frame windows with the burnt
-#                   materials, the flat fallback and the burnt materials again (Contention.BurntRuin 1 / 0 / 1, the same moment,
-#                   in session, the effects held as they are), and the 150 m view with and without the buildings overlay
-#                   (F / ignite_points and the stage)
+#                   (Contention.FxWreck) beside them, then at the slice camera's 150 m and at 40 m (between house 5 and the barn)
+#                   frame windows with the burnt materials, the flat fallback and the burnt materials again (Contention.BurntRuin
+#                   1 / 0 / 1, the same moment, in session, the effects held as they are), and the 150 m view with and without the
+#                   buildings overlay (F / ignite_points and the stage)
 # Usage (PowerShell tool, from the repo root):
 #   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1035\cal -Calibrate
 #   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1035\fire -HouseFireS 137.8 -BarnFireS 318.3
@@ -78,28 +78,31 @@ if ($HouseFireS -le 0 -or $BarnFireS -le $HouseFireS) {
 if ($Budget) {
     # 125 s after the barn caught, all three are at stage 3 (house 1 falls 240 s after it caught, the barn 120 s after; house 5
     # goes out 480 s after it caught, i.e. BarnFireS + 240): every burning building wears the burnt materials. 5 burning wrecks in
-    # view, then at 150 m and 40 m: frame windows with the burnt materials, the flat fallback and the burnt materials again.
+    # the village, then at 150 m and 40 m: frame windows with the burnt materials, the flat fallback and the burnt materials again.
     $at = [math]::Round($BarnFireS + 125, 1)
-    if ($at -lt $HouseFireS + 241 -or $at + 72 -ge [math]::Min($HouseFireS + 480, $BarnFireS + 240)) {
-        throw "the budget needs 72 s with house 1, house 5 and the barn all at stage 3: check the fire times"
+    # Each view: the camera moves 2 s before it, three 8 s windows and a shot over 33 s; the next view's move comes after that shot.
+    $step = 36
+    if ($at -lt $HouseFireS + 241 -or $at + 2 * $step + 4 -ge [math]::Min($HouseFireS + 480, $BarnFireS + 240)) {
+        throw "the budget needs $(2 * $step + 4) s with house 1, house 5 and the barn all at stage 3: check the fire times"
     }
     $schedule += @("$(F ($at - 3))=Contention.FxWreck brew 470 500", "$(F ($at - 2.9))=Contention.FxWreck brew 505 515",
         "$(F ($at - 2.8))=Contention.FxWreck brew 515 485", "$(F ($at - 2.7))=Contention.FxWreck brew 585 505",
         "$(F ($at - 2.6))=Contention.FxWreck brew 590 470")
-    foreach ($view in @(@{ T = $at; H = 150 }, @{ T = $at + 34; H = 40 })) {
+    # 150 m: the slice camera over the village (all three and the wrecks in view); 40 m: between house 5 and the barn (both in view).
+    foreach ($view in @(@{ T = $at; H = 150; At = "525 500" }, @{ T = $at + $step; H = 40; At = "551 533" })) {
         $t = $view.T; $h = $view.H
-        $schedule += @("$(F ($t - 2))=Contention.CameraGame $h", "$(F ($t - 1.8))=Contention.CameraLook 525 500 -90",
+        $schedule += @("$(F ($t - 2))=Contention.CameraGame $h", "$(F ($t - 1.8))=Contention.CameraLook $($view.At) -90",
             "$(F ($t + 2))=Contention.FrameWindow 8 burnt_on_$($h)m",
             "$(F ($t + 11))=Contention.BurntRuin 0", "$(F ($t + 13))=Contention.FrameWindow 8 burnt_off_$($h)m",
             "$(F ($t + 22))=Contention.BurntRuin 1", "$(F ($t + 24))=Contention.FrameWindow 8 burnt_on_again_$($h)m",
             "$(F ($t + 33))=Shot")
     }
-    $schedule += @("$(F ($at + 34 + 34))=Contention.CameraGame 150", "$(F ($at + 34 + 34.2))=Contention.CameraLook 525 500 -90",
-        "$(F ($at + 34 + 35))=Contention.Overlay +buildings", "$(F ($at + 34 + 36))=Shot showui",
-        "$(F ($at + 34 + 37))=Contention.Overlay -buildings")
+    $o = $at + 2 * $step
+    $schedule += @("$(F ($o - 2))=Contention.CameraGame 150", "$(F ($o - 1.8))=Contention.CameraLook 525 500 -90",
+        "$(F ($o + 1))=Contention.Overlay +buildings", "$(F ($o + 2))=Shot showui", "$(F ($o + 3))=Contention.Overlay -buildings")
     $all = @($schedule | Sort-Object { [double](($_ -split '=', 2)[0]) })
     $null = Invoke-ContentionCapture -Out $Out -Name "$($Name)_budget" -Schedule $all -ShotNames @("budget_150m", "budget_40m", "overlay_150m") `
-        -Seconds ([math]::Ceiling($at + 74)) -MaxFps 0 -GameArgs $gameArgs -LogPattern $logPattern -Engine $Engine
+        -Seconds ([math]::Ceiling($o + 5)) -MaxFps 0 -GameArgs $gameArgs -LogPattern $logPattern -Engine $Engine
     return
 }
 # Ages of the shots after each building's stage 1 (building_fire: shell 30 / 240 / 480 s, upper 10 / 120 / 600 s). House 1's
