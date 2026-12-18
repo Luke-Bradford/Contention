@@ -138,8 +138,8 @@ private:
 		bool bStatic = false; // the whole From-To segment at once (unseen streak)
 		bool bMotor = false;  // a rocket or missile (#819): a glowing motor rides the head while it flies
 		bool bMgAtlas = false; // an MG round (#1075): its streaks are the burst atlas's masks, drawn in the MgBurst batch
-		// #1098, MG mask streaks on a map: the line's height over the drawn ground at From and at To (cm), which the drawn
-		// streak keeps (interpolated) where the straight line would pass under a rise. bOverGround: set and used.
+		// #1098, an MG mask streak on a map (bOverGround): the line's height over the drawn ground at From and at To (cm),
+		// which the drawn streak keeps (interpolated, MgOverGroundZ) where the straight line would pass under a rise.
 		bool bOverGround = false;
 		float ClearFromCm = 0.f, ClearToCm = 0.f;
 		uint32 Effect = 0;
