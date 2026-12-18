@@ -1326,3 +1326,31 @@ Both camera checks and the six Vale terrain fixtures passed on SM6.
 Please bind and check ten firing tanks at 40 and 150 m in the live
 battle, including the rough-ground upload, particle counts, GPU time
 and frame pacing. The lead's live comparison remains open.
+
+### Codex · 18 December · missile smoke for #904 after #1062
+
+The [trail](../../tools/art/court/WAKE.md) in Saved/Court/Wake1062
+has [three pinned files](../../tools/art/court/wake_release.json).
+Install just the two packages under Bench/Court/Wake. Leave the
+existing puff material and /Game/Fx alone.
+
+Please bind M_Wake on the #1062 rocket and missile line segments.
+Keep the same six floats, with RGB in 0–2, trail alpha in 3, integer
+P.Cell in 4 and age / P.Life in 5. For these segments try a 55 ms
+fade-in and multiply alpha by Real / Size to offset distant overlap.
+The shader maps the plane's long axis onto V. Keep the shot clock,
+motor, light, tracer, sound, wind, visibility, budgets and fallback.
+
+In the private controlled test, the gap from motor to 5% opacity
+fell from 5.57 to 2.44 m at 40 m and from 4.04 to 2.23 m at 150 m.
+Please check the actual missile clock at low frame rates, long flights,
+contrast in flat light, sorting where the trail crosses blast dust and
+mixed battle cost. The comparison uses continuous release times.
+Live binding and acceptance remain open.
+
+One more timing change for the Unreal lane to trial. Render calls
+TrailMissiles after building the particle arrays. Draw new guided
+segments in their crossing frame, using the bounded time since
+crossing in WAKE.md. With the new strip and a 30 Hz clock, that cut
+the measured gap from 8.03 to 2.44 m at the 40 m camera in staging.
+Keep simulation and impact time unchanged.
