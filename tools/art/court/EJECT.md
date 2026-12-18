@@ -64,6 +64,31 @@ rigid-body simulation, gameplay effect, sound source or new crater
 in these assets. Varying weapon yields, weather, events on moving
 objects and battle-scale performance need live checks.
 
+## Testing the contact plane on Vale
+
+Sample the drawn surface once on admission. A local slope alone can
+miss the far ditch. For a quick rejection test, fit a plane by least
+squares through the contact using eight equally spaced heights
+4 m out. Reject if any of those miss the plane by more than 2 cm. Also check 16 heights
+8 m out with an 8 cm limit. Both rings start on map +X. This filters
+bad sites, with no guarantee between probes. For stricter placement
+compare all 160 resting pivots with the surface. Each row in the
+delivered `Bake/<cue>.json` starts with local X and Y in Blender metres.
+Negate Y for UE before applying the shot rotation. Fall back for a
+poor fit. Check the road mesh separately from terrain.
+
+A private soil calculation used the staged grade (SHA-256 prefix
+`28769d3b`) on the default 1 m triangle grid. It covered 1,538 field
+locations where all sampled triangles had full grade weight. Each
+had eight headings 45° apart starting at a seeded yaw. With the
+inner test alone, the largest absolute vertical gap at a landing
+pivot was 51 cm. Using both tests retained 630 locations. Across
+806,400 landings there the 99th percentile gap was 3.91 cm and
+the largest 8.05 cm. These are geometric estimates before mesh
+quantisation, obstacles and craters. The study excludes the blended
+street and makes no prediction about the fraction of live hits
+eligible for this effect.
+
 ## Rebuild
 
 Start in the repository root with the private Grit Kit and a fresh
