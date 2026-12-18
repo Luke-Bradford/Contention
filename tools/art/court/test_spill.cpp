@@ -90,6 +90,19 @@ void check()
     assert(fit(s,2,site,[](double x, double) { return x==75. ? missing : -x*.04; }));
     for (int j=0; j<128; ++j)
     for (int i=64; i<128; ++i) assert(!s.rgba[4*(j*128+i)]);
+    for (double sign : {-1.,1.})
+    for (bool alongX : {false,true})
+    {
+        // Cut a void from the border toward a downhill edge and make
+        // sure flow cannot wrap around or paint on the excluded quad.
+        assert(fit(s,0,site,[&](double x,double y) {
+            const double d = sign*(alongX ? x : y);
+            return d>=125. ? missing : -.08*d;
+        }));
+        for (int j=0; j<113; ++j)
+        for (int i=0; i<113; ++i)
+            if (sign*((alongX ? i : j)-56)>=16.) assert(!s.rgba[4*(j*128+i)]);
+    }
     assert(fit(s,0,{-12.5,12.5,.05,0},level));
     assert(s.x==-25. && s.y==25.);
     assert(fit(s,0,site,[](double x, double) { return x>0. ? 200. : 0.; }));

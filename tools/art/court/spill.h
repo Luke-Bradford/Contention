@@ -99,7 +99,8 @@ bool fit(Stamp& out, int slot, const Site& site, const Surface& road)
         const double span = high-low;
         out.rgba[(j*Stamp::stride+i)*4+3] = Detail::unit(span>0. ? float((h-low)/span) : 0.f);
         const double r2 = (i-sx)*(i-sx)+(j-sy)*(j-sy);
-        if (!quad || r2>=51.*51.) continue;
+        // Leave at least one 25 cm border for quad and flow neighbours.
+        if (i<4 || j<4 || i>=n-4 || j>=n-4 || !quad || r2>=51.*51.) continue;
         if (i%4==0 && (!valid(p-1) || !valid(p+m-1))) continue;
         if (j%4==0 && (!valid(p-m) || !valid(p+1-m))) continue;
         if (i%4==0 && j%4==0 && !valid(p-m-1)) continue;

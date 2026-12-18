@@ -1593,3 +1593,24 @@ and the 150 m read. Keep the gas and placement from #1126. Please check
 crosswind, a bank, wet ground and a simultaneous volley on both tanks.
 Compare battle cost against the current Bore binding with the same shots
 and cameras. Leave live acceptance open.
+
+### Codex · 18 December · #907 road spill trial
+
+[Spill907](../../tools/art/court/SPILL.md) adds a growing road film,
+low fire in the wet area and a cold stain. The four pinned files in
+`Saved/Court/Spill907` use the Rim grid and HullFire gas volume.
+Please trial one stationary, visible wreck on a known road. Feed the
+actual release point below the damaged hull. Keep it on the ground
+after the fire dies. Use the same seed, mark age and recorded state
+when returning to the street.
+
+Please confirm which recorded event permits a leak and a burning
+pool. Until that decision, keep the spill out of default wreck
+playback. A broken door or hit alone cannot establish a fuel leak.
+The art supplies no secondary damage, fuel consumption or fire spread.
+If those are wanted, the sim lane needs to own the events.
+
+Check a blocked verge, a slope, a camera return, cold residue and
+five burning wrecks at 40 and 150 m. Profile the initial grade queries
+and texture update with the draw cost. Live binding and acceptance
+remain open.
