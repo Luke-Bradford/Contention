@@ -64,6 +64,15 @@ AContentionBattleView* UContentionSimSubsystem::GetBattleView() const
 	return View.Get();
 }
 
+const simcore::WeatherConfig* UContentionSimSubsystem::GetWeather() const
+{
+	if (WeatherOverride.IsValid())
+	{
+		return WeatherOverride.Get();
+	}
+	return Scenario.IsValid() && Scenario->weather ? &*Scenario->weather : nullptr;
+}
+
 bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& ScenarioName)
 {
 	// Both names become path segments: letters, digits, '_' and '-' only, so a console argument cannot leave data/.
@@ -160,10 +169,34 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 			return false;
 		}
 	}
+	// The weather schedule (#940, weather.md 3.3 and 7.5), as simcli passes it: the scenario's `weather` block, or with
+	// -ContentionWeather=<preset> the schedule {"start": preset} in its place (on any map, the look-dev plain too). An
+	// unknown preset fails the start, as simcli --weather exits 2. Heap owned, so the pointer survives the moves below.
+	TUniquePtr<simcore::WeatherConfig> NewWeather;
+	FString WeatherArg;
+	if (FParse::Value(FCommandLine::Get(), TEXT("ContentionWeather="), WeatherArg))
+	{
+		std::optional<simcore::WeatherConfig> Parsed;
+		if (Loaded->tables.combat && IsName(WeatherArg))
+		{
+			Parsed = simcore::weatherFromPreset(Loaded->tables.combat->weather, TCHAR_TO_UTF8(*WeatherArg));
+		}
+		if (!Parsed)
+		{
+			UE_LOG(LogContention, Error, TEXT("-ContentionWeather=%s: want a combat_rules.json weather.presets key"), *WeatherArg);
+			return false;
+		}
+		NewWeather = MakeUnique<simcore::WeatherConfig>(MoveTemp(*Parsed));
+	}
+	const simcore::WeatherConfig* Weather = NewWeather.IsValid() ? NewWeather.Get()
+		: NewScenario.IsValid() && NewScenario->weather ? &*NewScenario->weather
+														: nullptr;
 	auto NewSim = MakeUnique<simcore::World>(simcore::WorldConfig{.seed = Seed,
 		.data = &Loaded->tables,
 		.grid = NewMap.IsValid() ? &NewMap->grid : nullptr,
 		.victory = Victory,
+		// Without this the game ran the slice with no weather while simcli --scenario slice ran its lifting fog (#940).
+		.weather = Weather,
 		// The scenario's sides, as simcli passes them (#234): each side's start zone feeds taking-cover's guess of where
 		// the enemy is (formations.md 11.3 rule 3) and is hashed, so a scenario run matches `simcli --scenario`. Heap
 		// owned by NewScenario, so the pointer survives the move below; null on --demo and look-dev (no zones).
@@ -210,6 +243,7 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	Data = MoveTemp(Loaded);
 	Map = MoveTemp(NewMap);
 	Scenario = MoveTemp(NewScenario);
+	WeatherOverride = MoveTemp(NewWeather);
 	Sim = MoveTemp(NewSim);
 	StartCommanders();
 	Accumulator = 0.0;
@@ -247,6 +281,12 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 		// Same line as simcli prints, so the two can be compared.
 		UE_LOG(LogContention, Display, TEXT("map %hs cells %u grid hash %016llx"), Map->id.c_str(), Map->grid.width(),
 			static_cast<unsigned long long>(Map->grid.contentHash()));
+	}
+	if (Weather)
+	{
+		// Same line as simcli prints for a run with a schedule.
+		UE_LOG(LogContention, Display, TEXT("weather start %hs changes %d"), Weather->start.c_str(),
+			static_cast<int32>(Weather->changes.size()));
 	}
 	UE_LOG(LogContention, Display, TEXT("Battle started on %s%s%s (seed 1, data hash %016llx)%s%s"), *MapId,
 		bPlain ? TEXT("") : TEXT(", scenario "), bPlain ? TEXT("") : *ScenarioName,

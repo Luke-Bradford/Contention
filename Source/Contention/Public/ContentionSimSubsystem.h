@@ -76,6 +76,9 @@ public:
 	// The loaded map (grid plus building polygons for drawing) and scenario (start zones), or null on the open plain.
 	const simcore::LoadedMap* GetMap() const { return Map.Get(); }
 	const simcore::LoadedScenario* GetScenario() const { return Scenario.Get(); }
+	// The weather schedule the running World was given (the very object in WorldConfig::weather: the scenario's block or
+	// -ContentionWeather's preset), for the drawing that follows it (#940); null = no weather.
+	const simcore::WeatherConfig* GetWeather() const;
 	// Real time spent in simcore::World::step() (milliseconds, last second of ticks). Measured outside the sim;
 	// never feeds back into it.
 	const ContentionOverlay::FStepTiming& GetStepTiming() const { return StepTiming; }
@@ -173,6 +176,7 @@ private:
 	TUniquePtr<simcore::DataLoadResult> Data;
 	TUniquePtr<simcore::LoadedMap> Map;
 	TUniquePtr<simcore::LoadedScenario> Scenario;
+	TUniquePtr<simcore::WeatherConfig> WeatherOverride; // -ContentionWeather's schedule; null = the scenario's, if any
 	TUniquePtr<simcore::World> Sim; // points into Data and Map: reset it before they change
 	std::vector<simcore::Commander> Commanders; // each holds a copy of its level and reads the World only in update()
 	TWeakObjectPtr<AContentionBattleView> View;

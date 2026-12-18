@@ -232,7 +232,8 @@ private:
 	// The debug overlay's line per building (ContentionOverlay::Buildings): index, kind, D, SP and state.
 	void DrawBuildingOverlay();
 	// The smoke overlay (ContentionOverlay::Smoke, combat.md 6.8): a tint on every cell with smoke(c) > 0, alpha = smoke(c).
-	void DrawSmokeCells();
+	// bDust: the dust overlay (ContentionOverlay::Dust, weather.md 7.5) instead, dust(c) of the blast dust clouds.
+	void DrawSmokeCells(bool bDust = false);
 	// The AI overlay (ContentionOverlay::Ai, #209, opponent-ai.md 9): from each commander's intent(), whatever the fog.
 	void DrawAiIntent();
 	// A point's chip (initial in a disc of its owner's colour, meter ring, flashing while contested) centred at Centre,

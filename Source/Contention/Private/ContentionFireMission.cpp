@@ -1,4 +1,5 @@
 #include "ContentionFireMission.h"
+#include "ContentionWeather.h"
 
 #include "simcore/data.h"
 
@@ -221,13 +222,15 @@ FString MissionLabel(const FLabelInput& In)
 bool ObservedByRange(const simcore::World& World, simcore::PlayerId Side, simcore::Vec2 P)
 {
 	const uint32 Soldiers = static_cast<uint32>(World.soldierCount());
+	const float SightM = ContentionWeather::SightM(World.weather());
 	for (uint32 O = 0; O < Soldiers; ++O)
 	{
 		if (World.soldierOwner(O) != Side || !World.soldierAlive(O) || World.soldierAboard(O))
 		{
 			continue;
 		}
-		const float Eye = static_cast<float>(World.soldierEye(O)); // 0 for an air unit
+		// Within the eye and, under weather, within sight_m: in fog nothing beyond it is observed (weather.md 6, 4.2).
+		const float Eye = ContentionWeather::ObservedRangeM(static_cast<float>(World.soldierEye(O)), SightM); // 0: air unit
 		if (Eye > 0.f && Distance(World.soldierPosition(O), P) <= Eye)
 		{
 			return true;

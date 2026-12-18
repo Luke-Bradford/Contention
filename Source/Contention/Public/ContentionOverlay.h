@@ -25,7 +25,8 @@ enum EOverlay : uint32
 	Buildings = 1 << 6, // per building: D / SP and the state number (buildings.md 19.11)
 	Smoke = 1 << 7,     // every cell with smoke(c) > 0, tinted by its density (combat.md 6.8, #197)
 	Ai = 1 << 8,        // each commander's squads: goal line, job and phase; plan stage and target; contacts (#209)
-	All = Squads | Spotting | Los | Grid | SimTime | Shots | Buildings | Smoke | Ai,
+	Dust = 1 << 9,      // every cell with dust(c) > 0, tinted by its density (weather.md 7.5, #940)
+	All = Squads | Spotting | Los | Grid | SimTime | Shots | Buildings | Smoke | Ai | Dust,
 };
 
 // Name and one-line description of each overlay, in display order.
@@ -54,6 +55,8 @@ CONTENTION_API FString Describe(uint32 Mask);
 // The tint of a cell with smoke density d (0..1] in the smoke overlay: alpha = d, as combat.md 6.8 has it; alpha 0 for
 // d <= 0 or NaN.
 CONTENTION_API FLinearColor SmokeCellColour(float Density);
+// The same for the dust overlay (weather.md 7.5): alpha = dust(c), in amber so it never reads as the smoke overlay.
+CONTENTION_API FLinearColor DustCellColour(float Density);
 // Fill colour for a gameplay grid cell's terrain class (translucent).
 CONTENTION_API FLinearColor TerrainColour(simcore::TerrainClass Terrain);
 // Outline colour for a cell's feature; alpha 0 for Feature::None.
