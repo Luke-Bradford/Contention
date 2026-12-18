@@ -77,4 +77,5 @@ private:
 	float FalloffM = 20.f;
 	FString LoggedPreset;
 	int32 DropsShown = 0;
+	TArray<FTransform> DropTransforms; // DrawRain's per-frame transforms, kept between frames
 };

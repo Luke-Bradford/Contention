@@ -341,8 +341,9 @@ void UContentionWeatherComponent::DrawRain(float Now, float Rain)
 		}
 		Drops->SetCustomData(0, Config.RainDrops - 1, Data, true);
 	}
-	TArray<FTransform> Xf;
-	Xf.Reserve(Config.RainDrops);
+	// One array for every frame: Reset keeps its allocation, so the drops cost no per-frame heap work.
+	TArray<FTransform>& Xf = DropTransforms;
+	Xf.Reset(Config.RainDrops);
 	const FVector Corner = Eye - FVector(RainBoxCm * 0.5f);
 	const FVector Down(0.0, 0.0, -1.0);
 	for (int32 I = 0; I < Config.RainDrops; ++I)
