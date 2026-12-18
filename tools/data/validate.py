@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import functools
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -424,7 +425,24 @@ def scenario_weather_errors(s: dict, label: str, presets: set[str] | None) -> li
         if a["at_s"] + a["over_s"] > b["at_s"]:
             errors.append(f"{where}.changes[{i + 1}]: starts at {b['at_s']} s, before changes[{i}] ends "
                           f"({a['at_s']} + {a['over_s']} s)")
+        # The same rule on the ticks the sim rounds each time to (#1087; simcore map.cpp, PR #1086): rounding
+        # at_s and over_s separately can break it by one tick where the seconds hold (0.025 + 0.025 vs 0.05).
+        elif weather_ticks(a["at_s"]) + weather_ticks(a["over_s"]) > weather_ticks(b["at_s"]):
+            errors.append(f"{where}.changes[{i + 1}]: starts at tick {weather_ticks(b['at_s'])}, before "
+                          f"changes[{i}] ends at tick {weather_ticks(a['at_s']) + weather_ticks(a['over_s'])} "
+                          f"(times round to {1 / TICKS_PER_SECOND} s ticks)")
     return errors
+
+
+TICKS_PER_SECOND = 20  # simcore kTicksPerSecond (simcore/include/simcore/types.h)
+
+
+def weather_ticks(seconds: float) -> int:
+    """A weather time in ticks as simcore's scenario loader rounds it: std::llround(seconds * 20), which rounds
+    halves away from zero. Python's round() rounds halves to even, so it is not used. v - floor(v) is exact."""
+    v = seconds * TICKS_PER_SECOND
+    f = math.floor(v)
+    return f + 1 if v - f >= 0.5 else f
 
 
 def garrison_errors(doc: dict) -> list[str]:
