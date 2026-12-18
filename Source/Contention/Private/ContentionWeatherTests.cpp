@@ -62,6 +62,8 @@ bool FContentionWeatherReadoutTest::RunTest(const FString&)
 	TestEqual(TEXT("fog"), Readout(&Fog, 0), FString(TEXT("fog, sight 300 m")));
 	const simcore::WeatherConfig Haze = Schedule("haze", 2000.f);
 	TestEqual(TEXT("haze: thousands marked"), Readout(&Haze, 5000), FString(TEXT("haze, sight 2,000 m")));
+	const simcore::WeatherConfig Thin = Schedule("haze", 1.0e12f);
+	TestEqual(TEXT("a tiny k: capped, no int overflow"), Readout(&Thin, 0), FString(TEXT("haze, sight 1,000,000 m")));
 	const simcore::WeatherConfig Rain = Schedule("heavy_rain", 600.f);
 	TestEqual(TEXT("a key's underscore shown as a space"), Readout(&Rain, 0), FString(TEXT("heavy rain, sight 600 m")));
 	const simcore::WeatherConfig Clear = Schedule("clear", 0.f);

@@ -29,11 +29,12 @@ float Num(const FJsonObject& O, const TCHAR* Key, float Default)
 	return static_cast<float>(V);
 }
 
-// Num, but a value that is not finite as a float (1e300 becomes inf) keeps the default (#940).
+// Num, but a value that does not fit a float (1e300) keeps the default, checked as a double before the cast (#940).
 float FiniteNum(const FJsonObject& O, const TCHAR* Key, float Default)
 {
-	const float V = Num(O, Key, Default);
-	return FMath::IsFinite(V) ? V : Default;
+	double V = Default;
+	O.TryGetNumberField(Key, V);
+	return FMath::IsFinite(V) && FMath::Abs(V) <= static_cast<double>(TNumericLimits<float>::Max()) ? static_cast<float>(V) : Default;
 }
 
 int32 Int(const FJsonObject& O, const TCHAR* Key, int32 Default)

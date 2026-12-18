@@ -9,6 +9,7 @@ namespace
 constexpr float Ln2 = 0.69314718f;
 // A change starting this soon is announced (weather.md 6: "a change starting in the next 60 s").
 constexpr simcore::Tick AnnounceTicks = 60 * simcore::kTicksPerSecond;
+constexpr float MaxReadoutSightM = 1.0e6f;
 
 // A preset key as the HUD shows it: "heavy_rain" -> "heavy rain".
 FString Name(std::string_view Preset)
@@ -61,7 +62,8 @@ FString Readout(const simcore::WeatherConfig* Config, simcore::Tick Tick)
 	TArray<FString> Parts;
 	if (K > 0.f)
 	{
-		const int32 Sight = FMath::RoundToInt(1.f / K / 10.f) * 10;
+		// Capped before rounding: a tiny k would overflow the int (shown as 1,000,000 m, far past any map).
+		const int32 Sight = FMath::RoundToInt(FMath::Min(1.f / K, MaxReadoutSightM) / 10.f) * 10;
 		const FString What = bUnderWay ? FString::Printf(TEXT("%s \u2192 %s"), *Name(From), *Name(Now)) : Name(Now);
 		Parts.Add(FString::Printf(TEXT("%s, sight %s m"), *What, *FString::FormatAsNumber(Sight)));
 	}
