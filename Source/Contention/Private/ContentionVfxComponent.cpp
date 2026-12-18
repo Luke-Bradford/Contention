@@ -1560,6 +1560,32 @@ FVector UContentionVfxComponent::AimPoint(uint32 Shooter, uint32 Target, FVector
 			+ (bVehicle || !BattleView ? AimUpCm[bVehicle ? 1 : 0] : BattleView->GetSoldierChestCm(Target)));
 }
 
+TOptional<FVector> UContentionVfxComponent::DoorHit(TConstArrayView<CombatEvent> Events, int32 HitIndex, const FVector& From,
+	const FVector& To, float At)
+{
+	const int32 A = SimArmourIndex(Events, HitIndex);
+	if (A == INDEX_NONE || !BattleView)
+	{
+		return {};
+	}
+	const CombatEvent& Verdict = Events[A];
+	const simcore::HullContact Contact = Verdict.contact;
+	// Only an observed side contact picks a door (#1110: hit false on a near miss, facing the armour the roll used); a front,
+	// rear or top hit, or none, leaves the doors as they are.
+	if (!Contact.hit || Contact.facing != simcore::ArmourSide || Contact.side == 0)
+	{
+		return {};
+	}
+	const simcore::World& Sim = *Subsystem->GetSim();
+	if (!ContentionFog::IsShown(Sim, Subsystem->GetFog(), UContentionSimSubsystem::GetLocalPlayer(), Verdict.target))
+	{
+		return {}; // a hidden vehicle's hits stay on their existing path
+	}
+	const simcore::DataTables& Data = *Subsystem->GetData();
+	const bool bHeavy = Verdict.weapon < Data.weapons.size() && Data.weapons[Verdict.weapon].damage >= ContentionLtvDoors::HeavyDamage;
+	return BattleView->QueueDoorHit(Verdict.target, From, To, Contact.side, Verdict.type == CombatEventType::Penetration, bHeavy, At);
+}
+
 void UContentionVfxComponent::EndMissile(int32 TracerIndex, const FVector& End, float Now)
 {
 	FTracer& T = Tracers[TracerIndex];
@@ -1800,6 +1826,15 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		if (Pair.End[I] != INDEX_NONE)
 		{
 			PlayAt[Pair.End[I]] = Arrive;
+		}
+		// #907 step 4: a side hit on a split-door vehicle changes the door it strikes when it arrives; the tracer and the impact
+		// end on that door's skin, not at the placeholder aim point in front of it.
+		if (Pair.Outcome[I] == EOutcome::Hit)
+		{
+			if (const TOptional<FVector> OnDoor = DoorHit(Events, Pair.End[I], MuzzleAt, End, Arrive))
+			{
+				End = *OnDoor;
+			}
 		}
 		const bool bShown = SeenShooter(I);
 		const FVector Dir = (End - MuzzleAt).GetSafeNormal();
@@ -2142,7 +2177,12 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		else
 		{
 			End = AimPoint(E.shooter, E.target);
-			const FVector Dir = Ti != INDEX_NONE ? (End - Tracers[Ti].From).GetSafeNormal() : (End - Ground(Pos(E.shooter))).GetSafeNormal();
+			const FVector From = Ti != INDEX_NONE ? Tracers[Ti].From : Ground(Pos(E.shooter));
+			if (const TOptional<FVector> OnDoor = DoorHit(Events, I, From, End, Now)) // #907 step 4, as a direct-fire Hit
+			{
+				End = *OnDoor;
+			}
+			const FVector Dir = (End - From).GetSafeNormal();
 			switch (SimHitLook(Events, I, HitLook(Data.weapons[E.weapon], UnitOf(E.target))))
 			{
 			case EHitLook::Bounce:
