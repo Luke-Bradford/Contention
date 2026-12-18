@@ -281,3 +281,5 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      parser refuses repeated keys) (#939, PR #1093).
 116. A test that pins a round-half result uses binary-exact values, or asserts the floating-point product it relies
      on, checked by a run before the push (#1087, PR #1096).
+117. A new `SetNum(FMath::Min(...))` or similar size call has a non-negative lower bound on its config value, or
+     names where the config load clamps it (#1075, PR #1090).
