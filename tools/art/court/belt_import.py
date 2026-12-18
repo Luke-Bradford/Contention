@@ -9,8 +9,7 @@ SIDES = ('adc', 'edp')
 MAPS = dict(BaseColor=KIND.SAMPLERTYPE_COLOR, Normal=KIND.SAMPLERTYPE_NORMAL, ORM=KIND.SAMPLERTYPE_MASKS)
 
 # Contacts in crew_props.bipod's deployed frame after import, X forward, Y right.
-# Use broad unbroken value masses for the two coarse LODs. Let the atlas break
-# up the wear. No new noise texture or sharpened highlights at distance.
+# Keep the large shapes legible on coarse LODs. Vary the wear with the kit atlas.
 CODE = """
 float x = LocalCm.x, y = LocalCm.y, z = LocalCm.z;
 float3 rgb = Original * Gain;
@@ -34,8 +33,7 @@ if (y <= -22.9 && z <= 22.21 && along < 16.4) {
     float lid = (y < -43.01);
     float edge = lid ? max(along-13.7,lidZ-7.8) : max(along-13.7,z-18.6);
     float abrasion = smoothstep(0.3,1.8,edge);
-    paint = rgb*(0.56 + 0.32*grit);
-    paint += float3(0.16,0.14,0.085)*lid*(0.50 + 0.42*grit);
+    paint += float3(0.16,0.14,0.085)*Gain*lid*(0.50 + 0.42*grit);
     steel = abrasion*(0.46+0.36*grit);
     // Opening survives at LOD2 after the web folds and case geometry go.
     if (along <= 14.41 && abs(y+33.) <= 8.96 && z >= 20.41) {
@@ -46,7 +44,7 @@ if (y <= -22.9 && z <= 22.21 && along < 16.4) {
     }
 }
 
-// Keep the links dark. Filter the narrow band down to its mean across pixels.
+// Keep the links dark. Soften the narrow band when the footprint exceeds its width.
 float bleed = max(0.1, min(fwidth(x), 3.));
 if (x > 2. && x < 10.2 && y < -4.74 && y > -33.6 && z > 21.9 && z < 34.) {
     float link = 1. - smoothstep(0.2,0.95 + bleed*0.28,abs(x-6.6));
@@ -56,8 +54,6 @@ if (x > 2. && x < 10.2 && y < -4.74 && y > -33.6 && z > 21.9 && z < 34.) {
 }
 float amount = saturate(steel + brass);
 float3 alloy = lerp(float3(0.335,0.34,0.32), float3(0.48,0.305,0.105), brass);
-WearRough = lerp(Surface.g,0.72 - 0.11*grit,amount);
-WearMetal = lerp(Surface.b,0.74,amount);
 return lerp(paint,alloy*(0.74 + 0.26*grit)*Gain,amount);
 """
 
@@ -109,16 +105,10 @@ def master(defaults):
         pin.set_editor_property('input_name', label)
         pins.append(pin)
     code.set_editor_property('inputs', pins)
-    outputs = []
-    for label in ('WearRough', 'WearMetal'):
-        pin = ue.CustomOutput()
-        pin.set_editor_property('output_name', label)
-        outputs.append(pin)
-    code.set_editor_property('additional_outputs', outputs)
     for label, src in sources.items():
         link(src, code, label)
-    for src, pin, prop in ((code, '', PROP.MP_BASE_COLOR), (code, 'WearRough', PROP.MP_ROUGHNESS),
-                           (code, 'WearMetal', PROP.MP_METALLIC), (maps['Normal'], 'RGB', PROP.MP_NORMAL),
+    for src, pin, prop in ((code, '', PROP.MP_BASE_COLOR), (maps['ORM'], 'G', PROP.MP_ROUGHNESS),
+                           (maps['ORM'], 'B', PROP.MP_METALLIC), (maps['Normal'], 'RGB', PROP.MP_NORMAL),
                            (maps['ORM'], 'R', PROP.MP_AMBIENT_OCCLUSION)):
         if not MEL.connect_material_property(src, pin, prop):
             raise ValueError(str(prop))

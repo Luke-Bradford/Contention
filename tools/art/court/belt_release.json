@@ -1,0 +1,9 @@
+{
+  "path": "Saved/Court/Belt1031",
+  "sha256": {
+    "Install/Content/Bench/Court/Belt/M_Belt.uasset": "f3fca2788c114dc6c0fcfc979359fb13b3fda5a4b7744417cd65ae0fde6e02af",
+    "Install/Content/Bench/Court/Belt/MI_Belt_adc.uasset": "3dff0fe21716b7fb6369f2a31b5c68863fc181d96d3c2224af646a4399ea9fea",
+    "Install/Content/Bench/Court/Belt/MI_Belt_edp.uasset": "5c0e12c4386fdb5aee32ab9ce31d1bced81d4ee352459d7395e0bfcf5cb6fa3f"
+  },
+  "requires": "crew_kit.json"
+}
