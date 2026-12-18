@@ -138,6 +138,10 @@ private:
 		bool bStatic = false; // the whole From-To segment at once (unseen streak)
 		bool bMotor = false;  // a rocket or missile (#819): a glowing motor rides the head while it flies
 		bool bMgAtlas = false; // an MG round (#1075): its streaks are the burst atlas's masks, drawn in the MgBurst batch
+		// #1098, MG mask streaks on a map: the line's height over the drawn ground at From and at To (cm), which the drawn
+		// streak keeps (interpolated) where the straight line would pass under a rise. bOverGround: set and used.
+		bool bOverGround = false;
+		float ClearFromCm = 0.f, ClearToCm = 0.f;
 		uint32 Effect = 0;
 		// A guided missile in flight (#388): To follows the target every frame until the sim resolves the missile
 		// (bResolved), and a smoke trail is laid behind the head (TrailA: the fraction of the flight trailed so far).

@@ -1688,7 +1688,16 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			{
 				AddTracer(From, End, Born, Arrive, Spec.LengthM * CmPerMetre, Spec.WidthCm, Colour * TracerGlow, Id);
 				Tracers.Last().bMotor = HasMotor(Class.Name); // #819: an unguided rocket's motor glow
-				Tracers.Last().bMgAtlas = Class.Name == TEXT("mg") && MgBurstReady(); // #1075: the burst atlas's masks
+				FTracer& Added = Tracers.Last();
+				Added.bMgAtlas = Class.Name == TEXT("mg") && MgBurstReady(); // #1075: the burst atlas's masks
+				if (Added.bMgAtlas && BattleView && Grid)
+				{
+					// #1098: the straight line can pass under a rise (a prone gun's 65 cm muzzle, convex ground): keep the
+					// clearance it has at each end, so the drawn streak stays over the ground (Render).
+					Added.bOverGround = true;
+					Added.ClearFromCm = static_cast<float>(From.Z) - BattleView->GroundAt(ContentionCoords::ToSim(From));
+					Added.ClearToCm = static_cast<float>(End.Z) - BattleView->GroundAt(ContentionCoords::ToSim(End));
+				}
 				NumMgTracers += Tracers.Last().bMgAtlas ? 1 : 0;
 				const float Path = static_cast<float>(FVector::Dist(From, End));
 				if (Spec.bTrail && CVarFxTrail.GetValueOnGameThread() != 0 && Path > 1.f)
@@ -2692,23 +2701,22 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 			const FVector ToEye = (CameraView.Location - Mid).GetSafeNormal();
 			if (Mask != INDEX_NONE)
 			{
-				const float Sx = static_cast<float>(FVector::DotProduct(Dir, CameraView.Right));
-				const float Sy = static_cast<float>(FVector::DotProduct(Dir, CameraView.Up));
+				// The segment's own direction: an MG streak lifted over a rise (#1098) is not quite along the line.
+				const FVector Along = (Head - Tail) / Len;
+				const float Sx = static_cast<float>(FVector::DotProduct(Along, CameraView.Right));
+				const float Sy = static_cast<float>(FVector::DotProduct(Along, CameraView.Up));
 				if (MgEndOn(FMath::Sqrt(Sx * Sx + Sy * Sy)))
 				{
-					// Seen end-on the line is a point: the atlas's round dot at the head, as wide as the halo (drawn once).
-					if (Mask == MgStreakHalo)
-					{
-						BurstXf.Add(Billboard(Head, WidthCm, 0.f));
-						BurstData.Append({Colour.R, Colour.G, Colour.B, 1.f, MgBurstPick(MgStreakEndOn)});
-					}
+					// Seen end-on the line is a point: the atlas's round dot at the head instead of the core.
+					BurstXf.Add(Billboard(Head, WidthCm, 0.f));
+					BurstData.Append({Colour.R, Colour.G, Colour.B, 1.f, MgBurstPick(MgStreakEndOn)});
 					return;
 				}
 				// The mask runs along +V toward the head at the tile's foot (V 0.5 + FlipFootDrop): the quad's Y follows the line,
 				// length and width swapped, still facing the eye (Y x Z keeps the old winding); the tile's tail end on Tail.
 				const float Quad = Len / (0.5f + FlipFootDrop);
-				const FQuat Q = FRotationMatrix::MakeFromYZ(Dir, ToEye).ToQuat();
-				BurstXf.Add(FTransform(Q, Head - Dir * (Quad * FlipFootDrop), FVector(WidthCm / 100.f, Quad / 100.f, 1.f)));
+				const FQuat Q = FRotationMatrix::MakeFromYZ(Along, ToEye).ToQuat();
+				BurstXf.Add(FTransform(Q, Head - Along * (Quad * FlipFootDrop), FVector(WidthCm / 100.f, Quad / 100.f, 1.f)));
 				BurstData.Append({Colour.R, Colour.G, Colour.B, 1.f, MgBurstPick(Mask)});
 				return;
 			}
@@ -2730,8 +2738,12 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		const float A = FMath::Clamp((Now - T.Born) / (T.Arrive - T.Born), 0.f, 1.f);
 		const FVector Head = T.From + Line * A;
 		const float Scale = ReadScaleAt(Head);
-		const float Len = FMath::Max(T.LengthCm * Scale, PxToCm(Head, Config.TracerMinLengthPx));
 		const float Flown = static_cast<float>(FVector::Dist(T.From, Head));
+		// #1098: an MG round's mask streak is a fixed-length moving segment (tracer_mask), not read-scaled; the rest grow.
+		const float Len = T.bMgAtlas
+			? MgMaskStreakCm(Config.TracerMaskLengthM * CmPerMetre, PxToCm(Head, Config.TracerMinLengthPx),
+				Config.TracerMaskMaxLengthM * CmPerMetre, Flown)
+			: FMath::Max(T.LengthCm * Scale, PxToCm(Head, Config.TracerMinLengthPx));
 		FVector Tail = Head - Dir * FMath::Min(Len, Flown);
 		float Fade = 1.f;
 		if (Now > T.Arrive)
@@ -2746,8 +2758,24 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		// The white scales with the tracer's own brightness, so a half-bright ricochet stays half bright.
 		const float White = TracerCoreWhite * FMath::Min(1.f, T.Colour.GetMax() / TracerGlow);
 		const FLinearColor Core = (T.Colour + FLinearColor(White, White, White)) * (GlowScale * Fade);
-		Streak(Tail, Head, Width * Config.TracerHaloWidthX, T.Colour * (GlowScale * Fade * Config.TracerHaloGlow),
-			T.bMgAtlas ? MgStreakHalo : INDEX_NONE);
+		if (T.bMgAtlas)
+		{
+			// #1098: one mask per admitted streak, the atlas's core (cell 60), whose own fall-off from head to tail is the
+			// fading tail; no halo or afterglow quad, so nothing glows back toward the muzzle between tracers.
+			FVector DrawTail = Tail, DrawHead = Head;
+			if (T.bOverGround && BattleView)
+			{
+				const double Path = Line.Size();
+				for (FVector* P : {&DrawTail, &DrawHead})
+				{
+					const float Along = Path > 0.0 ? static_cast<float>(FVector::DotProduct(*P - T.From, Dir) / Path) : 1.f;
+					P->Z = MgOverGroundZ(P->Z, BattleView->GroundAt(ContentionCoords::ToSim(*P)), T.ClearFromCm, T.ClearToCm, Along);
+				}
+			}
+			Streak(DrawTail, DrawHead, Width * Config.TracerMaskWidthX, Core * Config.TracerMaskGlow, MgStreakCore);
+			continue;
+		}
+		Streak(Tail, Head, Width * Config.TracerHaloWidthX, T.Colour * (GlowScale * Fade * Config.TracerHaloGlow), INDEX_NONE);
 		if (T.bMotor && Now <= T.Arrive)
 		{
 			// #819: the motor, a hot point at the head while it flies, flickering a little.
@@ -2757,12 +2785,12 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 			const FLinearColor C = MotorColour * (FireballGlow * GlowScale * Flicker);
 			GlowData.Append({C.R, C.G, C.B});
 		}
-		Streak(Tail, Head, Width, Core, T.bMgAtlas ? MgStreakCore : INDEX_NONE);
+		Streak(Tail, Head, Width, Core, INDEX_NONE);
 		// The afterglow: a dimmer streak behind the bright one, as the eye (and a camera) smears a fast light.
 		const float Behind = static_cast<float>(FVector::Dist(T.From, Tail));
 		const FVector GhostTail = Tail - Dir * FMath::Min(Len * Config.TracerAfterglowLengthX, Behind);
 		Streak(GhostTail, Tail, Width * Config.TracerAfterglowWidthX, T.Colour * (GlowScale * Fade * Config.TracerAfterglowGlow),
-			T.bMgAtlas ? MgStreakAfterglow : INDEX_NONE);
+			INDEX_NONE);
 	}
 	DrawSmoke(Now, DeltaSeconds, PuffXf, PuffData, PuffDist);
 	// Translucent puffs back to front.
