@@ -12,6 +12,11 @@ uint32 UContentionVfxComponent::TryEject(const FString& WeaponId, const FBlast& 
 	const FVector2f ContactM = ContentionCoords::ToSim(At);
 	ECue Cue = ECue::Verge;
 	FFit Fit;
+	// The hit's own crater cells (the sim stamps an indirect round's crater before the presentation sees its Impact; a direct round
+	// never stamps one): the plane test reads the ground the burst was thrown from, without them, and the retire check ignores them.
+	const FIntPoint HitCell = CellOfM(ContactM);
+	const simcore::DataTables* Data = Subsystem->GetData();
+	const int32 Splash = Data && Data->combat ? SplashCellsOf(Data->combat->destruction, WeaponId) : 0;
 	// The tests in order, cheapest first; the first that fails is the reason counted.
 	const EReject Why = [&] {
 		if (!WeaponQualifies(BlastSizeOf(WeaponId, Config.ClassOf(WeaponId).Name), B.ColumnM))
@@ -30,10 +35,6 @@ uint32 UContentionVfxComponent::TryEject(const FString& WeaponId, const FBlast& 
 		{
 			return EReject::Full;
 		}
-		// The sim stamped this hit's crater before the presentation saw it: the plane is the ground the burst was thrown from.
-		const FIntPoint HitCell = CellOfM(ContactM);
-		const simcore::DataTables* Data = Subsystem->GetData();
-		const int32 Splash = Data && Data->combat ? SplashCellsOf(Data->combat->destruction, WeaponId) : 0;
 		return CheckGround([this, HitCell, Splash](FVector2f GroundM) { return EjectGroundCm(GroundM, HitCell, Splash); }, ContactM, Cue,
 			YawOf(Seed), Fit);
 	}();
@@ -85,7 +86,9 @@ uint32 UContentionVfxComponent::TryEject(const FString& WeaponId, const FBlast& 
 	const FVector Wind = Fit.Frame.UnrotateVector(WindCmps() / CmPerMetre);
 	S.Drift = DriftOf(FVector2f(static_cast<float>(Wind.X), static_cast<float>(Wind.Y)));
 	// The ground as the plane test read it: a change from here on (another crater, a wall's spill) retires the shot in DrawEject.
+	// The hit's own crater cells are left out, so its crater retires nothing whether the sim stamped it before this call or after.
 	CellsWithin(ContactM, PatchM, S.GroundCells);
+	S.GroundCells.RemoveAll([HitCell, Splash](const FIntPoint& C) { return InOwnCrater(HitCell, Splash, C.X, C.Y); });
 	ReadEjectGround(S, S.GroundCm);
 	++NumEject[static_cast<int32>(Cue)];
 	PeakEjectLive = FMath::Max(PeakEjectLive, EjectShots.Num());
