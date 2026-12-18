@@ -103,8 +103,8 @@ void probe(const std::string& unit, const Bank& bank, const std::filesystem::pat
             targets[i] = load((i<2 ? mesh : wreck)/(unit+names[i][j]+".raw"));
         const Part part = Part(j+1);
         const Piece piece = j ? Piece::upper : Piece::lower;
-        double best = 1.e20;
-        Face chosen{};
+        double best = 1.e20, front = 1.e20;
+        Face chosen{}, mantlet{};
         for (int x=-370; x<605; x+=6)
             for (int y=-174; y<=174; y+=6)
             {
@@ -129,14 +129,16 @@ void probe(const std::string& unit, const Bank& bank, const std::filesystem::pat
                 }
                 const Vec aim = j==0 ? Vec{-292,52,155} : j==1 ? Vec{-23,53,266} : Vec{440,0,234};
                 const double score = (face.point-aim).square();
-                if (survived && face.normal.z>.9 && score<best) { best = score; chosen = face; }
+                if (!survived || face.normal.z<=.9) continue;
+                if (score<best) { best = score; chosen = face; }
+                const double centre = (face.point-Vec{166,4,251}).square();
+                if (centre<front) { front = centre; mantlet = face; }
             }
         check(best<1.e20,"surviving near-horizontal plate");
-        for (Verdict verdict : {Verdict::penetration,Verdict::bounce})
-        {
+        const auto emit = [&](Face target, Verdict verdict) {
             History h;
             h.reset(1,bank);
-            check(h.record(1,1,tank,part,chosen,{.7,0,-1},verdict,j==2 ? 4. : 10.),"chosen contact");
+            check(h.record(1,1,tank,part,target,{.7,0,-1},verdict,j==2 ? 4. : 10.),"chosen contact");
             for (unsigned i=0; i<5; ++i)
             {
                 History copy = h;
@@ -145,6 +147,12 @@ void probe(const std::string& unit, const Bank& bank, const std::filesystem::pat
                 for (float value : copy.pack(piece)) fixture<<' '<<value;
                 fixture<<'\n';
             }
+        };
+        for (Verdict verdict : {Verdict::penetration,Verdict::bounce}) emit(chosen,verdict);
+        if (j==1)
+        {
+            check(front<100.,"mantlet");
+            for (Verdict verdict : {Verdict::penetration,Verdict::bounce}) emit(mantlet,verdict);
         }
     }
     std::printf("%s %u retained / %u dropped, maximum plane error %.6f cm\n",unit.c_str(),checked,lost,worst);

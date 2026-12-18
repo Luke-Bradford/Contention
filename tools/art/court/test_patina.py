@@ -4,6 +4,7 @@ import unittest
 import numpy as np
 
 import patina_bake as bake
+from patina_trace import samples, pivots
 
 
 class Surfaces(unittest.TestCase):
@@ -39,3 +40,28 @@ class Surfaces(unittest.TestCase):
         np.testing.assert_allclose(pose@[1., 2., 3., 1.], [99., 302., 197., 1.])
         with self.assertRaises(ValueError):
             bake.pose({'translation': [0.]*3, 'scale': [1., 2., 3.]})
+
+
+class Probe(unittest.TestCase):
+    def test_order_signs_and_bounds(self):
+        rows = []
+        for side in ('adc', 'edp'):
+            for part, radius in ((0, 10), (1, 10), (1, 10), (2, 4)):
+                for sign in (1, -1):
+                    for state in range(5):
+                        rows.append(f'{side}_mbt_ {part} {state} 0 0 0 {radius*sign} 0 0 1 {10 if part==2 else 0}'
+                                    +' 0'*24)
+        valid = '\n'.join(rows)
+        self.assertEqual(len(list(samples(valid))), 80)
+        for bad in (valid.replace('adc', 'edp', 1), valid.replace('0 0 0', 'nan 0 0', 1),
+                    valid.replace('-10', '10', 1), valid[:-2], '\n'.join(rows[1:])):
+            with self.assertRaises(ValueError):
+                list(samples(bad))
+
+    def test_pivot_coverage(self):
+        text = '\n'.join(f'{side}_mbt_Turret{suffix} 146 60'
+                         for suffix in ('', '_Damaged') for side in ('adc', 'edp'))
+        self.assertEqual(len(pivots(text)), 4)
+        for bad in (text+'\n'+text, text.replace('edp', 'adc'), text.replace('60', 'inf')):
+            with self.assertRaises(ValueError):
+                pivots(bad)

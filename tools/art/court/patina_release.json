@@ -1,0 +1,34 @@
+{
+  "path": "Saved/Court/Patina907",
+  "sha256": {
+    "Install/Content/Bench/Court/Patina/M_Patina_adc.uasset": "cb058fc19655f6d59bd4f695d1d40ea1a0baff1d963a242e33875568b5b9d8de",
+    "Install/Content/Bench/Court/Patina/M_Patina_char.uasset": "6f9b3ebf9732fbe07037ab5c5a5bd52fa85d031d38d260da36e616881bd685c8",
+    "Install/Content/Bench/Court/Patina/M_Patina_edp.uasset": "6a89f1815459a22b9e9f28708837ae3b7c753bfe525156e6d43c9ff5b18fea55",
+    "patina_map.h": "7d7f3e0f602ae91899d7a2253524307492f79066dbec43d117b049dbe887aa70"
+  },
+  "char_source_sha256": "49e4673a8c2ce3ef9daede06233d6aad1624bb87a39f5a7e4f206761eb679a91",
+  "source_content_sha256": {
+    "Bench/Court/Combat/Wreck13/SM_adc_mbt_burnt.uasset": "0c5460ef702992b012b1890c44f07c3cce263bcf4509f6876938fb04bff29951",
+    "Bench/Court/Combat/Wreck13/SM_adc_mbt_detached.uasset": "b358d16f5fc51d8b1661e9891f7256d5b88983535a624678c4770a18a178ffa5",
+    "Bench/Court/Combat/Wreck13/SM_adc_mbt_disabled.uasset": "9f6703e8ef748939434277632452a0bfc8f90cc7c3ca6e4a715193859fee0b8d",
+    "Bench/Court/Combat/Wreck13/SM_adc_mbt_disabled_seated.uasset": "f45625b270d84d359a4f318f3b5f06e9e91ceda5e07d66e7ad37974ece4028fe",
+    "Bench/Court/Combat/Wreck13/SM_adc_mbt_seated.uasset": "5ecf3df75646b8300a0f94c9850d1b54b21e251fde1eb96cadb5342f2c178056",
+    "Bench/Court/Combat/Wreck13/SM_adc_mbt_turret_off.uasset": "5f86361aee993c503ae6e238f745c762bf4dc4e5c031333f0105696884790f25",
+    "Bench/Court/Combat/Wreck13/SM_edp_mbt_burnt.uasset": "978305a9b883be5762591fdc83aad8b0e04134fcbfdd3889cf9b198c20e53214",
+    "Bench/Court/Combat/Wreck13/SM_edp_mbt_detached.uasset": "29175d3526dba5b9c6928cddf9f3cff3be9606395e2e65ce6b32564fd9ab467a",
+    "Bench/Court/Combat/Wreck13/SM_edp_mbt_disabled.uasset": "ca816ecdec848610fc8664229ee6abe75da701eca3ef67d7e3b4e6ec029c5ae4",
+    "Bench/Court/Combat/Wreck13/SM_edp_mbt_disabled_seated.uasset": "b419a1c54c2f6880aa9ace9d7bc8036b9f9c983c056ab8f05bfc44833155729a",
+    "Bench/Court/Combat/Wreck13/SM_edp_mbt_seated.uasset": "02d44584ad007d086a6c7eded24aa2db1823802d6d629694a12904ec392707fc",
+    "Bench/Court/Combat/Wreck13/SM_edp_mbt_turret_off.uasset": "95238aa1b413a1624db1a95311a6cb97d92670999968b4622c9e52058387145c",
+    "Units/Vehicles/Run13/M_Vehicle_adc.uasset": "dd2adca8efa5981e3eb6296ededc2d61ecae568834344815ba9f8243e551f9c0",
+    "Units/Vehicles/Run13/M_Vehicle_edp.uasset": "0181833602310e77d0484ad9700fb2e816e164a88885cc15e803287214953a80",
+    "Units/Vehicles/SM_adc_mbt_Hull.uasset": "fdb9928644a1d59db94972d115665a5e5e736cf00aae09b8aa09a1612b26253c",
+    "Units/Vehicles/SM_adc_mbt_Hull_Damaged.uasset": "0b73cafc53aab025d045153323d166900c35417a14d8678ec075b2915d7d52bd",
+    "Units/Vehicles/SM_adc_mbt_Turret.uasset": "0ba091db02dc5e957586e8e34c76366484917274204024839b085543109fbb32",
+    "Units/Vehicles/SM_adc_mbt_Turret_Damaged.uasset": "28e64f9cb476c352791db933424f87db0e3c1f61afe5ea5173d962f02886cd7e",
+    "Units/Vehicles/SM_edp_mbt_Hull.uasset": "2effce574c0efd9606119723623fd9fd960e07b2959c28b3fae6ec75708536a6",
+    "Units/Vehicles/SM_edp_mbt_Hull_Damaged.uasset": "ac109eb1cdfeed14731a66d307f009654fa1faf16cbba6bf8433d597bf442067",
+    "Units/Vehicles/SM_edp_mbt_Turret.uasset": "fc806e60c940c19a1bd23015f9ec2034b3fbc1e3face4e9c3189335169fc6b9d",
+    "Units/Vehicles/SM_edp_mbt_Turret_Damaged.uasset": "0916ca5704d32ac49403d833cea8fa0e2bdc68f26f32380b464dc46b8a289d98"
+  }
+}

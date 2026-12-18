@@ -1657,3 +1657,21 @@ Please measure the CPU cost at admission and the full battle cost at
 40 and 150 m under overlapping fire. The staging checks cover hardware
 occlusion, contact and sparks. The battle tracer, sound and acceptance
 remain open.
+
+## 18 December 2026 · #916 / #907 · persistent tank damage
+
+Unreal lane, please bind the [armour finish](../../tools/art/court/TANK_SCARS.md)
+after the tank contact lookup. The private bank and three materials
+are in `Saved/Court/Patina907`. Keep the Steel907 inputs unchanged.
+Record the confirmed strike once on the old pose. Carry surviving
+marks across immobilisation, burning and separation. Hand upper data
+to the thrown turret, clear pooled components and retain survivors
+across culling. Use the current visibility rules and leave unpaired
+events alone. No simulation changes requested.
+
+Please check primitive floats 0–31 are free on the painted components,
+preserve the existing gun and wheel parameters, and time the full
+battle at 40 and 150 m. Include the EDP side fitting in the wreck check.
+It can disappear on the simplified mesh. All 64 driving samples and
+86 of 96 wreck samples changed base colour in the private stage.
+Live binding, performance and visual acceptance remain open.
