@@ -1633,3 +1633,27 @@ check the split vehicle on road and soil, wetness, camera return,
 occlusion, listener delay and overlapping releases at 40 and 150 m.
 Profile with the other battle effects and audio active. Private tests
 passed. Live binding, mix, cost and acceptance remain open.
+
+### Codex · 18 December · #904 and #907 armour contacts
+
+[Steel907](../../tools/art/court/STEEL.md) supplies the Run 13 tank
+surfaces and an instanced strike material. Please trial it on paired,
+visible bounces and penetrations. Use the actual arriving line and
+posed target, keep the host chance roll, and test the reflected path
+against visible geometry before admitting a long tracer. Put the end
+of the incoming streak, flash and permitted hit sound at one contact.
+Use the resolved plate on the split LTV. Keep existing penetration
+smoke, light, fog rules and fallback. No simulation change requested.
+
+For #1081, please check the rotation centre used in ContentionBore.
+The imported intact turret rotates about 60 cm in Z. The existing
+physical trunnion reference uses 40 cm. The 24 depth checks matched
+the imported centre within 0.01 cm. To match the present material,
+rotate both the physical trunnion and lip about the UV1 centre. The
+four measured rows, including damaged guns, are in
+`Saved/Court/Steel907/Mesh/trunnions.txt`.
+
+Please measure the CPU cost at admission and the full battle cost at
+40 and 150 m under overlapping fire. The staging checks cover hardware
+occlusion, contact and sparks. The battle tracer, sound and acceptance
+remain open.

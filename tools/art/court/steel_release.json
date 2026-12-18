@@ -1,0 +1,29 @@
+{
+  "path": "Saved/Court/Steel907",
+  "sha256": {
+    "Install/Content/Bench/Court/Steel/M_Strike.uasset": "4fbe75ef75aa433ae548ead7b092f12419ae34b233c87843172986d4eea905a0",
+    "Mesh/adc_mbt_Gun.raw": "d8af50249e85a187ad7c5d8f0128a3aea49cba50694d19bbf1e8012ddef59d7d",
+    "Mesh/adc_mbt_Gun_Damaged.raw": "4ee8d5378a6f592c6f44416ad177c223f54eb3dd156fc2444f7752824ed6fae2",
+    "Mesh/adc_mbt_Hull.raw": "86f210713159e14bb23907ebcb6bc27f044f81c04ed463d0637703e99fafe87b",
+    "Mesh/adc_mbt_Hull_Damaged.raw": "92ea1f32654e39d3dcdbfc91a11914eb469aacd563c23b4a6a0ecbb63c58f731",
+    "Mesh/adc_mbt_Turret.raw": "8f33835c1ccc468df51e01b26f32507f53fe9a8ab4fd05dd319b9760cacfe3a9",
+    "Mesh/adc_mbt_Turret_Damaged.raw": "a86388a0ddf4cb397f235daafe6f5433ffa779dc245c10e8bcccdce7381226c3",
+    "Mesh/edp_mbt_Gun.raw": "d8af50249e85a187ad7c5d8f0128a3aea49cba50694d19bbf1e8012ddef59d7d",
+    "Mesh/edp_mbt_Gun_Damaged.raw": "4bcfbe27acab493ea6d7a8e9863a19ba4fa3be301ceca9915b08417fc801703d",
+    "Mesh/edp_mbt_Hull.raw": "e216dbcfccafb7b099dcadf8eab02df452591a6c32db4eaaed359376c05aa043",
+    "Mesh/edp_mbt_Hull_Damaged.raw": "3481c9e7029777c2c356fa7b1caa839d5ae5f3746a0d3ede6602321863b5414a",
+    "Mesh/edp_mbt_Turret.raw": "be180f0a993f465cbebf631cae6ffa8f6ecfe98ee366fa4eb69efdb97d6855cb",
+    "Mesh/edp_mbt_Turret_Damaged.raw": "d96d32d400afab95343f9445dc046395c6131af98d3d357e6a9d2daebb47f8ed",
+    "Mesh/trunnions.txt": "931eab43c4f083b5e6a4ec89aa59c715ae2e6e653c19f76efcf60b570fee5562"
+  },
+  "source_content_sha256": {
+    "Units/Vehicles/SM_adc_mbt_Hull.uasset": "fdb9928644a1d59db94972d115665a5e5e736cf00aae09b8aa09a1612b26253c",
+    "Units/Vehicles/SM_adc_mbt_Hull_Damaged.uasset": "0b73cafc53aab025d045153323d166900c35417a14d8678ec075b2915d7d52bd",
+    "Units/Vehicles/SM_adc_mbt_Turret.uasset": "0ba091db02dc5e957586e8e34c76366484917274204024839b085543109fbb32",
+    "Units/Vehicles/SM_adc_mbt_Turret_Damaged.uasset": "28e64f9cb476c352791db933424f87db0e3c1f61afe5ea5173d962f02886cd7e",
+    "Units/Vehicles/SM_edp_mbt_Hull.uasset": "2effce574c0efd9606119723623fd9fd960e07b2959c28b3fae6ec75708536a6",
+    "Units/Vehicles/SM_edp_mbt_Hull_Damaged.uasset": "ac109eb1cdfeed14731a66d307f009654fa1faf16cbba6bf8433d597bf442067",
+    "Units/Vehicles/SM_edp_mbt_Turret.uasset": "fc806e60c940c19a1bd23015f9ec2034b3fbc1e3face4e9c3189335169fc6b9d",
+    "Units/Vehicles/SM_edp_mbt_Turret_Damaged.uasset": "0916ca5704d32ac49403d833cea8fa0e2bdc68f26f32380b464dc46b8a289d98"
+  }
+}

@@ -4,6 +4,7 @@
 #include "door_contact.h"
 #include "door_flight.h"
 #include "panel_landing.h"
+#include "steel_strike.h"
 #include "plate_scars.h"
 #include "window_glass.h"
 
@@ -179,6 +180,20 @@ void settle(Flight& flight, unsigned completed)
     check(flight.state()==Flight::State::resting && count>=1 && count<=2,"audible landing");
 }
 
+void checkFlash(const Arrival& shot, const Impact& contact)
+{
+    check(shot.hit && contact.surface==Surface::plate && contact.lifetime==shot.vehicle &&
+          shot.seconds==contact.seconds,"paired plate impact");
+    Steel::Burst burst;
+    const Steel::Look flash{100.,.25,{1.,.871,.527}};
+    check(burst.start({contact.point,contact.normal},shot.to-shot.from,drive.velocity(contact.point),
+                      Steel::Verdict::penetration,flash,12,false,[](Vec, Vec) { return true; }),
+          "plate takes a flash");
+    std::array<Steel::Draw,Steel::Burst::capacity> draws;
+    check(burst.draw(draws,0.)==1 && same(draws[0].centre,contact.point) && !burst.ricochet,
+          "flash on the actual entry point");
+}
+
 void sequence()
 {
     Vehicle car(model,id);
@@ -192,6 +207,7 @@ void sequence()
     check(paint.painted && !paint.changed && car.split() && paint.surface==Surface::plate &&
           paint.key==front && paint.seconds==timeAtHit && same(paint.point,world(level,{0,102,120})) &&
           same(paint.normal,drive.hull.axes.y),"move old endpoint to plate exactly once");
+    checkFlash(oldAim,paint);
     const auto before = car.piece(front);
     check(before.skin==Skin::whole && before.paint[19]==4,"retained mark");
 
@@ -382,6 +398,7 @@ void real(const Model& family)
                 {nullptr,street,0,&part,drive.hull.axes.world(pin.axes.y)*(450.*sign)});
             if (hit.key!=key || !hit.painted) continue;
             check(hit.detached && part.key==key && part.paint[19]==7,"real tear");
+            checkFlash(shot,hit);
             settle(part.flight,0);
             found = true;
         }
