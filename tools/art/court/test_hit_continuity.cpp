@@ -3,6 +3,7 @@
 #include "vent.h"
 #include "door_contact.h"
 #include "door_flight.h"
+#include "panel_landing.h"
 #include "plate_scars.h"
 #include "window_glass.h"
 
@@ -160,6 +161,24 @@ void smoke()
     check(moving.swap(Body::burnt) && !trail.start(hole,moving,pose,wind,3,3),"wreck takes over");
 }
 
+void settle(Flight& flight, unsigned completed)
+{
+    Landing::Sequence sequence;
+    unsigned count = 0;
+    const auto flat = [](double,double) { return Ground{0,{0,0,1}}; };
+    while (completed<1200 && flight.state()==Flight::State::moving)
+    {
+        RoadHit hit;
+        flight.tick(flat,&hit);
+        const auto cue = sequence.contact(++completed,hit,Landing::Bed::pavement,0.,13);
+        if (cue.bed==Landing::Bed::none) continue;
+        check(std::abs(cue.point.z)<1.e-6 && cue.gain>0. && cue.amount>0. &&
+              cue.rebound==(count==1) && cue.seconds==completed*Flight::step,"strike on the road");
+        ++count;
+    }
+    check(flight.state()==Flight::State::resting && count>=1 && count<=2,"audible landing");
+}
+
 void sequence()
 {
     Vehicle car(model,id);
@@ -230,7 +249,7 @@ void sequence()
     const auto dt = Flight::step;
     check(same(moved.hinge+moved.axes.world(box.centre),
                centre+(drive.velocity(centre)+slots.kick)*dt-Vec{0,0,490.5*dt*dt}),"spin contributes to speed");
-    for (int i=0; i<1200 && flight.state()==Flight::State::moving; ++i) flight.tick(flat);
+    settle(flight,1);
     check(flight.state()==Flight::State::resting && loose.paint[27]==7,"settled independently");
 }
 
@@ -363,6 +382,7 @@ void real(const Model& family)
                 {nullptr,street,0,&part,drive.hull.axes.world(pin.axes.y)*(450.*sign)});
             if (hit.key!=key || !hit.painted) continue;
             check(hit.detached && part.key==key && part.paint[19]==7,"real tear");
+            settle(part.flight,0);
             found = true;
         }
         check(found,"real panel unreachable");
