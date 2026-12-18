@@ -120,6 +120,7 @@ private:
 		// (world, unit) as seen side on, foreshortened as the line turns toward the eye, and not lifted off its point.
 		float ExtraCm = 0.f;
 		FVector Along = FVector::ZeroVector;
+		bool bTrail = false; // laid by LayTrail (#1104: a trail line segment draws with Codex's wake strip)
 		// EKind::MgBurst: the soldier whose crew weapon's muzzle socket it stays on while it plays (#1031 prop; it follows the
 		// gun if he traverses), INDEX_NONE = where it was spawned. Cell holds its take (ContentionVfx::MgBurstTake); bFront: the
 		// front view, centred on the muzzle rather than standing on it.
@@ -260,7 +261,9 @@ private:
 	void EndMissile(int32 TracerIndex, const FVector& End, float Now);
 	void VeerMissile(FTracer& T, FVector2f Target2, float Now, uint32 Seed, const ContentionVfx::FWeaponClass& Class);
 	void ExpireMissiles(float Now);
-	void TrailMissiles(float Now);
+	// Lays the trail behind each guided missile's head up to where it is at Now. bWake (#1104): each new segment is born when the
+	// head crossed it (at most StepS ago, ContentionVfx::WakeCrossedAgo); otherwise at Now (#1062).
+	void TrailMissiles(float Now, float StepS, bool bWake);
 	FVector AimPoint(uint32 Shooter, uint32 Target, FVector2f* OutEnd2 = nullptr) const;
 	// This frame's flames and smoke for every burning vehicle; burnt-out ones are dropped.
 	void EmitBurning(float Now);
@@ -331,6 +334,10 @@ private:
 	// instance. Null when the material is missing: MG fire then draws as before.
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> MgBurst;
 	bool MgBurstReady() const;
+	// #1104: Codex's wake strip (ContentionVfx::WakeMaterialPath): the rocket and missile trail's line segments, six floats per
+	// instance, sorted far to near on their own and drawn before the puffs. Null when the material is missing: the trail then
+	// draws as #1062 did, in the puff batch.
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Wake;
 	// #1081: Codex's tank gun blast (ContentionBore): one dust ring (M_Lift, laid on the ground under the lip, along the gun's
 	// bearing) and one muzzle gas (M_Jet, along the barrel) per tank main gun shot, volume flipbooks on 100 cm cubes, fixed where
 	// the gun fired. Both batches or neither: null when a material is missing, and tank shots then draw the #904 domes and puffs.
@@ -404,6 +411,7 @@ private:
 	int32 NumMissilesLaunched = 0, NumMissilesStruck = 0, NumMissilesLost = 0, NumMissilesMissed = 0;
 	// #819: lingering smoke puffs live (counted each frame) and their peak; fireballs drawn.
 	int32 LingerLive = 0, PeakLinger = 0, NumFireballs = 0;
+	int32 PeakWake = 0; // #1104: most trail segments drawn with the wake strip in one frame
 	// #1035: buildings drawn burning at once (peak), and roofs seen falling in (the spark burst).
 	int32 PeakBuildingFires = 0, NumRoofFalls = 0;
 	// #1075: MG rounds drawn from the burst atlas, and of them those anchored to a crew weapon's muzzle; MG tracers drawn with it.

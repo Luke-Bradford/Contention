@@ -838,6 +838,84 @@ bool FContentionVfxBlastWeightTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxWakeTest, "Contention.Vfx.Wake",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionVfxWakeTest::RunTest(const FString&)
+{
+	// #1104 (WAKE.md's float 3): Alpha0 x min(1, age / 55 ms) x (1 - T) x Real / Size.
+	const float NaN = std::numeric_limits<float>::quiet_NaN();
+	TestEqual(TEXT("alpha: at birth, nothing"), WakeAlpha(0.4f, 0.f, 0.f, 70.f, 70.f), 0.f);
+	TestEqual(TEXT("alpha: half the fade-in, half"), WakeAlpha(0.4f, WakeFadeInS * 0.5f, 0.f, 70.f, 70.f), 0.2f, 1e-6f);
+	TestEqual(TEXT("alpha: faded in by 55 ms"), WakeAlpha(0.4f, WakeFadeInS, 0.f, 70.f, 70.f), 0.4f, 1e-6f);
+	TestEqual(TEXT("alpha: thinning with life"), WakeAlpha(0.4f, 1.f, 0.75f, 70.f, 70.f), 0.1f, 1e-6f);
+	TestEqual(TEXT("alpha: gone at the end of life"), WakeAlpha(0.4f, 10.f, 1.f, 70.f, 70.f), 0.f);
+	TestEqual(TEXT("alpha: enlarged 3 x at distance, a third"), WakeAlpha(0.3f, 1.f, 0.f, 70.f, 210.f), 0.1f, 1e-6f);
+	TestEqual(TEXT("alpha: never thickened by a smaller draw"), WakeAlpha(0.3f, 1.f, 0.f, 70.f, 35.f), 0.3f, 1e-6f);
+	for (const float Bad : {NaN, -1.f})
+	{
+		TestEqual(TEXT("alpha: a bad age is nothing"), WakeAlpha(0.4f, Bad, 0.f, 70.f, 70.f), 0.f);
+		TestEqual(TEXT("alpha: a bad T is nothing"), WakeAlpha(0.4f, 1.f, Bad, 70.f, 70.f), 0.f);
+		TestEqual(TEXT("alpha: a bad width is nothing"), WakeAlpha(0.4f, 1.f, 0.f, Bad, 70.f), 0.f);
+		TestEqual(TEXT("alpha: a bad draw width is nothing"), WakeAlpha(0.4f, 1.f, 0.f, 70.f, Bad), 0.f);
+	}
+	TestEqual(TEXT("alpha: T past 1 is nothing"), WakeAlpha(0.4f, 1.f, 1.5f, 70.f, 70.f), 0.f);
+
+	// WAKE.md "Guided timing": clamp((A - At) x span, 0, step). A 1.2 s flight at 30 Hz (step 1/30 s).
+	const float Step = 1.f / 30.f;
+	TestEqual(TEXT("crossed: just now"), WakeCrossedAgo(0.5f, 0.5f, 1.2f, Step), 0.f);
+	TestEqual(TEXT("crossed: 12 ms ago"), WakeCrossedAgo(0.51f, 0.5f, 1.2f, Step), 0.012f, 1e-5f);
+	TestEqual(TEXT("crossed: never older than the step"), WakeCrossedAgo(0.9f, 0.5f, 1.2f, Step), Step);
+	TestEqual(TEXT("crossed: a point ahead of the head is not yet crossed"), WakeCrossedAgo(0.4f, 0.5f, 1.2f, Step), 0.f);
+	TestEqual(TEXT("crossed: paused (no step), now"), WakeCrossedAgo(0.6f, 0.5f, 1.2f, 0.f), 0.f);
+	TestEqual(TEXT("crossed: NaN head"), WakeCrossedAgo(NaN, 0.5f, 1.2f, Step), 0.f);
+	TestEqual(TEXT("crossed: NaN point"), WakeCrossedAgo(0.6f, NaN, 1.2f, Step), 0.f);
+	TestEqual(TEXT("crossed: NaN span"), WakeCrossedAgo(0.6f, 0.5f, NaN, Step), 0.f);
+	TestEqual(TEXT("crossed: NaN step"), WakeCrossedAgo(0.6f, 0.5f, 1.2f, NaN), 0.f);
+	// The segments a 30 Hz frame lays: each born when the head passed its end, the newest youngest, none before the last frame.
+	{
+		const float Span = 1.2f, A = 0.53f, StepA = 0.0125f; // 120 segments of 1/120 of a 144 m flight, roughly
+		float Prev = TNumericLimits<float>::Max();
+		bool bOrdered = true, bBounded = true;
+		for (float At = 0.5f; At <= A; At += StepA)
+		{
+			const float Ago = WakeCrossedAgo(A, At, Span, Step);
+			bOrdered &= Ago <= Prev;
+			bBounded &= Ago >= 0.f && Ago <= Step;
+			Prev = Ago;
+		}
+		TestTrue(TEXT("crossed: later segments are younger"), bOrdered);
+		TestTrue(TEXT("crossed: all within this frame"), bBounded);
+	}
+
+	// The material setup_wake.py builds (Codex's wake_import.py properties), when this project has it.
+	TestEqual(TEXT("the path setup_wake.py builds"), FString(WakeMaterialPath), FString(TEXT("/Game/Fx/Wake/M_Wake.M_Wake")));
+	TestEqual(TEXT("six floats, as the puffs"), WakeFloats, 6);
+	const UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, WakeMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Mat)
+	{
+		AddInfo(TEXT("material checks skipped: no /Game/Fx/Wake/M_Wake in this project (tools/unreal/setup_wake.py not run here)"));
+		return true;
+	}
+	const UMaterial* Base = Mat->GetMaterial_Concurrent();
+	TestTrue(TEXT("translucent"), Mat->GetBlendMode() == EBlendMode::BLEND_Translucent);
+	TestTrue(TEXT("lit"), Mat->GetShadingModels().HasOnlyShadingModel(MSM_DefaultLit));
+	TestTrue(TEXT("two-sided"), Mat->IsTwoSided());
+	TestTrue(TEXT("used with instanced meshes"), Base->GetUsageByFlag(MATUSAGE_InstancedStaticMeshes));
+	TestTrue(TEXT("non-directional volumetric lighting, as M_VfxPuff"),
+		Base->TranslucencyLightingMode == ETranslucencyLightingMode::TLM_VolumetricNonDirectional);
+	const UTexture2D* Strip = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Fx/Wake/T_Wake.T_Wake"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (TestNotNull(TEXT("its atlas"), Strip))
+	{
+		TestFalse(TEXT("atlas: linear"), Strip->SRGB);
+		TestTrue(TEXT("atlas: never streamed"), Strip->NeverStream);
+		TestTrue(TEXT("atlas: BC7"), Strip->CompressionSettings == TC_BC7);
+		// The imported size: GetSizeX() reads the platform data, which -nullrhi test runs do not build (0).
+		TestEqual(TEXT("atlas: 512 x 512"), Strip->GetImportedSize(), FIntPoint(512, 512));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxTrailTest, "Contention.Vfx.Trail",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

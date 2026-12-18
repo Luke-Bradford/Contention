@@ -37,15 +37,25 @@
 #   and "Missile ends" log lines); its smoke trail hangs over the field after. Views, game camera, on (378, 90):
 #     trail_150_laid   52.5 s  from 150 m, the trail just laid       trail_40_laid   54.1 s  from 40 m (#1046's throw_up frame)
 #     trail_150_aged   55.8 s  from 150 m, the trail 5 s on          trail_40_aged   57.5 s  from 40 m, 7 s on
-#   Before shots: -Exec "Contention.FxTrail 0" (the #819 streak of round puffs).
+#   Before shots: -Exec "Contention.FxTrail 0" (the #819 streak of round puffs); #1104's: -Exec "Contention.FxWake 0" (the #1062
+#   trail of stretched round puffs, laid a frame late). -Fps sets the fixed step (default 60; #1104's low-rate check used 30).
+# -Set trailflight (#1104, the battle map as -Set trail, same staging and -Fps): one still of the missile in flight, the camera
+#   on -FlightX -FlightY (sim metres) at -FlightHeight (40 or 150) for game second -FlightAt: the gap between the motor and the
+#   start of its trail. The "Missile launched" line gives the flight's ends and times ("from (x, y) at (tx, ty)").
+# -Set trailcost (#1104, the battle map as -Set trail, real frame rate, uncapped): while the ATGM's trail hangs over the fight,
+#   Contention.FrameWindow 1.5 s windows alternate the wake strip on and off (Contention.FxWake 1 / 0), -Repeats runs; prints the
+#   median of each side's window means and p95s, and the log's peak wake segment count.
 # -Set frametime (look-dev level, uncapped): the lineup's wrecks from 60 m with the step-2 kit (Contention.WreckKit 1), then
 #   with Wreck13 (2, #907 step 3), then Wreck13 with five fires from 40 m and from 150 m (Contention.FrameWindow 10 s each; the
 #   means and p95s are printed), -Repeats runs.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
-    [ValidateSet("lineup", "battle", "scorch", "trail", "frametime")][string]$Set = "lineup",
+    [ValidateSet("lineup", "battle", "scorch", "trail", "trailflight", "trailcost", "frametime")][string]$Set = "lineup",
     [ValidateRange(1, 10)][int]$Repeats = 3,
     [ValidateRange(1, 8)][int]$Tanks = 6,
+    [ValidateRange(10, 120)][int]$Fps = 60,       # trail, trailflight: the fixed step's rate
+    [ValidateRange(0, 1000)][double]$FlightX = 440, [ValidateRange(0, 1000)][double]$FlightY = 60,
+    [ValidateRange(51, 200)][double]$FlightAt = 51.2, [ValidateSet(40, 150)][int]$FlightHeight = 40,
     [ValidateRange(0, 1000)][int]$EnemyY = 190,   # battle: the EDP line's y (ADC is at 140; a spawned hull faces north)
     [ValidateRange(0, 1000)][double]$BrewX = 378, [ValidateRange(0, 1000)][double]$BrewY = 140, [ValidateRange(51, 200)][double]$BrewAt = 60,
     [ValidateRange(0, 1000)][double]$KoX = 378, [ValidateRange(0, 1000)][double]$KoY = 190, [ValidateRange(51, 200)][double]$KoAt = 51,
@@ -76,7 +86,7 @@ if ($Set -eq "lineup") {
         -LogPattern "Battle view|FxWreck|LogMaterial|Error:" -Engine $Engine
     Write-Output "stills: $($run.Stills.Count) ($($views -join ', '))"
 }
-elseif ($Set -eq "battle" -or $Set -eq "scorch" -or $Set -eq "trail") {
+elseif ($Set -eq "battle" -or $Set -eq "scorch" -or $Set -eq "trail" -or $Set -eq "trailflight" -or $Set -eq "trailcost") {
     $spacing = 28; $west = 378; $ownY = 140; $enemyY = $EnemyY
     $at = @($Exec | ForEach-Object { "1=$_" })
     for ($i = 0; $i -lt $Tanks; $i++) {
@@ -99,9 +109,61 @@ elseif ($Set -eq "battle" -or $Set -eq "scorch" -or $Set -eq "trail") {
             "56=Contention.CameraLook 378 90 -90", "56.3=Contention.CameraGame 40", "57.5=Shot")
         $views = @("trail_150_laid", "trail_40_laid", "trail_150_aged", "trail_40_aged")
         $run = Invoke-ContentionCapture -Out $Out -Name "wkt" -Schedule $at -ShotNames $views -Seconds 59 `
-            -GameArgs @("-UseFixedTimeStep", "-FPS=60") `
+            -GameArgs @("-UseFixedTimeStep", "-FPS=$Fps") `
             -LogPattern "Battle view done|Vehicle damage|Missile|Combat effects|LogMaterial|Error:" -Engine $Engine
         Write-Output "stills: $($run.Stills.Count) ($($views -join ', '))"
+        return
+    }
+    if ($Set -eq "trailflight") {
+        foreach ($k in @("FlightX", "FlightY", "FlightAt")) {
+            if (-not $PSBoundParameters.ContainsKey($k)) { throw "-Set trailflight needs -$k (from the run's ""Missile launched"" line)" }
+        }
+        $at += @("46=showhud", "$(& $f ($FlightAt - 2))=Contention.CameraLook $FlightX $FlightY -90",
+            "$(& $f ($FlightAt - 1.7))=Contention.CameraGame $FlightHeight", "$(& $f $FlightAt)=Shot")
+        $view = "flight_$FlightHeight"
+        $run = Invoke-ContentionCapture -Out $Out -Name "wkf$FlightHeight" -Schedule $at -ShotNames @($view) -Seconds ([int][math]::Ceiling($FlightAt) + 2) `
+            -GameArgs @("-UseFixedTimeStep", "-FPS=$Fps") -LogPattern "Missile|LogMaterial|Error:" -Engine $Engine
+        Write-Output "stills: $($run.Stills.Count) ($view)"
+        return
+    }
+    if ($Set -eq "trailcost") {
+        # The trail is laid 50.6-52.1 s and hangs about 10 s: six windows from 52.3 s, on / off in turn, the camera on it from 150 m.
+        $at += @("46=showhud", "51=Contention.CameraLook 378 90 -90", "51.3=Contention.CameraGame 150")
+        $t = 52.3
+        foreach ($i in 0..5) {
+            $on = 1 - ($i % 2)
+            $at += "$(& $f $t)=Contention.FxWake $on"
+            $at += "$(& $f ($t + 0.1))=Contention.FrameWindow 1.5 wake$on"
+            $t += 1.7
+        }
+        $sides = @{ "wake1" = @(); "wake0" = @() }
+        $peaks = @()
+        foreach ($r in 1..$Repeats) {
+            $run = Invoke-ContentionCapture -Out (Join-Path $Out "run$r") -Name "wkc" -Schedule $at -Seconds 64 -MaxFps 0 `
+                -LogPattern "Frame window|Missile|Combat effects|Error:" -Engine $Engine
+            # The frame's mean and p95, then the GPU's mean (n/a without GPU timing).
+            $pattern = "Frame window (wake[01]): [0-9]+ frames, mean ([0-9.]+) ms \([^)]*\), p95 ([0-9.]+) ms, " +
+                "worst [0-9.]+ ms; (GPU mean ([0-9.]+) ms|GPU n/a)"
+            foreach ($line in (Get-Content $run.Log | Select-String $pattern)) {
+                $m = $line.Matches[0]
+                $gpu = if ($m.Groups[5].Success) { [double]$m.Groups[5].Value } else { [double]::NaN }
+                $sides[$m.Groups[1].Value] += @([pscustomobject]@{
+                        Mean = [double]$m.Groups[2].Value; P95 = [double]$m.Groups[3].Value; Gpu = $gpu })
+            }
+            $peak = Get-Content $run.Log | Select-String "up to ([0-9]+) trail segments on the wake strip" | Select-Object -Last 1
+            if ($peak) { $peaks += [int]$peak.Matches[0].Groups[1].Value }
+        }
+        foreach ($k in @("wake1", "wake0")) {
+            $means = @($sides[$k] | ForEach-Object { $_.Mean } | Sort-Object)
+            $p95s = @($sides[$k] | ForEach-Object { $_.P95 } | Sort-Object)
+            $gpus = @($sides[$k] | ForEach-Object { $_.Gpu } | Where-Object { -not [double]::IsNaN($_) } | Sort-Object)
+            if ($means.Count -eq 0) { throw "no frame window '$k' in the logs" }
+            $gpuText = if ($gpus.Count -gt 0) { "{0:N2} ms" -f $gpus[[math]::Floor($gpus.Count / 2)] } else { "n/a" }
+            Write-Output ("{0}: median mean {1:N2} ms, median p95 {2:N2} ms, median GPU mean {3} over {4} windows ({5})" -f $k,
+                $means[[math]::Floor($means.Count / 2)], $p95s[[math]::Floor($p95s.Count / 2)], $gpuText, $means.Count,
+                (($means | ForEach-Object { $_.ToString("0.00", [cultureinfo]::InvariantCulture) }) -join " "))
+        }
+        Write-Output "peak wake segments per run: $($peaks -join ', ')"
         return
     }
     if ($Set -eq "scorch") {
