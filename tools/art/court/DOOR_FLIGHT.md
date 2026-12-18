@@ -31,7 +31,8 @@ No file reads, engine includes or heap allocation in the flight helper.
    in cm/s. The kick must point out of the cabin. An invalid release leaves
    the slot inactive. Use only on a free or deliberately recycled slot.
 4. Accumulate presentation time per slot. For each elapsed `Flight::step`
-   (1/120 s), call `tick(sample)`. Use the same surface as the wheels,
+   (1/120 s), call `tick(sample)`. Use `tick(sample, &hit)` to also
+   drive [panel sound and dust](PANEL_LANDING.md) on that step. Use the same surface as the wheels,
    including road height. `sample(x,y)` takes world cm and returns
    `Ground{zCm, unitUpNormal}` from the drawn triangle. Return `Ground{}`
    for unknown terrain to retire the piece. Use cached surface data,
