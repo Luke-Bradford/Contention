@@ -10,17 +10,28 @@ from eject_import import ROOT, asset
 from muzzle_gpu import R, set_data, transform
 
 
-def run(timing=False):
-    width, height = (1920, 1080) if timing else (448, 320)
+def blank_stage():
     world = ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world()
     if not world.get_path_name().startswith('/Temp/Untitled'):
         raise ValueError('Use a private blank stage')
+    actors = ue.get_editor_subsystem(ue.EditorActorSubsystem)
+    defaults = {'WorldSettings', 'Brush', 'DefaultPhysicsVolume', 'GameplayDebuggerPlayerManager'}
+    for actor in ue.GameplayStatics.get_all_actors_of_class(world, ue.Actor):
+        kind = actor.get_class().get_name()
+        if kind not in defaults:
+            raise ValueError('Test level is occupied by '+actor.get_path_name())
+        defaults.remove(kind)
+    return world, actors
+
+
+def run(timing=False):
+    width, height = (1920, 1080) if timing else (448, 320)
+    world, actors = blank_stage()
     cube = asset('/Engine/BasicShapes/Cube')
     chips = {cue: asset(ROOT+'/SM_'+cue) for cue in CUES}
     fields = {cue: asset(ROOT+'/M_'+cue) for cue in CUES}
     beds = {'road': asset('/Game/Environment/Street/M_Street_asphalt'),
             'verge': asset('/Game/Environment/Vale/M_ValeGround')}
-    actors = ue.get_editor_subsystem(ue.EditorActorSubsystem)
     created = []
     target = R.create_render_target2d(world, width, height)
 

@@ -16,7 +16,7 @@ def data(age, seed, amount=1., bed=1., light=1., sun=(.6, -.8), drift=(0., 0.), 
     dx, dy = drift
     floats = (age, seed, amount, bed, light, sx, sy, dx, dy, busy)
     if (not all(isfinite(v) for v in floats) or not 0 <= seed < 1 or not 0 <= amount <= 1
-            or busy not in (0., 1.) or not 0 <= bed <= 1 or light < 0 or sx*sx+sy*sy > 1.001 or dx*dx+dy*dy > 4):
+            or (busy != 0. and busy != 1.) or not 0 <= bed <= 1 or light < 0 or sx*sx+sy*sy > 1.001 or dx*dx+dy*dy > 4):
         raise ValueError('Invalid surface burst data')
     return floats
 

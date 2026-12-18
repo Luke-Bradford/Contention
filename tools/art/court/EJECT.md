@@ -25,13 +25,15 @@ stay under `/Game/Bench/Court/Eject`.
 2. Use one instanced cube with `M_<cue>` and one instance
    of `SM_<cue>` with its own opaque `M_Chip_<cue>`. Disable collision
    and shadow casting for these two batches. Each mesh contains
-   2,880 triangles. Use the imported UE coordinates with local +Z along the fitted ground normal.
-   Choose a fixed yaw from the event seed. Local X and Y remain
-   tangential to the ground. Apply that same rotation to both.
+   2,880 triangles. Use the imported UE coordinates with local +Z
+   along the fitted ground normal. Choose a fixed yaw from the event
+   seed. Local X and Y remain tangential to the ground. Apply that
+   same rotation to both.
 3. At reference size, centre the cube 360 cm along the normal from
    contact, scale (16,16,7.6). Seat the fragment mesh at contact
-   with unit scale. The cube uses the 100 cm engine BasicShapes/Cube. Treat the 16 m patch as locally planar. Clip the
-   optional deposit to eligible terrain by placement. It tests depth
+   with unit scale. Use the 100 cm engine BasicShapes/Cube.
+   Treat the 16 m patch as locally planar. Clip the optional deposit
+   to eligible terrain by placement. It tests depth
    within 16 cm of the plane and cannot identify the receiver. Suppress
    on curbs, hedges, broken slopes and crossing geometry where that
    would stain the wrong object. Chips use the same plane and can float
@@ -86,7 +88,14 @@ off async texture compilation temporarily to avoid an empty road
 volume. Reopen the saved packages in a clean project and call
 `eject_import.run(folder, verify=True)`. Use `eject_gpu.run()` and
 `eject_gpu.run(timing=True)` with the battle M_Street_asphalt and
-M_ValeGround materials and their dependencies installed.
+M_ValeGround materials and their dependencies installed. Leave
+the untitled test level empty for both checks.
+
+If a build stops partway, close the private stage without saving.
+Some packages may already be on disk. Leave the failed copy alone
+and restart in a fresh blank project with the same inputs and an
+empty destination. The importer refuses to overwrite the Eject
+directory. Only use verification mode on a complete set.
 
 ## Private measurement · 18 December 2026
 

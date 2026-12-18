@@ -2,13 +2,17 @@
 import math
 import unittest
 from collections import Counter
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
+from PIL import Image
 
 from eject import AGES, CUES, DIMS, SECONDS, data
-from eject_bake import CHUNKS, SHAPE, light, paths
+from eject_bake import CHUNKS, SHAPE, layout, light, paths, read_atlas
 from eject_mesh import mesh
 from grit_field import pack
+from grit_layout import TILE
 from grit_spray import spray
 
 
@@ -65,7 +69,32 @@ class SurfaceBursts(unittest.TestCase):
         for cue in CUES:
             self.assertEqual(math.prod(DIMS[cue]), len(AGES)*math.prod(SHAPE))
 
+    def test_block_coverage(self):
+        dims = DIMS['road']
+        visits = np.zeros((4, 4, 3), dtype=int)
+        for i, region in enumerate(layout(AGES, dims)):
+            cell = (i % 4, i//4 % 4, i//16)
+            for s, j, n in zip(region, cell, SHAPE):
+                self.assertEqual(s, slice(j*n, (j+1)*n))
+            visits[cell] += 1
+        self.assertTrue((visits == 1).all())
+        for ages, size in ((AGES[:-1], dims), (AGES[:-1]+(64,), dims), (AGES, (512, 256, 96))):
+            with self.assertRaises(ValueError):
+                layout(ages, size)
+
+    def test_bad_atlas(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/'field.png'
+            for mode, size in (('RGBA', (8*TILE, 7*TILE)), ('RGB', (8*TILE, 8*TILE))):
+                with Image.new(mode, size) as image:
+                    image.save(path)
+                with self.assertRaises(ValueError):
+                    read_atlas(path)
+                path.unlink()
+
     def test_effect_inputs(self):
+        for flag in (0, 1, False, True):
+            self.assertEqual(data(.2, .3, busy=flag)[-1], float(flag))
         self.assertEqual(data(0., .5)[:2], (0., .5))
         for bad in (dict(seed=1.), dict(seed=-.1), dict(sun=(.7, .9)), dict(drift=(0., 2.1)),
                     dict(busy=.5), dict(bed=1.1), dict(amount=-.1), dict(light=-1.), dict(age=math.inf)):

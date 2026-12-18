@@ -7,7 +7,7 @@ import sys
 import numpy as np
 
 from column_bake import visibility
-from eject import AGES
+from eject import AGES, DIMS
 from grit_field import unpack
 from grit_layout import CUES, DZ, HEIGHT, N, SPAN, TILE, WIDTH
 from grit_spray import spray
@@ -53,6 +53,21 @@ def light(tile):
     return np.uint8(np.rint(255*np.clip(rgba, 0, 1)))
 
 
+def layout(ages, dims):
+    # The shader maps ages 0..31 directly, then blends between the odd frames.
+    if tuple(ages) != (*range(32), *range(33, 64, 2)) or dims != (4*WIDTH, 4*WIDTH, 3*HEIGHT):
+        raise ValueError('Expected 48 samples in a 4 by 4 by 3 volume')
+    return [block(i, SHAPE) for i in range(len(ages))]
+
+
+def read_atlas(path):
+    from PIL import Image
+    with Image.open(path) as image:
+        if image.size != (8*TILE, 8*TILE) or image.mode != 'RGBA':
+            raise ValueError(f'Expected an 8 by 8 RGBA Grit atlas at {path}')
+        return np.array(image, copy=True)
+
+
 def bake(source, out):
     from PIL import Image
     manifest = json.loads(Path(__file__).with_name('grit_kit.json').read_bytes())
@@ -62,12 +77,13 @@ def bake(source, out):
                 raise ValueError(name)
     with release(out) as dest:
         for cue in CUES:
-            field = np.empty((4*WIDTH, 4*WIDTH, HEIGHT*(len(AGES)//16), 4), 'u1')
-            data = np.asarray(Image.open(source/(cue+'.png')))
-            for i, age in enumerate(AGES):
+            blocks = layout(AGES, DIMS[cue])
+            data = read_atlas(source/(cue+'.png'))
+            field = np.empty((*DIMS[cue], 4), 'u1')
+            for dest_block, age in zip(blocks, AGES):
                 y, x = divmod(age, 8)
                 tile = data[y*TILE:(y+1)*TILE, x*TILE:(x+1)*TILE]
-                field[block(i, SHAPE)] = light(tile)
+                field[dest_block] = light(tile)
             Image.fromarray(atlas(field)).save(dest/('T_'+cue+'.png'))
             (dest/('T_'+cue+'Bed.png')).write_bytes((source/(cue+'_fallout.png')).read_bytes())
             (dest/(cue+'.json')).write_text(json.dumps(paths(spray(cue)).tolist()), encoding='utf8')

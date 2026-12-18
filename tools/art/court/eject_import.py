@@ -88,9 +88,7 @@ def import_chips(path, material):
     save(mesh)
 
 
-def build(folder, world):
-    if LIB.does_directory_exist(ROOT):
-        raise ValueError('Use a clean project')
+def _build(folder, world):
     # The first non-square atlas can otherwise yield a zero-byte volume until the next editor launch.
     key = 'Editor.AsyncTextureCompilation'
     previous = ue.SystemLibrary.get_console_variable_int_value(key)
@@ -121,8 +119,20 @@ def run(folder, verify=False):
         if sha256((folder/name).read_bytes()).hexdigest() != digest:
             raise ValueError(name)
     world = ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world()
-    if not verify:
-        build(folder, world)
+    if verify:
+        check(world, verify)
+        return
+    if LIB.does_directory_exist(ROOT):
+        raise FileExistsError(f'{ROOT} exists. Use verify=True or restart in a fresh private project per EJECT.md')
+    try:
+        _build(folder, world)
+        check(world, verify)
+    except Exception as exc:
+        raise RuntimeError(f'Incomplete import at {ROOT}. Close without saving and retry in a fresh private '
+                           'project per EJECT.md') from exc
+
+
+def check(world, verify):
     groups = {cue: [asset(f'{ROOT}/{kind}_{cue}') for kind in ('V', 'M', 'SM', 'M_Chip')] for cue in CUES}
     ue.SystemLibrary.execute_console_command(world, 'Editor.AsyncAssetCompilationFinishAll')
     for cue, (field, material, mesh, chip) in groups.items():
