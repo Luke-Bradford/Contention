@@ -152,6 +152,42 @@ void sequence()
     check(flight.state()==Flight::State::resting && loose.paint[27]==7,"settled independently");
 }
 
+void invalidInput()
+{
+    Vehicle car(model,id);
+    const auto noHit = [&](Arrival shot, Motion motion)
+    {
+        const auto r = car.arrive(shot,motion,breakOff);
+        check(r.surface==Surface::none && !car.split(),"bad arrival changed vehicle");
+    };
+    for (std::uint64_t order : std::array<std::uint64_t,4>{
+        0,Arrival::invalidOrder,1ull<<32,std::numeric_limits<std::uint64_t>::max()})
+        noHit(aim(order,140),drive);
+    for (double bad : {std::numeric_limits<double>::quiet_NaN(),std::numeric_limits<double>::infinity()})
+    {
+        Motion m = drive;
+        m.speed.y = bad;
+        noHit(aim(1,140),m);
+        m = drive;
+        m.spin.z = bad;
+        noHit(aim(1,140),m);
+        m = drive;
+        m.hull.hinge.x = bad;
+        noHit(aim(1,140),m);
+        m = drive;
+        m.hull.axes.x.y = bad;
+        noHit(aim(1,140),m);
+        auto shot = aim(1,140);
+        shot.from.z = bad;
+        noHit(shot,drive);
+        shot = aim(1,140);
+        shot.to.x = bad;
+        noHit(shot,drive);
+    }
+    check(car.arrive(aim(1,140),drive,{false,Plate::bend}).changed,"invalid input poisoned order");
+    check(car.arrive(aim(Arrival::invalidOrder-1,140),drive,breakOff).changed,"upper valid order");
+}
+
 void fallback()
 {
     Vehicle car(model,id);
@@ -257,6 +293,7 @@ int main()
 {
     sequence();
     fallback();
+    invalidInput();
 #ifdef COURT_CONTACTS
     real(adc);
     real(edp);

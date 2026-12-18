@@ -10,10 +10,11 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 namespace CourtDoor::Damage
 {
-enum class Body { intact, damaged, burnt, disabled, turret_off };
+enum class Body : std::uint8_t { intact, damaged, burnt, disabled, turret_off };
 
 // Static, shared by all LTVs using one faction's geometry.
 struct Model
@@ -37,6 +38,8 @@ struct Model
 
 struct Arrival
 {
+    // Wide input for range checking. Reserve zero and the 32-bit invalid index.
+    static constexpr auto invalidOrder = std::numeric_limits<std::uint32_t>::max();
     std::uint64_t vehicle{}, order{}; // Lifetime token and stable, one-based presentation order.
     double seconds{};
     bool hit{};
@@ -108,7 +111,8 @@ public:
     // Change the underlying mesh without reattaching any lost parts.
     bool swap(Body next)
     {
-        if (!kit->sheets(next) || (!driving() && next<=Body::damaged)) return false;
+        if (next>Body::turret_off) return false;
+        if (!driving() && (next==Body::intact || next==Body::damaged)) return false;
         current = next;
         return true;
     }
@@ -127,11 +131,15 @@ public:
     // Once per visible paired arrival, before any wreck swap for the same event.
     Impact arrive(const Arrival& shot, const Motion& motion, Response response, Debris slots = {})
     {
-        if (shot.vehicle!=vehicle || shot.order<=last) return {};
-        last = shot.order;
+        if (shot.vehicle!=vehicle || shot.order==0 || shot.order>=Arrival::invalidOrder || shot.order<=last)
+            return {};
         const Side::Kit* pose = driving();
-        const auto& [origin, axes] = motion.hull;
-        if (!pose || !axes.valid() || !(origin.square()<1.e16) || !(shot.seconds>=0 && std::isfinite(shot.seconds))) return {};
+        const Vec origin = motion.hull.hinge;
+        const Frame& axes = motion.hull.axes;
+        if (!pose || !axes.valid() || !(origin.square()<1.e16) || !motion.speed.finite() || !motion.spin.finite()
+            || !(shot.seconds>=0 && std::isfinite(shot.seconds)) || !shot.from.finite() || !shot.to.finite())
+            return {};
+        last = shot.order;
         auto local = [&](Vec point)
         {
             const Vec delta = point-origin;

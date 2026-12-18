@@ -22,8 +22,11 @@ Vehicle state(isAdc ? adc : edp, lifetime); // retained with the vehicle
   Keep the lifetime token stable across culling. Give each new occupant
   a new token. Dispatch in arrival order, including a stable tie break
   for two rounds arriving together. Assign positive sequence numbers in
-  that order and preserve them on redelivery. A duplicate or earlier
-  sequence is ignored. Even an unresolved shot consumes its number.
+  that order and preserve them on redelivery. Use 1 through 4294967294
+  per lifetime. Reserve zero and the all-ones 32-bit sentinel. A duplicate,
+  earlier sequence, invalid index or non-finite motion is ignored without
+  advancing the cursor. A valid arrival with no surface still consumes
+  its number.
 * `state.swap(Body::damaged)` selects the lowered driving kit. Apply
   the killing hit to the pose struck before switching to `burnt`,
   `disabled` or `turret_off`. Death freezes further contacts. A later
@@ -102,3 +105,17 @@ and restoring its damage, zero pixels exceeded the threshold in all
 64 comparisons. This checks mesh, material and socket reuse in a fixed
 lighting phase. It cannot establish live event timing, motion quality,
 sound, performance or whether a player recognises the marks in combat.
+
+### Geometry budget
+
+A separate read of 116 imported meshes in the same private stage used
+`get_static_mesh_description(0).get_triangle_count()` and
+`get_num_sections(0)`. For five ADC burnt lower bodies, the single
+mesh path totals 348,200 source triangles across five sections.
+The tested split pattern totals 346,250 across 25 sections. Each wreck
+uses a Wreck13 carrier, three surviving panels and a loose driving
+door. Retiring all five loose pieces leaves 344,080 and 20 sections.
+These counts exclude turrets, glass fragments and fire. Nanite and LOD
+selection affect the actual work. Sections do not predict draw calls
+or frame time. Keep untouched vehicles on the original hull and measure
+the extra components and submissions in battle.

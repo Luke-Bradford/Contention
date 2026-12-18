@@ -13,6 +13,8 @@ class HitContinuity(unittest.TestCase):
         source = Path(__file__).parent/'court/test_hit_continuity.cpp'
         with tempfile.TemporaryDirectory() as folder:
             program = Path(folder)/'test_hit_continuity'
-            subprocess.run(['c++', '-std=c++20', '-Wall', '-Wextra', '-Werror', source, '-o', program],
+            subprocess.run(['c++', '-std=c++20', '-Wall', '-Wextra', '-Werror', '-O0',
+                            '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
+                            '-fno-omit-frame-pointer', source, '-o', program],
                            check=True, timeout=60)
             subprocess.run([program], check=True, timeout=30)
