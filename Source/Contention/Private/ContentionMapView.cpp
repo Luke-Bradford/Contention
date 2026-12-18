@@ -1185,7 +1185,8 @@ int32 AContentionMapView::SetKitStreak(int32 Index, bool bOn)
 	for (UInstancedStaticMeshComponent* Ism : Isms)
 	{
 		const UStaticMesh* Mesh = Ism->GetStaticMesh();
-		const FStringView Piece = ContentionRuinFire::PieceIdOfMesh(Mesh->GetName());
+		const FString MeshName = Mesh->GetName(); // the view below points into it: it must outlive the view
+		const FStringView Piece = ContentionRuinFire::PieceIdOfMesh(MeshName);
 		const ContentionRuinFire::FPiece* Record = ContentionRuinFire::FindPiece(Piece);
 		const int32 First = ContentionHearth::FirstTile(Piece);
 		if (!Record || First <= 0 || Record->Openings.IsEmpty())

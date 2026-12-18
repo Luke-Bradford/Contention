@@ -331,6 +331,7 @@ private:
 	// for a window the pack draws (no flipbook flame there).
 	void AddHearth(FBuildingFireFx& F, int32 Stage, const ContentionBuildingFire::FLevels& L);
 	bool HearthDraws(const FBuildingFireFx& F, int32 W) const;
+	// True from stage 3 (the roof's fall) for a building whose drawn kit has fallen roof pieces in its footprint (GableBays).
 	bool GableDraws(const FBuildingFireFx& F) const;
 	// How much each part of b's fire shows now (ContentionBuildingFire::LevelsAt from the sim's tick and t_i).
 	ContentionBuildingFire::FLevels BuildingFireLevels(uint32 Building, int32 Stage) const;

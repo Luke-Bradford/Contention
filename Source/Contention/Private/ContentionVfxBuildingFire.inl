@@ -292,7 +292,8 @@ bool UContentionVfxComponent::HearthDraws(const FBuildingFireFx& F, int32 W) con
 
 bool UContentionVfxComponent::GableDraws(const FBuildingFireFx& F) const
 {
-	return ContentionHearth::Enabled() && Gables != nullptr && F.BayCube.Num() > 0;
+	// From the fire's roof fall on (GABLE.md is stage 3): a roof shelled into the kit's fallen bays before then keeps the roof flame.
+	return ContentionHearth::Enabled() && Gables != nullptr && F.Stage >= ContentionBuildingFire::StageFallen && F.BayCube.Num() > 0;
 }
 
 void UContentionVfxComponent::AddHearth(FBuildingFireFx& F, int32 Stage, const ContentionBuildingFire::FLevels& L)
