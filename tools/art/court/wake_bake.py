@@ -47,13 +47,20 @@ def strip(seed):
 
     def project(t):
         plume = np.zeros_like(edge)
-        width = .019+.013*t
+        width = .014+.010*t
         centres = x+(.053+.093*t)*bend+(.016+.056*t)*fold
         for line, load in zip(centres.T, mass.T):
             plume += load[:, None]*np.exp(-.5*((u-line[:, None])/width)**2)
         plume *= .123/(n*width)
         # The engine grows, moves and fades each segment. Here only its structure evolves.
-        tau = plume*(1.95-.86*t)*np.clip(1.+(.31+.8*t)*density, .05, 1.75)
+        # As it widens the same column spans several eddies. Carry a different
+        # amount of soot through each, avoiding bands across the whole strip.
+        a = u+.078*np.sin(15.*v+6.*u+2.*bend)+.023*np.sin(43.*v-11.*u)
+        b = v+.048*np.sin(12.*u-7.*v+fold)+.018*np.sin(34.*u+15.*v)
+        swirl = (.58*np.sin(20.*a+14.*b+bend)+.42*np.sin(16.*a-27.*b+fold)
+                 +.34*np.sin(39.*a+41.*b)+.19*np.sin(63.*a-47.*b))
+        load = 1.+(.35+.27*t)*density+(.18+.81*t)*swirl
+        tau = plume*(2.05-.81*t)*np.clip(load, .03, 2.)
         return edge*(1.-np.exp(-tau))
 
     fields = [project(0.)]

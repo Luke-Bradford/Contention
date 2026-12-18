@@ -38,6 +38,13 @@ class WakeAtlas(unittest.TestCase):
             self.assertGreater(centre.min(), .15)
             self.assertGreater(late.std()/late.mean(), centre.std()/centre.mean())
 
+    def test_dispersed_field_keeps_detail_across_its_width(self):
+        for tile in self.frames:
+            thin = tile[:, :, 2].astype(float)
+            cross, along = (np.abs(np.diff(thin, axis=i)).mean() for i in (1, 0))
+            # Correlating all the filaments in a row produced transverse bands.
+            self.assertGreater(cross, 1.4*along)
+
     def test_soft_overlap_at_minimum_stretch(self):
         # Test all 16 possible joins at the minimum 2.4 times centre spacing.
         profiles = [t[:, :, 3].mean(axis=1)/255. for t in self.frames]
