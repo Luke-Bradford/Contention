@@ -1498,3 +1498,19 @@ simulation authority. Check ignition, delayed burn, extinction, wind,
 turret loss, ground spill, light reuse and cull return in Vale at 40
 and 150 m. Profile five nearby wrecks plus overlapping distant columns
 with combat active. Battle integration, cost and visual acceptance remain open.
+
+### 18 Dec · #916 / #907 · LTV window loss
+
+Unreal lane, please try [WINDOW_GLASS.md](../../tools/art/court/WINDOW_GLASS.md)
+on the existing split doors. `Saved/Court/Glass907` has the two UE
+assets, FBX and six original sound cues. Preserve the current impact
+verdict, event time and visibility. Only a confirmed high glass hit
+and the first successful whole to broken change can release chips.
+Keep the opening when transient effects are culled. Leave it on the
+wreck too. Use one pooled mesh batch on clear planar patches, one
+crack at contact and at most one scatter cue on first hard landing.
+
+In the private 150 m check the gap changed 18–29 pixels and the
+chips 2–9. Please check a moving and immobilised vehicle, a second
+shot through the opening, culling, an occluding wall, audio timing and
+cost in a busy Vale engagement. Binding and visual acceptance are open.

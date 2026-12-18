@@ -5,10 +5,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import wave
 
 import numpy as np
 
 from court.glass_chip import flake
+from court.glass_sound import RATE, bake
 
 
 class WindowGlass(unittest.TestCase):
@@ -23,6 +25,25 @@ class WindowGlass(unittest.TestCase):
         self.assertEqual(set(edges), {(b, a) for a, b in edges})
         for a, b, c in p[faces]:
             self.assertGreater(np.cross(b-a, c-a)@a, 0.)
+
+    def test_two_separate_one_shots(self):
+        with tempfile.TemporaryDirectory() as folder:
+            bake(Path(folder))
+            with self.assertRaises(FileExistsError):
+                bake(Path(folder))
+            takes = set()
+            for cue, peak in [('crack', .63), ('scatter', .25)]:
+                for i in range(3):
+                    with wave.open(str(Path(folder)/f'{cue}_{i}.wav'), 'rb') as wav:
+                        self.assertEqual(wav.getparams()[:3], (1, 2, RATE))
+                        data = wav.readframes(wav.getnframes())
+                    samples = np.frombuffer(data, '<i2')/32767.
+                    self.assertLess(np.flatnonzero(abs(samples)>.01)[0], 10)
+                    self.assertAlmostEqual(abs(samples).max(), peak, places=4)
+                    self.assertEqual(samples[0], 0.)
+                    self.assertEqual(samples[-1], 0.)
+                    takes.add(data)
+            self.assertEqual(len(takes), 6)
 
     @unittest.skipUnless(sys.platform.startswith('linux') and shutil.which('c++'), 'Linux C++20 test')
     def test_flight(self):
