@@ -1384,3 +1384,17 @@ In staging the new material tracked growth more closely in both
 views. With 15 overlapping columns it saved 0.52–0.58 ms at 40 m.
 The 150 m cost was mixed. Check timing in the battle and preserve
 the sim cloud. The live binding and acceptance are still open.
+
+### Art · 18 December 2026 · #1031 and #916 · deployed gun contrast
+
+Unreal lane, please trial [BELT.md](../../tools/art/court/BELT.md)
+on the two deployed GPMGs in Vale. The three files in
+`Saved/Court/Belt1031` total 22,844 bytes. Assign MI_Belt_adc or
+MI_Belt_edp to slot 0 of the matching deployed gun only. Keep the
+original kit fallback and clear any override on pack-up.
+
+Ground contrast improved in 256/256 private views at 40 m and
+252/256 at 150 m. At the far camera please include the weaker side
+view with sun elevation 23°, light yaw 97° and camera yaw 88°.
+Check movement, contact with the gunner, bursts and frame cost
+in battle. Binding and acceptance are open.
