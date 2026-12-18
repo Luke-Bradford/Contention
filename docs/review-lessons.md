@@ -295,3 +295,14 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      results that sit on a threshold (#1107, PR #1110).
 123. simcore's floating-point flags (`/fp:precise`, `-ffp-contract=off`) are PRIVATE to the simcore target; a PR does
      not claim that test-side maths follows them (#1107, PR #1110).
+124. A new `.cpp` includes the header that owns a constant rather than copying its value with a "// see X::Y"
+     comment; grep new files for `constexpr .* // .*::` before the push (#1106, PR #1134).
+125. A fallback that runs after a pack or upload fails checks its own result: an empty buffer that decodes to a
+     sentinel (an empty `FGround` reads as -10.24 m everywhere) clamps to a safe value or skips the draw
+     (#1081, PR #1126).
+126. A per-frame GPU-time meter logs "n/a" when the RHI returns no timing, never a 0 ms mean (#1081, PR #1126).
+127. A counter's label names every path that increments it; check each `++` site against the label (#1081, PR #1126).
+128. A PR claim about a type or value outside the diff is enforced inside the diff (a `static_assert` at the point of
+     use), since the reviewer sees only the diff (#1104, PR #1129).
+129. Tool scripts find the main checkout from `git rev-parse --git-common-dir`, with an environment variable to
+     override it; never a default machine path (#1104, PR #1129).
