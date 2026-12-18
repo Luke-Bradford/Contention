@@ -319,3 +319,5 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      of 0 live hits is a bug even when the unit tests pass (#907, PR #1147).
 136. Resolver tests include the exact input shape the live caller produces (such as a placeholder aim point that
      stops short of the target), not only idealised lines (#907, PR #1147).
+137. A `Build*` function that can run again lists every member it owns and resets each one (arrays cleared, flags
+     reset) on entry, or says in a comment why a member is kept (#1137, PR #1155).
