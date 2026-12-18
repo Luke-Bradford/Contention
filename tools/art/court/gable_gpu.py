@@ -49,7 +49,7 @@ def check_sources(folder):
     ue.log(f'GABLE {len(errors)} fuel contacts, offsets {min(errors):.4f} to {max(errors):.4f} m')
 
 
-def run(folder):
+def run(folder, compare=False):
     width, height = 384, 256
     world = ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world()
     if not world.get_path_name().startswith('/Temp/Untitled'):
@@ -105,6 +105,12 @@ def run(folder):
         ue.SystemLibrary.execute_console_command(world, 'Editor.AsyncAssetCompilationFinishAll')
 
         check_sources(folder)
+        if compare:
+            from flare_build import NEW, verify
+            from flare_gpu import compare_fire, compare_smoke
+            verify()
+            smoke.set_material(0, asset(NEW+'/M_RoofPlume'))
+            ue.SystemLibrary.execute_console_command(world, 'Editor.AsyncAssetCompilationFinishAll')
 
         def view(h, angle):
             pitch = 42.17779 if h == 40 else 52.78174
@@ -144,6 +150,8 @@ def run(folder):
 
             for h in (40, 150):
                 view(h, 17.*tile)
+                if compare:
+                    compare_fire(take, fire, slot, tile, h)
                 draw(.27, 0.)
                 cold = draw(.27, 0.)
                 bright = draw(.27, 1.)
@@ -179,6 +187,10 @@ def run(folder):
                     set_data(smoke, 0, (.29, 0., 1., 0., 0., .4, .3, 1., .8, 0., 32.))
             mesh.clear_instances()
             fire.clear_instances()
+        if compare:
+            for h in (40, 150):
+                view(h, 0.)
+                compare_smoke(take, smoke, h)
         ue.log('GABLE checked all six roofs')
     finally:
         try:

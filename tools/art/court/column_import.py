@@ -70,7 +70,11 @@ SHADE = """\
     float absorb = 1-exp2(-2.1*val.a*val.a*ds*saturate(Load01)*ends);
     float light = saturate(val.r + .46*dot(sun,2*val.gb-1));
     float glow = heat * exp2(-height*.59) * (1.25-light);
-    float3 radiance = float3(.088,.082,.075)*day*(.14+light*1.32) + float3(.36,.084,.016)*glow;
+    // Carbon darkens the dense interior in a developed fire. Preserve the
+    // backlit fringe, the warm foot and the original cold tail at extinction.
+    float soot = smoothstep(.35,1.,heat)*saturate(1.6*val.a+.65*(1.-light));
+    float3 sky = float3(.088,.082,.075)*day*(.14+light*1.32);
+    float3 radiance = sky*(1.-.82*soot) + float3(.36,.084,.016)*glow;
     colour += remain*absorb*radiance;
     remain *= 1-absorb;
 """
