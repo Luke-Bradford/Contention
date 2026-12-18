@@ -54,8 +54,10 @@ wins or ties by direct comparison and is reported separately. Omit
 it from ratios. If all baselines are zero, only the win count applies.
 
 Each patch also gets a 40 m check of every LOD at camera yaw 32°
-with the second light bearing. With the light off, discard two frames
-after each state change, then require dark pixels and no visible gun.
+with the second light bearing. With the light off, discard two reads
+after each state change. Require two consecutive dark reads after
+that, within eight total. Log the last bright read (zero if none)
+and check for any visible gun. An unknown camera height is an error.
 
 ### 18 December 2026 · private UE 5.8
 

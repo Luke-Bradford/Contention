@@ -3,10 +3,11 @@ from math import atan, cos, degrees, radians, sin, tan
 
 import unreal as ue
 
-from belt import measure, require_contrast
+from belt import FAR, NEAR, dark_sample, measure, require_contrast
 from belt_import import ROOT, SIDES, asset, gun, original, run as check_materials
 
 R = ue.RenderingLibrary
+SUN_INTENSITY = 8.
 CLUMPS = ((-31, -36), (27, -24), (25, 6), (8, -47), (-29, 18), (51, 34), (-12, -9))
 
 
@@ -58,7 +59,7 @@ def run(low_sun=False):
         sun = spawn(ue.DirectionalLight)
         light = sun.get_component_by_class(ue.DirectionalLightComponent)
         light.set_mobility(ue.ComponentMobility.MOVABLE)
-        light.set_editor_property('intensity', 8.)
+        light.set_intensity(SUN_INTENSITY)
         light.set_cast_shadows(False)
         ue.SystemLibrary.execute_console_command(world, 'Editor.AsyncAssetCompilationFinishAll')
 
@@ -70,20 +71,20 @@ def run(low_sun=False):
             return [.2126*p.r + .7152*p.g + .0722*p.b for p in pixels]
 
         def view(x, y, h, yaw):
-            pitch = 42.17779 if h == 40 else 52.78174
+            pitch = 42.17779 if h == NEAR else 52.78174
             d = (h*100.-20.)/tan(radians(pitch))
             camera.set_actor_location_and_rotation(
                 ue.Vector(x-d*cos(radians(yaw)), y-d*sin(radians(yaw)), 100*h),
                 ue.Rotator(pitch=-pitch, yaw=yaw), False, True)
 
+        last_bright = []
+
         def compare(stock, worn, dark=False):
             def sample():
-                if dark:
-                    take()
-                    take()
-                pixels = take()
-                if dark and max(pixels) > .001:
-                    raise ValueError('Residual light in dark control')
+                if not dark:
+                    return take()
+                pixels, last = dark_sample(take)
+                last_bright.append(last)
                 return pixels
 
             prop.set_actor_hidden_in_game(True)
@@ -107,7 +108,7 @@ def run(low_sun=False):
                                                              ue.Rotator(yaw=i*137.), False, True)
                 for yaw in bearings:
                     sun.set_actor_rotation(ue.Rotator(pitch=-elevation, yaw=yaw), False)
-                    for h in (40, 150):
+                    for h in (NEAR, FAR):
                         body.set_forced_lod_model(3)
                         view(x, y, h, 0.)
                         compare(stock, worn)  # warm the scene
@@ -116,24 +117,24 @@ def run(low_sun=False):
                             results.append((side, h, *compare(stock, worn)))
                 # At each site check all three LODs under the second light bearing.
                 sun.set_actor_rotation(ue.Rotator(pitch=-elevation, yaw=bearings[-1]), False)
-                view(x, y, 40, 32.)
+                view(x, y, NEAR, 32.)
                 for force in (1, 2, 3):
                     body.set_forced_lod_model(force)
-                    stats = require_contrast([compare(stock, worn)], 40)
+                    stats = require_contrast([compare(stock, worn)], NEAR)
                     ue.log(f'BELT {side} {x},{y} LOD{force-1} {stats}')
                 light.set_intensity(0.)
                 seen, changed, _, _ = compare(stock, worn, dark=True)
                 if seen or changed:
                     raise ValueError('Gun still visible with the light off')
-                light.set_intensity(8.)
-        for h in (40, 150):
+                light.set_intensity(SUN_INTENSITY)
+        for h in (NEAR, FAR):
             for side in SIDES:
                 subset = [q[2:] for q in results if q[:2] == (side, h)]
                 stats = require_contrast(subset, h)
                 ue.log(f'BELT {side} {h}m sun {elevation} seen {min(q[0] for q in subset)}..{max(q[0] for q in subset)} '
                        f'changed {min(q[1] for q in subset)}..{max(q[1] for q in subset)} '
                        f'contrast (min, median, wins, zero baselines) {stats}')
-        ue.log('BELT checked both cameras')
+        ue.log(f'BELT checked both cameras, {len(last_bright)} dark controls, latest bright read {max(last_bright)}')
         return results
     finally:
         try:

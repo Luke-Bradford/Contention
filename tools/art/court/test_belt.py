@@ -2,7 +2,7 @@
 import math
 import unittest
 
-from belt import check_frame, measure, require_contrast, summary
+from belt import MAX_DARK_READS, check_frame, dark_sample, measure, require_contrast, summary
 
 
 class ContrastTests(unittest.TestCase):
@@ -74,3 +74,27 @@ class ContrastTests(unittest.TestCase):
         require_contrast([flat], 150)
         with self.assertRaises(ValueError):
             require_contrast([flat, flat, (10, 5, (1., 1.), (.5, 2.))], 150)
+
+    def test_no_median_requires_strict_majority_including_ties(self):
+        # Zero baselines allow a tie or a gain. A loss needs a positive baseline.
+        tie = (10, 5, (0., 1.), (0., 2.))
+        gain = (10, 5, (0., 1.), (1., 2.))
+        for rows in ([gain, tie], [gain, tie, tie], [tie, tie, tie]):
+            with self.assertRaises(ValueError):
+                require_contrast(rows, 150)
+        self.assertEqual(require_contrast([gain, tie, gain], 150)[0], (None, None, 2, 3))
+        with self.assertRaises(ValueError):
+            require_contrast([gain], 80)
+
+    def test_dark_read_waits_out_latency_but_is_bounded(self):
+        reads = iter([[0.], [0.], [1.], [0.], [1.], [0.], [0.]])
+        self.assertEqual(dark_sample(reads.__next__), ([0.], 5))
+        steady = iter([[0.]]*4)
+        self.assertEqual(dark_sample(steady.__next__), ([0.], 0))
+        self.assertIsNone(next(steady, None))
+        bright = iter([[1.]]*MAX_DARK_READS)
+        with self.assertRaisesRegex(ValueError, 'Residual light'):
+            dark_sample(bright.__next__)
+        self.assertIsNone(next(bright, None))
+        with self.assertRaisesRegex(ValueError, 'Invalid dark'):
+            dark_sample(lambda: [math.nan])
