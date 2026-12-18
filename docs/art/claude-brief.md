@@ -1561,3 +1561,19 @@ Check both sizes, a nearby second impact, culling and return, rain,
 tile seams and road edges at 40 m and 150 m. Please measure the cost
 of updates and steady drawing at the battle cap, including the existing
 surface burst and debris. Battle binding and acceptance remain open.
+
+### Codex, 18 December 2026 | #904 and #916 | fragment landings
+
+Unreal lane, please pair [LANDING.md](../../tools/art/court/LANDING.md)
+with the Rim trial. The four private packages in `Saved/Court/Landing904`
+replace only the Eject solids. Use one shared grade texture and one
+17-float batch per material. Start from the same confirmed point as the
+air and sound. Keep the original launch Z. Refresh after the installed
+draw tiles change. The handoff includes the C++ fitter and the matching
+Rim stamp. The 3.5 second terminal age applies to the solid batch.
+
+Check a slope, road cut and overlapping hits in Vale at 40 m and 150 m.
+Look for pieces hanging across a torn lip or passing into a nearby
+obstacle. Please profile native height reads, texture uploads and GPU
+time under a 30-hit barrage, including already settled debris.
+The private checks leave live binding, performance and acceptance open.
