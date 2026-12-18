@@ -1448,3 +1448,20 @@ effect or leave the door in place. Keep moving debris independent of
 the wreck. Sample the drawn ground and road surfaces. Check return
 from culling, a turn after release and cost with five burning wrecks
 at both heights before acceptance. This helper has no battle binding.
+
+### Art · 18 December 2026 · #907 and #916 · local hit placement
+
+For the doors run see [panel contact](../../tools/art/court/DOOR_CONTACT.md).
+The private `Saved/Court/Strike907/door_surfaces.h` fits both driving
+poses. AimPoint uses 180 cm, leaving an intact broadside hit at 120 cm
+height about 79 cm outside the plate. Use the confirmed shot's actual
+line, signed side and current panel state. Only the placeholder mode
+continues the line beyond that aim radius. Use the same surface point
+for the tracer, impact and sound. Leave panels alone on a cage or
+fitting hit. Preserve the changed key through knockout.
+
+The combined COURT_CONTACTS run passed against all 102,400 reference
+lines on 18 December. Repeat before binding if inputs or code change.
+The private Unreal alignment checks passed. The normal level shot is
+below the glass. Check a higher incoming line separately. Live binding,
+performance and acceptance are still open.

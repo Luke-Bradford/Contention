@@ -46,6 +46,7 @@ generator's door, glazing and hardware batches if a source mesh changes.
   the plate and, while present, the pane in door space. Use these same
   patches at every LOD. If the contact is unknown, keep the local state.
   These surfaces carry no gameplay hit, penetration or visibility rules.
+  See [panel contact](DOOR_CONTACT.md) for first-surface selection.
 * `whole` retains the original glazing. `broken` leaves jagged remnants
   on the seal. `bent` drops the latch and twists the frame. A missing
   door has no component. Treat these as choices per contact. There is
