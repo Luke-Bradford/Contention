@@ -6,6 +6,7 @@
 
 CI runs each on Linux and Windows and fails if the two differ; it does not assert these values. The lead
 re-runs them on the home server after hash-changing merges. Recent moves (each ablation restored the old values):
+- #938 weather and #939 blast dust (PR #1086, PR #1093; weather.md): every `--data` run moved twice, 12 of 14; movement and pathbench held. #938 adds the `weather` block to `combat_rules.json` (content hash only: the sim lane's data copy without the block returns main's 13 simcli values; no reference run has a schedule, so none plays differently). Values after #938, before #939: armed `cf08ca08fd59f663`, demo `b4e8ef40f54ea77d`, map 01 `1c9563f168e76e04`, map 01 battle `73f8acb1555a5cdb`, hold_wall `834a6853743f35a7`, mortar duel `c93dfa31c1c9c209`, smoke `8c106a3cfe3d0552`, AI vs AI `2d64d5fedd86f22f`, village garrison `9e0eee8d0d84e838`, slice `592f10b31ea73e3e`, delegate `aba410718018d18b`, breach `f0740668257b53b3`. #939 adds `blast_dust`: a data copy without it returns those values; with only its hash term off, mortar duel, village garrison and slice still differ (their indirect HE now raises dust clouds), the other nine return. Snapshot format 32 to 33 over the two. Slice seeds 1-600 (#939): ADC 45.8% to 45.7%, median end tick 19,080 to 19,040, 233 winners change. A weather run is not a reference yet (#1082). Lead re-ran all 14 at `a9baa41`: all match PR #1093.
 - #1061 opponent AI garrisons its point holders (PR #1074; opponent-ai.md 9): 2 runs moved, AI vs AI `b71c3e0df3b1fc92` to `e25222a2c61f23b0` and slice `cceb282a1d835ead` to `11d1efc1bf2afd75`; the other 12 held. The sim lane's ablation (garrisons off in a data copy) returns main's 13 simcli values. Snapshot format 31 to 32. Slice seeds 1-1,800: ADC 49.22% with garrisons off to 47.44% with them (all decided; 388 winners change), inside the 44-52% band. Lead re-ran all 14 at `4677f2f`: all match PR #1074.
 - #1036 building fire (PR #1048; building-fire.md, the `building_fire` block of `combat_rules.json`): all 12 `--data` runs moved (the block joins the content hash and each building's fire state the state hash); movement and pathbench held. Snapshot format 30 to 31. The sim lane's ablation on main `441351b`: the new binary on data without the block returns main's values on all 13 simcli runs; with both new hash terms off, 12 of 13 match and only village garrison differs (its barn burns: `fires 1 spreads 0 driven 0`). Slice seeds 1-1,800 (sim lane, main `44b684f`, after #1042, against the PR, which also carries #1045): ADC 47.2% to 47.1%, median 15.9 min both; 362 games had a fire, 2 spread, no garrison was driven out (the AI does not garrison). Before it, #916's sim PRs (Codex: #1042 breach routing and building edges, PR #1042; #1045 wall planting and climbing, PR #1045, snapshot 29 to 30) moved 7 runs and recorded none of them; the lead measured them at `441351b`: map 01 battle `9b4feef139b17f0b`, hold_wall `052d6b1e5769ef39`, smoke `5f1fc125e6ba81bc`, AI vs AI `81bb9576e916582d`, village garrison `f8beb457d3294143`, slice `53256fa182e8ddf4`, delegate `69b2c945d57443df`; armed, demo, map 01, mortar duel and breach held. Slice ADC share: 49.5% after #1015, 47.2% at `44b684f` (inside the 44-52% band of arcs.md 9); #1045 alone was not soaked. Lead re-ran all 14 at `65fe546`: all match PR #1048.
 - #1015 AI support teams move at the careful pace (PR #1027; arcs.md 8 rule 5) and the slice's EDP force 20 back to `edp_mg_team` (undoes #1010's swap): 4 runs moved, AI vs AI `dd6146b9dc55f73e` to `07fb455dd8235d73`, slice `c39ce19196f9b6e5` to `69785d63eb43dac9`, delegate `ca08e1c96645e9f7` to `119d1ea806bdceed` (the rule), breach `9716aa733db690d0` to `69c1384553e6c2f5` (roster only: its pre-#1010 value); the other 10 held. The sim lane's ablation (rule off) returns main's 13 simcli values. Snapshot format unchanged (29). Slice ADC share of decided games, seeds 1-1,800: 51.6% to 49.5% (sets 50.8 / 48.5 / 49.2). T-AI-12's map 01 demo soak is pinned to the old pace (`AiLevel::supportCareful`, test-only); its re-tune is #1026. Lead re-ran all 14 at `b1a38c3`: all match PR #1027.
@@ -62,7 +63,7 @@ re-runs them on the home server after hash-changing merges. Recent moves (each a
 - #306 map props: every map run.
 
 Saves (#265, PR #351): `simcli --snapshot-at TICK` saves and reloads mid-run and must end on the same hash; the
-`simcli_snapshot_*` ctests check this. Snapshot format version 32 (after #1061; read `kSnapshotVersion` in `simcore/include/simcore/snapshot.h`).
+`simcli_snapshot_*` ctests check this. Snapshot format version 33 (after #939; read `kSnapshotVersion` in `simcore/include/simcore/snapshot.h`).
 
 `M` = `--seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario` (so
 `$M demo` is the workflow's `MAP` array).
@@ -70,16 +71,16 @@ Saves (#265, PR #351): `simcli --snapshot-at TICK` saves and reloads mid-run and
 | Run | Command | Hash | Since |
 | --- | --- | --- | --- |
 | movement | `simcli --seed 1 --squads 250 --size 8 --ticks 2400` | `dc884321ebf1f2ee` | #821 |
-| armed | `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `1b266557ac409c90` | #1036 |
+| armed | `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `e721f8d926df5fea` | #939 |
 | pathbench | `pathbench --size 512 --queries 50 --seed 1` (result hash) | `19d95e23d212954e` | #156 |
-| demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `fffadd925914970a` | #1036 |
-| map 01 | `simcli $M demo --ticks 2400` | `cdf80850856e893d` | #1036 |
-| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `182a9ab667ccbdcc` | #1036 |
-| hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `273fe24778bcab6c` | #1036 |
-| mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `3ce1a7f5e4d3fbca` | #1036 |
-| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `0c8f2f06ec947f0d` | #1036 |
-| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `e25222a2c61f23b0` | #1061 |
-| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `21ab581972d99a1f` | #1036 |
-| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `11d1efc1bf2afd75` | #1061 |
-| delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317; the flag came with PR #346) | `4d8e939b96294b98` | #1036 |
-| breach | `simcli $M slice --breach 400,301 --ticks 4800` (#448, engineers.md 14.1; prints `breach dropped 0 placed 1 blasts 1 gaps 1 cells 3`) | `4c80adccfad9e9d8` | #1036 |
+| demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `dee99ee5143e4370` | #939 |
+| map 01 | `simcli $M demo --ticks 2400` | `ff5b3faced7ce213` | #939 |
+| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `21d69923383f2462` | #939 |
+| hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `c583294f0b130296` | #939 |
+| mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `600bbec45db95598` | #939 |
+| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `bcec30e5ecf4768b` | #939 |
+| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `8c78f3719cdab2fa` | #939 |
+| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `236829afca125495` | #939 |
+| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `7eec3d62e9432752` | #939 |
+| delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317; the flag came with PR #346) | `4f0371c3d075e9b6` | #939 |
+| breach | `simcli $M slice --breach 400,301 --ticks 4800` (#448, engineers.md 14.1; prints `breach dropped 0 placed 1 blasts 1 gaps 1 cells 3`) | `6cc9cbc32857826e` | #939 |
