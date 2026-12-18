@@ -936,15 +936,18 @@ void parseWeather(Reader& r, const JsonValue& v, const DataTables& data, LoadedS
             r.fail(here, "has more than " + std::to_string(kMaxWeatherChanges) + " changes");
             return;
         }
-        // at_s + over_s of the change just before; none when its times did not parse (the order rule then
-        // cannot be judged for this change, and is not reported against an older one).
+        // at_s + over_s of the change just before, in seconds and as the tick T + D it ends at; none when its
+        // times did not parse (the order rule then cannot be judged for this change, and is not reported
+        // against an older one).
         std::optional<double> prevEnd;
+        std::optional<std::uint64_t> prevEndTick;
         for (std::size_t i = 0; i < arr->items.size(); ++i) {
             const JsonValue& e = arr->items[i];
             const std::string at = Reader::index(here, i);
             if (e.kind != JsonValue::Kind::Object) {
                 r.fail(at, "must be an object");
                 prevEnd.reset();
+                prevEndTick.reset();
                 continue;
             }
             for (const auto& member : e.members)
@@ -957,7 +960,19 @@ void parseWeather(Reader& r, const JsonValue& v, const DataTables& data, LoadedS
                 r.fail(Reader::join(at, "at_s"),
                        "starts before the change before it has finished (at_s[i-1] + "
                        "over_s[i-1] must be at most at_s[i])");
+            // The same rule in ticks (PR #1086): weather.md 3.2 reads the value before a change under way as
+            // the previous change's, which needs T[i-1] + D[i-1] <= T[i]. Rounding each time to ticks can
+            // break that by one tick where the seconds hold (at_s 0.025, over_s 0.025, next at_s 0.05: 1 + 1
+            // > 1); only times finer than 0.05 s can do it.
+            else if (atS && prevEndTick && *prevEndTick > toTicks(*atS))
+                r.fail(Reader::join(at, "at_s"), "starts at tick " + std::to_string(toTicks(*atS)) +
+                                                     ", before the change before it has finished at tick " +
+                                                     std::to_string(*prevEndTick) +
+                                                     " (times round to 0.05 s ticks)");
             prevEnd = atS && overS ? std::optional<double>(*atS + *overS) : std::nullopt;
+            prevEndTick = atS && overS
+                              ? std::optional<std::uint64_t>(std::uint64_t(toTicks(*atS)) + toTicks(*overS))
+                              : std::nullopt;
             if (!atS || !overS || !to) continue;
             cfg.changes.push_back(
                 {.at = toTicks(*atS), .over = toTicks(*overS), .to = to->first, .values = to->second});

@@ -238,6 +238,14 @@ std::string worldConfigError(const WorldConfig& c) {
                          [&](const WeatherChange& ch) { return good(ch.values); }))
             return "WorldConfig::weather: every k must be finite and not negative, every multiplier finite "
                    "and greater than 0";
+        // weatherAt, weatherPresetAt and nextWeatherChange read the changes in time order, each starting
+        // after the one before has finished (weather.md 2.3, 3.2; PR #1086).
+        const auto& ch = c.weather->changes;
+        for (std::size_t i = 1; i < ch.size(); ++i)
+            if (std::uint64_t(ch[i - 1].at) + ch[i - 1].over > ch[i].at)
+                return "WorldConfig::weather: change " + std::to_string(i) + " starts at tick " +
+                       std::to_string(ch[i].at) + ", before change " + std::to_string(i - 1) +
+                       " has finished";
     }
     // #712 (construction.md 5.5): with constructions.json every map building must resolve (the map loader
     // checks this too, when it is given the table; a World built from a map loaded without it is checked

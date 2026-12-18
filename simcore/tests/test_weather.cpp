@@ -318,6 +318,25 @@ TEST_CASE("T-WX-6: scenario weather load errors") {
         {"at_s": 50, "to": "mist", "over_s": 0}]})") == 0);
     CHECK(orderErrors(R"({"start": "fog", "changes": [{"at_s": 0, "to": "fog", "over_s": 100},
         {"at_s": 50, "to": "mist", "over_s": 0}]})") == 1);
+    // The same rule in ticks (PR #1086): the seconds hold (0.025 + 0.025 = 0.05) but the rounded ticks
+    // overlap (1 + 1 > 1). Reported once, and not as well when the seconds rule already fired.
+    CHECK(scenarioFails(
+        R"({"start": "fog", "changes": [{"at_s": 0.025, "to": "fog", "over_s": 0.025},
+        {"at_s": 0.05, "to": "mist", "over_s": 0}]})",
+        "weather.changes[1].at_s: starts at tick 1, before the change before it has finished at tick 2"));
+    const auto tickErrors = [](const std::string& weather) {
+        const ScenarioLoadResult r = scenarioWith(weather);
+        int n = 0;
+        for (const std::string& e : r.errors)
+            n += e.find("before the change before it has finished at tick") != std::string::npos ? 1 : 0;
+        return n;
+    };
+    CHECK(tickErrors(R"({"start": "fog", "changes": [{"at_s": 0.025, "to": "fog", "over_s": 0.025},
+        {"at_s": 0.05, "to": "mist", "over_s": 0}]})") == 1);
+    CHECK(tickErrors(R"({"start": "fog", "changes": [{"at_s": 0, "to": "fog", "over_s": 100},
+        {"at_s": 50, "to": "mist", "over_s": 0}]})") == 0);
+    CHECK(tickErrors(R"({"start": "fog", "changes": [{"at_s": 0.025, "to": "fog", "over_s": 0.025}, 3,
+        {"at_s": 0.05, "to": "mist", "over_s": 0}]})") == 0);
 
     // Loads (not in the design's list): 16 changes; a change that starts as the one before ends (equal is
     // allowed); no changes; fractions of a second round to whole ticks, halves away from zero.
@@ -788,5 +807,16 @@ TEST_CASE("weather: worldConfigError refuses a schedule a loader could not make 
         c.changes.push_back({.at = Tick(k), .over = 0, .to = "fog", .values = c.startValues});
     CHECK(error(c).empty());
     c.changes.push_back(c.changes.back());
+    CHECK_FALSE(error(c).empty());
+    // Changes in time order, each starting once the one before has finished (PR #1086); equal is allowed.
+    c = preset("fog");
+    c.changes = {{.at = 0, .over = 100, .to = "mist", .values = c.startValues},
+                 {.at = 100, .over = 0, .to = "fog", .values = c.startValues}};
+    CHECK(error(c).empty());
+    c.changes[1].at = 99;
+    CHECK(error(c) == "WorldConfig::weather: change 1 starts at tick 99, before change 0 has finished");
+    c.changes[0].over = 0;
+    CHECK(error(c).empty());
+    c.changes[0].at = 200; // unsorted
     CHECK_FALSE(error(c).empty());
 }

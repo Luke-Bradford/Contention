@@ -37,8 +37,10 @@ struct WeatherChange {
 };
 
 // A schedule. Built by the scenario loader (checked there: the presets exist, at most kMaxWeatherChanges
-// changes, each starts after the one before has finished) or by weatherFromPreset(). worldConfigError()
-// refuses a config whose numbers are not finite, k < 0 or a multiplier <= 0, or with too many changes.
+// changes, each starts after the one before has finished, in seconds and in ticks) or by
+// weatherFromPreset(). worldConfigError() refuses a config whose numbers are not finite, k < 0 or a
+// multiplier <= 0, with too many changes, or with a change starting before the one before has finished
+// (at[i-1] + over[i-1] > at[i]).
 struct WeatherConfig {
     std::string start; // the preset at tick 0 (read API only; not hashed)
     WeatherValues startValues{};
