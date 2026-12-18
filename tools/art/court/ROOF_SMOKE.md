@@ -1,10 +1,14 @@
 # Smoke above a building fire · #1035 and #916
 
-17 December 2026. Private UE 5.8 D3D12 test. The live #1035 path emits
-rotating cards from the centre of a building fire. This pack replaces
-the dense rising part of **that column only** with one volume per fire.
+17 December 2026. Private UE 5.8 D3D12 test. The original #1035 path
+emitted rotating cards from the centre of a building fire. The
+volume replaces the dense rising part of that column.
 Keep the scattered window sources, sparks, light, roof puffs and final
 smoulder. The ground cloud must still follow the sim disc exactly.
+
+The [current shading](FLARE.md) uses Ember to darken sooty folds
+during the fire. Rebuild with `tools/unreal/setup_roof_column.py`.
+The following measurements refer to the original private pack.
 
 ## Unreal handoff
 
@@ -35,7 +39,7 @@ scalar parameters when testing a single mesh.
 | 4 | Lean | Horizontal travel per metre of rise, clamped to 0–1.25. Try wind speed divided by the column rise speed. |
 | 5, 6 | SunX, SunY | Direction towards the sun, projected onto the cube's local X and Y axes. Retain the horizontal magnitude. Use zero in full overcast. |
 | 7 | Skylight | Ambient gain. Start at 1 in daylight and tune under the battle exposure. |
-| 8 | Ember | Strength of warm light from below, 0–1. Zero on a cold source. |
+| 8 | Ember | Fire strength for glow and soot, 0–1. Zero on a cold source. |
 | 9, 10 | StartM, EndM | Visible height range in metres, 0 to 32 for an established plume. |
 
 Rotate the cube to the heading. With `s = Lean`, set scale to

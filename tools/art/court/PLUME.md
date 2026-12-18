@@ -13,6 +13,9 @@ density field. Both frames are sampled at each point.
 
 ## Unreal handoff
 
+For the current daylight response use the [revised shading](FLARE.md)
+in both column materials. The pinned assets below are the baseline.
+
 Add the [single material](plume_release.json) in
 `Saved/Court/Plume1035/Install/Content` alongside the
 [pinned Roof1035 set](column_release.json). Preserve relative paths.

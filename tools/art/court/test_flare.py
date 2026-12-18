@@ -1,11 +1,27 @@
 """Tests for the in-memory fire and smoke comparisons."""
+from hashlib import sha256
+import json
 import math
+from pathlib import Path
 import unittest
 
 from flare_check import expansion, footprint, motion, smoke_ratio
 
 
 class RoofFire(unittest.TestCase):
+    def test_material_delivery_reuses_original_packs(self):
+        here = Path(__file__).parent
+        pins = json.loads((here/'flare_release.json').read_bytes())
+        self.assertEqual(pins['path'], 'Saved/Court/Flare1035')
+        self.assertEqual(set(pins['sha256']), {
+            f'Install/Content/Bench/Court/Flare/M_{name}.uasset'
+            for name in ('Gable', 'RoofSmoke', 'RoofPlume')})
+        for digest in pins['sha256'].values():
+            self.assertRegex(digest, r'\A[0-9a-f]{64}\Z')
+        self.assertEqual(pins['dependencies'], {
+            name: sha256((here/name).read_bytes()).hexdigest()
+            for name in ('gable_release.json', 'column_release.json', 'plume_release.json')})
+
     def test_uniform_brightness_cannot_pass_for_expansion(self):
         dim = [.25, .5, 0., 0.]
         bright = [.5, 1., 0., 0.]

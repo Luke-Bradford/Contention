@@ -54,6 +54,10 @@ def run(folder, compare=False):
     world = ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world()
     if not world.get_path_name().startswith('/Temp/Untitled'):
         raise ValueError('Run on a private blank level')
+    if compare:
+        from flare_build import NEW, verify
+        from flare_gpu import compare_fire, compare_smoke
+        verify()
     actors = ue.get_editor_subsystem(ue.EditorActorSubsystem)
     created = []
     target = R.create_render_target2d(world, width, height)
@@ -92,7 +96,8 @@ def run(folder, compare=False):
         _, fire = component(cube, len(PARAMS))
         fire.set_material(0, asset(ROOT+'/M_Gable'))
         _, smoke = component(cube, 11)
-        smoke.set_material(0, asset('/Game/Bench/Court/RoofSmoke/M_RoofSmoke'))
+        smoke_path = NEW+'/M_RoofPlume' if compare else '/Game/Bench/Court/RoofSmoke/M_RoofSmoke'
+        smoke.set_material(0, asset(smoke_path))
         smoke.add_instance(transform(0., 0., 17., (18., 18., 32.)), world_space=True)
         set_data(smoke, 0, (.29, 0., 1., 0., 0., .4, .3, 1., .8, 0., 32.))
         pieces = {p: component(kit_mesh(p), 0) for p in ROOFS}
@@ -105,12 +110,6 @@ def run(folder, compare=False):
         ue.SystemLibrary.execute_console_command(world, 'Editor.AsyncAssetCompilationFinishAll')
 
         check_sources(folder)
-        if compare:
-            from flare_build import NEW, verify
-            from flare_gpu import compare_fire, compare_smoke
-            verify()
-            smoke.set_material(0, asset(NEW+'/M_RoofPlume'))
-            ue.SystemLibrary.execute_console_command(world, 'Editor.AsyncAssetCompilationFinishAll')
 
         def view(h, angle):
             pitch = 42.17779 if h == 40 else 52.78174
