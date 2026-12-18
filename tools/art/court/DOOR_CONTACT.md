@@ -89,9 +89,12 @@ and 102,400 lines as this Blender reference. It matched all 24,083 plate
 and 3,837 glass locations and keys within 0.001 cm. Six lines entered
 above the strip and returned no panel. At (-158, 146) cm in cabin X,Z
 the ADC rear plate takes the hit. The EDP cage intercepts it first.
-The public segment test passed. The final combined private test compiled
-with all 64 state checks but could not link locally. Repeat it before
-promotion.
+Both native tests passed with MSVC 19.52 after rebuilding the fixtures
+from source on 18 December. The combined COURT_CONTACTS run reported
+27,920 panel contacts checked against Blender, passed the strip-edge,
+fitting, missing-pane and bad-index cases and exited zero. All 64 state
+cases are also checked at compile time. Repeat and record the combined
+test before live binding when the geometry, exporter or resolver changes.
 
 In a private UE 5.8 stage, 16 panel positions at 40 and 150 m each
 changed from whole to broken, bent and missing for measurement. At

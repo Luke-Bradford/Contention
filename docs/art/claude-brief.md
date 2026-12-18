@@ -1460,8 +1460,8 @@ continues the line beyond that aim radius. Use the same surface point
 for the tracer, impact and sound. Leave panels alone on a cage or
 fitting hit. Preserve the changed key through knockout.
 
-Please repeat the combined native test in the guide before promotion.
-The separate Blender geometry comparison and private Unreal alignment
-checks passed. The normal level shot is below the glass. Check a higher
-incoming line separately. Live binding, performance and acceptance
-are still open.
+The combined COURT_CONTACTS run passed against all 102,400 reference
+lines on 18 December. Repeat before binding if inputs or code change.
+The private Unreal alignment checks passed. The normal level shot is
+below the glass. Check a higher incoming line separately. Live binding,
+performance and acceptance are still open.

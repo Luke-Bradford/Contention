@@ -87,6 +87,21 @@ void segment()
     require(change(state,pane,Skin::broken) && !change(state,pane,Skin::broken), "break only once");
     require(!change(state,plate,Skin::missing), "stale hit");
     require(resolve(kit,state,true,-1,{12,200,190},{12,0,190}).surface==Surface::none, "open window");
+    state[0] = Skin::whole;
+    constexpr Point edge[] = {{-40,145,100},{40,145,100},{0,145,210}};
+    constexpr Group rim[] = {{{-40,145,100},{40,145,210},{{0,1,2,Surface::hardware}}}};
+    kit.carrier[0] = {edge,rim};
+    require(resolve(kit,state,true,-1,from,{12,145,120}).surface==Surface::none, "end at strip entry");
+    require(resolve(kit,state,true,-1,from,{12,144,120}).surface==Surface::hardware, "just inside");
+    constexpr Point trim[] = {{-40,101.99998f,100},{40,101.99998f,100},{0,101.99998f,210}};
+    constexpr Group seam[] = {{{-40,101,100},{40,102,210},{{0,1,2,Surface::hardware}}}};
+    kit.carrier[0] = {trim,seam};
+    require(resolve(kit,state,true,-1,from,to).surface==Surface::hardware, "trim wins close tie");
+    require(resolve(kit,state,true,-1,from,{12,102,120}).surface==Surface::plate, "never extend for trim");
+    constexpr Group corrupt[] = {{{-70,98,110},{70,102,210},{{0,1,6,Surface::plate}}}};
+    kit.doors[0].shape[0] = {points,corrupt};
+    require(resolve(kit,state,true,-1,from,to).surface==Surface::none, "bad face invalidates earlier hit");
+    kit.doors[0].shape[0] = whole;
     state[0] = static_cast<Skin>(-1);
     require(resolve(kit,state,true,-1,from,to).surface==Surface::none, "bad mesh index");
 }
@@ -132,16 +147,23 @@ void compare(const char* filename)
     std::ifstream file(filename);
     std::string stamp;
     require(file.is_open() && (file>>stamp) && stamp==sourceDigest, "matching reference file");
-    int contacts = 0;
-    for (int i=0; i<102400; ++i)
+    int samples = 0;
+    require(bool(file>>samples) && samples>0 && samples<=100000, "reference sample count");
+    int contacts = 0, count = 0;
+    const int states = int(Skin::missing)+1;
+    for (int unit=0; unit<4; ++unit)
+    for (int bank : {-1,1})
+    for (int first=0; first<states; ++first)
+    for (int second=0; second<states; ++second)
+    for (int i=0; i<samples; ++i)
     {
         int model, side, front, rear, key;
         std::string kind;
         Vec a, b, p;
         require(bool(file>>model>>side>>front>>rear>>a.x>>a.y>>a.z>>b.x>>b.y>>b.z
                      >>kind>>key>>p.x>>p.y>>p.z), "reference row");
-        require(model==i/25600 && side==((i/12800)%2 ? 1 : -1)
-                && front==(i/3200)%4 && rear==(i/800)%4, "coverage");
+        require(model==unit && side==bank && front==first && rear==second, "coverage");
+        ++count;
         require(a.finite() && b.finite() && p.finite() && key>=0 && key<=4, "valid reference");
         const Panels panels{Skin(front),Skin(rear),Skin(front),Skin(rear)};
         const auto c = resolve(*kits[model],panels,true,side,a,b);
@@ -156,7 +178,7 @@ void compare(const char* filename)
         require(kind==label && (p-c.point).square()<.05*.05, "same first surface within half a millimetre");
         contacts += key!=4;
     }
-    require(contacts>25000 && !(file>>stamp), "full fixture");
+    require(contacts>count/5 && !(file>>stamp), "full fixture");
     std::printf("%d panel contacts checked against Blender\n", contacts);
 }
 #endif
@@ -165,8 +187,6 @@ void compare(const char* filename)
 int main(int argc, char** argv)
 {
     segment();
-    (void)argc;
-    (void)argv;
 #ifdef COURT_CONTACTS
     using namespace CourtDoor;
     using namespace CourtDoor::Side;
@@ -177,6 +197,9 @@ int main(int argc, char** argv)
     require(cast(adc_ltv_intact,{},-1,-29,140).surface==Surface::hardware, "front fitting");
     require(cast(adc_ltv_intact,{},-1,-158,146).surface==Surface::plate, "ADC rear plate");
     require(cast(edp_ltv_intact,{},-1,-158,146).surface==Surface::hardware, "EDP rear cage");
+#else
+    (void)argc;
+    (void)argv;
 #endif
     std::puts("Door contact checks passed");
 }

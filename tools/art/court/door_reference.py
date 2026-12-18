@@ -12,6 +12,8 @@ from door_fit import CM, load
 from door_geometry import DOORS
 from door_strip import surfaces
 
+PER_CASE = 800
+
 
 def tree(triangles):
     vertices = triangles.reshape(-1, 3)
@@ -51,13 +53,13 @@ def write(folder, army, output):
     models = [assembly(folder, army, data, name) for name in names]
     rng = np.random.default_rng(916)
     with (output/'contacts.txt').open('x', encoding='utf-8', newline='\n') as stream:
-        print(sha256(raw).hexdigest(), file=stream)
+        print(sha256(raw).hexdigest(), PER_CASE, file=stream)
         for index, (fixed, doors) in enumerate(models):
             for side in (-1, 1):
                 for front in range(4):
                     for rear in range(4):
                         layers = [(fixed, None)]+[meshes[state] for meshes, state in zip(doors, [front, rear]*2)]
-                        for _ in range(800):
+                        for _ in range(PER_CASE):
                             ray = np.array([rng.uniform(-1.28, 1.28), side, rng.uniform(-.11, .11)])
                             mid = np.array([rng.uniform(-250, 120), -side*101., rng.uniform(115, 201)])
                             a, b = mid-99*ray, mid+40*ray

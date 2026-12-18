@@ -66,6 +66,7 @@ def mesh(name, faces, right, labels=None):
         raise ValueError('Missing panel surface')
     q = faces[keep].astype(np.float32)
     labels = labels[keep]
+    q[q == 0] = 0.  # Canonicalise signed zero before indexing.
     points, indices = np.unique(q.reshape(-1, 3), axis=0, return_inverse=True)
     if len(points) > 65536:
         raise ValueError('Too many vertices')

@@ -76,8 +76,9 @@ struct Kit
 struct Ray
 {
     Vec start, dir; // At the outer edge of the side strip, unit lateral travel.
-    double distance;
+    double length;
     Contact nearest{};
+    double best{};
 
     bool overlaps(const Group& group) const
     {
@@ -110,10 +111,13 @@ struct Ray
                 const double v = dir.dot(q)/det;
                 if (v<0 || u+v>1) continue;
                 const double t = f.dot(q)/det;
-                if (t<0 || t>distance) continue;
-                // At a shared edge the fitting wins over the replaceable surface.
-                if (t==distance && nearest.surface==Surface::hardware) continue;
-                distance = t;
+                if (t<0 || t>length) continue;
+                // Keep the physical end exact. Within a few float ULPs of a shared
+                // edge prefer trim so rounding cannot tear the panel behind it.
+                constexpr double edgeCm = .00005;
+                const double rank = face.surface==Surface::hardware ? t-edgeCm : t;
+                if (nearest.surface!=Surface::none && rank>=best) continue;
+                best = rank;
                 const Vec n = e.cross(f);
                 nearest.surface = face.surface;
                 nearest.key = face.surface==Surface::hardware ? Key::none : key;
@@ -149,9 +153,10 @@ inline Contact resolve(const Side::Kit& kit, const Panels& panels, bool hit, int
     if (std::abs(dir.x)>3 || std::abs(dir.z)>1) return {};
     const Vec start = a+dir*entry;
     const double left = travel-entry;
+    if (kind==End::segment && left<=0) return {};
     const double length = kind==End::segment && left<55 ? left : 55;
     const Vec stop = start+dir*length;
-    if (length<0 || start.z<90 || start.z>225 || stop.z<90 || stop.z>225) return {};
+    if (start.z<90 || start.z>225 || stop.z<90 || stop.z>225) return {};
 
     const int bank = side==1 ? 1 : 0;
     Side::Ray ray{start,dir,length};
