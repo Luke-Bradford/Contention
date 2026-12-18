@@ -18,6 +18,7 @@
 #include "ContentionRelief.h"
 #include "ContentionProps.h"
 #include "ContentionSimSubsystem.h"
+#include "ContentionStartZones.h"
 #include "ContentionStreetTrees.h"
 #include "ContentionTerrainMesh.h"
 #include "Engine/StaticMesh.h"
@@ -39,6 +40,9 @@ using ContentionCoords::CmPerMetre;
 // Start zone outline: a low kerb this wide and tall (cm), so it reads from the strategic camera.
 constexpr float ZoneLineWidthCm = 150.f;
 constexpr float ZoneLineHeightCm = 40.f;
+// The outline's material (#1137), made by tools/unreal/setup_zone_line.py: its Color, and Opacity dithered out. Without it the
+// grey box's material: solid until the fade ends, then hidden.
+const TCHAR* const ZoneLinePath = TEXT("/Game/Vfx/M_ZoneLine.M_ZoneLine");
 
 // Contention.BuildingModels 0: map 01's buildings are drawn procedurally instead of from the run-20 models (#683), for a before
 // and after; the intact and lightly damaged buildings are redrawn at the next sync.
@@ -70,7 +74,7 @@ const TCHAR* const AContentionMapView::TerrainMaterialPath = TEXT("/Game/Environ
 
 AContentionMapView::AContentionMapView()
 {
-	PrimaryActorTick.bCanEverTick = true; // SyncBreaches only: a compare per frame until a charge goes off
+	PrimaryActorTick.bCanEverTick = true; // the Sync* passes: a compare per frame until the sim changes what they draw
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
@@ -1275,6 +1279,8 @@ void AContentionMapView::BuildStartZones()
 	}
 	const simcore::GameplayGrid& Grid = *Sim->GetGrid();
 	const TMap<FString, FLinearColor> Colours = ContentionFactions::LoadColours();
+	ContentionStartZones::LoadFade(StartZoneFade);
+	UMaterialInterface* ZoneLine = LoadObject<UMaterialInterface>(nullptr, ZoneLinePath, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	for (const simcore::ScenarioSide& Side : Scenario->sides)
 	{
 		const int32 Num = static_cast<int32>(Side.startZone.size());
@@ -1282,8 +1288,18 @@ void AContentionMapView::BuildStartZones()
 		{
 			continue;
 		}
-		const FLinearColor* Colour = Colours.Find(UTF8_TO_TCHAR(Side.faction.c_str()));
-		UInstancedStaticMeshComponent* Lines = NewBlocks(Colour ? *Colour : FLinearColor::White);
+		const FLinearColor* Found = Colours.Find(UTF8_TO_TCHAR(Side.faction.c_str()));
+		const FLinearColor Colour = Found ? *Found : FLinearColor::White;
+		UInstancedStaticMeshComponent* Lines = NewBlocks(Colour);
+		if (ZoneLine)
+		{
+			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(ZoneLine, this);
+			MID->SetVectorParameterValue(TEXT("Color"), Colour);
+			MID->SetScalarParameterValue(TEXT("Opacity"), 1.f);
+			Lines->SetMaterial(0, MID);
+			StartZoneMaterials.Add(MID);
+		}
+		StartZoneLines.Add(Lines);
 		for (int32 I = 0; I < Num; ++I)
 		{
 			const simcore::MapPoint& A = Side.startZone[I];
@@ -1305,6 +1321,64 @@ void AContentionMapView::BuildStartZones()
 				FVector(LengthCm + ZoneLineWidthCm, ZoneLineWidthCm, ZoneLineHeightCm) / 100.0));
 		}
 	}
+	bStartZonesShown = !StartZoneLines.IsEmpty();
+	if (bStartZonesShown && !ZoneLine)
+	{
+		UE_LOG(LogContention, Warning, TEXT("Map view: %s missing (run tools/unreal/setup_zone_line.py); start zones stay solid until %.0f s, then go"),
+			ZoneLinePath, StartZoneFade.GoneByS);
+	}
+}
+
+float AContentionMapView::BattleSeconds() const
+{
+	const UContentionSimSubsystem* Sim = SimSubsystem();
+	const simcore::World* SimWorld = Sim ? Sim->GetSim() : nullptr;
+	return SimWorld ? static_cast<float>(static_cast<double>(SimWorld->tick()) / static_cast<double>(simcore::kTicksPerSecond)) : 0.f;
+}
+
+void AContentionMapView::SetStartZonesHeld(bool bHeld)
+{
+	if (bHeld == bStartZonesHeld)
+	{
+		return;
+	}
+	bStartZonesHeld = bHeld;
+	if (!bHeld)
+	{
+		StartZoneFromS = BattleSeconds(); // the opening's fade again, from the release
+	}
+	if (!StartZoneLines.IsEmpty())
+	{
+		bStartZonesShown = true; // drawn again if they had faded; the next SyncStartZones sets their opacity
+	}
+	SyncStartZones();
+}
+
+void AContentionMapView::SyncStartZones()
+{
+	if (!bStartZonesShown)
+	{
+		return; // faded (or no zones): no cost per frame
+	}
+	const float Opacity = ContentionStartZones::Opacity(StartZoneFade, BattleSeconds(), StartZoneFromS, bStartZonesHeld);
+	const bool bVisible = Opacity > 0.f;
+	if (Opacity != StartZoneOpacityDrawn || bVisible != StartZoneLines[0]->IsVisible())
+	{
+		for (UMaterialInstanceDynamic* MID : StartZoneMaterials)
+		{
+			MID->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+		}
+		for (UInstancedStaticMeshComponent* Lines : StartZoneLines)
+		{
+			Lines->SetVisibility(bVisible);
+		}
+		StartZoneOpacityDrawn = Opacity;
+		if (!bVisible)
+		{
+			UE_LOG(LogContention, Display, TEXT("Map view: start zones faded out at %.1f s of battle"), BattleSeconds());
+		}
+	}
+	bStartZonesShown = bVisible;
 }
 
 bool AContentionMapView::LoadDressing()
@@ -1483,6 +1557,7 @@ void AContentionMapView::Tick(float DeltaSeconds)
 	SyncProps();
 	SyncTrees();
 	SyncScenery();
+	SyncStartZones();
 }
 
 namespace

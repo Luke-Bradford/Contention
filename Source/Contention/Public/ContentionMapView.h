@@ -6,6 +6,7 @@
 #include "ContentionDestructionFx.h"
 #include "ContentionDressing.h"
 #include "ContentionSections.h"
+#include "ContentionStartZones.h"
 #include "ContentionTerrainMesh.h"
 #include "ContentionGroundDamage.h"
 #include "ContentionRuinFire.h"
@@ -28,7 +29,8 @@ class UStaticMeshComponent;
 // - hedges and walls: one block per feature cell of the sim's grid, so gaps are exactly where the sim has them;
 // - map props (#307): a block per prop cell coloured by type, fences a thin panel along their cells;
 // - buildings: each map polygon extruded to its height, coloured by kind;
-// - start zones: outlines in the side's faction colour (data/factions.json "colour").
+// - start zones: outlines in the side's faction colour (data/factions.json "colour"), for the opening only (#1137,
+//   ContentionStartZones): faded out on vfx.json start_zones' times, then hidden.
 // With the dressing assets (#222, tools/unreal/setup_dressing.py) and data/maps/<map>/dressing.json, hedges, walls and
 // buildings are drawn as real objects on exactly the same cells (ContentionBuildingMesh, ContentionDressing), and trees,
 // poles and small props are scattered by the plan's rules; map props are their assets on their cells (ContentionProps).
@@ -152,6 +154,10 @@ public:
 	int32 CrownsFadedNow() const { return FadedCrowns.Num(); } // trees drawn see-through this frame (fading in or out)
 	int32 CrownsFadedMost() const { return CrownsFadedPeak; }  // the most at once so far
 
+	// Start-zone outlines (#1137, ContentionStartZones): the one switch a deployment phase (#286) uses. Held: drawn at full strength
+	// (shown again if they had faded); released: the opening's fade runs again from that battle second. Not held at the start.
+	void SetStartZonesHeld(bool bHeld);
+
 private:
 	// Cuts the wall or hedge over the cells of every breach not drawn yet and lays rubble or torn branches on them.
 	void SyncBreaches();
@@ -199,6 +205,10 @@ private:
 	UInstancedStaticMeshComponent* TreePieceIsm(FName Name);    // the instanced component of one mesh's swapped pieces
 	const class UContentionSimSubsystem* SimSubsystem() const; // looked up once, then kept: Tick runs every frame
 	void BuildStartZones();
+	// Fades the start-zone outlines on the battle's clock (sim ticks), hides them once gone. A compare per frame while shown; nothing
+	// once hidden.
+	void SyncStartZones();
+	float BattleSeconds() const; // the sim's tick in seconds; 0 without a running sim
 	bool LoadDressing();     // plan, map layout and materials; false = grey box
 	void BuildWalls();       // also rebuilds them without the cells a charge has opened (GapCells)
 	void BuildScatter();     // hedge mass, trees, poles, props
@@ -214,6 +224,14 @@ private:
 	UMaterialInterface* Tinted(const FLinearColor& Colour);
 	UInstancedStaticMeshComponent* NewBlocks(const FLinearColor& Colour);
 
+	// Start-zone outlines (#1137): one instanced component per side, and its fading material (M_ZoneLine) when imported.
+	UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> StartZoneLines;
+	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> StartZoneMaterials;
+	ContentionStartZones::FFade StartZoneFade;
+	float StartZoneFromS = 0.f;        // battle second the fade counts from: 0, or a deployment phase's release
+	float StartZoneOpacityDrawn = 1.f;
+	bool bStartZonesHeld = false;
+	bool bStartZonesShown = false;
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Ground;
 	// One mesh per map building, redrawn when the sim's state for it changes (#297).
 	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> BuildingMeshes;

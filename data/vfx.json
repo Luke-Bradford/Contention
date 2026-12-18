@@ -91,6 +91,11 @@
       "heavy_rain": {"height_falloff_m": 200, "fog_tint": "#B4BAC0", "sun_dim": 0.7,  "rain": 1}
     }
   },
+  "start_zones": {
+    "doc": "The scenario's start-zone outlines (#1137): drawn in the side's faction colour for the opening only, full strength until full_until_s of battle time, faded to nothing by gone_by_s, then hidden. Battle time is the sim's clock (a paused battle holds the fade). A deployment phase (#286) holds them at full strength and runs the same fade from its end. Presentation only; the sim reads none of it.",
+    "full_until_s": 60,
+    "gone_by_s": 90
+  },
   "camera": {
     "close_max_m": 40,
     "far_min_m": 400,
