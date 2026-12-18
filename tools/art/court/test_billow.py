@@ -95,6 +95,18 @@ class ShellSmoke(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'missing frames'):
             billow.coverage([atlas]*3)
 
+    def test_smoke_yields_the_first_second_to_the_surface_burst(self):
+        # Smoke starts at .35 s. Sample the two tiles the emitter blends.
+        curve = [billow.extinction(i) for i in range(64)]
+        self.assertTrue(all(b >= a for a, b in zip(curve, curve[1:13])))
+        for life in (10., 12., 14.):
+            def fraction(age):
+                return np.interp((age-.35)*63/life, range(64), curve)/max(curve)
+
+            self.assertLess(fraction(.8), .025)
+            self.assertLess(fraction(1.2), .22)
+            self.assertGreater(fraction(2.625), .95)
+
     def test_retime_consumes_every_solver_frame_once(self):
         with patch('billow.directions', side_effect=lambda frame, strength: np.array(float(frame))), \
                 patch('billow.encode', side_effect=float):

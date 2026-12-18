@@ -35,7 +35,10 @@ def extinction(i):
     # Niagara also fades the last 15%. Keep the thin gas above the
     # atlas quantisation floor until the last, fully transparent frame.
     taper = (1.-smooth(.47, 1., phase))**.70
-    return 28.*smooth(0., .18, phase)*taper
+    # Let the first volley of fragments separate from the impact point.
+    # Ease the density in before computing the internal shadows too.
+    arrival = .06+.94*smooth(2., 10., i)
+    return 28.*smooth(0., .18, phase)*arrival*taper
 
 
 def directions(density, lo, strength):
