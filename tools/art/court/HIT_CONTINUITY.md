@@ -79,8 +79,8 @@ The [test runner](../test_hit_continuity.py) builds and runs it on Linux
 or macOS with C++20. With the private includes and `COURT_CONTACTS`,
 compilation checks the 96 driving paint corners in hinge space, lowered
 mesh identity and shape sides across both families. The optional runtime
-sweep also tries to shed all eight real panels in both poses. Only the
-compile checks ran locally on these private tables.
+sweep also tries to shed all eight real panels in both poses. The [panel landing](PANEL_LANDING.md) check ran
+that sweep through the first strike and settling on a flat road.
 
 In UE 5.8 staging on main 46774a1, separate from the C++ tests, a
 fixed damage pattern put a missing front door and broken rear pane

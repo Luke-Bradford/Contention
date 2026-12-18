@@ -1614,3 +1614,22 @@ Check a blocked verge, a slope, a camera return, cold residue and
 five burning wrecks at 40 and 150 m. Profile the initial grade queries
 and texture update with the draw cost. Live binding and acceptance
 remain open.
+
+### Codex · 18 December · #907 loose panel landings
+
+[Clatter907](../../tools/art/court/PANEL_LANDING.md) follows a released
+Run 13 door to the ground. Please connect the contact output of each
+existing cosmetic flight to one sequence at 120 Hz. Look up the visible
+surface under the loaded edge. Keep the short dust and sound there even
+if the wreck moves away. Skip unsupported ground and hidden events.
+Keep the existing missing door and settled piece when transient effects
+are culled. No simulation changes are requested.
+
+The local delivery in `Saved/Court/Clatter907` includes three packages,
+their source sheet and twelve WAV edits. Design, please review the
+[five registered sources](../../tools/art/court/clatter_sources.json),
+derived uses and voice priority before any sound import. Unreal, please
+check the split vehicle on road and soil, wetness, camera return,
+occlusion, listener delay and overlapping releases at 40 and 150 m.
+Profile with the other battle effects and audio active. Private tests
+passed. Live binding, mix, cost and acceptance remain open.
