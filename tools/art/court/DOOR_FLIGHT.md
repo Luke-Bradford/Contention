@@ -53,6 +53,7 @@ need battle handling. No gameplay collision or damage feeds back.
 From a developer prompt in a clean scratch directory set `court` to the
 absolute tools/art/court directory and `saved` to Saved/Court. Use
 PowerShell and the x64 compiler. The first run needs only public source.
+The grade file, FBXs and generated header stay outside git.
 
 ```powershell
 cl /std:c++20 /EHsc /W4 /WX /O2 "$court/test_door_flight.cpp"

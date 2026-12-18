@@ -28,6 +28,16 @@ void require(bool ok, const char* message)
     }
 }
 
+void longTurn()
+{
+    Frame axes;
+    for (int i=0; i<1000000; ++i)
+    {
+        axes = axes.turn({.0123,.0101,.0064});
+        require(axes.valid(), "orientation drift");
+    }
+}
+
 void launch()
 {
     Flight f;
@@ -72,6 +82,8 @@ void landing(const Shape& panel, const Surface& floor, double pinX)
         const Vec drift = axes.world({(i%3)*175.,0,0});
         const Vec kick = axes.world({0,panel.outwardY*(260.+i%4*100.),110.+(i%5)*45.});
         const Vec hit = panel.centre+Vec{(i%5-2)*27.,0.,(i%7-3)*11.};
+        Flight fresh;
+        require(fresh.release(panel,{pin,axes},drift,{},hit,kick), "fresh slot");
         require(f.release(panel,{pin,axes},drift,{},hit,kick), "pool reuse");
         double inside = 0;
         for (int k=0; k<panel.count; ++k)
@@ -83,7 +95,11 @@ void landing(const Shape& panel, const Surface& floor, double pinX)
         for (int j=1; j<=720 && f.state()==Flight::State::moving; ++j)
         {
             f.tick(floor);
-            const Pose p = f.pose();
+            fresh.tick(floor);
+            const Pose p = f.pose(), q = fresh.pose();
+            require(f.state()==fresh.state() && (p.hinge-q.hinge).square()==0
+                    && (p.axes.x-q.axes.x).square()==0 && (p.axes.y-q.axes.y).square()==0
+                    && (p.axes.z-q.axes.z).square()==0, "slot reuse changes the motion");
             require(p.axes.valid(), "rigid orientation");
             double gap = 1.e6;
             for (int k=0; k<panel.count; ++k)
@@ -147,6 +163,7 @@ struct Patch
 
 int main(int argc, char** argv)
 {
+    longTurn();
     launch();
     const CourtDoor::Shape* panels[] = {
         &plate,
@@ -172,6 +189,7 @@ int main(int argc, char** argv)
 #ifdef COURT_PANELS
     require(argc==2, "pass the Vale grade.rg32f path");
     std::ifstream grade(argv[1],std::ios::binary);
+    require(grade.is_open(), "cannot open private grade file");
     for (const auto& centre : {Vec{95,415,0},Vec{755,755,0},Vec{385,585,0}})
     {
         Patch patch;
