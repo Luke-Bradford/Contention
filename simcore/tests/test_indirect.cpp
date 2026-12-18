@@ -594,6 +594,52 @@ TEST_CASE("T-HE-8: a roof hit within vehicle_hit_m takes the penetration roll; w
     CHECK(f.w.soldierSuppression(tank) == 0); // vehicles are not suppressed
 }
 
+// #1107: a roof hit's Bounce / Penetration and the shake it gives carry ArmourTop (side 0); a shake from a
+// near miss (inner_m, no Hit) carries no contact, and a near miss in the same tick as a roof hit, in either
+// order, does not replace the hit's contact.
+TEST_CASE("#1107: HE roof hits carry ArmourTop; a near-miss shake carries no contact") {
+    Field f(1, {}, &outcomesOff());
+    const std::uint32_t heavy = f.spawn(0, {300, 600}, Heavy); // top 4 > he_pen 3: every roof hit bounces
+    const std::uint32_t firer = f.spawn(1, {900, 900}, Mortar);
+    WorldTestAccess::place(f.w, heavy, {300, 600});
+    const Vec2 roof{300, 600}, near{302.5f, 600}; // 0 m and 2.5 m (vehicle_hit_m 2 < 2.5 <= inner_m 3)
+    const auto land = [&](std::initializer_list<Vec2> at) {
+        for (const Vec2 i : at)
+            WorldTestAccess::queueRound(f.w, firer, kMortar81, i);
+        f.w.step();
+        int bounces = 0, shaken = 0;
+        HullContact shake{};
+        for (const auto& e : f.w.events()) {
+            if (e.target != heavy) continue;
+            if (e.type == CombatEventType::Bounce || e.type == CombatEventType::Penetration) {
+                ++bounces;
+                CHECK(e.contact.hit);
+                CHECK(e.contact.facing == ArmourTop);
+                CHECK(e.contact.side == 0);
+            }
+            if (e.type == CombatEventType::VehicleDamaged && e.outcome == VehicleOutcome::Shaken) {
+                ++shaken;
+                shake = e.contact;
+            }
+        }
+        CHECK(shaken == 1);
+        return std::pair{bounces, shake};
+    };
+    {
+        const auto [bounces, shake] = land({near});
+        CHECK(bounces == 0);
+        CHECK_FALSE(shake.hit);
+    }
+    for (const bool nearFirst : {true, false}) {
+        CAPTURE(nearFirst);
+        const auto [bounces, shake] = nearFirst ? land({near, roof}) : land({roof, near});
+        CHECK(bounces == 1);
+        CHECK(shake.hit);
+        CHECK(shake.facing == ArmourTop);
+        CHECK(shake.side == 0);
+    }
+}
+
 TEST_CASE("T-HE-10: friendly fire hurts, and firing reveals the tube") {
     SUBCASE("a round among the firer's own squad hurts it") {
         Field f;

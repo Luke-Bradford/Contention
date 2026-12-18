@@ -1095,3 +1095,246 @@ TEST_CASE("vehicle_damage loader: the repository block loads, and bad values are
         CHECK_MESSAGE(found, "expected an error containing: " << c.error);
     }
 }
+
+// --- #1107: where on the hull a hit struck (HullContact on Bounce, Penetration, VehicleDamaged) ---
+
+namespace {
+
+void checkContact(const HullContact& c, bool hit, ArmourFacing facing, int side) {
+    CHECK(c.hit == hit);
+    CHECK(static_cast<int>(c.facing) == static_cast<int>(facing));
+    CHECK(static_cast<int>(c.side) == side);
+}
+
+constexpr HullContact kNone{};
+constexpr HullContact kLeft{.hit = true, .facing = ArmourSide, .side = 1};
+constexpr HullContact kRight{.hit = true, .facing = ArmourSide, .side = -1};
+constexpr HullContact kRear{.hit = true, .facing = ArmourRear};
+
+// The repository tables with every outcome row no_effect, then `facing`'s row set to `outcome` 100.
+void setRow(DataTables& t, ArmourFacing facing, VehicleOutcome outcome) {
+    auto& row = t.combat->vehicleDamage.outcomes[facing];
+    row.fill(0);
+    row[static_cast<std::size_t>(outcome)] = 100;
+}
+
+// This step's VehicleDamaged events about `target`, as (outcome, contact) in event order.
+std::vector<std::pair<VehicleOutcome, HullContact>> damagedAbout(const World& w, std::uint32_t target) {
+    std::vector<std::pair<VehicleOutcome, HullContact>> out;
+    for (const auto& e : w.events())
+        if (e.type == CombatEventType::VehicleDamaged && e.target == target)
+            out.emplace_back(e.outcome, e.contact);
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("#1107: hullContactOf gives facingOf's facing, and for a side hit the side of the hull") {
+    const VehicleDamageRules& vd = repoTables().combat->vehicleDamage;
+    // Heading east: north of the hull is its left (counter-clockwise from the nose), south its right.
+    const Vec2 t{0, 0};
+    checkContact(hullContactOf(kEast, t, {0, 100}, false, vd), true, ArmourSide, 1);
+    checkContact(hullContactOf(kEast, t, {0, -100}, false, vd), true, ArmourSide, -1);
+    checkContact(hullContactOf(kEast, t, {100, 84}, false, vd), true, ArmourSide,
+                 1); // just off the front arc
+    checkContact(hullContactOf(kEast, t, {-100, -58}, false, vd), true, ArmourSide, -1); // just off the rear
+    checkContact(hullContactOf(kEast, t, {100, 83}, false, vd), true, ArmourFront, 0);
+    checkContact(hullContactOf(kEast, t, {100, -83}, false, vd), true, ArmourFront, 0);
+    checkContact(hullContactOf(kEast, t, {-100, 57}, false, vd), true, ArmourRear, 0);
+    checkContact(hullContactOf(kEast, t, {0, 0}, false, vd), true, ArmourFront, 0);
+    checkContact(hullContactOf(kEast, t, {0, 100}, true, vd), true, ArmourTop, 0); // top: no side
+    // Heading north: west is the left. Off the origin too (the vector is shooter - target).
+    const Vec2 at{500, 700};
+    checkContact(hullContactOf(kNorth, at, at + Vec2{-50, 5}, false, vd), true, ArmourSide, 1);
+    checkContact(hullContactOf(kNorth, at, at + Vec2{50, 5}, false, vd), true, ArmourSide, -1);
+    // facingOf is hullContactOf's facing on a 21 x 21 lattice of shooters (10 m apart, 100 m each way; no
+    // libm call, so the same points on every platform) round two headings; a side hit's side is the sign of
+    // cross(h, shooter - target).
+    for (const Vec2 h : {kEast, Vec2{0.6f, -0.8f}})
+        for (int dx = -100; dx <= 100; dx += 10)
+            for (int dy = -100; dy <= 100; dy += 10) {
+                const Vec2 d{Scalar(dx), Scalar(dy)};
+                const HullContact c = hullContactOf(h, at, at + d, false, vd);
+                CAPTURE(dx);
+                CAPTURE(dy);
+                CHECK(c.facing == facingOf(h, at, at + d, false, vd));
+                CHECK(c.hit);
+                CHECK((c.facing == ArmourSide) == (c.side != 0));
+                if (c.facing == ArmourSide) CHECK(c.side == (h.x * d.y - h.y * d.x > 0 ? 1 : -1));
+            }
+}
+
+// Item 4 of #1107: real shots from the left, right, front and rear, and a top attack. Every outcome row is
+// shaken 100, so every Penetration (and, from the front, every heavy Bounce) gives a VehicleDamaged in its
+// tick; each of the three carries the contact, and Shot and Hit (so every missed shot) carry none.
+TEST_CASE(
+    "#1107: Bounce, Penetration and VehicleDamaged carry the hit's facing and side; a miss carries none") {
+    struct Case {
+        std::string name;
+        Vec2 from;
+        std::uint32_t unit;
+        HullContact want;
+    };
+    const Case cases[] = {
+        {"left", {0, 100}, Gun125, kLeft},
+        {"right", {0, -100}, Gun125, kRight},
+        {"front", {100, 0}, Gun125, {.hit = true, .facing = ArmourFront}},
+        {"rear", {-100, 0}, Gun125, kRear},
+        {"top attack from the left",
+         {0, 200},
+         Atgm,
+         {.hit = true, .facing = ArmourTop}}, // past its min_range_m 150
+    };
+    for (const Case& c : cases) {
+        CAPTURE(c.name);
+        Plain p(VehicleOutcome::Shaken);
+        const std::uint32_t tank = p.spawn(0, kAt, AdcMbt, kEast);
+        p.spawn(1, kAt + c.from, c.unit);
+        int shots = 0, hits = 0, bounces = 0, pens = 0, damaged = 0;
+        for (int guard = 0; bounces + pens < 40 && guard < 3000; ++guard) {
+            p.w.step();
+            for (const auto& e : p.w.events()) {
+                if (e.target != tank) continue;
+                switch (e.type) {
+                case CombatEventType::Shot:
+                case CombatEventType::Hit:
+                    shots += e.type == CombatEventType::Shot ? 1 : 0;
+                    hits += e.type == CombatEventType::Hit ? 1 : 0;
+                    checkContact(e.contact, false, ArmourFront, 0);
+                    break;
+                case CombatEventType::Bounce:
+                case CombatEventType::Penetration:
+                case CombatEventType::VehicleDamaged:
+                    bounces += e.type == CombatEventType::Bounce ? 1 : 0;
+                    pens += e.type == CombatEventType::Penetration ? 1 : 0;
+                    damaged += e.type == CombatEventType::VehicleDamaged ? 1 : 0;
+                    checkContact(e.contact, c.want.hit, c.want.facing, c.want.side);
+                    break;
+                default:
+                    break;
+                }
+            }
+        }
+        REQUIRE(bounces + pens >= 40);
+        CHECK(shots > hits); // some shots missed (their Shot carried no contact)
+        CHECK(damaged > 0);
+        if (c.want.facing == ArmourFront) {
+            CHECK(bounces > 0); // m = 0: P = 0.25
+            CHECK(pens > 0);
+        } else {
+            CHECK(bounces == 0);
+        }
+        CHECK(p.w.soldierHeading(tank) == kEast);
+    }
+}
+
+// Several hits in one tick: each VehicleDamaged carries the contact of the hit that set its own mark (the
+// last such hit), a death its fate mark's hit or (hp ran out) the last Penetration, and the contacts are
+// reset with the marks. The hits go through World::armourHit itself with pen 100 (P = 1).
+TEST_CASE("#1107: each VehicleDamaged carries the contact of the hit that set its mark") {
+    const auto rig = [](std::unique_ptr<DataTables> t) {
+        auto p = std::make_unique<Plain>(std::move(t));
+        p->spawn(0, kAt, AdcMbt, kEast);         // soldier 0: the tank
+        p->spawn(1, kAt + Vec2{3000, 0}, Dummy); // soldier 1: the firer (unarmed, far)
+        return p;
+    };
+    constexpr std::uint32_t tank = 0, firer = 1;
+    SUBCASE("two outcomes in one tick: each keeps its own hit") {
+        auto t = tablesWith(VehicleOutcome::NoEffect);
+        setRow(*t, ArmourSide, VehicleOutcome::Firepower);
+        setRow(*t, ArmourRear, VehicleOutcome::Shaken);
+        auto p = rig(std::move(t));
+        WorldTestAccess::armourHit(p->w, firer, tank, kCannon125, kLeft, 100);
+        WorldTestAccess::armourHit(p->w, firer, tank, kCannon125, kRear, 100);
+        p->w.step();
+        const auto d = damagedAbout(p->w, tank);
+        REQUIRE(d.size() == 2); // firepower then shaken (8.5 step 2 order)
+        CHECK(d[0].first == VehicleOutcome::Firepower);
+        checkContact(d[0].second, true, ArmourSide, 1);
+        CHECK(d[1].first == VehicleOutcome::Shaken);
+        checkContact(d[1].second, true, ArmourRear, 0);
+        // The next tick a mark with no hit behind it (a near-miss shake) carries none: the contacts were
+        // reset with the marks.
+        WorldTestAccess::markVehicle(p->w, tank, VehicleOutcome::Shaken);
+        p->w.step();
+        const auto d2 = damagedAbout(p->w, tank);
+        REQUIRE(d2.size() == 1);
+        checkContact(d2[0].second, false, ArmourFront, 0);
+    }
+    SUBCASE("one outcome hit twice in a tick: the last hit's contact") {
+        for (const bool leftFirst : {true, false}) {
+            CAPTURE(leftFirst);
+            auto t = tablesWith(VehicleOutcome::NoEffect);
+            setRow(*t, ArmourSide, VehicleOutcome::Shaken);
+            auto p = rig(std::move(t));
+            WorldTestAccess::armourHit(p->w, firer, tank, kCannon125, leftFirst ? kLeft : kRight, 100);
+            WorldTestAccess::armourHit(p->w, firer, tank, kCannon125, leftFirst ? kRight : kLeft, 100);
+            p->w.step();
+            const auto d = damagedAbout(p->w, tank);
+            REQUIRE(d.size() == 1);
+            checkContact(d[0].second, true, ArmourSide, leftFirst ? -1 : 1);
+        }
+    }
+    SUBCASE("a hit with no contact never replaces one: the mark keeps its hit") {
+        auto t = tablesWith(VehicleOutcome::NoEffect);
+        setRow(*t, ArmourSide, VehicleOutcome::Shaken);
+        auto p = rig(std::move(t));
+        WorldTestAccess::armourHit(p->w, firer, tank, kCannon125, kRight, 100);
+        WorldTestAccess::markVehicle(p->w, tank, VehicleOutcome::Shaken); // a near miss after it
+        p->w.step();
+        const auto d = damagedAbout(p->w, tank);
+        REQUIRE(d.size() == 1);
+        checkContact(d[0].second, true, ArmourSide, -1);
+    }
+    SUBCASE("a fate mark's death carries the fate's hit, not a later one") {
+        auto t = tablesWith(VehicleOutcome::NoEffect);
+        setRow(*t, ArmourSide, VehicleOutcome::KnockedOut);
+        setRow(*t, ArmourRear, VehicleOutcome::Shaken);
+        auto p = rig(std::move(t));
+        WorldTestAccess::armourHit(p->w, firer, tank, kCannon125, kRight, 100);
+        WorldTestAccess::armourHit(p->w, firer, tank, kCannon125, kRear, 100);
+        p->w.step();
+        const auto d = damagedAbout(p->w, tank);
+        REQUIRE(d.size() == 1); // the shaken mark of a vehicle that dies is ignored (8.5)
+        CHECK(d[0].first == VehicleOutcome::KnockedOut);
+        checkContact(d[0].second, true, ArmourSide, -1);
+        CHECK_FALSE(p->w.soldierAlive(tank));
+    }
+    SUBCASE("hp running out with no fate mark: the last Penetration's contact") {
+        auto p = rig(tablesWith(VehicleOutcome::NoEffect));
+        WorldTestAccess::setHp(p->w, tank, 18); // two cannon_125 penetrations (damage 9)
+        WorldTestAccess::armourHit(p->w, firer, tank, kCannon125, kLeft, 100);
+        WorldTestAccess::armourHit(p->w, firer, tank, kCannon125, kRear, 100);
+        p->w.step();
+        const auto d = damagedAbout(p->w, tank);
+        REQUIRE(d.size() == 1);
+        CHECK(d[0].first == VehicleOutcome::KnockedOut);
+        checkContact(d[0].second, true, ArmourRear, 0);
+    }
+    SUBCASE("a death with no hit this tick carries none, even after a Penetration the tick before") {
+        auto p = rig(tablesWith(VehicleOutcome::NoEffect));
+        WorldTestAccess::armourHit(p->w, firer, tank, kCannon125, kLeft, 100); // lives on (hp 1,000,000)
+        p->w.step();
+        REQUIRE(p->w.soldierAlive(tank));
+        WorldTestAccess::setHp(p->w, tank, 9);
+        WorldTestAccess::queueHit(p->w, tank, 9, firer, kCannon125);
+        p->w.step();
+        const auto d = damagedAbout(p->w, tank);
+        REQUIRE(d.size() == 1);
+        CHECK(d[0].first == VehicleOutcome::KnockedOut);
+        checkContact(d[0].second, false, ArmourFront, 0);
+    }
+    SUBCASE("a World loaded from a snapshot has the scratch sized: its hits report as before") {
+        auto t = tablesWith(VehicleOutcome::NoEffect);
+        setRow(*t, ArmourSide, VehicleOutcome::Shaken);
+        auto p = rig(std::move(t));
+        std::optional<World> loaded =
+            World::loadSnapshot(p->w.saveSnapshot(), WorldConfig{.seed = 1, .data = p->tables.get()});
+        REQUIRE(loaded);
+        WorldTestAccess::armourHit(*loaded, firer, tank, kCannon125, kLeft, 100);
+        loaded->step();
+        const auto d = damagedAbout(*loaded, tank);
+        REQUIRE(d.size() == 1);
+        checkContact(d[0].second, true, ArmourSide, 1);
+    }
+}

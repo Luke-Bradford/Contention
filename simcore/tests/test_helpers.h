@@ -155,6 +155,19 @@ struct WorldTestAccess {
     }
     // #150 (vehicles.md 8.6): an outcome mark for the next apply step, with no shot behind it (no killer).
     static void markVehicle(World& w, std::uint32_t i, VehicleOutcome o) { w.markVehicle(i, o); }
+    // #1107: one armour hit (vehicles.md 8.4 steps 3-6) with a chosen contact, through the same
+    // World::armourHit a shot uses: its draws, Bounce / Penetration event and marks. Called between steps,
+    // the event is cleared by the next step; the marks are applied in it.
+    static void armourHit(World& w, std::uint32_t firer, std::uint32_t target, std::uint32_t weapon,
+                          HullContact contact, std::int32_t pen) {
+        w.armourHit(firer, target, weapon, contact, pen);
+    }
+    // #1107: damage queued with no armour hit behind it (no shot path does this to an armoured target today:
+    // the hook stands in for a future one), through the same World::queueHit every hit uses.
+    static void queueHit(World& w, std::uint32_t target, Scalar damage, std::uint32_t firer,
+                         std::uint32_t weapon) {
+        w.queueHit(target, damage, firer, weapon);
+    }
     static void setMeter(World& w, std::uint32_t point, std::int32_t meter) {
         w.points_[point].meter = meter;
     }

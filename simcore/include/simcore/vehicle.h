@@ -158,6 +158,13 @@ Scalar stepManoeuvre(VehicleState& v, const ChassisParams& chassis, int directio
 // Boundaries are inclusive.
 ArmourFacing facingOf(Vec2 heading, Vec2 target, Vec2 shooter, bool topAttack,
                       const VehicleDamageRules& rules);
+// The same facing as facingOf() (which returns this function's `facing`, so the two can never disagree) with
+// `hit` true and, for a side hit only, which side of the hull: +1 left (cross(heading, shooter - target) >
+// 0, the shooter counter-clockwise from the nose), else -1 right. A shooter on the hull axis is a front or
+// rear hit, so a cross of exactly 0 on a side hit could only come from rounding at the arc limits; it counts
+// as right. Front, rear and top hits carry side 0 (#1107).
+HullContact hullContactOf(Vec2 heading, Vec2 target, Vec2 shooter, bool topAttack,
+                          const VehicleDamageRules& rules);
 
 // 8.3: P = 0 for margin < 0, else min(1, (margin + 1) / (penBand + 1)). Quarters for pen_band 3, exact in
 // binary floating point.
