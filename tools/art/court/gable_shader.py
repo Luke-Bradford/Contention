@@ -1,8 +1,20 @@
 """Keep the fuel bed fixed to the roof when the gas is mirrored or the view rotates."""
+from decimal import Decimal
 from string import Template
 
-from gable import ROOFS, box
+from gable import ROOFS, STRETCH, box
 from hearth_shader import OPEN_RAY
+
+
+def literal(value):
+    """Emit fixed point, preserving the fractional spelling of the released material."""
+    number = Decimal(str(value))
+    if not number.is_finite():
+        raise ValueError('Nonfinite HLSL scalar')
+    whole, _, fraction = format(number, 'f').partition('.')
+    if whole == '0' and fraction:
+        return '.'+fraction
+    return whole+'.'+(fraction or '0')
 
 
 def geometry():
@@ -11,8 +23,9 @@ def geometry():
     for kind in ('sagged', 'burnt'):
         models = {box(p) for p in ROOFS if p.endswith(kind)}
         (centre, extent), = models
-        params[kind] = ','.join(map(str, extent))
-        params[kind+'_z'] = str(centre[2]).removeprefix('0') if 0. < centre[2] < 1. else str(centre[2])
+        params[kind] = ','.join(map(literal, extent))
+        params[kind+'_z'] = literal(centre[2])
+        params[kind+'_stretch'] = literal(STRETCH[kind])
     return params
 
 
@@ -22,7 +35,7 @@ if (slot < 0. || slot > 5.) return float4(0,0,0,0);
 float2 at = float2(fmod(slot,4.),floor(slot*.25));
 bool sag = slot < 3.;
 float3 extent = sag ? float3($sagged) : float3($burnt);
-float stretch = sag ? 1.16 : .76;
+float stretch = sag ? $sagged_stretch : $burnt_stretch;
 float f = frac(Cycle)*64.;
 float2 times = float2(floor(f),fmod(floor(f)+1.,64.));
 float2 x = fmod(times,4.), y = fmod(floor(times*.25),4.), z = floor(times/16.);

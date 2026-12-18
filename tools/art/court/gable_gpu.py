@@ -21,12 +21,12 @@ def check_sources(folder):
     for piece in ROOFS:
         mesh = kit_mesh(piece)
         if mesh.get_num_lods() != 3:
-            raise ValueError(piece)
+            raise ValueError(f'{piece} expected 3 LODs, got {mesh.get_num_lods()}')
         for lod in range(3):
             vertices, ix = ue.ProceduralMeshLibrary.get_section_from_static_mesh(mesh, lod, 0)[:2]
             xyz = [(v.x*.01, v.y*.01, v.z*.01) for v in vertices]
             points = [q for row in contacts[piece]['sources_m'] for q in row]
-            for x, y, z in points:
+            for index, (x, y, z) in enumerate(points):
                 top = -float('inf')
                 for i in range(0, len(ix), 3):
                     a, b, c = (xyz[ix[i+j]] for j in range(3))
@@ -39,7 +39,10 @@ def check_sources(folder):
                     t = ((y-a[1])*ux-(x-a[0])*uy)/det
                     if min(s, t, 1-s-t) >= 0:
                         top = max(top, a[2]+s*(b[2]-a[2])+t*(c[2]-a[2]))
-                check_offset(z-top)
+                try:
+                    check_offset(z-top)
+                except ValueError as exc:
+                    raise ValueError(f'{piece} LOD {lod} point {index} at {(x, y, z)}: {exc}') from exc
                 errors.append(z-top)
     if len(errors) != 216:
         raise ValueError('Incomplete roof contact check')

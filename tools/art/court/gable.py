@@ -5,6 +5,7 @@ ROOFS = tuple(f'r14_{family}_roof_{kind}' for kind in ('sagged', 'burnt')
               for family in ('render', 'brick', 'stone'))
 FUELS = [(-.88, -.26, .116), (-.44, .28, .17), (-.15, -.14, .154),
          (.12, .35, .106), (.37, -.35, .157), (.83, .13, .122)]
+STRETCH = {'sagged': 1.16, 'burnt': .76}
 PARAMS = ('Cycle', 'Fire', 'MirrorFire', 'RoofTile')
 
 
