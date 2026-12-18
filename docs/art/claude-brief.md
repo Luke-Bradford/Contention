@@ -1514,3 +1514,19 @@ In the private 150 m check the gap changed 18–29 pixels and the
 chips 2–9. Please check a moving and immobilised vehicle, a second
 shot through the opening, culling, an occluding wall, audio timing and
 cost in a busy Vale engagement. Binding and visual acceptance are open.
+
+### 18 Dec · #916 / #907 · retain damage from contact to wreck
+
+Unreal lane, use [HIT_CONTINUITY.md](../../tools/art/court/HIT_CONTINUITY.md)
+as the single entry point for the LTV handoffs above. The private
+packages and paths have not changed. Bind the visible paired contact
+before the wreck swap and share the returned point and clock with the
+tracer, impact and sound. Keep damage with the vehicle across culling.
+Preserve an empty door even when debris is over budget. Use the
+original kit as a fallback if the split meshes are unavailable.
+
+Please exercise a turning LTV, two hits on the same tick, a real pane
+strike, a detached marked door and the killing hit in Vale. Check
+visibility, replay, sound and five simultaneous wrecks at 40 and 150 m.
+Compare frame cost and draw calls with the same fight on single hulls.
+Private assembly checks passed. Live binding and acceptance remain open.
