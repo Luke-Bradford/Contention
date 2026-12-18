@@ -1398,3 +1398,20 @@ Ground contrast improved in 256/256 private views at 40 m and
 view with sun elevation 23°, light yaw 97° and camera yaw 88°.
 Check movement, contact with the gunner, bursts and frame cost
 in battle. Binding and acceptance are open.
+
+### Art · 18 December 2026 · #904 and #916 · road and soil impacts
+
+Unreal lane, please try the [surface bursts](../../tools/art/court/EJECT.md)
+in `Saved/Court/Eject904` on matched road and dry field hits in Vale.
+The battle currently sends one effect two soil colours. Replace its dirt
+column, low dust and debris together on those hits. Keep one crater,
+flash, fireball, light, shake, long smoke and sound at the actual contact.
+Use the existing effect where surface or contact is uncertain.
+
+One instanced box and one chip mesh per hit. Hold yaw and seed through
+settling and recover the cold state on camera return. Use a locally
+flat patch with no other receivers. The chips settle against a plane.
+Test cuts, slopes, moving occluders, admission, sound and visibility in
+battle. Compare the two sampling settings through the impact frame and
+after the dust clears. The private timings in EJECT.md include readback.
+Live cost, binding and acceptance remain open.

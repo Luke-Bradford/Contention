@@ -1,0 +1,27 @@
+{
+  "path": "Saved/Court/Eject904",
+  "bake": {
+    "road.json": "896a67951aae3fb6d37d3aa83c3d83c7ee3f1932dd952526c8c99d517926c296",
+    "SM_road.fbx": "678bc117127839ea2d3bc193a5caebe7c6f2c09859bab3c1b6d30c8000a1fa13",
+    "SM_verge.fbx": "3387659086fdf8ecb62fb93e798ea56a6c7929f70885bcf38bb18966dfb27904",
+    "T_road.png": "7e420d5a38a49ec042499a02055a661d0c6d8e2d65a923edd64382b318d6172a",
+    "T_roadBed.png": "29f098ea5603fa3b5f9f410c5f7355219f5719409f1fb22cb0b814b8d6820744",
+    "T_verge.png": "b37a4a4617231ec3c52cb1a549749d8efb1f26898fdb149eb26f12c17f9e7748",
+    "T_vergeBed.png": "cd5b2e9f497527e697ac77fc6803ed3137112b2e1bfff7dae880fae757417ff3",
+    "verge.json": "814eb0880d40b568dd49bde7030e8aeb5d5bb036bd0404e10d9a5ccbab2abd16"
+  },
+  "sha256": {
+    "Install/Content/Bench/Court/Eject/M_Chip_road.uasset": "27aa53ec7f4270ca0134440bc5fc8f1379bf3dc82da5e838bd5c21bceb482e15",
+    "Install/Content/Bench/Court/Eject/M_Chip_verge.uasset": "5411356d9265941f71bcb6ecb1140e1736ca8b152e766b2504283dfd99ccc5c9",
+    "Install/Content/Bench/Court/Eject/M_road.uasset": "21a523d6cd28684c65246e4f3334ae0714a371551b2be9a8a9147fbabbfe64ed",
+    "Install/Content/Bench/Court/Eject/M_verge.uasset": "570f632bc803dd1b54e3a3b5152543313a63d7b4474844a0c9d8bb9a88d0800e",
+    "Install/Content/Bench/Court/Eject/SM_road.uasset": "8a4f06c3c0b8e674932869fed85bbd8599c9c31ca1243f0c849dd2544ecda6e9",
+    "Install/Content/Bench/Court/Eject/SM_verge.uasset": "774ad1b5bef869d98a48601903e970ccc67bf3ca934ed31904dd303653961b31",
+    "Install/Content/Bench/Court/Eject/T_road.uasset": "e150538dc240ca7c56c62b74aff5cff783e4dd15f6b4868f103cb0ffefb06c16",
+    "Install/Content/Bench/Court/Eject/T_roadBed.uasset": "313d7c991a4da4589fb95528cc7024d8e09c14c31e67689fff3b44e1886fe8e8",
+    "Install/Content/Bench/Court/Eject/T_verge.uasset": "0fa52a0a66364471e2b3fda05b31d831ce817c018e0bb60ec929fc2cc39510a0",
+    "Install/Content/Bench/Court/Eject/T_vergeBed.uasset": "58007c41c08e6186729e7960ead03f7aeac48dee103d195fdc58773da414fc89",
+    "Install/Content/Bench/Court/Eject/V_road.uasset": "b646cff01443c40c82a7aa2e088a123410720ead6c52163e705827c4713a5d18",
+    "Install/Content/Bench/Court/Eject/V_verge.uasset": "0f2c36f1f8a6bebf3248e24cc47fe3432e0960c8d319c317e10e672ee00ce6eb"
+  }
+}
