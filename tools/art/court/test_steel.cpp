@@ -60,7 +60,7 @@ void geometry()
     check(mesh.load(raw),"load synthetic geometry");
     const Frame axes = Frame{}.turn({0,0,1.43});
     const Vec base{5000,1200,0};
-    const Tank tank{mesh,{base,axes},mesh,{base+Vec{0,0,120},axes}};
+    const Tank tank{mesh,{base,axes},mesh,{base+Vec{0,0,120},axes},mesh,{base+Vec{0,0,320},axes}};
     Face hit;
     const auto at = [&](double y) { return base+axes.y*y; };
     check(tank.trace(hit,at(600),at(180))==Part::none,"actual segment stops short");
@@ -69,11 +69,21 @@ void geometry()
     check(tank.trace(hit,at(600),at(175),EndPoint::placeholder180)==Part::none,"wrong aim offset");
     check(tank.trace(hit,at(600),at(600))==Part::none,"zero ray");
     check(tank.trace(hit,at(600)+Vec{0,0,120},at(5)+Vec{0,0,120})==Part::turret,"turret transform");
-    const Tank overlap{mesh,{base,axes},mesh,{at(32),axes}};
+    const Tank overlap{mesh,{base,axes},mesh,{at(32),axes},mesh,{base+Vec{0,0,320},axes}};
     check(overlap.trace(hit,at(600),at(0))==Part::turret && (hit.point-at(132)).square()<1.e-9,
           "turret conceals hull");
     check(overlap.trace(hit,at(-600),at(500))==Part::hull && hit.normal.dot(axes.y)<-.9999,
           "nearer hull wins in reverse");
+    const Pose mount{at(70),axes};
+    const Pose tube = pitched(mount,15.,18.,20.);
+    const Tank raised{mesh,{base,axes},mesh,{base,axes},mesh,tube};
+    const Vec trunnion{15.,0,18.};
+    check((tube.hinge+tube.axes.world(trunnion)-mount.hinge-mount.axes.world(trunnion)).square()<1.e-9 &&
+          tube.axes.x.z>.34,"barrel pivot and elevation after slewing");
+    const Vec muzzle = tube.hinge+tube.axes.world({0,100,0});
+    check(raised.trace(hit,muzzle+tube.axes.y*500.,muzzle-tube.axes.y*8.)==Part::barrel &&
+          (hit.point-muzzle).square()<1.e-9,"barrel conceals turret");
+    check(!pitched(mount,15.,18.,95.).axes.valid(),"bad pitch");
     raw.back() = 255;
     check(!mesh.load(raw) && !mesh.ready() && tank.trace(hit,at(600),at(0))==Part::none,"bad index clears mesh");
     raw.pop_back();
@@ -189,17 +199,57 @@ void sample(std::ostream& f, const Tank& tank, int id, int rayId, Vec start, Vec
     }
 }
 
-void study(const std::filesystem::path& folder, std::ostream& f)
+void checkBore(const Tank& tank, int index, int pitch, std::ostream& results)
+{
+    // Sample the top at a fixed station of the drawn barrel. Compare the
+    // centred screen ray at the normal game angles against the same mesh.
+    for (int h : {40,150})
+    {
+        const double angle = (h==40 ? 42.17779 : 52.78174)*std::numbers::pi/180.;
+        const Vec back{0,std::cos(angle),std::sin(angle)};
+        Face best;
+        double largest = -1.;
+        for (int y=-400; y<=400; y+=2)
+        {
+            const Vec point{482.,double(y),220.};
+            Face face;
+            if (tank.trace(face,point+back*650.,point-back*650.)!=Part::barrel) continue;
+            const double score = face.normal.dot(back);
+            if (score<=largest) continue;
+            largest = score;
+            best = face;
+        }
+        check(largest>.5,"visible barrel");
+        results << index << ' ' << pitch << ' ' << h;
+        write(results,best.point);
+        results << '\n';
+    }
+}
+
+void study(const std::filesystem::path& folder, std::ostream& f, std::ostream& elevations)
 {
     constexpr double rad = std::numbers::pi/180.;
     int attempts = 0, hits = 0, wouldTrace = 0, cleared = 0, tooShort = 0, deep = 0;
     double largest = 0., total = 0.;
+    std::ifstream pivots(folder/"trunnions.txt");
     for (int i=0; i<4; ++i)
     {
         const std::string stem = i<2 ? "adc_mbt_" : "edp_mbt_";
         const std::string suffix = i%2 ? "_Damaged.raw" : ".raw";
         const Mesh hull = load(folder/(stem+"Hull"+suffix)), gun = load(folder/(stem+"Turret"+suffix));
-        const Tank tank{hull,{},gun,{{35,0,187},{}}};
+        const Mesh tube = load(folder/(stem+"Gun"+suffix));
+        const Pose mount{{35,0,187},{}};
+        Tank tank{hull,{},gun,mount,tube,mount};
+        std::string name;
+        double pivotX{}, pivotZ{};
+        pivots >> name >> pivotX >> pivotZ;
+        check(bool(pivots) && name+".raw"==stem+"Turret"+suffix,"pivot order");
+        for (int angle : {-5,0,12})
+        {
+            tank.tube = pitched(mount,pivotX,pivotZ,angle);
+            checkBore(tank,i,angle,elevations);
+        }
+        tank.tube = mount;
         const auto begin = std::chrono::steady_clock::now();
         int glancing = -1;
         double best = -1.;
@@ -255,10 +305,14 @@ int main(int argc, char** argv)
     geometry();
     reactions();
     if (argc==1) return 0;
-    check(argc==3 && !std::filesystem::exists(argv[2]),"expected mesh directory and new output");
+    check(argc==4 && !std::filesystem::exists(argv[2]) && !std::filesystem::exists(argv[3]),"expected mesh directory and new output");
     std::ofstream f(argv[2]);
     f << std::setprecision(17);
-    study(argv[1],f);
+    std::ofstream elevations(argv[3]);
+    elevations << std::setprecision(17);
+    study(argv[1],f,elevations);
+    elevations.close();
+    check(bool(elevations),"save barrel samples");
     f.close();
     check(bool(f),"save trace");
 }

@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <numbers>
 #include <span>
 #include <vector>
 
@@ -161,20 +162,35 @@ public:
     }
 };
 
-enum class Part { none, hull, turret };
+enum class Part { none, hull, turret, barrel };
 enum class EndPoint { exact, placeholder180 };
+
+// Apply the material's pitch around the baked UV1 trunnion before
+// rotating the entire turret. The barrel vertices are turret-local.
+inline Pose pitched(Pose turret, double pivotX, double pivotZ, double degrees)
+{
+    if (!(std::abs(pivotX)<1000. && std::abs(pivotZ)<1000. && std::abs(degrees)<=90.))
+        return {{},Frame{{},{},{}}};
+    const Vec p{pivotX,0,pivotZ};
+    const Frame r = Frame{}.turn({0,-degrees*std::numbers::pi/180.,0});
+    const Frame& b = turret.axes;
+    return {turret.hinge+b.world(p-r.world(p)),{b.world(r.x),b.world(r.y),b.world(r.z)}};
+}
 
 struct Tank
 {
     const Mesh& hull;
     Pose body;
     const Mesh& turret;
-    Pose gun;
+    Pose mount;
+    const Mesh& barrel;
+    Pose tube{};
 
     bool ready() const
     {
-        return hull.ready() && turret.ready() && body.axes.valid() && gun.axes.valid()
-            && body.hinge.square()<1.e16 && (gun.hinge-body.hinge).square()<500.*500.;
+        return hull.ready() && turret.ready() && body.axes.valid() && mount.axes.valid()
+            && body.hinge.square()<1.e16 && (mount.hinge-body.hinge).square()<500.*500.
+            && barrel.ready() && tube.axes.valid() && (tube.hinge-mount.hinge).square()<2000.*2000.;
     }
 
     Part trace(Face& out, Vec from, Vec to, EndPoint kind = EndPoint::exact) const
@@ -199,7 +215,8 @@ struct Tank
         Vec n;
         Part part = Part::none;
         if (hull.intersect(body,from,dir,range,n)) part = Part::hull;
-        if (turret.intersect(gun,from,dir,range,n)) part = Part::turret;
+        if (turret.intersect(mount,from,dir,range,n)) part = Part::turret;
+        if (barrel.intersect(tube,from,dir,range,n)) part = Part::barrel;
         if (part!=Part::none) out = {from+dir*range,n};
         return part;
     }

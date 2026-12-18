@@ -49,10 +49,10 @@ def volume(tex, name, *, root=ROOT, dims=DIMS):
     return field
 
 
-def make(name, tex, *, root=ROOT, slots=PARAMS, shaders=CODE, fallout=None, surface=None):
+def make(name, tex, *, root=ROOT, slots=PARAMS, shaders=CODE, fallout=None, surface=None, additive=False):
     mat = TOOLS.create_asset('M_'+name, root, ue.Material, ue.MaterialFactoryNew())
     mat.set_editor_property('used_with_instanced_static_meshes', True)
-    mat.set_editor_property('blend_mode', ue.BlendMode.BLEND_TRANSLUCENT)
+    mat.set_editor_property('blend_mode', ue.BlendMode.BLEND_ADDITIVE if additive else ue.BlendMode.BLEND_TRANSLUCENT)
     mat.set_editor_property('shading_model', ue.MaterialShadingModel.MSM_UNLIT)
     mat.set_editor_property('two_sided', True)
     mat.set_editor_property('disable_depth_test', True)  # HLSL clips to opaque depth.
@@ -81,13 +81,14 @@ def make(name, tex, *, root=ROOT, slots=PARAMS, shaders=CODE, fallout=None, surf
 
     inputs = dict(LocalCm=vertex(node(ue.MaterialExpressionPreSkinnedPosition, -1280, -330), -330))
     masks = KIND.SAMPLERTYPE_MASKS
-    obj = node(ue.MaterialExpressionTextureObject, -1210, -620, texture=tex, sampler_type=masks)
+    if tex is not None:
+        inputs['Field'] = node(ue.MaterialExpressionTextureObject, -1210, -620, texture=tex, sampler_type=masks)
     basis = ue.MaterialPositionTransformSource
     camera = node(ue.MaterialExpressionTransformPosition, -1280, -900,
                   transform_source_type=basis.TRANSFORMPOSSOURCE_WORLD,
                   transform_type=basis.TRANSFORMPOSSOURCE_INSTANCE)
     link(node(ue.MaterialExpressionCameraPositionWS, -1540, -900), camera)
-    inputs.update(Field=obj, LocalEyeCm=vertex(camera, -900),
+    inputs.update(LocalEyeCm=vertex(camera, -900),
                   RearDepth=node(ue.MaterialExpressionPixelDepth, -1100, -1060))
     inputs.update(OpaqueDepth=node(ue.MaterialExpressionSceneDepth, -1100, -1240),
                   Side=node(ue.MaterialExpressionTwoSidedSign, -1100, -170))
