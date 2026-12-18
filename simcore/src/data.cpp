@@ -1914,6 +1914,56 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
             }
         }
     }
+    // weather (#938, weather.md 2.1), optional: exactly the keys doc and presets; at least one preset, named
+    // as the schema's pattern, each with exactly smoke_life_mult, dust_life_mult and optionally sight_m, in
+    // the schema's ranges (the file is untrusted: k = 1 / sight_m and the smoke ticks are computed from
+    // them).
+    if (const JsonValue* we = doc->find("weather")) {
+        constexpr std::string_view p = "weather";
+        if (we->kind != JsonValue::Kind::Object) {
+            r.fail(p, "must be an object");
+        } else {
+            for (const auto& member : we->members)
+                if (member.first != "doc" && member.first != "presets")
+                    r.fail(p, "unknown key '" + member.first + "'");
+            if (const JsonValue* d = r.member(*we, "doc", p); d && d->kind != JsonValue::Kind::String)
+                r.fail("weather.doc", "must be a string");
+            if (const JsonValue* ps = r.object(*we, "presets", p)) {
+                if (ps->members.empty()) r.fail("weather.presets", "needs at least one preset");
+                for (const auto& [name, row] : ps->members) {
+                    const std::string path = "weather.presets." + name;
+                    const bool named =
+                        !name.empty() && name[0] >= 'a' && name[0] <= 'z' &&
+                        std::all_of(name.begin(), name.end(), [](char ch) {
+                            return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_';
+                        });
+                    if (!named) r.fail(path, "name must match ^[a-z][a-z0-9_]*$");
+                    if (row.kind != JsonValue::Kind::Object) {
+                        r.fail(path, "must be an object");
+                        continue;
+                    }
+                    for (const auto& member : row.members)
+                        if (member.first != "sight_m" && member.first != "smoke_life_mult" &&
+                            member.first != "dust_life_mult")
+                            r.fail(path, "unknown key '" + member.first + "'");
+                    WeatherPreset w;
+                    w.name = name;
+                    if (row.find("sight_m")) {
+                        w.sightM = r.number(row, "sight_m", path);
+                        if (!(w.sightM >= 50 && w.sightM <= 20000))
+                            r.fail(path + ".sight_m", "must be between 50 and 20000");
+                    }
+                    w.smokeLifeMult = r.number(row, "smoke_life_mult", path);
+                    w.dustLifeMult = r.number(row, "dust_life_mult", path);
+                    for (const auto& [key, v] : {std::pair{"smoke_life_mult", w.smokeLifeMult},
+                                                 std::pair{"dust_life_mult", w.dustLifeMult}})
+                        if (!(v >= Scalar(0.25) && v <= 4))
+                            r.fail(path + "." + key, "must be between 0.25 and 4");
+                    c.weather.presets.push_back(std::move(w));
+                }
+            }
+        }
+    }
     // garrison (#225, buildings.md 2). Every key, with the schema's ranges: buildings are computed from them
     // at map load (a zero floor height or area per soldier would divide by zero) and S2/S3 turn the seconds
     // into ticks. The cross-checks door_radius_m >= 1 and reslot_hold_s < reslot_s are the validator's (18
@@ -3283,6 +3333,15 @@ std::uint64_t DataTables::contentHash() const {
             h.add(e.missionRounds);
             for (Scalar v : {e.radiusM, e.buildS, e.lifeS, e.fadeS})
                 h.add(v);
+        }
+        // #938 (weather.md 8.2): only when the block is there, so data without it keeps its hash.
+        if (!c.weather.presets.empty()) {
+            h.add(static_cast<std::uint64_t>(c.weather.presets.size()));
+            for (const WeatherPreset& w : c.weather.presets) {
+                hashString(h, w.name);
+                for (Scalar v : {w.sightM, w.smokeLifeMult, w.dustLifeMult})
+                    h.add(v);
+            }
         }
         const GarrisonRules& g = c.garrison; // #225 (buildings.md 2): the World reads it from S1
         h.add(g.floorHeightM);

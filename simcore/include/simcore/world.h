@@ -23,6 +23,7 @@
 #include "simcore/types.h"
 #include "simcore/vehicle.h"
 #include "simcore/victory.h"
+#include "simcore/weather.h"
 
 namespace simcore {
 
@@ -687,6 +688,10 @@ struct WorldConfig {
     // The win condition (#128, scenarios.md): capture points, tickets, match end. Not owned: must outlive
     // the World. Null = a sandbox with no win condition (tests, benchmarks), hashed as before.
     const VictoryConfig* victory = nullptr;
+    // The weather schedule (#938, weather.md 3): the scenario's `weather` block, or simcli --weather's one
+    // preset. Not owned: must outlive the World. Null = no weather (no sight limit, smoke lives as in data),
+    // hashed as before.
+    const WeatherConfig* weather = nullptr;
     // The scenario's sides (#233, formations.md 11.8): each side's `player` and `start_zone`, which taking
     // cover reads to guess where the enemy is (11.3 rule 3). Not owned; read only while the World is
     // constructed (pass &LoadedScenario::sides). Null or empty = no zones (tests, --demo, benchmarks), hashed
@@ -1033,6 +1038,9 @@ class World {
     // radius, id, name and starting owner are in victory()->points, in the same order as pointStatus().
     // Side 0 is A (victory()->sideA), side 1 is B.
     const VictoryConfig* victory() const { return config_.victory; }
+    // Weather (#938, weather.md 3.3): k, ms and md at tick(), sight_m = 1 / k (none for k = 0), the preset
+    // now and the next change. For the HUD; without WorldConfig::weather, present is false.
+    WeatherNow weather() const;
     std::span<const PointStatus> pointStatus() const { return points_; }
     // The owning player of point p, or nullopt if none.
     std::optional<PlayerId> pointOwnerPlayer(std::uint32_t p) const;
@@ -1829,9 +1837,12 @@ class World {
     void addFireCloud(std::uint32_t b);
     void pushCloud(SmokeCloud c); // 6.2's cap, then append with the next id (addCloud and addShellCloud)
     void updateSmoke();           // step 1b: drop expired clouds, rebuild smokeLayer_ for tick_
-    // los(a, b) as gameplay reads it: the grid and this tick's smoke (6.6). Taking cover ignores smoke and
-    // calls losOpacity() without the layer. `elevated`: buildings.md 7.2 (see elevatedPair).
+    // los(a, b) as gameplay reads it: the grid and this tick's smoke (6.6), plus the weather's k(t) x L
+    // (weather.md 4.1; in weather.cpp). Taking cover ignores smoke and weather and calls losOpacity() without
+    // the layer. `elevated`: buildings.md 7.2 (see elevatedPair).
     Scalar sightOpacity(CellXY a, CellXY b, bool elevated = false) const;
+    // weather.md 4.3: ms(tick_), 1 without weather (weather.cpp).
+    Scalar weatherSmokeMult() const;
 
     WorldConfig config_;
     std::string configError_;            // worldConfigError(config_): not empty = this World is inert (#96)
@@ -1970,6 +1981,7 @@ class World {
 
     // Victory (#128); all hashed only with WorldConfig::victory, so worlds without it keep their hashes.
     std::uint64_t victoryHash_ = 0; // config_.victory->contentHash(), taken once at construction
+    std::uint64_t weatherHash_ = 0; // #938: config_.weather->contentHash(), taken once at construction
     std::vector<PointStatus> points_;
     std::uint32_t tickets_[2] = {0, 0}; // side A, side B
     MatchOutcome outcome_;

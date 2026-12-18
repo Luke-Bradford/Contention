@@ -24,6 +24,7 @@
 #include "simcore/los.h"
 #include "simcore/types.h"
 #include "simcore/victory.h"
+#include "simcore/weather.h"
 
 namespace simcore {
 
@@ -150,6 +151,9 @@ struct LoadedScenario {
     // The optional `victory` block (#128, scenarios.md 2); nullopt = no win condition. Feed it to the
     // World through WorldConfig::victory.
     std::optional<VictoryConfig> victory;
+    // The optional `weather` block (#938, weather.md 2.3), its presets resolved against combat_rules.json ->
+    // weather; nullopt = no weather. Feed it to the World through WorldConfig::weather.
+    std::optional<WeatherConfig> weather;
 };
 
 struct ScenarioLoadResult {
@@ -163,7 +167,9 @@ struct ScenarioLoadResult {
 // its numbers are in the schema's ranges, point ids are unique and each point `owner` is null or a side's
 // player (scenarios.md 2, 10; the data validator checks the rest, e.g. circles inside the map). Points are
 // checked against nothing but being non-negative integers (the map's validator checks they sit in their start
-// zone).
+// zone). A `weather` block (#938, weather.md 2.3) fails the load unless it has exactly `start` and the
+// optional `changes` (at most 16, each exactly at_s, to, over_s), every name is a key of data's weather
+// presets, the seconds are 0 to 10,000,000 and each change starts no earlier than the one before it ends.
 ScenarioLoadResult parseScenarioJson(std::string_view text, std::string_view fileLabel,
                                      const DataTables& data);
 ScenarioLoadResult loadScenarioFile(const std::filesystem::path& file, const DataTables& data);
