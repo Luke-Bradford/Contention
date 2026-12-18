@@ -1481,3 +1481,20 @@ Three of 816 clear 150 m cases fell below the test threshold. Keep
 larger changes legible at distance. Please check a pair of hits on a
 turning target, removal, firelight, return from culling and cost with
 five burning wrecks in Vale. Battle binding and acceptance remain open.
+
+### 18 Dec · #916 / #907 · Wreck fire and oil column for the Unreal lane
+
+[Hull fire](../../tools/art/court/HULL_FIRE.md) has the five hashes,
+two existing column dependencies, slot layout and staging costs.
+The local delivery is `Saved/Court/Hull907`. No live content has changed.
+
+Please bind a single cube to the visible ignited Wreck13 hull's world
+`Fire` socket in ContentionVfxComponent. Use WreckLevels and the existing
+age and phase. Replace both WreckFire draws and the OilColumn base
+together. Avoid duplicate black smoke in the first 14.4 m. Keep released
+smoke, grey smoulder, flash and jets. Use the baked centroid and gain in
+the existing light pool. Keep current fallback, visibility rules and
+simulation authority. Check ignition, delayed burn, extinction, wind,
+turret loss, ground spill, light reuse and cull return in Vale at 40
+and 150 m. Profile five nearby wrecks plus overlapping distant columns
+with combat active. Battle integration, cost and visual acceptance remain open.
