@@ -330,6 +330,13 @@ bool ParseConfig(const FString& JsonText, FConfig& Out, FString& OutError)
 			Out.TracerAfterglowGlow = Num(*A, TEXT("glow"), Out.TracerAfterglowGlow);
 			Out.TracerDrainS = Num(*A, TEXT("drain_s"), Out.TracerDrainS);
 		}
+		if (const TSharedPtr<FJsonObject> K = Obj(*R, TEXT("tracer_mask")))
+		{
+			Out.TracerMaskLengthM = Num(*K, TEXT("length_m"), Out.TracerMaskLengthM);
+			Out.TracerMaskMaxLengthM = Num(*K, TEXT("max_length_m"), Out.TracerMaskMaxLengthM);
+			Out.TracerMaskWidthX = Num(*K, TEXT("width_x"), Out.TracerMaskWidthX);
+			Out.TracerMaskGlow = Num(*K, TEXT("glow"), Out.TracerMaskGlow);
+		}
 		Out.MuzzleAfterglowS = Num(*R, TEXT("muzzle_afterglow_s"), Out.MuzzleAfterglowS);
 		if (const TSharedPtr<FJsonObject> M = Obj(*R, TEXT("muzzle_haze")))
 		{
@@ -904,6 +911,17 @@ int32 MgBurstCell(int32 Take, bool bFront, float ElapsedS)
 float MgBurstPick(int32 Cell) { return (static_cast<float>(Cell) + 0.5f) / MgBurstCells; }
 
 bool MgEndOn(float ScreenLength) { return ScreenLength < MgEndOnBelow; }
+
+float MgMaskStreakCm(float LengthCm, float MinCm, float MaxCm, float FlownCm)
+{
+	return FMath::Max(0.f, FMath::Min(FMath::Min(FMath::Max(LengthCm, MinCm), MaxCm), FlownCm));
+}
+
+double MgOverGroundZ(double LineZ, double GroundZ, float ClearFromCm, float ClearToCm, float Along)
+{
+	const float Clear = FMath::Lerp(FMath::Max(0.f, ClearFromCm), FMath::Max(0.f, ClearToCm), FMath::Clamp(Along, 0.f, 1.f));
+	return FMath::Max(LineZ, GroundZ + Clear);
+}
 
 int32 PickVictim(TConstArrayView<FLiveKey> Live, const FLiveKey& New)
 {

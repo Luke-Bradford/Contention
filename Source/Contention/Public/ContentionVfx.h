@@ -173,6 +173,11 @@ struct FConfig
 	float TracerAfterglowWidthX = 1.5f;
 	float TracerAfterglowGlow = 0.35f;
 	float TracerDrainS = 0.15f;
+	// tracer_mask (#1098): an MG round's tracer drawn as one atlas core mask (cell 60), a fixed-length moving segment.
+	float TracerMaskLengthM = 15.f;
+	float TracerMaskMaxLengthM = 20.f;
+	float TracerMaskWidthX = 1.5f;
+	float TracerMaskGlow = 1.f;
 	float MuzzleAfterglowS = 0.12f;
 	float HazeLifeS = 5.f;          // muzzle_haze
 	float HazeAlpha = 0.2f;
@@ -455,7 +460,8 @@ inline constexpr int32 MgBurstExposures = 6;
 inline constexpr float MgBurstExposureS = 0.01f;
 inline constexpr int32 MgBurstCells = 64;
 // The streak masks: a tight core, a halo and an afterglow, each stretched along +V toward the head at the tile's foot (V
-// 0.9609375); and a round dot for a streak seen end-on.
+// 0.9609375); and a round dot for a streak seen end-on. An MG tracer draws one of them, the core (#1098, Codex's "one mask
+// per admitted streak"): the halo and afterglow are alternative profiles, not layers.
 inline constexpr int32 MgStreakCore = 60;
 inline constexpr int32 MgStreakHalo = 61;
 inline constexpr int32 MgStreakAfterglow = 62;
@@ -474,6 +480,15 @@ CONTENTION_API int32 MgBurstCell(int32 Take, bool bFront, float ElapsedS);
 CONTENTION_API float MgBurstPick(int32 Cell);
 // True when a unit direction whose camera-plane projection is ScreenLength long reads end-on (< MgEndOnBelow; NaN: false).
 CONTENTION_API bool MgEndOn(float ScreenLength);
+// The drawn length of an MG tracer's mask streak (#1098): LengthCm, raised to the pixel floor MinCm, then held within MaxCm
+// (the cap wins over the floor) and within the distance the head has flown, FlownCm. Not read-scaled: a far camera widens
+// the streak but never lengthens it, so the line of fire stays a dashed stream. Never negative.
+CONTENTION_API float MgMaskStreakCm(float LengthCm, float MinCm, float MaxCm, float FlownCm);
+// The drawn height of a point of an MG mask streak (#1098): the straight muzzle-to-end line's LineZ, raised where it would
+// pass under the ground to GroundZ plus the line's own clearance at the muzzle (ClearFromCm) and at the end (ClearToCm),
+// interpolated by Along (0 muzzle .. 1 end, clamped; negative clearances count as 0). Both ends therefore stay where they
+// are; over a rise between them the streak skims the ground instead of vanishing into it. Cosmetic only.
+CONTENTION_API double MgOverGroundZ(double LineZ, double GroundZ, float ClearFromCm, float ClearToCm, float Along);
 
 // --- 7.4: drop ladder (first dropped first) ---
 enum class ERung : uint8

@@ -17,6 +17,9 @@
 #   still of the first round (S1 + 0.02: 20 ms into its 60 ms clip; no second still 0.14 s later: a Shot holds its frame
 #   for about 0.4 s of real time, so the next one runs a frame late, between rounds), at S2 the 150 m camera the first
 #   round, at S3 a 12 degree close view from the 40 m camera (contact with the muzzle) the first round.
+#   -Lag L (default 0.02, 0..0.2 s): each still is taken L after its shot instead, e.g. -Lag 0.05 for the tracers in flight
+#   (#1098: an MG tracer is a 15 m streak moving down range, about 42 m out after 0.05 s, inside the 150 m view). At most
+#   0.2 s, so each still comes before the next view's camera move (1 s before its shot, shots at least 1.2 s apart).
 # -Burst on (default) / off: Contention.FxMgBurst for the whole run (off: the #950 flipbook flash, the old streaks and
 #   MS_shot_mg: before shots, and the audio summary's voice counts without the pack). -Burst ab (fight only): the windows
 #   alternate.
@@ -30,6 +33,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Out,
     [ValidateSet("probe", "shots", "fight")][string]$Set = "shots",
     [double[]]$FireAt = @(),
+    [double]$Lag = 0.02,
     [ValidateSet("on", "off", "ab")][string]$Burst = "on",
     [string]$Engine = "D:\UE\5.8"
 )
@@ -65,12 +69,13 @@ if ($Set -eq "shots") {
     if ($FireAt[0] -lt 42 -or $FireAt[1] - $FireAt[0] -lt 1.2 -or $FireAt[2] - $FireAt[1] -lt 1.2) {
         throw "-FireAt: ascending, from 42 s (the truck lands), at least 1.2 s apart (each view is aimed 1 s before its still)"
     }
+    if (-not ($Lag -ge 0 -and $Lag -le 0.2)) { throw "-Lag: 0 to 0.2 s (each still before the next view's camera move)" }
     $s1, $s2, $s3 = $FireAt
     $schedule = $team + @("42=Contention.Order spawn edp_logistics 1 915 720",
-        "$(F ($s1 + 0.02))=Shot showui",
-        "$(F ($s2 - 1.0))=Contention.CameraGame 150", "$(F ($s2 - 0.95))=Contention.CameraTrack $Track", "$(F ($s2 + 0.02))=Shot showui",
+        "$(F ($s1 + $Lag))=Shot showui",
+        "$(F ($s2 - 1.0))=Contention.CameraGame 150", "$(F ($s2 - 0.95))=Contention.CameraTrack $Track", "$(F ($s2 + $Lag))=Shot showui",
         "$(F ($s3 - 1.0))=Contention.CameraGame 40", "$(F ($s3 - 0.95))=Contention.CameraTrack $Track",
-        "$(F ($s3 - 0.9))=Contention.CameraFov 12", "$(F ($s3 + 0.02))=Shot showui")
+        "$(F ($s3 - 0.9))=Contention.CameraFov 12", "$(F ($s3 + $Lag))=Shot showui")
     $names = @("fire_40", "fire_150", "fire_close")
     $schedule = @($schedule | Sort-Object { [double]($_ -split '=', 2)[0] })
     $null = Invoke-ContentionCapture -Out $Out -Name "mg_$Burst" -Schedule $schedule -ShotNames $names -Seconds ([int][math]::Ceiling($s3 + 2)) `

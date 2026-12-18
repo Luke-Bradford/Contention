@@ -357,6 +357,9 @@ bool FContentionVfxReadScaleTest::RunTest(const FString&)
 	TestEqual(TEXT("unseen_streak.min_width_px"), C.UnseenMinWidthPx, 1.5f);
 	TestEqual(TEXT("tracer_halo.width_x"), C.TracerHaloWidthX, 3.f);
 	TestEqual(TEXT("tracer_afterglow.drain_s"), C.TracerDrainS, 0.15f, 1e-6f);
+	TestEqual(TEXT("tracer_mask.length_m"), C.TracerMaskLengthM, 15.f);
+	TestEqual(TEXT("tracer_mask.max_length_m"), C.TracerMaskMaxLengthM, 20.f);
+	TestTrue(TEXT("tracer_mask: the cap holds the length"), C.TracerMaskLengthM <= C.TracerMaskMaxLengthM);
 	TestEqual(TEXT("muzzle_haze.grow_x"), C.HazeGrowX, 1.8f, 1e-6f);
 	TestEqual(TEXT("impact_linger.grow_x"), C.LingerGrowX, 2.2f, 1e-6f);
 	// A file without the readability block keeps the defaults, which are the shipped values (the #341 look).
@@ -370,6 +373,8 @@ bool FContentionVfxReadScaleTest::RunTest(const FString&)
 		TestEqual(TEXT("default unseen floor"), Bare.UnseenMinWidthPx, C.UnseenMinWidthPx);
 		TestEqual(TEXT("default haze life"), Bare.HazeLifeS, C.HazeLifeS);
 		TestEqual(TEXT("default linger life"), Bare.LingerLifeX, C.LingerLifeX);
+		TestEqual(TEXT("default mask length"), Bare.TracerMaskLengthM, C.TracerMaskLengthM);
+		TestEqual(TEXT("default mask glow"), Bare.TracerMaskGlow, C.TracerMaskGlow);
 		TestTrue(TEXT("default pale dust"), Bare.PaleDust.Equals(C.PaleDust, 0.002f));
 	}
 	return true;
@@ -953,6 +958,21 @@ bool FContentionVfxMgBurstTest::RunTest(const FString&)
 	TestTrue(FString::Printf(TEXT("a Shot's rounds rarely repeat one take (%d of 200)"), AllSame), AllSame < 30);
 	TestTrue(TEXT("end-on below 0.45"), MgEndOn(0.44f) && !MgEndOn(0.45f) && !MgEndOn(1.f));
 	TestFalse(TEXT("NaN is not end-on"), MgEndOn(std::numeric_limits<float>::quiet_NaN()));
+	// #1098: the mask streak is a fixed 15 m segment: floored to the pixel minimum, capped (the cap wins), never past the muzzle.
+	TestEqual(TEXT("streak: its length"), MgMaskStreakCm(1500.f, 200.f, 2000.f, 9000.f), 1500.f);
+	TestEqual(TEXT("streak: the pixel floor lengthens it"), MgMaskStreakCm(1500.f, 1800.f, 2000.f, 9000.f), 1800.f);
+	TestEqual(TEXT("streak: the cap wins over the floor"), MgMaskStreakCm(1500.f, 5000.f, 2000.f, 9000.f), 2000.f);
+	TestEqual(TEXT("streak: never past the muzzle"), MgMaskStreakCm(1500.f, 200.f, 2000.f, 400.f), 400.f);
+	TestEqual(TEXT("streak: at launch, nothing"), MgMaskStreakCm(1500.f, 200.f, 2000.f, 0.f), 0.f);
+	// #1098: over a rise the streak keeps the line's clearance (33 cm at the muzzle, 120 cm at the end, interpolated); above
+	// the ground it is the line; both ends stay put; a negative clearance counts as none; Along is clamped.
+	TestEqual(TEXT("over ground: a line above the ground is unchanged"), MgOverGroundZ(500.0, 100.0, 33.f, 120.f, 0.5f), 500.0);
+	TestEqual(TEXT("over ground: under a rise, lifted by the interpolated clearance"), MgOverGroundZ(130.0, 148.0, 33.f, 120.f, 0.5f),
+		148.0 + 76.5, 1e-3);
+	TestEqual(TEXT("over ground: the muzzle end stays"), MgOverGroundZ(65.0, 32.0, 33.f, 120.f, 0.f), 65.0, 1e-3);
+	TestEqual(TEXT("over ground: the far end stays"), MgOverGroundZ(920.0, 800.0, 33.f, 120.f, 1.f), 920.0, 1e-3);
+	TestEqual(TEXT("over ground: a negative clearance is none"), MgOverGroundZ(100.0, 150.0, -20.f, -5.f, 0.5f), 150.0);
+	TestEqual(TEXT("over ground: Along clamped"), MgOverGroundZ(0.0, 100.0, 10.f, 50.f, 3.f), 150.0, 1e-3);
 	TestEqual(TEXT("the path setup_mg_burst.py builds"), FString(MgBurstMaterialPath), FString(TEXT("/Game/Fx/M_FxMgBurst.M_FxMgBurst")));
 	const UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, MgBurstMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	if (!Mat)
