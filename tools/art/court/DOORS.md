@@ -50,12 +50,12 @@ generator's door, glazing and hardware batches if a source mesh changes.
   on the seal. `bent` drops the latch and twists the frame. A missing
   door has no component. Treat these as choices per contact. There is
   no timer or fixed sequence. Never spawn the same missing part twice.
-* Transfer a loose bent piece at its current pose to a bounded debris
-  pool. For LOD0, `rest.centre_cm` approximates a tumble centre by area.
-  Align `rest.up` to the ground normal, preserve the landing heading and
-  translate the rotated `contact_cm` onto the surface. Keep this piece
-  independent of the vehicle. Cull small debris before using a cheaper
-  LOD with different support points. No shard actors are required.
+* Transfer the current pose to an independent pooled piece. Use
+  [door flight](DOOR_FLIGHT.md) for motion and keep the final pose.
+  Its supports include all three levels of detail. No shard actors
+  are required. For static LOD0 placement only, align `rest.up` to the
+  ground normal, preserve the landing heading and translate the
+  rotated `contact_cm` onto the surface.
 
 ## Budget and remaining checks
 
