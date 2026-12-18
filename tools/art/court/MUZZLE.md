@@ -123,16 +123,16 @@ full grade weight and no new craters.
 
 A separate 1920 × 1080 test placed ten tanks in two rows, all firing
 together over a flat plane. An 8 lux sun lit the tanks. No shadows,
-sky or other battle effects. Each of two passes per height used
+sky or other battle effects. Each of four passes per height used
 12 warmups and 48 sets of three paired draws in rotating order.
 Each mode writes the same instance data and reads a centre pixel.
 
 | Camera | Dust above hidden | Dust and gas above hidden |
 | --- | --- | --- |
-| 40 m | 1.19–1.42 ms | 1.59–1.91 ms |
-| 150 m | 0.29–0.30 ms | 0.35–0.38 ms |
+| 40 m | 1.17–1.42 ms | 1.51–1.91 ms |
+| 150 m | 0.22–0.30 ms | 0.32–0.39 ms |
 
-The ranges cover the two medians on an RTX 2080 Ti. Elapsed time
+The ranges cover the four medians on an RTX 2080 Ti. Elapsed time
 includes Python, rendering and readback stalls. Some volumes extend
 outside the view. Measure full battle GPU time, texture updates
 and frame pacing before changing effect budgets. The Unreal lane
