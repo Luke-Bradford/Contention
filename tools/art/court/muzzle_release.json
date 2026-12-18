@@ -1,0 +1,16 @@
+{
+  "path": "Saved/Court/Bore1081",
+  "sha256": {
+    "bore.json": "c780ca10d5946a8ac05d025d9550661e6ccf7613c1de46a1875db0cb62b4f409",
+    "Install/Content/Bench/Court/Bore/M_Jet.uasset": "73d5298747aa2b282d5426a452ad202a8be667a140c46485b8a043c34e39d7d3",
+    "Install/Content/Bench/Court/Bore/M_Lift.uasset": "cd837bb1d58fafd7a9a5ff27b99ece1d3c5fb4f84c616f04e47f711a4a761746",
+    "Install/Content/Bench/Court/Bore/T_Bed.uasset": "d2a2824e72802b6b4302b4fb6f531cb7b98b72e94b3cfae46ea1f597db117e54",
+    "Install/Content/Bench/Court/Bore/T_Jet.uasset": "34ddea435551895ac390ac4d3c88e5a7de97ce2374e19512bdcb238b1fa2073b",
+    "Install/Content/Bench/Court/Bore/T_Lift.uasset": "5fcafdf3525950604d75e31f970db9622d04ba29672a89546f1acca62558a48e",
+    "Install/Content/Bench/Court/Bore/V_Jet.uasset": "c29a0cc7187f1b3fdbba97418b33e95790a67558bac96cea33b47fc5367b1ff5",
+    "Install/Content/Bench/Court/Bore/V_Lift.uasset": "26a29867bf4b421c09f908db18b809d8fcf5af08cd442bbc507df80a26528675",
+    "T_Bed.png": "fa3ef870d4b45a0e3b3d1fa2ed2c01afc90d72d8f67659d0fd3258764b737b27",
+    "T_Jet.png": "20bd5e8f999e12bccb27cda3a3810e0ab4dd954741e33968e12342c306715aba",
+    "T_Lift.png": "80bbeeacacca27d5d9856d966c2659662a06dff3c3d514fb9603d1b7c7fb22f5"
+  }
+}
