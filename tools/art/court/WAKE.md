@@ -85,7 +85,10 @@ Please test emitting guided segments before the particle draw loop,
 after expiry and the live-count refresh. Preserve missile resolution
 order. In the existing `At <= A` loop, estimate seconds since crossing
 as `clamp((A - At) * span, 0, elapsed)` with span equal to the flight
-duration used for A. Bound elapsed to the current presentation step.
+duration used for A. In TrailMissiles the span is max(0.02, T.Arrive −
+T.Born) and A is (Now − T.Born) / span clamped to [0, 1]. The fixture
+uses seconds from launch, so T.Born is zero there. Bound elapsed to
+the current presentation step.
 At this first eligible update set Born = Now − offset once. At every
 draw use age = draw time − Born. The fixture returns that age. It
 reconstructs the first eligible update from the draw time. Keep the sim,
@@ -110,7 +113,9 @@ other effects separately in battle.
 1. Run `python -B -m unittest discover -s tools/art/court -p test_wake.py`.
    For a new bake use `python -B tools/art/court/wake_bake.py Saved/Court/WakeRebuild`
    with NumPy and Pillow and a new destination. Check hashes before
-   switching releases. The importer rejects a changed PNG.
+   switching releases. The importer rejects a changed PNG. The tests
+   pin decoded RGBA on every host and check the PNG bytes with the
+   release zlib. A different zlib reports that file test as skipped.
 2. Use a blank private project with Python, Interchange and Editor
    Scripting Utilities. Copy Vfx/M_VfxPuff and Vfx/Textures/T_VfxPuff
    from Content, preserving paths. Put tools/art/court on sys.path.

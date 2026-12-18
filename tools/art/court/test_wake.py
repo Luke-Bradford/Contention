@@ -17,6 +17,10 @@ class WakeAtlas(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.frames = [bake.strip(seed) for seed in bake.SEEDS]
+        cls.record = json.loads(Path(__file__).with_name('wake_release.json').read_bytes())
+        stream = BytesIO()
+        Image.fromarray(np.concatenate(cls.frames, axis=1)).save(stream, format='PNG')
+        cls.encoded = stream.getvalue()
 
     def test_packed_layout_and_repeatability(self):
         atlas = np.concatenate(self.frames, axis=1)
@@ -25,18 +29,16 @@ class WakeAtlas(unittest.TestCase):
         np.testing.assert_array_equal(atlas[:, :128], bake.strip(bake.SEEDS[0]))
         self.assertEqual(len({x.tobytes() for x in self.frames}), 4)
 
-    def test_release_bake(self):
-        record = json.loads(Path(__file__).with_name('wake_release.json').read_bytes())
-        stream = BytesIO()
-        Image.fromarray(np.concatenate(self.frames, axis=1)).save(stream, format='PNG')
-        # PNG encoders may deflate the same pixels differently. Check both on
-        # the release encoder and always check the decoded channel order and bytes.
-        if features.version('zlib') == '1.3.1.zlib-ng':
-            self.assertEqual(sha256(stream.getvalue()).hexdigest(), record['sha256']['T_Wake.png'])
-        stream.seek(0)
-        with Image.open(stream) as png:
-            self.assertEqual(sha256(png.tobytes()).hexdigest(),
-                             'b86b1be1c58a7bd2637111c0960aae089bb2d9382b4476ee9ee3ac3d170b1e3f')
+    def test_release_pixels(self):
+        with Image.open(BytesIO(self.encoded)) as png:
+            self.assertEqual(png.mode, 'RGBA')
+            self.assertEqual(sha256(png.tobytes()).hexdigest(), self.record['rgba_sha256'])
+
+    def test_release_png(self):
+        # PNG encoders may deflate identical pixels differently.
+        if features.version('zlib') != self.record['png_zlib']:
+            self.skipTest(f"PNG file hash requires zlib {self.record['png_zlib']}")
+        self.assertEqual(sha256(self.encoded).hexdigest(), self.record['sha256']['T_Wake.png'])
 
     def test_coverage_disappears_before_sides_and_ends(self):
         for tile in self.frames:
