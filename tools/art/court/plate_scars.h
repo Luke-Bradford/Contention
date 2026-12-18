@@ -109,15 +109,19 @@ struct History
 
     // Call before change(). Pass the existing verdict, never infer it from angle.
     bool record(const Side::Kit& pose, const Sheets& driving, const Panels& panels, const Contact& contact,
-                Vec incomingHull, Finish kind, double radiusCm)
+                Vec incomingHull, Finish kind, double radiusCm, Slot* accepted = nullptr)
     {
+        if (accepted) *accepted = {};
         const Quad* q = driving.get(contact.key,contact.observed);
         if (!q || contact.surface!=Surface::plate) return false;
         const int i = static_cast<int>(contact.key);
         if (panels[i]!=contact.observed) return false;
         const auto& axes = pose.axes;
         const Vec incoming{axes.x.dot(incomingHull),axes.y.dot(incomingHull),axes.z.dot(incomingHull)};
-        return doors[i].add(project(*q,contact.key,contact.local,incoming,kind,radiusCm));
+        const Slot mark = project(*q,contact.key,contact.local,incoming,kind,radiusCm);
+        if (!doors[i].add(mark)) return false;
+        if (accepted) *accepted = mark;
+        return true;
     }
 
     // Bind to the piece that actually exists. For debris the shape is

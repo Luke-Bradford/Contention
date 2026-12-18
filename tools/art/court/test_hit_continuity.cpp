@@ -1,5 +1,6 @@
 // Standalone C++20 integration test. No engine headers or art packages required.
 #include "hit_continuity.h"
+#include "vent.h"
 #include "door_contact.h"
 #include "door_flight.h"
 #include "plate_scars.h"
@@ -76,6 +77,87 @@ Vec world(const Side::Kit& pose, Vec cabin)
 Arrival aim(std::uint64_t order, double height, double x = 0, const Side::Kit& pose = level)
 {
     return {id,order,timeAtHit,true,-1,world(pose,{x,700,height}),world(pose,{x,0,height})};
+}
+
+void smoke()
+{
+    using namespace CourtDoor::Vent;
+    Vehicle car(model,id);
+    const Response puncture{false,Plate::keep,Paint::Finish::penetration,6.};
+    const auto hit = car.arrive(aim(1,140),drive,puncture);
+    check(hit.mark.radius==6 && hit.lifetime==id,"accepted puncture");
+    Trail trail;
+    Draw draw;
+    Source vent;
+    const Vec wind{60,-40,0};
+    check(locate(hit,car,drive,wind,vent) && (vent.point-hit.point).square()<1.e-8 &&
+          same(vent.outward,hit.normal) && same(vent.velocity,drive.velocity(vent.point)),"mounted hole");
+    const auto duplicate = car.arrive(aim(2,140),drive,puncture);
+    check(!duplicate.painted && duplicate.mark.radius==0 && !trail.start(duplicate,car,drive,wind,3,0),
+          "duplicate cannot vent");
+    auto graze = aim(3,135);
+    graze.from = world(level,{-75,700,135});
+    const auto scrape = car.arrive(graze,drive,{false,Plate::keep,Paint::Finish::scrape,3.});
+    check(scrape.mark.radius<0 && !trail.start(scrape,car,drive,wind,3,0),"no vent from scrape");
+    Vehicle bent = car;
+    const auto high = bent.arrive(aim(4,159,-21),drive,{false,Plate::bend,Paint::Finish::penetration,3.});
+    check(high.changed && high.mark.v>high.mark.u && locate(high,bent,drive,wind,vent) &&
+          (vent.point-high.point).square()<1.e-8 && same(vent.outward,high.normal),"other half of sheet");
+    check(bent.swap(Body::damaged) && locate(high,bent,drive,wind,vent) &&
+          (vent.point-world(lean,{-21,102,159})).square()<1.e-8,"lowered pin");
+    check(!trail.start(hit,car,drive,{0,0,1},3,0) && !trail.start(hit,car,drive,wind,0,0),"input bounds");
+    check(trail.start(hit,car,drive,wind,3,33) && !trail.read(0,1,draw),"empty initial volume");
+    check(!trail.update(-.1,car,drive,wind) && trail.update(.1,car,drive,wind),"time order");
+    auto turning = drive;
+    turning.hull.axes = drive.hull.axes.turn({0,0,.04});
+    check(trail.update(.2,car,turning,wind) && trail.read(.2,1,draw),"rotating plate");
+    Trail jump = trail;
+    auto distant = turning;
+    distant.hull.hinge.x += 10000;
+    check(!jump.update(.21,car,distant,wind) && jump.read(.25,1,draw) &&
+          draw.scale.x<4 && draw.scale.y<4,"no bridge across teleport");
+    const auto release = car.arrive(aim(4,130),drive,breakOff);
+    check(release.changed && !trail.update(.25,car,turning,wind) && trail.read(.25,1,draw)
+          && std::abs(draw.data[12]-.05)<1.e-6,"shed stops source, airborne smoke persists");
+    check(!trail.read(1.71,1,draw) && trail.done(1.71) && draw.data[15]==0,"retired");
+    check(!trail.start(hit,car,drive,wind,3,1),"missing door");
+
+    Vehicle moving(model,id);
+    auto shot = aim(1,140);
+    shot.from = {0,700,140};
+    shot.to = {0,0,140};
+    Damage::Motion pose{};
+    pose.speed = {600,0,0};
+    const auto hole = moving.arrive(shot,pose,puncture);
+    check(trail.start(hole,moving,pose,wind,3,7),"moving hole");
+    Trail sparse = trail;
+    for (int i=1; i<=181; ++i)
+    {
+        const double t = i/60.;
+        pose.hull.hinge.x = 600.*t;
+        check(trail.update(t,moving,pose,wind)==(i<=180),"duration");
+        if (i%10==0) check(sparse.update(t,moving,pose,wind),"sparse");
+        if (i==6 || i==45 || i==120 || i==180)
+        {
+            check(trail.read(t,.8,draw),"live smoke");
+            if (i%10==0)
+            {
+                Draw other;
+                check(sparse.read(t,.8,other) && same(other.centre,draw.centre) && other.data==draw.data,
+                      "motion independent of update rate");
+            }
+            // Pass actual controls to the independent straight-line fixture.
+            std::printf("%.17g %.17g %.17g %.17g",t,draw.centre.x,draw.centre.y,draw.centre.z);
+            for (float f : draw.data) std::printf(" %.9g",double(f));
+            std::puts("");
+        }
+    }
+    check(trail.read(3.5,1,draw) && draw.data[12]==.5f && draw.data[13]==1.5f &&
+          !trail.read(4.5,1,draw),"last smoke leaves");
+    check(!trail.start(hole,Vehicle(model,id+1),pose,wind,3,0) && !trail.read(.2,1,draw),"reuse");
+    check(trail.start(hole,moving,pose,wind,3,9),"restart");
+    check(!trail.update(.26,moving,pose,wind) && !trail.update(.27,moving,pose,wind),"history gap");
+    check(moving.swap(Body::burnt) && !trail.start(hole,moving,pose,wind,3,3),"wreck takes over");
 }
 
 void sequence()
@@ -292,6 +374,7 @@ void real(const Model& family)
 int main()
 {
     sequence();
+    smoke();
     fallback();
     invalidInput();
 #ifdef COURT_CONTACTS

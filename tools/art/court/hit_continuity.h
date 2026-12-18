@@ -97,6 +97,8 @@ struct Impact
     bool painted{}, changed{}, scattered{}, detached{};
     Vec landing; // First glass contact, valid only if scattered.
     double landingSeconds{};
+    Paint::Slot mark{}; // Newly accepted mark in sheet coordinates, even if this hit bent the plate.
+    std::uint64_t lifetime{};
 };
 
 class Vehicle
@@ -106,6 +108,7 @@ public:
     Vehicle(Model&&, std::uint64_t) = delete;
 
     bool split() const { return separate; }
+    std::uint64_t lifetime() const { return vehicle; }
     Body body() const { return current; }
 
     // Change the underlying mesh without reattaching any lost parts.
@@ -155,6 +158,7 @@ public:
         result.point = origin+axes.world(hit.point);
         result.normal = axes.world(hit.normal);
         result.seconds = shot.seconds;
+        result.lifetime = vehicle;
 
         if (hit.surface==Surface::glass && response.loseGlass)
         {
@@ -170,7 +174,8 @@ public:
         }
         else if (hit.surface==Surface::plate)
         {
-            result.painted = history.record(*pose,kit->driving,panels,hit,to-from,response.finish,response.radiusCm);
+            result.painted = history.record(*pose,kit->driving,panels,hit,to-from,response.finish,
+                                             response.radiusCm,&result.mark);
             if (response.plate==Plate::bend) result.changed = change(panels,hit,Skin::bent);
             if (response.plate==Plate::shed)
             {

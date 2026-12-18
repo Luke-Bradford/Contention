@@ -6,6 +6,10 @@ import sys
 import tempfile
 import unittest
 
+import numpy as np
+
+from court.vent_profile import profile
+
 
 class HitContinuity(unittest.TestCase):
     @unittest.skipUnless(sys.platform in ('linux', 'darwin') and shutil.which('c++'), 'C++20 test on Linux or macOS')
@@ -17,4 +21,10 @@ class HitContinuity(unittest.TestCase):
                             '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
                             '-fno-omit-frame-pointer', source, '-o', program],
                            check=True, timeout=60)
-            subprocess.run([program], check=True, timeout=30)
+            data = subprocess.check_output([program], timeout=30)
+        controls = np.loadtxt(data.splitlines())
+        self.assertEqual(controls.shape, (4, 21))
+        for t, row in zip((.1, .75, 2., 3.), controls):
+            position, _, values = profile((0., 102., 140.), (0., 1., 0.), (600., 0., 0.), (60., -40., 0.), t)
+            np.testing.assert_array_equal(row[4:13], values[:9])
+            np.testing.assert_allclose(row, [t, *position, *values], atol=.00002, rtol=1.e-6)
