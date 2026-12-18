@@ -63,6 +63,14 @@ struct Ground
     Vec normal; // Unit vector towards the sky at this point on the drawn surface.
 };
 
+// One resolved support per tick. The incoming velocity includes spin.
+// A zero impulse means no new strike, including on resting and retired pieces.
+struct RoadHit
+{
+    Vec point{}, normal{}, incoming{};
+    double impulse{}; // normal impulse divided by panel mass in cm/s
+};
+
 class Flight
 {
 public:
@@ -111,8 +119,9 @@ public:
 
     // One fixed tick. An unavailable surface retires this cosmetic piece.
     template<class Sample>
-    State tick(const Sample& sample)
+    State tick(const Sample& sample, RoadHit* strike = nullptr)
     {
+        if (strike) *strike = {};
         if (mode != State::moving) return mode;
         constexpr double gravity = 981;
         centre = centre + speed*step;
@@ -141,6 +150,7 @@ public:
             contacts[count++] = {arm, floor.normal, depth, incoming < -80 ? -.19*incoming : 0.};
         }
         centre.z += lift;
+        const Vec incomingSpeed = speed, incomingSpin = spin;
         bool grounded = false;
         for (int pass=0; pass<5; ++pass)
             for (int j=0; j<count; ++j)
@@ -150,6 +160,23 @@ public:
                 grounded = true;
                 resolve(c);
             }
+        // Read the final solver loads only. Do not emit once per support or
+        // sum the intermediate impulses of the five constraint iterations.
+        if (strike && grounded)
+        {
+            double best = 0.;
+            for (int j=0; j<count; ++j)
+            {
+                const Contact& c = contacts[j];
+                const Vec v = incomingSpeed + incomingSpin.cross(c.arm);
+                const double work = -c.load*v.dot(c.normal);
+                if (work<=best) continue;
+                best = work;
+                Vec point = centre+c.arm;
+                point.z += c.depth-lift;
+                *strike = {point,c.normal,v,c.load};
+            }
+        }
         // Require a supported pose to hold still for 200 ms. A velocity-only
         // threshold misses alternating impulses from the hinges and bent rim.
         if (!grounded || speed.square()>100 || spin.square()>.04) calm = 0;
