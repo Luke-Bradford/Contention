@@ -1,0 +1,14 @@
+{
+  "path": "Saved/Court/Rim904",
+  "sha256": {
+    "Bake/SM_Rim.fbx": "02f79e6a238d97b64e378df1d6d61419f7724fa9fc26ad466d8837d9643d6b1f",
+    "Bake/T_RimFace.png": "750dcaf9ebc31a33e8e4c9a50af798b3aa6fc7760958aa8d807650a3887a070c",
+    "Bake/T_RimRelief.png": "5e0f6be794e35d2e2ed1d8334f50cdeae0dd5885e8026fce3ab1a880d5cb9345",
+    "Bake/T_RimGrade.png": "454f752f9eabe65b6365ea208069fbd2a897bd77612865865fe08ab6ee5f808e",
+    "Install/Content/Bench/Court/Rim/SM_Rim.uasset": "db853c30c3e25ecdca60b48a386a06393a76b2aefaff0dec03380a982171c874",
+    "Install/Content/Bench/Court/Rim/T_RimFace.uasset": "904b5380ebaa088583a0c3fe314ae1852f959f6218abf993b2ab597648a35670",
+    "Install/Content/Bench/Court/Rim/T_RimRelief.uasset": "c5fa4ecb9c60fc4957eac49afb7da8ef3820d96fbb2ce0a7899a8c95f6464c2a",
+    "Install/Content/Bench/Court/Rim/T_RimGrade.uasset": "549f4fbdb720dcac7f97cf05288200680dcaa9d72dede065aef9491964e1b18f",
+    "Install/Content/Bench/Court/Rim/M_Rim.uasset": "c6abfd83230e40cb5eff89c2bffb54a8f47d7cf27312ac7a91fc8f43cfeaf2e4"
+  }
+}
