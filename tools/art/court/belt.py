@@ -1,0 +1,51 @@
+"""In-memory comparisons of the same lit crop with the gun hidden, stock and worn."""
+from math import isfinite, sqrt
+from statistics import median
+
+
+def check_frame(vertices):
+    """Probe the deployed local frame in cm before assigning position-dependent wear."""
+    for name, check in (
+        ('receiver', lambda x, y, z: -13 < x < 15 and abs(y) < 3 and 35.4 < z < 35.6),
+        ('lid', lambda x, y, z: -11.4 < x < 20 and -55.1 < y < -53 and 20 < z < 22),
+        ('tin', lambda x, y, z: -10.3 < x < 18.7 and -42 < y < -24 and 21.15 < z < 21.25),
+        ('belt', lambda x, y, z: 2 < x < 10 and -26 < y < -12 and 22 < z < 32),
+    ):
+        if not any(check(*v) for v in vertices):
+            raise ValueError(f'Check deployed {name} in UE local centimetres')
+
+
+def measure(width, empty, stock, worn):
+    if (width < 2 or not empty or len(empty) % width or len(stock) != len(empty)
+            or len(worn) != len(empty)):
+        raise ValueError('Incomplete readback')
+    if not all(isfinite(v) and v >= 0 for frame in (empty, stock, worn) for v in frame):
+        raise ValueError('Invalid luminance')
+    # The paired difference uses precisely the same support for both finishes.
+    # Include unchanged parts of the gun. Background-only neighbours don't count.
+    seen = {i for i, (a, b, c) in enumerate(zip(empty, stock, worn))
+            if max(abs(a-b), abs(a-c)) > .001}
+    pairs = [(i, j) for i in seen for j in (i+1, i+width)
+             if j in seen and (j == i+width or j % width)]
+    changed = sum(abs(stock[i]-worn[i]) > .001 for i in seen)
+
+    def rms(delta, count):
+        return sqrt(sum(d*d for d in delta)/count) if count else 0.
+
+    def contrast(frame):
+        internal = rms((frame[i]-frame[j] for i, j in pairs), len(pairs))
+        ground = rms((frame[i]-empty[i] for i in seen), len(seen))
+        return internal, ground
+
+    return len(seen), changed, contrast(stock), contrast(worn)
+
+
+def summary(rows):
+    """Pairwise comparison. A median is only useful when both finishes rendered."""
+    if not rows or any(not changed or min(old) <= 0 or min(new) <= 0 for _, changed, old, new in rows):
+        raise ValueError('Missing or unchanged gun in lit scene')
+    stats = []
+    for k in (0, 1):
+        ratios = [new[k]/old[k] for _, _, old, new in rows]
+        stats.append((min(ratios), median(ratios), sum(v > 1. for v in ratios)))
+    return stats
