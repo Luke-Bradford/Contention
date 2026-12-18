@@ -123,9 +123,10 @@ def make(name, tex, *, root=ROOT, slots=PARAMS, shaders=CODE, fallout=None):
     save(mat)
 
 
-def run(folder, verify):
+def run(folder, verify, *, front=False):
     raw = (folder/'bore.json').read_bytes()
-    pin = json.loads(Path(__file__).with_name('muzzle_release.json').read_bytes())['sha256']['bore.json']
+    release = 'front_release.json' if front else 'muzzle_release.json'
+    pin = json.loads(Path(__file__).with_name(release).read_bytes())['sha256']['bore.json']
     if sha256(raw).hexdigest() != pin:
         raise ValueError('Changed muzzle release')
     records = json.loads(raw)
