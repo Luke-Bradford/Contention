@@ -1,10 +1,13 @@
 """Asset-free coverage of the bent steel finish."""
 from hashlib import sha256
+import json
+from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
-from crease import KEYS, POSES, SIDES, SIZE, bindings, records, width
+from crease import KEYS, PIN, POSES, SIDES, SIZE, bindings, checked, records, width
 from crease_check import camera, outside, screen
 from crease_bake import field
 
@@ -20,6 +23,21 @@ class Fold(unittest.TestCase):
                 self.assertEqual({(n, s) for n, s, p in entries if p == side+'_'+key}, expected)
         with self.assertRaises(ValueError):
             records(b'{}')
+
+    def test_refuse_substitution_before_import(self):
+        folder = Path('private')
+        payloads = {'T_Fold_'+p+'.png': p.encode() for _, _, p in bindings()}
+        files = {name: sha256(b).hexdigest() for name, b in payloads.items()}
+        doc = json.dumps({'plates': PIN, 'files': files}).encode()
+        payloads['crease.json'] = doc
+        with patch.object(Path, 'read_bytes', lambda path: payloads[path.name]):
+            with self.assertRaisesRegex(ValueError, 'Changed crease pack'):
+                checked(folder)
+            with patch('crease.MASK_PIN', sha256(doc).hexdigest()):
+                self.assertEqual(checked(folder), sorted(files))
+                payloads['T_Fold_adc_neg_front.png'] = b'wrong'
+                with self.assertRaisesRegex(ValueError, 'T_Fold_adc_neg_front'):
+                    checked(folder)
 
     def test_project_both_exterior_faces_and_verify_wreck_yaw(self):
         q = [(-160., 0., -20.), (0., 0., -20.), (0., 0., 32.), (-160., 0., 32.)]

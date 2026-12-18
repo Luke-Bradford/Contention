@@ -59,11 +59,13 @@ return wear;
 """
 
 
-def build(side):
+def build(side, *, fold=None, folder=None):
+    """The static bent finish and the optional hit history share the original paint response."""
     char = side == 'char'
-    name = 'M_Plate13_'+side
-    mat = TOOLS.create_asset(name, ROOT, ue.Material, ue.MaterialFactoryNew())
-    if not mat or mat.get_path_name() != f'{ROOT}/{name}.{name}':
+    dest = ROOT if folder is None else folder
+    name = ('M_Plate13_' if fold is None else 'M_Fold_')+side
+    mat = TOOLS.create_asset(name, dest, ue.Material, ue.MaterialFactoryNew())
+    if not mat or mat.get_path_name() != f'{dest}/{name}.{name}':
         raise ValueError(name)
     mat.set_editor_property('used_with_nanite', True)
 
@@ -96,20 +98,38 @@ def build(side):
 
     params = [node(ue.MaterialExpressionVectorParameter, -2050, i*205-1050,
                    parameter_name=label, default_value=ue.LinearColor(0., 0., 0., 0.),
-                   use_custom_primitive_data=True, primitive_data_index=i*4)
-              for i, label in enumerate(NAMES)]
+                   use_custom_primitive_data=fold is None, primitive_data_index=i*4)
+              for i, label in enumerate(NAMES if fold is None else NAMES[:4])]
     local = node(ue.MaterialExpressionPreSkinnedPosition, -2050, -1240)
     coord = code('Hinged sheet', CHART, -1560, -1090,
                  dict(PositionCm=local, A=params[0], B=params[1], C=params[2], D=params[3]))
     sheet = node(ue.MaterialExpressionVertexInterpolator, -1210, -930)
     link(coord, sheet)
-    sources = dict(Sheet=sheet, Width=(params[0], 'A'))
-    for i in range(4, 8):
-        full = node(ue.MaterialExpressionAppendVector, -1540, i*205-1050)
-        link(params[i], full, 'A')
-        link((params[i], 'A'), full, 'B')
-        sources[NAMES[i]] = full
-    mask = code('Scorch, bare steel, cavity', WEAR, -960, -540, sources)
+    if fold is None:
+        sources = dict(Sheet=sheet, Width=(params[0], 'A'))
+        for i in range(4, 8):
+            full = node(ue.MaterialExpressionAppendVector, -1540, i*205-1050)
+            link(params[i], full, 'A')
+            link((params[i], 'A'), full, 'B')
+            sources[NAMES[i]] = full
+        mask = code('Scorch, bare steel, cavity', WEAR, -960, -540, sources)
+    else:
+        # Fixed per mesh. No primitive data, hit location or camera projection.
+        uv = node(ue.MaterialExpressionComponentMask, -990, -920, r=True, g=True, b=False, a=False)
+        link(sheet, uv)
+        tex = node(ue.MaterialExpressionTextureSampleParameter2D, -760, -930,
+                   texture=fold, parameter_name='Fold', sampler_type=SAMPLER.SAMPLERTYPE_LINEAR_COLOR)
+        link(uv, tex, 'UVs')
+        # Through the mips, preserve the dark fold against paint and
+        # the exposed shoulder against a much darker, charred sheet.
+        low, high, chips, depth = ((.11, .60, 'Steel*1.7', .75) if char
+                                   else (.05, .46, '(Steel-.13)*1.2', .82))
+        mask = code('Crease and chipped edges', f"""
+float gate = step(.9999, Sheet.z);
+float pressure = smoothstep({low}, {high}, Dirt);
+float chips = saturate({chips});
+return gate*float3(pressure, chips, {depth}*pressure*(1.-chips));
+""", -480, -720, dict(Sheet=sheet, Steel=(tex, 'B'), Dirt=(tex, 'A')))
     vertex = node(ue.MaterialExpressionVertexColor, -1090, 200)
     inputs = dict(Paint=vertex, Wear=mask)
     if char:
@@ -117,7 +137,7 @@ def build(side):
             return f'float3{c}'
         albedo = f'{rgb(LOW)} + Paint*({rgb(LINEAR)} + Paint*{rgb(EXPOSED)})'
         rough, metal = (str(x) for _, x in SURFACE)
-        edge = 'float3(.142,.108,.081)'
+        edge = 'float3(.142,.108,.081)' if fold is None else 'float3(.26,.22,.17)'
     else:
         def sample(key, y, sampler):
             path = f'/Game/Units/Vehicles/Run13/T_{side}_{key}'
@@ -129,9 +149,33 @@ def build(side):
         albedo = 'Atlas*pow(max(Paint,0.),2.2)'
         orm = sample('orm', 780, SAMPLER.SAMPLERTYPE_MASKS)
         output(orm, PROP.MP_AMBIENT_OCCLUSION, 'R')
-        output(sample('normal', 1110, SAMPLER.SAMPLERTYPE_NORMAL), PROP.MP_NORMAL)
+        normal = sample('normal', 1110, SAMPLER.SAMPLERTYPE_NORMAL)
+        if fold is None:
+            output(normal, PROP.MP_NORMAL)
         rough, metal = 'Orm.g', 'Orm.b'
         edge = 'float3(.395,.363,.311)'
+    if fold is not None:
+        # Slopes are in physical sheet axes. Convert them to the existing
+        # tangent frame so the finish also works on rotated wreck meshes.
+        slope = code('Sheet slope', """
+float3 u = (B-A)/max(1., length(B-A));
+float3 v = D-A-u*dot(u,D-A);
+v /= max(1.,length(v));
+return step(.9999,Sheet.z)*(u*(2.*Map.r-1.)+v*(2.*Map.g-1.));
+""", -460, -1120, dict(Sheet=sheet, Map=tex, A=params[0], B=params[1], D=params[3]))
+        space = ue.MaterialVectorCoordTransformSource
+        axes = ue.MaterialVectorCoordTransform
+        world = node(ue.MaterialExpressionTransform, -175, -1100,
+                     transform_source_type=space.TRANSFORMSOURCE_INSTANCE, transform_type=axes.TRANSFORM_WORLD)
+        link(slope, world)
+        tangent = node(ue.MaterialExpressionTransform, 50, -1100,
+                       transform_source_type=space.TRANSFORMSOURCE_WORLD, transform_type=axes.TRANSFORM_TANGENT)
+        link(world, tangent)
+        base = node(ue.MaterialExpressionConstant3Vector, -180, -890,
+                    constant=ue.LinearColor(0., 0., 1., 1.)) if char else normal
+        shaded = code('Buckle', 'return normalize(Base+float3(Tilt.xy,0.));',
+                      310, -970, dict(Base=base, Tilt=tangent))
+        output(shaded, PROP.MP_NORMAL)
     formula = f"""
 float3 original = {albedo};
 float3 ash = lerp(original, float3(.013,.009,.006), Wear.x);
