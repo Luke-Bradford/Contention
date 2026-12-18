@@ -102,9 +102,22 @@ float along = dot(v.xy,axis);
 float lateral = dot(v.xy,float2(-axis.y,axis.x));
 float2 bearing = float2(YawX,YawY);
 float2 right = float2(-YawY,YawX);
-axis = bearing*axis.x+right*axis.y;
+// Hash the actual imported UV pivot and the persistent event seed.
+// Each chip gets its own reach and bearing, even if the salvo shares a yaw.
+uint2 id = (uint2)floor(Landing*8192.+.5);
+uint value = (id.x | (id.y<<14)) ^ ((uint)(Seed*65536.)*0x9e3779b9u);
+value ^= value>>16;
+value *= 0x7feb352du;
+value ^= value>>15;
+value *= 0x846ca68bu;
+value ^= value>>16;
+float reach = length(land);
+reach += min(.17*reach,800.-reach)*((value & 65535u)/32767.5-1.);
+float sweep = ((value>>16)/32767.5-1.)*.19;
+float2 dir = normalize(axis+sweep*float2(-axis.y,axis.x));
+axis = bearing*dir.x+right*dir.y;
 float2 across = float2(-axis.y,axis.x);
-land = bearing*land.x+right*land.y;
+land = axis*reach;
 float2 centre = patch.impact+land;
 float3 endBed = patch.support(centre,LandingGround,LandingGroundSampler,LandingRelief,LandingReliefSampler);
 float3 contact = endBed;
