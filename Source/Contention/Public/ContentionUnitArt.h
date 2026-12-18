@@ -345,8 +345,9 @@ CONTENTION_API TOptional<FVector> WreckTurretMount(const FString& UnitId);
 CONTENTION_API TOptional<EWreckPiece> WreckBody(bool bBrewedUp, bool bHasBurnt, bool bHasTurretOff, bool bHasDetached);
 
 // Codex's Wreck13 kit (#907 step 3, #1040, tools/art/court/WRECK_KIT.md): wrecks cut from the same run-13 bodies the battle
-// draws alive (the step-2 kit above is Motorpool-derived), as matched body + top pairs. Imported by Codex into
-// /Game/Bench/Court/Combat/Wreck13 as SM_<unit>_<part>; referenced here, never edited. Every part has a Turret socket (its own
+// draws alive (the step-2 kit above is Motorpool-derived), as matched body + top pairs. Built by Codex's own builder into the
+// project's /Game/Units/Vehicles/Combat/Wreck13 as SM_<unit>_<part> (tools/unreal/setup_ltv_doors.py, #907 step 4: with
+// M_Wreck13Char, the Wreck13-only burnt finish, and the LTV's split-door wrecks). Every part has a Turret socket (its own
 // frame); the bodies carry Fire, Smoke and Hatch_N like the step-2 kit. A seated top's origin is on its ring; a detached
 // top's is its bounds centre.
 enum class EWreck13Part : uint8

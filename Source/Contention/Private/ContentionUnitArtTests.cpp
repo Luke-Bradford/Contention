@@ -649,9 +649,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtWreck13Test, "Contention.Unit
 bool FContentionUnitArtWreck13Test::RunTest(const FString&)
 {
 	TestEqual(TEXT("seated path"), Wreck13Path(TEXT("ADC_MBT"), EWreck13Part::Seated),
-		FString(TEXT("/Game/Bench/Court/Combat/Wreck13/SM_adc_mbt_seated.SM_adc_mbt_seated")));
+		FString(TEXT("/Game/Units/Vehicles/Combat/Wreck13/SM_adc_mbt_seated.SM_adc_mbt_seated")));
 	TestEqual(TEXT("disabled_seated path"), Wreck13Path(TEXT("edp_apc"), EWreck13Part::DisabledSeated),
-		FString(TEXT("/Game/Bench/Court/Combat/Wreck13/SM_edp_apc_disabled_seated.SM_edp_apc_disabled_seated")));
+		FString(TEXT("/Game/Units/Vehicles/Combat/Wreck13/SM_edp_apc_disabled_seated.SM_edp_apc_disabled_seated")));
 	TestTrue(TEXT("nothing usable: no path"), Wreck13Path(TEXT("../.."), EWreck13Part::Burnt).IsEmpty());
 	TestTrue(TEXT("out of range part: no path"), Wreck13Path(TEXT("adc_mbt"), EWreck13Part::Count).IsEmpty());
 	TestEqual(TEXT("thrown pair body"), Wreck13Body(EWreck13Pair::Thrown), EWreck13Part::TurretOff);
