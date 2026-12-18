@@ -602,11 +602,12 @@ class Vfx(unittest.TestCase):
         self.optional = validate.optional_blast_weapons(rules)  # the hand grenade (#850, #900)
         self.smoke = set(rules["smoke"]["sources"]) | set(rules["smoke"]["shells"])
         self.factions = {f["id"] for f in factions["factions"]}
+        self.weather = set(rules["weather"]["presets"])
 
-    def check(self, he=True, smoke=True, factions=True):
+    def check(self, he=True, smoke=True, factions=True, weather=True):
         return validate.vfx_errors(self.doc, self.weapons, self.surfaces, self.he if he else None,
                                    self.smoke if smoke else None, self.factions if factions else None,
-                                   self.optional)
+                                   self.optional, self.weather if weather else None)
 
     def test_repository_vfx_is_clean_and_schema_valid(self):
         from jsonschema import Draft202012Validator
@@ -691,6 +692,18 @@ class Vfx(unittest.TestCase):
                                         "vfx.json: tracer_colours: 'xyz' is not a faction"])
         self.assertEqual(self.check(factions=False), [])
 
+    def test_weather_presets_missing_and_extra(self):                      # 12 (#1118)
+        del self.doc["weather"]["presets"]["mist"]
+        self.doc["weather"]["presets"]["sandstorm"] = self.doc["weather"]["presets"]["fog"]
+        self.assertEqual(self.check(), [
+            "vfx.json: weather.presets has no entry for a combat_rules.json weather preset 'mist'",
+            "vfx.json: weather.presets: 'sandstorm' is not a combat_rules.json weather preset"])
+        self.assertEqual(self.check(weather=False), [])  # combat_rules.json without a weather block, or broken
+
+    def test_weather_block_is_optional(self):                              # 12 (#1118)
+        del self.doc["weather"]
+        self.assertEqual(self.check(), [])
+
     def test_main_reports_vfx_errors(self):
         """validate.main() wiring, on a copy of data/: a schema error (root level: no empty path segment),
         then a cross-check error."""
@@ -706,6 +719,10 @@ class Vfx(unittest.TestCase):
         self.assertEqual(run(lambda doc: doc["weapons"].pop("agl_40")),
                          (1, ["Data validation FAILED:",
                               "  - vfx.json: weapons has no entry for a weapons.csv id 'agl_40'"]))
+        self.assertEqual(run(lambda doc: doc["weather"]["presets"].pop("haze")),  # #1118: the presets are passed
+                         (1, ["Data validation FAILED:",
+                              "  - vfx.json: weather.presets has no entry for a combat_rules.json weather preset "
+                              "'haze'"]))
 
     def test_camera_bands_ordered(self):
         cam = self.doc["camera"]
