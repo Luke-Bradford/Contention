@@ -1059,6 +1059,7 @@ void AContentionBattleView::CreateViews()
 			MakeSoldier(V, I, Side, Faction,
 				static_cast<ContentionUnitArt::ESoldierRole>(ContentionAppearance::SoldierRole(*Sim, *Data, S)),
 				Looks.Find(Faction, ContentionAppearance::SoldierRosterKey(S)));
+			SetUpCrewKit(V, Faction, S);
 		}
 	}
 }
@@ -1336,6 +1337,165 @@ float AContentionBattleView::GetSoldierMuzzleCm(uint32 Soldier) const
 float AContentionBattleView::GetSoldierChestCm(uint32 Soldier) const
 {
 	return ContentionUnitArt::SoldierChestCm(DrawnStance(Soldier));
+}
+
+bool AContentionBattleView::GetCrewMuzzle(uint32 Soldier, FVector& Out) const
+{
+	if (!Views.IsValidIndex(static_cast<int32>(Soldier)))
+	{
+		return false;
+	}
+	const FSoldierView::FCrewKit& K = Views[Soldier].Crew;
+	if (!K.Prop || !(K.Look.bDeployed || K.Look.bShoulder) || !K.Prop->DoesSocketExist(ContentionCrewKit::MuzzleSocket))
+	{
+		return false;
+	}
+	Out = K.Prop->GetSocketLocation(ContentionCrewKit::MuzzleSocket);
+	return true;
+}
+
+template <typename T> T* AContentionBattleView::CrewKitAsset(const FString& Path)
+{
+	if (Path.IsEmpty())
+	{
+		return nullptr;
+	}
+	if (UObject* const* Found = CrewKitAssets.Find(Path))
+	{
+		return Cast<T>(*Found);
+	}
+	T* Asset = LoadObject<T>(nullptr, *Path, nullptr, LOAD_NoWarn);
+	CrewKitAssets.Add(Path, Asset);
+	if (Asset)
+	{
+		Loaded.Add(Asset);
+	}
+	UE_LOG(LogContention, Display, TEXT("Battle view: crew kit %s %s"), *Path,
+		Asset ? TEXT("loaded") : TEXT("not imported (tools/unreal/setup_crew_kit.py)"));
+	return Asset;
+}
+
+void AContentionBattleView::SetUpCrewKit(FSoldierView& V, const FString& Faction, uint32 Soldier)
+{
+	using namespace ContentionCrewKit;
+	const simcore::World* Sim = Subsystem->GetSim();
+	const simcore::DataTables* Data = Subsystem->GetData();
+	if (!V.Body || !V.Art || V.Art->bTinted || !Sim || !Data)
+	{
+		return; // the mannequin placeholders carry no kit
+	}
+	const uint32 Weapon = Sim->soldierWeapon(Soldier);
+	const TOptional<EFamily> Family =
+		Weapon < Data->weapons.size() ? FamilyOfWeapon(UTF8_TO_TCHAR(Data->weapons[Weapon].id.c_str())) : TOptional<EFamily>();
+	if (!Family)
+	{
+		return;
+	}
+	FSoldierView::FCrewKit& K = V.Crew;
+	K.Family = *Family;
+	// The command launcher's folded (carried) model is not drawn: moving or packing, he wears his own body with the tube on its back.
+	K.Carried = K.Family == EFamily::AtgmCommand ? nullptr : CrewKitAsset<UStaticMesh>(PropPath(Faction, K.Family, false));
+	K.Deployed = K.Family == EFamily::AtgmLight ? nullptr : CrewKitAsset<UStaticMesh>(PropPath(Faction, K.Family, true));
+	if (K.Family != EFamily::Gpmg)
+	{
+		// Swapped onto his component without restarting the clip: only on the skeleton his own body and clips use.
+		USkeletalMesh* Empty = CrewKitAsset<USkeletalMesh>(EmptyBackPath(Faction));
+		if (Empty && Empty->GetSkeleton() == V.Art->Mesh->GetSkeleton())
+		{
+			K.EmptyBack = Empty;
+			if (Empty->GetLODNum() == UE_ARRAY_COUNT(ContentionUnitArt::SoldierLodScreenSizes)) // as SoldierArtFor does for his own
+			{
+				for (int32 L = 0; L < Empty->GetLODNum(); ++L)
+				{
+					if (FSkeletalMeshLODInfo* Info = Empty->GetLODInfo(L))
+					{
+						Info->ScreenSize.Default = ContentionUnitArt::SoldierLodScreenSizes[L];
+					}
+				}
+			}
+		}
+		else if (Empty)
+		{
+			UE_LOG(LogContention, Warning, TEXT("Battle view: %s is not on %s's skeleton: soldier %u keeps the tube on his back"),
+				*EmptyBackPath(Faction), *V.Art->Mesh->GetName(), Soldier);
+		}
+	}
+	// The team's machine gun in his hands from the start (the squad LMG model otherwise): its grip is the hand origin, as the LMG's.
+	if (K.Family == EFamily::Gpmg && K.Carried && V.Rifle)
+	{
+		V.Rifle->EmptyOverrideMaterials(); // none are set on a rifle today; the kit's own Kit slot material, whatever comes later
+		V.Rifle->SetStaticMesh(K.Carried);
+	}
+}
+
+void AContentionBattleView::UpdateCrewKit(FSoldierView& V, uint32 Soldier, ContentionUnitArt::ECrewSetUp SetUp, bool bAlive)
+{
+	using namespace ContentionCrewKit;
+	FSoldierView::FCrewKit& K = V.Crew;
+	if (K.Family == EFamily::Count || !V.Body || !V.Art)
+	{
+		return;
+	}
+	const FLook Want = bAlive
+		? ChooseLook(K.Family, SetUp, IsDown(V.Anim), FHave{K.Carried != nullptr, K.Deployed != nullptr, K.EmptyBack != nullptr})
+		: LeftBehind(K.Look);
+	if (!(Want == K.Look))
+	{
+		if (Want.bEmptyBack != K.Look.bEmptyBack)
+		{
+			V.Body->SetSkeletalMesh(Want.bEmptyBack ? K.EmptyBack : V.Art->Mesh, false); // false: the clip plays on
+		}
+		if (V.Rifle)
+		{
+			V.Rifle->SetHiddenInGame(Want.bHandsEmpty); // in his hand or, once he is dead, on the ground (DropRifle)
+		}
+		if ((Want.bDeployed || Want.bShoulder) && !K.Prop)
+		{
+			K.Prop = NewObject<UStaticMeshComponent>(this);
+			K.Prop->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			K.Prop->SetupAttachment(RootComponent);
+			K.Prop->RegisterComponent();
+		}
+		if (K.Prop && (Want.bDeployed || Want.bShoulder))
+		{
+			K.Prop->SetStaticMesh(Want.bDeployed ? K.Deployed : K.Carried);
+		}
+		UE_LOG(LogContention, Display, TEXT("Crew kit: soldier %u %s %s%s%s"), Soldier, FamilyName(K.Family),
+			Want.bDeployed ? TEXT("deployed") : Want.bShoulder ? TEXT("on the shoulder") : TEXT("carried"),
+			Want.bEmptyBack ? TEXT(", tube off his back") : TEXT(""), Want.bHandsEmpty ? TEXT(", hands empty") : TEXT(""));
+		K.Look = Want;
+	}
+	if (!K.Prop)
+	{
+		return;
+	}
+	const bool bOut = K.Look.bDeployed || K.Look.bShoulder;
+	// Fog (hud.md 8.1): shown with his body, a weapon left behind too, so the ground never shows a man the fog hides; the
+	// mortar tube does the same (PlaceTubes).
+	K.Prop->SetVisibility(bOut && V.bShown);
+	if (!bOut || !bAlive)
+	{
+		return; // a weapon left on the ground stays where it was last placed
+	}
+	const FRotator Facing(0.f, V.Yaw, 0.f);
+	if (K.Look.bShoulder)
+	{
+		// The pad (its origin) on top of his right shoulder, the tube along the way he faces.
+		const FVector Shoulder = V.Body->GetBoneIndex(ShoulderBone) != INDEX_NONE ? V.Body->GetBoneLocation(ShoulderBone)
+																				   : V.Location + FVector(0.f, 0.f, 100.f);
+		K.Prop->SetWorldLocationAndRotation(Shoulder + FVector(0.f, 0.f, ShoulderPadUpCm), Facing);
+		return;
+	}
+	// On the ground in front of him, along the way he faces, laid on the grade.
+	const FVector2D Offset = DeployedOffsetCm(K.Family);
+	const FVector Pivot = V.Location + Facing.RotateVector(FVector(Offset.X, Offset.Y, 0.0));
+	auto Ground = [&](const FVector& Local) {
+		return GroundAt(ContentionCoords::ToSim(Pivot + Facing.RotateVector(Local)));
+	};
+	const float H = GradeHalfSpanCm;
+	const FRotator Rot = GroundRotation(V.Yaw, Ground(FVector(H, 0, 0)), Ground(FVector(-H, 0, 0)), Ground(FVector(0, H, 0)),
+		Ground(FVector(0, -H, 0)), H);
+	K.Prop->SetWorldLocationAndRotation(FVector(Pivot.X, Pivot.Y, Ground(FVector::ZeroVector)), Rot);
 }
 
 namespace
@@ -1721,6 +1881,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			PlayDeath(V, I, Now);
 			UpdateRagdoll(V, DeltaSeconds);
 			DropRifle(V, Now);
+			UpdateCrewKit(V, S, ContentionUnitArt::ECrewSetUp::None, false);
 		}
 		else if (V.Pose != EPose::Dead)
 		{
@@ -1811,6 +1972,8 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 				}
 			}
 			V.bHitAgain = false;
+			// A man hit (wounded, or killed with the round still in flight) leaves a deployed weapon where it stands.
+			UpdateCrewKit(V, S, In.SetUp, Alive);
 		}
 	}
 	else if (V.Vehicle)
@@ -2242,8 +2405,12 @@ void AContentionBattleView::DrawEvents(float Now)
 		const FSoldierView& To = Views[E.target];
 		const bool Heavy = Data->weapons[E.weapon].kind == simcore::WeaponKind::Cannon
 			|| Data->weapons[E.weapon].kind == simcore::WeaponKind::Atgm;
-		const FVector Muzzle =
+		FVector Muzzle =
 			ContentionCoords::ToWorld(A.X, A.Y, From.GroundZ + From.LiftCm + (From.Vehicle ? 210.f : GetSoldierMuzzleCm(E.shooter)));
+		if (!From.Vehicle)
+		{
+			GetCrewMuzzle(E.shooter, Muzzle); // a crew weapon in action fires from its own muzzle (#1031)
+		}
 		FVector Impact = ContentionCoords::ToWorld(B.X, B.Y, To.GroundZ + To.LiftCm + (To.Vehicle ? 120.f : GetSoldierChestCm(E.target)));
 		const bool bOnCover = (E.type == simcore::CombatEventType::CoverHit || Stopped.Contains(EventIndex))
 			&& Data->combat.has_value();
