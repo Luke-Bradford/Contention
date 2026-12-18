@@ -4,13 +4,16 @@
 
 At the moment of roof loss the player should see the dark edges of
 timbers interrupt the fire. Flame travels along a surviving strip of
-roof. Embers and the smoke column climb above the walls. The burnt
-roof has much less fuel left and a smaller fire.
+roof. At collapse, fire should fill the space above the broken
+timbers even on the short burnt bay. Embers and the smoke column
+climb above the walls. Once the fire goes out, leave the char and
+smoulder. See [the revised materials and checks](FLARE.md).
 
 ## Binding in the Unreal lane
 
-Use the [pinned delivery](gable_release.json) under `Saved/Court/Gable1035`.
-Preserve the paths under `Install/Content`. Load `gable.json` once or
+Keep the [original pack](gable_release.json) at `Saved/Court/Gable1035`.
+Rebuild the live material with `tools/unreal/setup_hearth.py`.
+The private comparison keeps paths under `Install/Content`. Load `gable.json` once or
 compile its six contact records into the building renderer. No mesh
 readback, raycasts or fluid simulation are needed during play.
 
@@ -78,7 +81,7 @@ Run in an empty scratch directory with absolute paths. Use Blender
    Only this editor check reads the mesh triangles. The editor warns
    that cooked meshes lack CPU access. Leave those mesh settings alone.
 
-## What passed in staging
+## Original Gable1035 measurements
 
 The private copy used the 40 and 150 m pitches at the pixel density of
 a 1920-wide, 50° horizontal field of view. All six roofs passed at both

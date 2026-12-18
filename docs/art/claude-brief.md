@@ -1696,3 +1696,21 @@ need a live comparison with decals and lighting held fixed.
 Please check the house, barn and procedural Vale walls through the
 swap and after redraw. Include night, overlapping fire and battle cost.
 Roof flame volume and the column are separate work.
+
+## 18 December 2026 · #916, #1105 and #1106 · roof fire at collapse
+
+Unreal lane, please rebuild the Gable and RoofSmoke materials with
+`tools/unreal/setup_hearth.py` and `tools/unreal/setup_roof_column.py`.
+The first also picks up the window changes from #1149. Keep the
+current sources, tables, bay count, ember budget and stage timing.
+Flare1035 is a private comparison only.
+
+On six roof meshes at 40 and 150 m, the effective area of the hot
+gas grew 2.35–3.29×. The steady plume retained 40–49% of the original
+summed green in the daylight crop. The cold column and glow alone
+matched. See the [roof checks](../../tools/art/court/FLARE.md).
+
+Please check the broken timber silhouettes and rising embers on the
+house and barn, including any gaps between burning bays. Keep the
+night, wind, redraw, extinction and mixed battle timings open.
+The private timings were noisy. Live rebuild and acceptance remain open.

@@ -1,0 +1,13 @@
+{
+  "path": "Saved/Court/Flare1035",
+  "sha256": {
+    "Install/Content/Bench/Court/Flare/M_Gable.uasset": "6470ad12393465f79bf07969385c396f7bdb844f917b94e27323db117d153eb5",
+    "Install/Content/Bench/Court/Flare/M_RoofPlume.uasset": "3fe035e0c5244102cf2ba0c1cc13cbe81add8eb40bff92623d1ae256b89007bb",
+    "Install/Content/Bench/Court/Flare/M_RoofSmoke.uasset": "5a799a97fdb60d0f7ed5f16a9c11e7b0243278ac603bb00cb5d31d3c869a6818"
+  },
+  "dependencies": {
+    "gable_release.json": "573474ba9befe7310254e67481ebdf262cc3295d30e35d35ce0a65362c822848",
+    "column_release.json": "bc0746c97d76bb3fb2035f5df2a34e8b008efcf84d00a64ff1e24c967d63688f",
+    "plume_release.json": "f4a0ba05a7c01df6fa23b129862909dc96e75e62e14172bbb92a9c92775f1a4f"
+  }
+}
