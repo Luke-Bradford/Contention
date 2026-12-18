@@ -75,7 +75,8 @@ public:
 	static FString DustKickMaterialPath();
 
 private:
-	enum class EKind : uint8 { Puff, Glow, Flash, Streak, Flip };
+	// MgBurst (#1075): one visual round of an MG Shot from Codex's burst atlas (FParticle::Cell its take).
+	enum class EKind : uint8 { Puff, Glow, Flash, Streak, Flip, MgBurst };
 	// Codex's follow-up flipbooks (#904, build_vfx.py FLIPBOOKS), one instanced mesh each: EKind::Flip particles name theirs.
 	// #907 adds the wreck clips: ammunition cook-off jets, the deck fire, the black oil column's base and grey smoke.
 	enum class EBook : uint8
@@ -114,6 +115,11 @@ private:
 		// (world, unit) as seen side on, foreshortened as the line turns toward the eye, and not lifted off its point.
 		float ExtraCm = 0.f;
 		FVector Along = FVector::ZeroVector;
+		// EKind::MgBurst: the soldier whose crew weapon's muzzle socket it stays on while it plays (#1031 prop; it follows the
+		// gun if he traverses), INDEX_NONE = where it was spawned. Cell holds its take (ContentionVfx::MgBurstTake); bFront: the
+		// front view, centred on the muzzle rather than standing on it.
+		int32 Anchor = INDEX_NONE;
+		bool bFront = false;
 	};
 
 	struct FTracer
@@ -128,6 +134,7 @@ private:
 		FLinearColor Colour = FLinearColor::White;
 		bool bStatic = false; // the whole From-To segment at once (unseen streak)
 		bool bMotor = false;  // a rocket or missile (#819): a glowing motor rides the head while it flies
+		bool bMgAtlas = false; // an MG round (#1075): its streaks are the burst atlas's masks, drawn in the MgBurst batch
 		uint32 Effect = 0;
 		// A guided missile in flight (#388): To follows the target every frame until the sim resolves the missile
 		// (bResolved), and a smoke trail is laid behind the head (TrailA: the fraction of the flight trailed so far).
@@ -213,7 +220,9 @@ private:
 
 	// Spawners. Times are absolute (game seconds); a particle born later waits unseen.
 	// Seed: the event's cosmetic seed (HashCombine of step and event index), so a replay looks the same.
-	void Muzzle(const ContentionVfx::FWeaponClass& Class, const FVector& At, const FVector& Dir, float Time, uint32 Seed);
+	// Anchor: the soldier whose crew weapon fired (#1031), so the MG burst stays on its muzzle socket; INDEX_NONE = none.
+	void Muzzle(const ContentionVfx::FWeaponClass& Class, const FVector& At, const FVector& Dir, float Time, uint32 Seed,
+		int32 Anchor = INDEX_NONE);
 	void ImpactPuff(const FString& Surface, float Scale, const FVector& At, float Time, ContentionVfx::ERung Rung, uint32 Seed);
 	void SoftHit(const FVector& At, float Time, uint32 Seed);
 	void Bounce(const FVector& At, const FVector& ShotDir, float Scale, float Time, uint32 Seed);
@@ -297,6 +306,10 @@ private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Streaks;
 	UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> Flips; // by EBook; empty when the flipbook materials are missing
 	bool FlipsReady() const;
+	// #1075: Codex's MG burst atlas (ContentionVfx::MgBurstMaterialPath): MG flashes and MG tracer streaks, five floats per
+	// instance. Null when the material is missing: MG fire then draws as before.
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> MgBurst;
+	bool MgBurstReady() const;
 	// A flipbook quad: its foot at At, growing along Axis; Size0/Size1 across the tile (cm).
 	FParticle& AddFlip(EBook Book, const FVector& At, const FVector& Axis, float Time, float Life, float Size0, float Size1,
 		const FLinearColor& Colour, uint32 Effect);
@@ -338,4 +351,6 @@ private:
 	int32 LingerLive = 0, PeakLinger = 0, NumFireballs = 0;
 	// #1035: buildings drawn burning at once (peak), and roofs seen falling in (the spark burst).
 	int32 PeakBuildingFires = 0, NumRoofFalls = 0;
+	// #1075: MG rounds drawn from the burst atlas, and of them those anchored to a crew weapon's muzzle; MG tracers drawn with it.
+	int32 NumMgPulses = 0, NumMgAnchored = 0, NumMgTracers = 0;
 };

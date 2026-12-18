@@ -366,4 +366,28 @@ private:
 };
 
 inline float DbToGain(float Db) { return FMath::Pow(10.f, Db / 20.f); }
+
+// --- #1075: sound edits cut to a visual burst ---
+// /Game/Audio/<set>/burst/MS_<set>_burst_<k> (tools/unreal/setup_mg_burst.py): one MetaSound per edit, the graph of MS_<set>
+// (one wave per distance layer, mixed by the voice's layer gains and low-pass). A layered voice of a set that has them plays one
+// (PickVariant, never the last NoRepeat) in place of MS_<set>; without them (pack absent, or Contention.FxMgBurst 0) MS_<set>
+// plays as before. Their waves, under burst/<layer>/, are not files of the set.
+inline constexpr const TCHAR* BurstFolder = TEXT("burst");
+CONTENTION_API FString BurstMetaSoundName(const FString& Set, int32 Edit);
+enum class EAudioAsset : uint8
+{
+	File,           // a wave of the set: Layer (LayerCount = no layer folder) and Variant (0 single, 1 volley)
+	SetMetaSound,   // MS_<set> at the set's root
+	BurstMetaSound, // MS_<set>_burst_<k> in its burst folder
+	Skip,           // a burst wave, or anything else in the burst folder
+};
+struct FAudioAssetPlace
+{
+	EAudioAsset Kind = EAudioAsset::Skip;
+	int32 Layer = LayerCount;
+	int32 Variant = 0;
+};
+// Where a sound asset named AssetName belongs; Parts are its folders below /Game/Audio, the set first
+// (/Game/Audio/<set>/[<layer>/][single|volley/]<file>, /Game/Audio/<set>/MS_<set>, /Game/Audio/<set>/burst/...).
+CONTENTION_API FAudioAssetPlace PlaceAudioAsset(TConstArrayView<FString> Parts, const FString& AssetName);
 } // namespace ContentionAudio

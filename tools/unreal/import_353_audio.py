@@ -144,18 +144,21 @@ def pin(b, node, kind, name):
     return h
 
 
-def build_metasound(set_name, layers):
+def build_metasound(set_name, layers, name=None, folder=None):
     """MS_<set>: one wave player per layer -> gain (GainClose/Mid/Far/Distant) -> sum -> low-pass (LowpassHz) -> out.
     Variants of a layer are not chosen inside the graph: the first file (by name) plays; the folders keep the others for
-    the file-per-voice fallback and later work."""
-    target = f"{ROOT}/{set_name}/MS_{set_name}"
+    the file-per-voice fallback and later work. name / folder: another MetaSound of the same graph (setup_mg_burst.py, #1075:
+    one per sound edit)."""
+    name = name or f"MS_{set_name}"
+    folder = folder or f"{ROOT}/{set_name}"
+    target = f"{folder}/{name}"
     if unreal.EditorAssetLibrary.does_asset_exist(target):
         # The builder cannot overwrite a saved MetaSound: a re-run keeps it. To rebuild, delete the asset (revert/delete in
         # Perforce) and run again.
-        log(f"MS_{set_name} exists: kept")
+        log(f"{name} exists: kept")
         return unreal.load_asset(target)
     sub = unreal.get_engine_subsystem(unreal.MetaSoundBuilderSubsystem)
-    out = sub.create_source_builder("MS_" + set_name, unreal.MetaSoundOutputAudioFormat.MONO, True)
+    out = sub.create_source_builder(name, unreal.MetaSoundOutputAudioFormat.MONO, True)
     b, on_play, on_finished, audio_out = out[0], out[1], out[2], out[3]
     chain = None
     # One-shot MetaSounds end when On Finished fires: take it from the longest layer so no tail is cut.
@@ -187,10 +190,10 @@ def build_metasound(set_name, layers):
     b.connect_nodes(cut, pin(b, lpf, "in", "Cutoff Frequency"))
     b.connect_nodes(pin(b, lpf, "out", "Out"), audio_out[0])
     ed = unreal.get_editor_subsystem(unreal.MetaSoundEditorSubsystem)
-    ms = lit(ed.build_to_asset(b, "Contention", "MS_" + set_name, ROOT + "/" + set_name))
+    ms = lit(ed.build_to_asset(b, "Contention", name, folder))
     if ms is None or not unreal.EditorAssetLibrary.save_loaded_asset(ms):
-        raise RuntimeError(f"MS_{set_name} was not built or saved")
-    log(f"MS_{set_name} built -> {ms}")
+        raise RuntimeError(f"{name} was not built or saved")
+    log(f"{name} built -> {ms}")
     return ms
 
 
