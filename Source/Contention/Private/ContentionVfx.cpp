@@ -286,6 +286,35 @@ bool ParseConfig(const FString& JsonText, FConfig& Out, FString& OutError)
 			Out.Smoke.Add(Pair.Key, L);
 		}
 	}
+	if (const TSharedPtr<FJsonObject> W = Obj(*Root, TEXT("weather")))
+	{
+		// Optional (#940): without it every preset draws with WeatherDefault and dust with the default look.
+		if (const TSharedPtr<FJsonObject> D = Obj(*W, TEXT("dust")))
+		{
+			Out.Dust.Colour = Colour(*D, TEXT("colour"), Out.Dust.Colour);
+			Out.Dust.TopM = FMath::Max(0.5f, Num(*D, TEXT("top_m"), Out.Dust.TopM));
+			Out.Dust.MaxAlpha = FMath::Clamp(Num(*D, TEXT("max_alpha"), Out.Dust.MaxAlpha), 0.f, 1.f);
+		}
+		Out.RainDrops = FMath::Clamp(FMath::RoundToInt(Num(*W, TEXT("rain_drops"), static_cast<float>(Out.RainDrops))), 0, 20000);
+		if (const TSharedPtr<FJsonObject> P = Obj(*W, TEXT("presets")))
+		{
+			for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : P->Values)
+			{
+				const TSharedPtr<FJsonObject>* L = nullptr;
+				if (!Pair.Value->TryGetObject(L))
+				{
+					continue;
+				}
+				// Clamped where the file enters: the falloff divides, and the engine's own clamp starts at about 7 m.
+				FWeatherLook Look;
+				Look.HeightFalloffM = FMath::Clamp(Num(**L, TEXT("height_falloff_m"), Look.HeightFalloffM), 8.f, 5000.f);
+				Look.FogTint = Colour(**L, TEXT("fog_tint"), Look.FogTint);
+				Look.SunDim = FMath::Clamp(Num(**L, TEXT("sun_dim"), Look.SunDim), 0.f, 1.f);
+				Look.Rain = FMath::Clamp(Num(**L, TEXT("rain"), Look.Rain), 0.f, 1.f);
+				Out.Weather.Add(Pair.Key, Look);
+			}
+		}
+	}
 	if (const TSharedPtr<FJsonObject> C = Obj(*Root, TEXT("camera")))
 	{
 		Out.CloseMaxM = Num(*C, TEXT("close_max_m"), Out.CloseMaxM);

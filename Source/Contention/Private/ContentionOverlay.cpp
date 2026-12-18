@@ -18,6 +18,7 @@ const FOverlayInfo GOverlays[] = {
 	{Buildings, TEXT("buildings"), TEXT("per building: damage points D, structure points SP and the state number")},
 	{Smoke, TEXT("smoke"), TEXT("cells with smoke(c) > 0, tinted by density: what blocks sight (combat.md 6.8)")},
 	{Ai, TEXT("ai"), TEXT("opponent commanders (ignores fog): goal lines, job and phase labels, the plan's stage and target, contacts")},
+	{Dust, TEXT("dust"), TEXT("cells with blast dust(c) > 0, tinted by density: blocks sight like thin smoke (weather.md 5)")},
 };
 
 const FOverlayInfo* FindOverlay(const FString& Name)
@@ -126,6 +127,11 @@ FString Describe(uint32 Mask)
 FLinearColor SmokeCellColour(float Density)
 {
 	return FLinearColor(0.85f, 0.2f, 0.9f, Density > 0.f ? FMath::Min(Density, 1.f) : 0.f); // magenta: nothing else in the game is
+}
+
+FLinearColor DustCellColour(float Density)
+{
+	return FLinearColor(1.f, 0.6f, 0.1f, Density > 0.f ? FMath::Min(Density, 1.f) : 0.f); // amber: not the smoke overlay's magenta
 }
 
 FLinearColor TerrainColour(simcore::TerrainClass Value)

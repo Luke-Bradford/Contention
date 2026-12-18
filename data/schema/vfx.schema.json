@@ -155,6 +155,43 @@
       "propertyNames": {"$ref": "#/$defs/id"},
       "additionalProperties": {"$ref": "#/$defs/smoke_look"}
     },
+    "weather": {
+      "type": "object",
+      "description": "How Unreal draws the sim's weather (#940, docs/design/weather.md 7). Optional: without it every preset draws with the engine defaults. Look values only; the fog's density is the sim's 1 / sight_m.",
+      "required": ["doc", "rain_drops", "dust", "presets"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"type": "string"},
+        "rain_drops": {"type": "integer", "minimum": 0, "maximum": 20000, "description": "Drops drawn in the box around the camera at rain 1."},
+        "dust": {
+          "type": "object",
+          "description": "The blast dust clouds (weather.md 5, 7.3), drawn like smoke clouds inside their footprint.",
+          "required": ["colour", "top_m", "max_alpha"],
+          "additionalProperties": false,
+          "properties": {
+            "colour": {"$ref": "#/$defs/colour"},
+            "top_m": {"type": "number", "minimum": 0.5, "maximum": 30},
+            "max_alpha": {"type": "number", "exclusiveMinimum": 0, "maximum": 1}
+          }
+        },
+        "presets": {
+          "type": "object",
+          "description": "One entry per combat_rules.json weather.presets key.",
+          "propertyNames": {"$ref": "#/$defs/id"},
+          "additionalProperties": {
+            "type": "object",
+            "required": ["height_falloff_m", "fog_tint", "sun_dim", "rain"],
+            "additionalProperties": false,
+            "properties": {
+              "height_falloff_m": {"type": "number", "minimum": 8, "maximum": 5000, "description": "The weather fog thins to 1/e every this many metres of height (weather.md 7.1)."},
+              "fog_tint": {"$ref": "#/$defs/colour"},
+              "sun_dim": {"type": "number", "minimum": 0, "maximum": 1},
+              "rain": {"type": "number", "minimum": 0, "maximum": 1}
+            }
+          }
+        }
+      }
+    },
     "camera": {
       "type": "object",
       "required": ["close_max_m", "far_min_m", "shake_full_below_m", "shake_none_above_m"],

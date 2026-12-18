@@ -23,6 +23,7 @@
 #include "ContentionOrderSettings.h"
 #include "ContentionSimSubsystem.h"
 #include "ContentionToasts.h"
+#include "ContentionWeather.h"
 #include "Engine/Canvas.h"
 #include "Engine/World.h"
 #include "simcore/world.h"
@@ -561,6 +562,15 @@ void AContentionHUD::DrawTopBar(const simcore::World& World)
 	const FVector2D ClockSize = TextSizePx(Clock, HudSettings->ClockPixels);
 	DrawTextPx(Clock, (W - ClockSize.X) * 0.5f, (H - ClockSize.Y) * 0.5f, HudSettings->ClockPixels,
 		bRed ? Lin(HudSettings->BrokenColour) : White);
+	// The weather readout beside the clock (weather.md 6, #940): "fog, sight 300 m", "mist -> fog, sight 460 m" (an arrow
+	// on screen), "fog in 0:45".
+	const UContentionSimSubsystem* Sub = GetWorld() ? GetWorld()->GetSubsystem<UContentionSimSubsystem>() : nullptr;
+	const FString Weather = ContentionWeather::Readout(Sub ? Sub->GetWeather() : nullptr, World.tick());
+	if (!Weather.IsEmpty())
+	{
+		const FVector2D WeatherSize = TextSizePx(Weather, HudSettings->TextPixels);
+		DrawTextPx(Weather, (W + ClockSize.X) * 0.5f + Pad * 2.f, (H - WeatherSize.Y) * 0.5f, HudSettings->TextPixels, White);
+	}
 	if (!V)
 	{
 		return;
