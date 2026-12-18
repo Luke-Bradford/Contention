@@ -410,6 +410,25 @@ struct FTrailPuff
 // SpacingCm: the trail's puff spacing (TrailSpacingCm). WindCmps: the presentation wind (brew_up.wind_*).
 CONTENTION_API FTrailPuff TrailPuff(FRandomStream& Random, float SpacingCm, const FVector& WindCmps);
 
+// --- #1104: Codex's wake strip (tools/art/court/WAKE.md) on the #1062 trail ---
+// The trail's line segments (LayTrail's stretched puffs) draw with M_Wake (tools/unreal/setup_wake.py), an atlas of rolling
+// exhaust whose long axis runs along the segment, in their own instanced batch with six floats per instance: R, G, B,
+// WakeAlpha, the atlas column (the puff's cell, 0-3) and T (age over life). Contention.FxWake 0 draws them as #1062 did (the
+// round puff texture, its 0.25 s fade-in, laid a frame late); a missing material does the same. Contention.FxWakeThin 0 drops
+// the distance thinning (the RealCm / SizeCm factor below) for A/B shots.
+inline constexpr const TCHAR* WakeMaterialPath = TEXT("/Game/Fx/Wake/M_Wake.M_Wake");
+inline constexpr int32 WakeFloats = 6;
+// A segment fades in over this long from its birth (replacing the 0.25 s ramp of the other lingering puffs).
+inline constexpr float WakeFadeInS = 0.055f;
+// A segment's opacity: Alpha0 x min(1, AgeS / WakeFadeInS) x (1 - T) x RealCm / SizeCm. RealCm and SizeCm are its width
+// before and after the distance enlargement (#341): enlarged segments overlap more, so each is thinner by the same ratio
+// (capped at 1). 0 for a negative or NaN age, T outside [0, 1] or a non-positive width.
+CONTENTION_API float WakeAlpha(float Alpha0, float AgeS, float T, float RealCm, float SizeCm);
+// A guided missile's trail point at flight fraction At, its head now at A of a SpanS-second flight: how many seconds ago the
+// head crossed it, at most StepS (this presentation step), never negative. The segment is laid with that age in the frame it
+// is crossed, so the trail starts at the motor rather than one frame behind it. NaN in any argument gives 0.
+CONTENTION_API float WakeCrossedAgo(float A, float At, float SpanS, float StepS);
+
 // --- 5.2: camera shake ---
 // A = shake * max(0, 1 - D / radius)^2 * H(h), with H 1 at or below shake_full_below_m and 0 at or above
 // shake_none_above_m, linear between.
