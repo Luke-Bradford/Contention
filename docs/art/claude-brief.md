@@ -1530,3 +1530,19 @@ strike, a detached marked door and the killing hit in Vale. Check
 visibility, replay, sound and five simultaneous wrecks at 40 and 150 m.
 Compare frame cost and draw calls with the same fight on single hulls.
 Private assembly checks passed. Live binding and acceptance remain open.
+
+### 18 Dec · #916 / #907 · penetration smoke on a moving vehicle
+
+Unreal lane, please use [VENT.md](../../tools/art/court/VENT.md)
+with the confirmed LTV strike. At 6 m/s, the sixth scheduled puff on
+main 3b69939 starts 11.25 m behind the moving vehicle. The new source
+follows the actual puncture while air already released keeps drifting.
+Try the four files under `Saved/Court/Vent907` with the same body and
+paint handoff. Replace just the six delayed puffs for an admitted trail.
+Keep the existing flash, sound, sparks and lamp at the strike.
+
+Check the same moving, turning and stopped target in Vale with five
+simultaneous hits. Watch the hole at 40 m and the trail at 150 m.
+Include loss of the door, fog, camera return and ignition. Please measure
+native and GPU costs alongside hull fire. Live binding and acceptance
+remain open.
