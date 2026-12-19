@@ -132,7 +132,7 @@ def fringe():
                 w = sqrt(rng.random())
                 angle = rng.random() * tau
                 px, py = a + 3.9 * w * cos(angle), b + 3.16 * w * sin(angle)
-                if abs(py - axis(px)) > 4.54 and clear(px, py):
+                if abs(py - axis(px)) > 4.54:
                     yield (
                         "shrub_" + str(rng.randrange(3)),
                         px,
@@ -173,9 +173,14 @@ def seep():
 
 def planting():
     trees, scrub, grass = farm.planting()
+    # Keep every existing tree. An overlap requires a layout correction.
+    if any(not clear(x, y) for _, x, y, _, _ in trees):
+        raise ValueError("Existing tree occupies the turnout or landing")
     shrubs = [p for p in scrub if clear(*p[1:3])]
-    shrubs.extend(fringe())
+    shrubs.extend(p for p in fringe() if clear(*p[1:3]))
     for row in seep():
+        if not clear(*row[1:3]):
+            continue
         if row[0].startswith("tree_"):
             trees.append(row)
         else:

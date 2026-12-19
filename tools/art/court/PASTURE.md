@@ -68,7 +68,9 @@ The public repository carries the scripts, tests and hashes only.
 | Triangles in long verge grass | 66,344 | 139,952 |
 | Combined triangles before culling | 7,321,514 | 7,333,476 |
 
-The sums exclude weeds (588 and 501), litter, pressed landing grass,
+The revised grass layer contains 11,250 instances. The count above
+uses 10,749 grass instances after removing 501 weeds before lookup in
+`bough_release.json`. The sums exclude weeds (588 and 501), litter, pressed landing grass,
 ground, effects and vehicles. This private authoring mesh is expensive
 to construct. Stream reusable clusters with distance culling for the
 game. Review individual passes and overdraw in battle.

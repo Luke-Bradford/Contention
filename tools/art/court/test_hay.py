@@ -6,6 +6,7 @@ from math import cos, radians, sin
 from pathlib import Path
 import re
 import unittest
+from unittest.mock import patch
 
 import bough_field
 import hay_field as field
@@ -56,10 +57,25 @@ class Pasture(unittest.TestCase):
                 self.assertGreater(scale, 0.0)
                 self.assertTrue(field.clear(x, y))
         self.assertEqual((len(trees), len(scrub), len(grass)), (179, 1619, 11250))
-        counts = Counter("SM_" + p[0] for group in rows for p in group)
+        blades = [p for p in grass if not p[0].startswith("weeds_")]
+        self.assertEqual((len(blades), len(grass) - len(blades)), (10_749, 501))
+        counts = Counter("SM_" + p[0] for group in (trees, scrub, blades) for p in group)
         release = json.loads(Path(bough_field.__file__).with_name("bough_release.json").read_bytes())
-        self.assertEqual(sum(counts[m["name"]] * m["triangles"] for m in release), 7_193_524)
-        self.assertEqual(sum(n for k, n in counts.items() if k.startswith("SM_weeds_")), 501)
+        triangles = {m["name"]: m["triangles"] for m in release}
+        self.assertEqual(sum(n * triangles[k] for k, n in counts.items()), 7_193_524)
+
+    def test_obstruction(self):
+        tree = ("tree_alder_0", 0.0, field.axis(0.0), 1.0, 0.0)
+        shrub = ("shrub_1", *tree[1:])
+        with patch.object(marl_field, "planting", return_value=([tree], [], [])):
+            with self.assertRaisesRegex(ValueError, "Existing tree"):
+                field.planting()
+        with (
+            patch.object(marl_field, "planting", return_value=([], [], [])),
+            patch.object(field, "fringe", return_value=[shrub]),
+            patch.object(field, "seep", return_value=[shrub, tree]),
+        ):
+            self.assertEqual(field.planting(), ([], [], []))
 
     def test_long_grass(self):
         vertices, _, _ = field.surface()
