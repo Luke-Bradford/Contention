@@ -17,6 +17,24 @@ inline constexpr TCHAR MeshFolder[] = TEXT("/Game/Environment/Buildings/Meshes")
 // is SM_<id>; a damage state N > 0 is SM_<id>_s<N> (#760), in the same folder, with the same pivot (the footprint centroid).
 FString MeshPath(const FString& Id, int32 State = 0);
 
+// The half of a building that fell at state 3 (destruction.md 8.3, simcore's kHalfLow / kHalfHigh): the sim splits the footprint's
+// bounding box across its long side (x extent >= y extent: the line y = mid, else x = mid); the low half is the side of smaller sim
+// y (south) or x (west), the high half the other. A model's yaw is baked into the mesh and PlacementFor adds none (FRotator::ZeroRotator),
+// so the same half is the same side of the mesh on every plot that shares it.
+inline constexpr uint8 HalfNone = 0;
+inline constexpr uint8 HalfLow = 1;
+inline constexpr uint8 HalfHigh = 2;
+// A state model with that half down (#616: two state-3 meshes per building, low half down and high half down): SM_<id>_s<N>_low or
+// SM_<id>_s<N>_high, same folder and pivot. HalfNone, any other half, or state 0 give MeshPath(Id, State).
+FString MeshPath(const FString& Id, int32 State, uint8 FallenHalf);
+
+// Whether the intact model draws a building in State with these per-face states (FBuildingSpec::FaceState, empty when the sim has
+// no face damage): state 0, and state 1 when the ruin kit is there to add its soot and debris (bKitRuin), as long as no face is torn
+// down (a face at state 3 or more: the fallen half, a ruined face) — that needs the shell. A holed face (destruction.md 8.2: drawn
+// at the rules' holed_state, 2) keeps the model: its holes are drawn on it by the sections (#616: damage composes with Codex's
+// model and its fire instead of replacing them).
+bool IntactModelDraws(int32 State, bool bKitRuin, TConstArrayView<uint8> FaceStates);
+
 // Brodek Vale (#915): the map whose plots share map 01's models, and the model a building id is drawn with on a map (the id itself
 // everywhere else). Damage states follow the model: SM_<model>_s<N>.
 inline constexpr TCHAR ValeMapId[] = TEXT("brodek_vale");

@@ -548,10 +548,11 @@ FString AContentionMapView::ModelIdOf(const FString& BuildingId) const
 	return Sim && Sim->GetMap() ? ContentionBuildingModel::ModelId(UTF8_TO_TCHAR(Sim->GetMap()->id.c_str()), BuildingId) : BuildingId;
 }
 
-UStaticMesh* AContentionMapView::BuildingModel(const FString& BuildingId, int32 State)
+UStaticMesh* AContentionMapView::BuildingModel(const FString& BuildingId, int32 State, uint8 FallenHalf)
 {
 	const FString Id = ModelIdOf(BuildingId); // Vale's plots share models: one cache entry per model, not per plot
-	const FString Key = State > 0 ? FString::Printf(TEXT("%s_s%d"), *Id, State) : Id; // the asset name, so each state caches on its own
+	const FString Path = ContentionBuildingModel::MeshPath(Id, State, FallenHalf);
+	const FString& Key = Path; // the asset path, so each state (and half) caches on its own
 	if (const TObjectPtr<UStaticMesh>* Found = BuildingModels.Find(Key))
 	{
 		return *Found;
@@ -560,7 +561,7 @@ UStaticMesh* AContentionMapView::BuildingModel(const FString& BuildingId, int32 
 	{
 		return nullptr;
 	}
-	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *ContentionBuildingModel::MeshPath(Id, State), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	if (!Mesh)
 	{
 		BuildingModelsTried.Add(Key);
@@ -570,10 +571,10 @@ UStaticMesh* AContentionMapView::BuildingModel(const FString& BuildingId, int32 
 	return Mesh;
 }
 
-bool AContentionMapView::DrawBuildingModel(int32 Index, int32 State)
+bool AContentionMapView::DrawBuildingModel(int32 Index, int32 State, uint8 FallenHalf)
 {
 	FBuildingDraw& Draw = BuildingDraws[Index];
-	UStaticMesh* Mesh = BuildingModel(Draw.Spec.Id, State);
+	UStaticMesh* Mesh = BuildingModel(Draw.Spec.Id, State, FallenHalf);
 	if (!Mesh)
 	{
 		return false;
@@ -647,6 +648,7 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 	checkSlow(Spec.State == State); // set above: PlanRuin and DrawRuinKit read Spec.State
 	Spec.bNoSoot = Draw.bFireSoot; // #1105: Codex's soot instead of the panels and the kit's soot decals (not on a model, below)
 	FaceStatesFor(Index, State, Spec.FaceState);
+	LogFaces(Index, State);
 	ClearRuinKit(Index);
 	ClearSections(Index);
 	if (bDressed)
@@ -666,18 +668,27 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 		}
 		// The run-20 model (#683) is the building at state 0, and at state 1 (light damage: the kit's soot and debris on its
 		// walls, no torn shell) when the kit is imported. States 2 to 4 are drawn by the procedural shell and the ruin kit; the
-		// model has no torn variant. A face damaged on its own (FaceState) also falls back to the shell.
-		const bool bModelState = State == ContentionBuildingMesh::StateIntact || (State == ContentionBuildingMesh::StateLight && Spec.bKitRuin);
+		// model has no torn variant. A holed face keeps the model (the sections draw its holes on it, #616); a face torn down falls back
+		// to the shell.
+		const bool bModelState = ContentionBuildingModel::IntactModelDraws(State, Spec.bKitRuin, Spec.FaceState);
 		const bool bModels = CVarBuildingModels.GetValueOnGameThread() != 0;
 		// An authored model of this very state (SM_<id>_s<N>, #760) wins over the shell and the ruin kit, at the same pivot; the
 		// face-by-face damage of a standing building is the shell's, so it does not apply to a model that is the whole state.
-		if (bModels && State > ContentionBuildingMesh::StateIntact && DrawBuildingModel(Index, State))
+		// At state 3 the model with the sim's fallen half down comes first (SM_<model>_s3_low / _high, #616, destruction.md 8.3), then
+		// the plain state model.
+		if (bModels && State > ContentionBuildingMesh::StateIntact)
 		{
-			UE_LOG(LogContention, Display, TEXT("Map view: building %s (%s, %d floors, state %d): authored model SM_%s_s%d"), *Spec.Id, *Spec.Look, Spec.Floors, State, *Spec.Id, State);
-			DrawSections(Index);
-			return;
+			const uint8 Half = State == ContentionBuildingMesh::StatePartial ? FallenHalfOf(Index) : ContentionBuildingModel::HalfNone;
+			const bool bHalfModel = Half != ContentionBuildingModel::HalfNone && DrawBuildingModel(Index, State, Half);
+			if (bHalfModel || DrawBuildingModel(Index, State))
+			{
+				UE_LOG(LogContention, Display, TEXT("Map view: building %s (%s, %d floors, state %d): authored model %s"), *Spec.Id, *Spec.Look,
+					Spec.Floors, State, *FPaths::GetBaseFilename(ContentionBuildingModel::MeshPath(ModelIdOf(Spec.Id), State, bHalfModel ? Half : ContentionBuildingModel::HalfNone)));
+				DrawSections(Index);
+				return;
+			}
 		}
-		if (bModelState && Spec.FaceState.IsEmpty() && bModels && DrawBuildingModel(Index, ContentionBuildingMesh::StateIntact))
+		if (bModelState && bModels && DrawBuildingModel(Index, ContentionBuildingMesh::StateIntact))
 		{
 			Spec.bNoSoot = false; // a model keeps the #1073 fire (ContentionHearth binds no pane to it): its kit soot stays
 			if (State == ContentionBuildingMesh::StateLight)
@@ -831,6 +842,43 @@ void AContentionMapView::FaceStatesFor(int32 Index, int32 State, TArray<uint8>& 
 	}
 }
 
+uint8 AContentionMapView::FallenHalfOf(int32 Index) const
+{
+	static_assert(ContentionBuildingModel::HalfLow == simcore::kHalfLow && ContentionBuildingModel::HalfHigh == simcore::kHalfHigh
+		&& ContentionBuildingModel::HalfNone == simcore::kHalfNeither, "the model halves are the sim's");
+	const UContentionSimSubsystem* Sim = SimSubsystem();
+	const simcore::World* SimWorld = Sim ? Sim->GetSim() : nullptr;
+	if (!SimWorld || ForcedStates.Contains(Index) || Index < 0 || static_cast<uint32>(Index) >= SimWorld->buildingCount())
+	{
+		return ContentionBuildingModel::HalfNone;
+	}
+	const uint8 Half = SimWorld->buildingFallenHalf(static_cast<uint32>(Index));
+	return Half == simcore::kHalfLow || Half == simcore::kHalfHigh ? Half : ContentionBuildingModel::HalfNone;
+}
+
+void AContentionMapView::LogFaces(int32 Index, int32 State) const
+{
+	const UContentionSimSubsystem* Sim = SimSubsystem();
+	const simcore::World* SimWorld = Sim ? Sim->GetSim() : nullptr;
+	const TArray<uint8>& Faces = BuildingDraws[Index].Spec.FaceState;
+	if (!SimWorld || Faces.IsEmpty() || static_cast<uint32>(Index) >= SimWorld->buildingCount())
+	{
+		return;
+	}
+	const uint32 B = static_cast<uint32>(Index);
+	int32 Holed = 0;
+	FString States;
+	for (int32 F = 0; F < Faces.Num(); ++F)
+	{
+		Holed += SimWorld->buildingFaceHoled(B, static_cast<uint32>(F)) ? 1 : 0;
+		States.AppendInt(Faces[F]);
+	}
+	static const TCHAR* const Halves[] = {TEXT("none"), TEXT("low"), TEXT("high")};
+	const uint8 Fallen = SimWorld->buildingFallenHalf(B);
+	UE_LOG(LogContention, Display, TEXT("Map view: building %s faces (state %d, tick %u): %d holed, fallen half %s, face states %s"),
+		*BuildingDraws[Index].Spec.Id, State, SimWorld->tick(), Holed, Fallen < UE_ARRAY_COUNT(Halves) ? Halves[Fallen] : TEXT("?"), *States);
+}
+
 bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildingMesh::FRoofHole>& RoofHoles)
 {
 	FBuildingDraw& Draw = BuildingDraws[Index];
@@ -980,7 +1028,13 @@ void AContentionMapView::SyncBuildings()
 		if (State != BuildingDraws[I].Drawn || bModelsChanged || FaceScratch != BuildingDraws[I].Spec.FaceState
 			|| (bBurntChanged && BuildingDraws[I].bCharred) || bSootChanged)
 		{
+			const bool bRoofWas = ContentionSections::RoofStanding(BuildingDraws[I].Drawn, false);
 			DrawBuilding(I, State);
+			if (bRoofWas != ContentionSections::RoofStanding(BuildingDraws[I].Drawn, false))
+			{
+				// The drawn roof came or went (state 2 has none, #616): the section pieces are read again, so the roof markers follow it.
+				SectionLedger.MarkStale(static_cast<uint32>(I));
+			}
 		}
 		// The burnt look from fire stage 3 (building-fire.md 8, #1035); a fire that is gone (a new battle, a load) draws it fresh.
 		const bool bBurnt = ContentionBuildingFire::RoofGone(SimWorld->buildingFireStage(static_cast<uint32>(I)));

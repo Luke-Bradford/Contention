@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "ContentionBuildingMesh.h"
+#include "ContentionBuildingModel.h"
 #include "ContentionDestructionFx.h"
 #include "ContentionDressing.h"
 #include "ContentionSections.h"
@@ -204,6 +205,9 @@ private:
 	// nothing is holed or fallen yet, or the state is forced (look-dev): then State and the seed's half apply.
 	void FaceStatesFor(int32 Index, int32 State, TArray<uint8>& Out) const;
 	mutable TArray<uint8> FaceScratch; // SyncBuildings compares into this every frame: no allocation once it has grown
+	// One log line per redraw of a building the sim has holed or split (#616): holed faces, the fallen half and the face states, so
+	// a battle run shows the live sim events reaching the drawing.
+	void LogFaces(int32 Index, int32 State) const;
 	bool DrawRuinKit(int32 Index, const TArray<ContentionBuildingMesh::FRoofHole>& RoofHoles);
 	void ClearRuinKit(int32 Index);
 	UStaticMesh* RuinMesh(const FString& Id);       // SM_<Id> of the kit, loaded once (a missing one is not tried again)
@@ -363,8 +367,13 @@ private:
 	TSet<FString> BuildingModelsTried;
 	int32 BuildingModelsSeen = 1; // Contention.BuildingModels as last drawn: a change redraws the intact buildings
 	FString ModelIdOf(const FString& BuildingId) const; // the model a building is drawn with: Vale shares map 01's (#915)
-	UStaticMesh* BuildingModel(const FString& Id, int32 State); // SM_<id> (state 0) or SM_<id>_s<state>; null when not imported
-	bool DrawBuildingModel(int32 Index, int32 State); // the model of that state; false (nothing drawn) when not imported or not fitting the polygon
+	// SM_<id> (state 0), SM_<id>_s<state>, or with a fallen half SM_<id>_s<state>_low / _high (#616); null when not imported
+	UStaticMesh* BuildingModel(const FString& Id, int32 State, uint8 FallenHalf = ContentionBuildingModel::HalfNone);
+	// The model of that state (and half); false (nothing drawn) when not imported or not fitting the polygon
+	bool DrawBuildingModel(int32 Index, int32 State, uint8 FallenHalf = ContentionBuildingModel::HalfNone);
+	// The sim's fallen half of a building (ContentionBuildingModel::HalfLow / HalfHigh), HalfNone when none fell, the sim has no faces
+	// for it or its state is forced (look-dev).
+	uint8 FallenHalfOf(int32 Index) const;
 	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Terrain;
 	// Ground damage (#853): the coarse chunks kept for their holes, the fine tiles by tile key, the cell offsets and what waits.
 	TArray<ContentionTerrain::FChunk> GroundChunks; // the coarse terrain chunks (Terrain[0..], row by row); the skirt is not here
