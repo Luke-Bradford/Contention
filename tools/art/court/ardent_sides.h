@@ -54,6 +54,15 @@ struct Contact
     bool released{};
 };
 
+struct Piece
+{
+    const Steel::Mesh& surface;
+    const Shape& support;
+};
+
+// The original delivery uses one shape for both banks.
+inline Piece forStation(const Steel::Mesh& mesh, int) { return {mesh,plate}; }
+
 class History
 {
     std::uint64_t key{}, last{};
@@ -93,10 +102,12 @@ public:
 
     // Only a paired, admitted armour hit on this driving hull is eligible.
     // 'wear' is the resolved hull face before any component switch. A shot
-    // through a gap keeps that face. One immutable raw mesh serves all tanks.
+    // through a gap keeps that face. The selected face and
+    // loose supports always come from the same station.
     // Supply an unused Flight only when loss of this cosmetic part is allowed.
+    template<class Plates>
     Contact record(std::uint64_t lifetime, std::uint64_t sequence,
-                   const Steel::Mesh& mesh, Pose hull, Steel::Part struck,
+                   const Plates& mesh, Pose hull, Steel::Part struck,
                    Steel::Face wear, Vec from, Steel::Verdict verdict,
                    Flight* spare=nullptr, Vec inherited={}, Vec spin={}, Vec kick={})
     {
@@ -118,7 +129,7 @@ public:
             std::uint32_t face{};
             const Pose seat = mounted(hull,i);
             double limit = end;
-            if (!mesh.intersect(seat,from,dir,limit,normal,&face)) continue;
+            if (!forStation(mesh,i).surface.intersect(seat,from,dir,limit,normal,&face)) continue;
             const Vec point = from+dir*limit;
             if (marks[i].open(Steel::local(seat.axes,point-seat.hinge))) continue;
             end = limit;
@@ -138,7 +149,7 @@ public:
         }
 
         if (penetrated && spare && spare->state()==Flight::State::inactive &&
-            spare->release(plate,seat,inherited,spin,p,kick))
+            spare->release(forStation(mesh,result.index).support,seat,inherited,spin,p,kick))
         {
             mark.gone = true;
             result.released = true;

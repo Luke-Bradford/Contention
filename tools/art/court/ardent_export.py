@@ -41,27 +41,33 @@ def raw(mesh):
             + np.asarray(mesh.tri, dtype="<u4").tobytes())
 
 
-def export(folder):
+def write_part(folder, name, mesh, *, plate):
     import bpy
-    from court_fbx import save_json, write_fbx
+    from court_fbx import write_fbx
     from combat_export import array_mesh
     from wreck_lod import load
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    xyz = np.asarray(mesh.p)[:, [1, 0, 2]] * [-1., -1., 1.]
+    tri = np.asarray(mesh.tri).reshape(-1, 3)
+    ob = array_mesh(name, [(xyz, tri, np.asarray(mesh.rgb))], "Enamel")
+    if plate:
+        for loop in ob.data.uv_layers.active.data:
+            loop.uv *= 2.
+    row = write_fbx(ob, folder, unit="adc_mbt", local_yaw_deg=-90)
+    if row["triangles"] != len(tri):
+        raise ValueError(name)
+    load(folder / (name + ".fbx"), row)
+    return row
+
+
+def export(folder):
+    from court_fbx import save_json
 
     folder.mkdir(exist_ok=False)
     rows = []
     for key, mesh in ardent_panel.shapes():
-        bpy.ops.wm.read_factory_settings(use_empty=True)
-        xyz = np.asarray(mesh.p)[:, [1, 0, 2]] * [-1., -1., 1.]
-        tri = np.asarray(mesh.tri).reshape(-1, 3)
-        name = "SM_Ardent_" + key
-        ob = array_mesh(name, [(xyz, tri, np.asarray(mesh.rgb))], "Enamel")
-        if key == "Plate":
-            for loop in ob.data.uv_layers.active.data:
-                loop.uv *= 2.
-        row = write_fbx(ob, folder, unit="adc_mbt", local_yaw_deg=-90)
-        if row["triangles"] != len(tri):
-            raise ValueError(name)
-        load(folder / (name + ".fbx"), row)
+        row = write_part(folder, "SM_Ardent_" + key, mesh, plate=key == "Plate")
         rows.append(row)
         if key == "Plate":
             (folder / "ardent_shape.h").write_text(header(mesh), encoding="ascii", newline="\n")

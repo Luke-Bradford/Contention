@@ -32,3 +32,11 @@ class ArdentContact(unittest.TestCase):
             subprocess.run(args, check=True, cwd=root)
             result = subprocess.run([test, tables/"plate.raw"], cwd=root, check=True, stdout=subprocess.PIPE)
             self.assertIn(b"14 synthetic positions passed", result.stdout)
+
+            kit = root / "spur"
+            subprocess.run([sys.executable, "-B", court/"spur_export.py", "--tables", kit],
+                           check=True, cwd=root)
+            flags = ["/DCOURT_SPUR", f"/I{kit}"] if msvc else ["-DCOURT_SPUR", "-I", kit]
+            subprocess.run([compiler, *flags, *args[1:]], check=True, cwd=root)
+            result = subprocess.run([test, kit], cwd=root, check=True, stdout=subprocess.PIPE)
+            self.assertIn(b"14 synthetic positions passed", result.stdout)

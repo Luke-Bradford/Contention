@@ -1,6 +1,9 @@
 // Compile with the generated header and run with plate.raw [Steel907/Mesh].
 #include "ardent_sides.h"
 #include "brew_capture.h"
+#ifdef COURT_SPUR
+#include "spur_sides.h"
+#endif
 
 #include <cmath>
 #include <filesystem>
@@ -16,7 +19,8 @@ void check(bool ok)
     if (!ok) throw std::runtime_error("Unexpected armour response");
 }
 
-void test(const Mesh& mesh, const Mesh* driving)
+template<class Plates>
+void test(const Plates& mesh, const Mesh* driving)
 {
     int contacts = 0;
     for (int i=0; i<A::count; ++i)
@@ -97,7 +101,32 @@ void test(const Mesh& mesh, const Mesh* driving)
 int main(int argc, char** argv)
 {
     if (argc<2 || argc>3) return 1;
+#ifdef COURT_SPUR
+    const std::filesystem::path kit = argv[1];
+    const Spur::Set mesh{{readPart(kit/"Deep.raw"),readPart(kit/"Lift.raw"),readPart(kit/"Fold.raw")}};
+    check(mesh.ready() && !Spur::Set{}.ready());
+    // Probe above a wheel at three heights. Only the deep hem reaches
+    // 96 cm here. All variants clear the lower shot and stop the upper.
+    const Pose rig{{},turn(0)};
+    for (int i=0; i<A::count; ++i)
+    {
+        const Pose pose = A::mount(rig,i);
+        const auto y = pose.axes.y;
+        for (const double h : {85.,96.,114.})
+        {
+            A::History state;
+            state.reset(111);
+            const Vec p = pose.hinge+Vec{0,0,h-124.};
+            const auto result = state.record(111,1,mesh,rig,Part::hull,{p-y*30.,y},p+y*300.,
+                                             Verdict::bounce);
+            const bool hit = h>100. || (h==96. && Spur::station[i]==0);
+            check(result.index==(hit ? i : -1));
+            check(state.panels()[i].damage==(hit ? 1 : 0));
+        }
+    }
+#else
     const auto mesh = readPart(argv[1]);
+#endif
     test(mesh,nullptr);
     if (argc==3)
     {
