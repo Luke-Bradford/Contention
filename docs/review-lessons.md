@@ -346,3 +346,13 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 149. A cull distance that comes from the art is read every frame, not set once at creation (#1187, PR #1192).
 150. A command queue fed from the console has a cap (#1187, PR #1192).
 151. A batch guards on every asset it draws with (the mesh as well as the art entry) (#1187, PR #1192).
+152. A new `FFrameWindow` field is reset where the window starts; grep the start for every field you add
+     (#1186, PR #1191).
+153. Test a delete guard against an asset you know is referenced before relying on it, and in a commandlet scan
+     `/Game` into the asset registry first, or every asset looks unreferenced (#1186, PR #1191).
+154. A polygon's inward direction comes from its winding (signed area), never from a probe point beside an edge,
+     which lands outside a concave part or a sliver; test a sliver in both ring orders (#1188, PR #1194).
+155. An editor script that writes a temporary file for an import deletes it in a `finally` that cannot raise
+     (#1188, PR #1194).
+156. A test that reads a number out of a script compares it as text (e.g. against `FString::SanitizeFloat`), not
+     through `Atof`, which depends on the locale (#1188, PR #1194).
