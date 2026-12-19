@@ -1,6 +1,8 @@
 // One staged impact on the ADC tank for the private camera comparison.
 #include "brew_capture.h"
 
+#include <filesystem>
+
 int main(int argc, char** argv)
 {
     using namespace CourtDoor::Capture;

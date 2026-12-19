@@ -73,7 +73,10 @@ Saved/PlateCheck/test.exe Saved/PlateCheck/plate.raw
 python -B -m unittest discover -s tools/art/court -p test_ardent_panel.py
 ```
 
-With the local driving geometry, append `Saved/Court/Steel907/Mesh` to the
+The repository's art test discovery builds and runs the synthetic C++
+test in a fresh directory when a C++20 compiler is present. The Linux
+validation job requires the compiler. For a standalone run use the commands
+above. With the local driving geometry, append `Saved/Court/Steel907/Mesh` to the
 test invocation. The test fires at all fourteen positions on a translated
 and rotated body and checks the support pose, replay, invalid kick, gap,
 hinges and reset. Both versions passed. The original steel trace was also
@@ -118,7 +121,8 @@ The local Ardent class photographs show exposed wheels, torn side sheets
 and pale burnt metal. They are different views, useful for material and
 shape only. At 40 m the hole in the skirt and loose sheet are legible. At
 150 m the turret and plume carry the event. The final turret still lies
-level, its barrel can disappear into the verge, and the side sheets repeat.
+level. The crushed area reads weakly under it. The side sheets and lighter
+tufts repeat and the turret and running gear still go dark together.
 The first light pass hid the running gear. A second produced a repeating
 deck pattern. The retained pass lights the near side and breaks up the
 finish with a scan. The gate has thicker overlapping growth, but the lane

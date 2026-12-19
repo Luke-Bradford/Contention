@@ -89,6 +89,8 @@ def render(root, folder, h, ff, result):
         for n in range(180):
             path = folder / h / f"f{n:04d}.png"
             image = frame_bytes(path)
+            # frame_bytes returns the whole verified PNG through IEND.
+            # The first eight IHDR payload bytes are width and height.
             if size is not None and size != image[16:24]:
                 raise ValueError(f"Mixed capture sizes at {path}")
             size = image[16:24]

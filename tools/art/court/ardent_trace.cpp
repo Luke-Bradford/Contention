@@ -2,7 +2,14 @@
 #include "ardent_sides.h"
 #include "brew_capture.h"
 
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
 #include <iostream>
+#include <ostream>
+#include <stdexcept>
+#include <vector>
 
 namespace
 {

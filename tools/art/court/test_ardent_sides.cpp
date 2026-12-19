@@ -2,7 +2,10 @@
 #include "ardent_sides.h"
 #include "brew_capture.h"
 
+#include <cmath>
+#include <filesystem>
 #include <iostream>
+#include <stdexcept>
 
 using namespace CourtDoor;
 using namespace CourtDoor::Capture;

@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <iterator>
 #include <numbers>
+#include <ostream>
 #include <stdexcept>
 #include <vector>
 

@@ -1,11 +1,15 @@
-// Visual history for the ADC tank. Centimetres. No outcome is decided here.
+// Cosmetic panel selection and release for the ADC tank, in centimetres.
+// The sim has already resolved the hit and its gameplay outcome.
 #pragma once
 
 #include "steel_strike.h"
 #include "ardent_shape.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
+#include <initializer_list>
 
 namespace CourtDoor::Ardent
 {

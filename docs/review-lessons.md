@@ -321,3 +321,5 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      stops short of the target), not only idealised lines (#907, PR #1147).
 137. A `Build*` function that can run again lists every member it owns and resets each one (arrays cleared, flags
      reset) on entry, or says in a comment why a member is kept (#1137, PR #1155).
+138. Run standalone art C++ contact tests from art discovery using regenerated public tables so CI covers
+     the geometry without the private delivery (#916, PR #1171).
