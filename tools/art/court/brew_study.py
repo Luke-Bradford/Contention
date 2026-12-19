@@ -92,7 +92,7 @@ def track_material(margin, landing=False):
 
 def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), *,
            woodland=None, margin=None, equipment=None, comparison=None, track=brew_track, trees=None,
-           retain_paint=False):
+           retain_paint=False, weather=None):
     brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
     if dest.exists() or not set(views).issubset(VIEWS):
         raise ValueError("Select new output and known views")
@@ -341,7 +341,7 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
         return c
 
     if equipment:
-        equipment.install(component, full_mesh, origin)
+        equipment.install(component, full_mesh, origin, fit, vertices)
     else:
         fittings = fit(brew_fittings.turret())
         side = fit(brew_fittings.hull())
@@ -412,7 +412,7 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
     hit = trace[0][:3]
     under = equipment.hull_point if equipment else hit
     coats = [brew_finish.finish(a, origin + V(*under), origin + socket, a == h1,
-                                under_plate=bool(equipment), retain_paint=retain_paint)
+                                under_plate=bool(equipment), retain_paint=retain_paint, weather=weather)
              for a in (h0, h1)]
     direction = trace[0][3:]
     incoming = math.degrees(math.atan2(direction[1], direction[0]))

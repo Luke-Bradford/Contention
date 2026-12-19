@@ -42,11 +42,11 @@ class Lens(coal_study.Comparison):
             ue.log(f"MARL {folder.name} m {t} s draw+read {median(costs):.3f} ms")
 
 
-def record(root, dest, trace, *, before=False, fallen=False, samples=(0, 41, 97, 160)):
+def record(root, dest, trace, *, before=False, fallen=False, samples=(0, 41, 97, 160),
+           views=(150, 40), fittings=ardent_study.Sides, weather=None):
     if before and fallen:
         raise ValueError("Choose a single study")
     coal_import.build(root, verify=True)
-    views = (150, 40)
     if before:
         ardent_study.record(root, dest, trace, samples=samples, views=views, comparison=Lens())
         return
@@ -64,9 +64,10 @@ def record(root, dest, trace, *, before=False, fallen=False, samples=(0, 41, 97,
         samples=samples,
         woodland=place,
         margin=field.Edge(woody=(trees, shrubs)),
-        equipment=ardent_study.Sides(trace),
+        equipment=fittings(trace),
         track=field,
         trees=trees,
         retain_paint=True,
+        weather=weather,
         comparison=Lens(),
     )

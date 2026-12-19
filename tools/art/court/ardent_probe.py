@@ -26,12 +26,15 @@ def triangles(points, indices):
     return Counter(tuple(sorted(points[j] for j in indices[i:i+3])) for i in range(0, len(indices), 3))
 
 
-def check(folder):
-    data = (folder/'plate.raw').read_bytes()
+ORIGINAL = (DEST+'/SM_Ardent_Plate',)
+
+
+def check(folder, raw_name="plate.raw", asset_path=ORIGINAL[0]):
+    data = (folder/raw_name).read_bytes()
     n, count = struct.unpack_from('<II', data)
     points = list(struct.iter_unpack('<fff', data[8:8+12*n]))
     indices = struct.unpack_from(f'<{count}I', data, 8+12*n)
-    mesh = asset(DEST+'/SM_Ardent_Plate')
+    mesh = asset(asset_path)
     raw, ids = ue.ProceduralMeshLibrary.get_section_from_static_mesh(mesh, 0, 0)[:2]
     # -90 degrees about +Z in the driving frame.
     # A decimal rounding boundary can split two representations of one vertex.
@@ -54,9 +57,10 @@ def check(folder):
     ue.log(f'SKIRT matched {sum(actual.values())} triangles, worst vertex error {worst} cm')
 
 
-def run(root, kit, trace):
+def run(root, kit, trace, *, plates=ORIGINAL, stations=(0,)*14):
     private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
-    check(Path(kit))
+    if plates == ORIGINAL:
+        check(Path(kit))
     take = Take(trace)
     world, actors = blank_stage()
     created = []
@@ -98,7 +102,8 @@ def run(root, kit, trace):
         floor.set_actor_scale3d(V(300., 300., .4))
         floor.set_actor_location(V(0., 0., -20.), False, True)
         hull, tower = [batch(asset('/Game/Units/Vehicles/SM_adc_mbt_'+n)) for n in ('Hull', 'Turret')]
-        rail, rack, plate = [batch(asset(DEST+'/SM_Ardent_'+n), 6) for n in ('Rail', 'Rack', 'Plate')]
+        rail, rack = [batch(asset(DEST+'/SM_Ardent_'+n), 6) for n in ('Rail', 'Rack')]
+        batches = [batch(asset(path), 6) for path in plates]
         for j in range(24):
             x, y = (j % 6 - 2.5) * 9., (j // 6 - 1.5) * 6.
             for c, dx, z, yaw in ((hull, 0., 0., 0.), (tower, .35, 1.87, 0.),
@@ -109,6 +114,7 @@ def run(root, kit, trace):
             for i, row in enumerate(take.seats):
                 side = -1 if i < 7 else 1
                 pose = transform(x + row[17], y + side * 1.89, 1.24, (1., 1., 1.), radians(-90.*side))
+                plate = batches[stations[i]]
                 k = plate.add_instance(pose)
                 set_data(plate, k, row[12:])
         camera = spawn(ue.SceneCapture2D)
@@ -126,7 +132,7 @@ def run(root, kit, trace):
             for rep in range(46):
                 elapsed = {}
                 for enabled in (rep % 2, 1-rep % 2):
-                    for batch_part in (rail, rack, plate):
+                    for batch_part in (rail, rack, *batches):
                         batch_part.set_visibility(bool(enabled), False)
                     start = perf_counter_ns()
                     lens.capture_scene()
