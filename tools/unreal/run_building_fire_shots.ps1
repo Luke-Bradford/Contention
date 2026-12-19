@@ -44,6 +44,10 @@
 #                   from its long south wall, 45 deg up and 45 deg round (60 deg off the wall's normal), game field of view,
 #                   two frames 0.25 s apart (pane flicker shows as a difference between them)
 #   -Budget -HearthAB  the budget views toggle Contention.Hearth 1 / 0 / 1 in place of Contention.BurntRuin
+#   -Roof           #1162 (Codex's roof fire at collapse, #1150, tools/art/court/FLARE.md): house 1 and the barn at stage 3, their
+#                   fallen bays burning under the column, from the game camera at 40 m (two frames 0.25 s apart: the embers rise
+#                   between them) and at 150 m. Run it before and after setup_hearth.py / setup_roof_column.py; no wrecks, so
+#                   nothing but the building's own fire is in the frame (-Budget times the burning block)
 # Usage (PowerShell tool, from the repo root):
 #   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1035\cal -Calibrate
 #   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1035\fire -HouseFireS 137.8 -BarnFireS 318.3
@@ -52,6 +56,7 @@
 #       -HouseRoot 489,467,6
 #   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1105\after -HouseFireS 137.8 -BarnFireS 318.3 -Hearth 1
 #   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1105\budget -HouseFireS 137.8 -BarnFireS 318.3 -Budget -HearthAB
+#   & tools/unreal/run_building_fire_shots.ps1 -Out D:\Contention\work\1162\after -HouseFireS 137.8 -BarnFireS 318.3 -Roof
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [switch]$Calibrate,
@@ -59,6 +64,7 @@ param(
     [switch]$Column,
     [switch]$CostOnly,
     [switch]$HearthAB,
+    [switch]$Roof,
     [int]$Hearth = -1,
     [double[]]$HouseRoot = @(),
     [double]$HouseFireS = 0,
@@ -135,6 +141,24 @@ if ($Budget) {
     $all = @($schedule | Sort-Object { [double](($_ -split '=', 2)[0]) })
     $null = Invoke-ContentionCapture -Out $Out -Name "$($Name)_budget" -Schedule $all -ShotNames @("budget_150m", "budget_40m", "overlay_150m") `
         -Seconds ([math]::Ceiling($o + 5)) -MaxFps 0 -GameArgs $gameArgs -LogPattern $logPattern -Engine $Engine
+    return
+}
+if ($Roof) {
+    # Stage 3 runs from the roof's fall (house 1: 240 s after it caught, the barn: 120 s) until it goes out (480 / 600 s): 20 s after
+    # the fall the bays have caught and the plume has built. Each view: the camera 2 s before it, then its shots.
+    $names = @()
+    foreach ($b in @(@{ T = $HouseFireS + 260; At = $house; Tag = "house" }, @{ T = $BarnFireS + 140; At = $barn; Tag = "barn" })) {
+        $t = [math]::Round($b.T, 1)
+        $look = "$($b.At[0]) $($b.At[1]) -90"
+        $schedule += @("$(F ($t - 2))=Contention.CameraGame 40", "$(F ($t - 1.8))=Contention.CameraLook $look",
+            "$(F $t)=Shot", "$(F ($t + 0.25))=Shot",
+            "$(F ($t + 1))=Contention.CameraGame 150", "$(F ($t + 1.2))=Contention.CameraLook $look", "$(F ($t + 3))=Shot")
+        $names += @("$($b.Tag)_s3_40m_a", "$($b.Tag)_s3_40m_b", "$($b.Tag)_s3_150m")
+    }
+    if ($HouseFireS + 263 -ge $BarnFireS + 138) { throw "the house views run into the barn's: check the fire times" }
+    $all = @($schedule | Sort-Object { [double](($_ -split '=', 2)[0]) })
+    $null = Invoke-ContentionCapture -Out $Out -Name "$($Name)_roof" -Schedule $all -ShotNames $names `
+        -Seconds ([math]::Ceiling($BarnFireS + 145)) -MaxFps 0 -GameArgs $gameArgs -LogPattern "$logPattern|column|RoofColumn" -Engine $Engine
     return
 }
 if ($Column) {
