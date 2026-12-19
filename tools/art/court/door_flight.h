@@ -45,6 +45,7 @@ struct Frame
 struct Shape
 {
     static constexpr int capacity = 64;
+    static constexpr double restitution = .19, grip = .58;
     Vec centre, inverse;
     int outwardY{};
     int count{};
@@ -71,15 +72,149 @@ struct RoadHit
     double impulse{}; // normal impulse divided by panel mass in cm/s
 };
 
-class Flight
+// Shared contact solver. Release limits belong to each kind of debris.
+template<class Body, int Hz>
+class RigidFlight
 {
 public:
-    static constexpr double step = 1./120;
+    static constexpr double step = 1./Hz;
     enum class State { inactive, moving, resting };
 
     State state() const { return mode; }
     Pose pose() const { return {centre-axes.world(shape.centre), axes}; }
 
+    // One fixed tick. An unavailable surface retires this cosmetic piece.
+    template<class Sample>
+    State tick(const Sample& sample, RoadHit* strike = nullptr)
+    {
+        if (strike) *strike = {};
+        if (mode != State::moving) return mode;
+        constexpr double gravity = 981;
+        centre = centre + speed*step;
+        centre.z -= .5*gravity*step*step;
+        speed.z -= gravity*step;
+        axes = axes.turn(spin*step);
+        if (!(centre.square()<1e16) || !axes.valid()) return mode = State::inactive;
+
+        // Keep contacts near the deepest support. Using every point in the contact
+        // patch lets the broad face settle even when a latch strikes the road first.
+        Contact contacts[Body::capacity];
+        int count = 0;
+        double lift = 0.;
+        for (int i=0; i<shape.count; ++i)
+        {
+            const Vec arm = axes.world(shape.points[i]);
+            const Vec p = centre + arm;
+            // Optional conservative rejection before expensive triangle queries.
+            if constexpr (requires { sample.above(p); })
+                if (sample.above(p)) continue;
+            const Ground floor = sample(p.x, p.y);
+            if (!std::isfinite(floor.height) || std::abs(floor.height)>1e8
+                || !(floor.normal.z>0 && std::abs(floor.normal.square()-1)<1e-4))
+                return mode = State::inactive;
+            const double depth = floor.height-p.z;
+            if (depth < -.15) continue;
+            if (depth > lift) lift = depth;
+            const double incoming = at(arm).dot(floor.normal);
+            contacts[count++] = {arm, floor.normal, depth, incoming < -80 ? -Body::restitution*incoming : 0.};
+        }
+        centre.z += lift;
+        const Vec incomingSpeed = speed, incomingSpin = spin;
+        bool grounded = false;
+        for (int pass=0; pass<5; ++pass)
+            for (int j=0; j<count; ++j)
+            {
+                Contact& c = contacts[j];
+                if (lift-c.depth > .15) continue;
+                grounded = true;
+                resolve(c);
+            }
+        if constexpr (requires { Body::rollingDrag; })
+        {
+            // Ground deformation resists rolling. Apply only on loaded ticks,
+            // with a finite impulse budget even on the first rim strike.
+            double load = 0.;
+            for (int j=0; j<count; ++j) load += contacts[j].load;
+            spin = spin * (1./(1.+Body::rollingDrag*load));
+        }
+        // Read the final solver loads only. Do not emit once per support or
+        // sum the intermediate impulses of the five constraint iterations.
+        if (strike && grounded)
+        {
+            double best = 0.;
+            for (int j=0; j<count; ++j)
+            {
+                const Contact& c = contacts[j];
+                const Vec v = incomingSpeed + incomingSpin.cross(c.arm);
+                const double work = -c.load*v.dot(c.normal);
+                if (work<=best) continue;
+                best = work;
+                Vec point = centre+c.arm;
+                point.z += c.depth-lift;
+                *strike = {point,c.normal,v,c.load};
+            }
+        }
+        // Require a supported pose to hold still for 200 ms. A velocity-only
+        // threshold misses alternating impulses from the hinges and bent rim.
+        if (!grounded || speed.square()>100 || spin.square()>.04) calm = 0;
+        else if (!calm || (centre-anchor).square()>.04 ||
+                 (axes.x-facing.x).square()+(axes.y-facing.y).square()>.000009)
+        {
+            anchor = centre;
+            facing = axes;
+            calm = 1;
+        }
+        else if (++calm == Hz/5+1) mode = State::resting;
+        return mode;
+    }
+
+private:
+    struct Contact
+    {
+        Vec arm, normal;
+        double depth, rebound;
+        double load{};
+        Vec friction{};
+    };
+
+protected:
+    Body shape{};
+    Vec centre, speed, spin, anchor;
+    Frame axes, facing;
+    State mode = State::inactive;
+    int calm = 0;
+
+private:
+    Vec at(Vec r) const { return speed + spin.cross(r); }
+    double response(Vec r, Vec dir) const
+    {
+        const Vec turn = r.cross(dir);
+        return 1 + turn.dot(axes.scale(turn, shape.inverse));
+    }
+    void impulse(Vec r, Vec change)
+    {
+        speed = speed + change;
+        spin = spin + axes.scale(r.cross(change), shape.inverse);
+    }
+    void resolve(Contact& c)
+    {
+        const Vec r = c.arm, n = c.normal;
+        const double delta = (c.rebound-at(r).dot(n))/response(r, n);
+        const double load = c.load+delta > 0 ? c.load+delta : 0;
+        impulse(r, n*(load-c.load));
+        c.load = load;
+        const Vec v = at(r), slip = v-n*v.dot(n);
+        Vec drag = c.friction;
+        if (slip.square()>1e-12)
+            drag = drag - slip*(1/response(r, slip*(1/std::sqrt(slip.square()))));
+        drag = drag.limit(Body::grip*load);
+        impulse(r, drag-c.friction);
+        c.friction = drag;
+    }
+};
+class Flight : public RigidFlight<Shape,120>
+{
+public:
     // Only call after the presenter has resolved the panel and chosen to release it.
     // Copy the mounted pose and velocity at the panel centre. contact is hinge-local.
     // kick is the world change in linear velocity due to the separation impulse.
@@ -115,122 +250,6 @@ public:
         calm = 0;
         mode = State::moving;
         return true;
-    }
-
-    // One fixed tick. An unavailable surface retires this cosmetic piece.
-    template<class Sample>
-    State tick(const Sample& sample, RoadHit* strike = nullptr)
-    {
-        if (strike) *strike = {};
-        if (mode != State::moving) return mode;
-        constexpr double gravity = 981;
-        centre = centre + speed*step;
-        centre.z -= .5*gravity*step*step;
-        speed.z -= gravity*step;
-        axes = axes.turn(spin*step);
-        if (!(centre.square()<1e16) || !axes.valid()) return mode = State::inactive;
-
-        // Keep contacts near the deepest support. Using every point in the contact
-        // patch lets the broad face settle even when a latch strikes the road first.
-        Contact contacts[Shape::capacity];
-        int count = 0;
-        double lift = 0.;
-        for (int i=0; i<shape.count; ++i)
-        {
-            const Vec arm = axes.world(shape.points[i]);
-            const Vec p = centre + arm;
-            const Ground floor = sample(p.x, p.y);
-            if (!std::isfinite(floor.height) || std::abs(floor.height)>1e8
-                || !(floor.normal.z>0 && std::abs(floor.normal.square()-1)<1e-4))
-                return mode = State::inactive;
-            const double depth = floor.height-p.z;
-            if (depth < -.15) continue;
-            if (depth > lift) lift = depth;
-            const double incoming = at(arm).dot(floor.normal);
-            contacts[count++] = {arm, floor.normal, depth, incoming < -80 ? -.19*incoming : 0.};
-        }
-        centre.z += lift;
-        const Vec incomingSpeed = speed, incomingSpin = spin;
-        bool grounded = false;
-        for (int pass=0; pass<5; ++pass)
-            for (int j=0; j<count; ++j)
-            {
-                Contact& c = contacts[j];
-                if (lift-c.depth > .15) continue;
-                grounded = true;
-                resolve(c);
-            }
-        // Read the final solver loads only. Do not emit once per support or
-        // sum the intermediate impulses of the five constraint iterations.
-        if (strike && grounded)
-        {
-            double best = 0.;
-            for (int j=0; j<count; ++j)
-            {
-                const Contact& c = contacts[j];
-                const Vec v = incomingSpeed + incomingSpin.cross(c.arm);
-                const double work = -c.load*v.dot(c.normal);
-                if (work<=best) continue;
-                best = work;
-                Vec point = centre+c.arm;
-                point.z += c.depth-lift;
-                *strike = {point,c.normal,v,c.load};
-            }
-        }
-        // Require a supported pose to hold still for 200 ms. A velocity-only
-        // threshold misses alternating impulses from the hinges and bent rim.
-        if (!grounded || speed.square()>100 || spin.square()>.04) calm = 0;
-        else if (!calm || (centre-anchor).square()>.04 ||
-                 (axes.x-facing.x).square()+(axes.y-facing.y).square()>.000009)
-        {
-            anchor = centre;
-            facing = axes;
-            calm = 1;
-        }
-        else if (++calm == 25) mode = State::resting;
-        return mode;
-    }
-
-private:
-    struct Contact
-    {
-        Vec arm, normal;
-        double depth, rebound;
-        double load{};
-        Vec friction{};
-    };
-
-    Shape shape{};
-    Vec centre, speed, spin, anchor;
-    Frame axes, facing;
-    State mode = State::inactive;
-    int calm = 0;
-
-    Vec at(Vec r) const { return speed + spin.cross(r); }
-    double response(Vec r, Vec dir) const
-    {
-        const Vec turn = r.cross(dir);
-        return 1 + turn.dot(axes.scale(turn, shape.inverse));
-    }
-    void impulse(Vec r, Vec change)
-    {
-        speed = speed + change;
-        spin = spin + axes.scale(r.cross(change), shape.inverse);
-    }
-    void resolve(Contact& c)
-    {
-        const Vec r = c.arm, n = c.normal;
-        const double delta = (c.rebound-at(r).dot(n))/response(r, n);
-        const double load = c.load+delta > 0 ? c.load+delta : 0;
-        impulse(r, n*(load-c.load));
-        c.load = load;
-        const Vec v = at(r), slip = v-n*v.dot(n);
-        Vec drag = c.friction;
-        if (slip.square()>1e-12)
-            drag = drag - slip*(1/response(r, slip*(1/std::sqrt(slip.square()))));
-        drag = drag.limit(.58*load);
-        impulse(r, drag-c.friction);
-        c.friction = drag;
     }
 };
 } // namespace CourtDoor

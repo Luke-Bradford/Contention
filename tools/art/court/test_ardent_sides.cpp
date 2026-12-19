@@ -1,6 +1,7 @@
 // Compile with the generated header and run with plate.raw [Steel907/Mesh].
 #include "ardent_sides.h"
 #include "brew_capture.h"
+#include "keel_flight.h"
 #ifdef COURT_SPUR
 #include "spur_sides.h"
 #endif
@@ -17,6 +18,67 @@ namespace A = CourtDoor::Ardent;
 void check(bool ok)
 {
     if (!ok) throw std::runtime_error("Unexpected armour response");
+}
+
+void turretTest()
+{
+    // An asymmetric proxy. At rest the box must be supported, but a
+    // nose-down launch can meet a climbing bank with the tube first.
+    Turret body;
+    body.centre = {0,0,52};
+    body.inverse = {.000074,.000163,.000056};
+    for (double x : {-125.,125.})
+        for (double y : {-193.,193.})
+            for (double z : {-52.,54.})
+                body.points[body.count++] = {x,y,z};
+    body.points[body.count++] = {0,585,0};
+    TurretFlight flight;
+    const Pose ring{{-210,0,187},{}};
+    const Vec speed{-334,0,990};
+    check(!flight.release(Turret{},ring,speed,{}));
+    for (double grade : {0.,.14})
+    {
+        auto ground = [grade](double, double y)
+        {
+            const Vec n{0,-grade,1};
+            return Ground{grade*y,n*(1./std::sqrt(n.square()))};
+        };
+        check(flight.release(body,ring,speed,{-.1,0,0}));
+        check((flight.pose().hinge-ring.hinge).square()<1e-12);
+        int first = 0;
+        for (int tick=1; tick<=1680; ++tick)
+        {
+            RoadHit hit;
+            const auto state = flight.tick(ground,&hit);
+            check(state!=TurretFlight::State::inactive);
+            const auto pose = flight.pose();
+            check(pose.axes.valid());
+            double gap = 1e6;
+            for (int i=0; i<body.count; ++i)
+            {
+                const auto p = pose.hinge+pose.axes.world(body.centre+body.points[i]);
+                const double d = p.z-ground(p.x,p.y).height;
+                gap = d<gap ? d : gap;
+            }
+            check(gap>-.0001);
+            if (!first && hit.impulse>0)
+            {
+                first = tick;
+                check(hit.point.y>500 && hit.incoming.z<0);
+                check(std::abs(hit.point.z-grade*hit.point.y)<1e-6);
+            }
+            if (state==TurretFlight::State::resting)
+            {
+                check(gap<.16);
+                check(flight.tick(ground,&hit)==state && hit.impulse==0);
+                check((flight.pose().hinge-pose.hinge).square()==0);
+                break;
+            }
+        }
+        check(first && flight.state()==TurretFlight::State::resting);
+    }
+    check(flight.release(body,ring,speed,{}));
+    check(flight.tick([](double,double){ return Ground{}; })==TurretFlight::State::inactive);
 }
 
 template<class Plates>
@@ -101,6 +163,7 @@ void test(const Plates& mesh, const Mesh* driving)
 int main(int argc, char** argv)
 {
     if (argc<2 || argc>3) return 1;
+    turretTest();
 #ifdef COURT_SPUR
     const std::filesystem::path kit = argv[1];
     const Spur::Set mesh{{readPart(kit/"Deep.raw"),readPart(kit/"Lift.raw"),readPart(kit/"Fold.raw")}};
