@@ -11,10 +11,11 @@
 // floor height), and a man is drawn at his slot cell moved onto the wall (ContentionBuildingHud::WindowOffset). A run-20 model
 // (#683) draws its own windows in its own places and storeys (2.84 m apart, not the sim's 3.5 m), so on a model the men stood in
 // blank wall between them. The importer writes one socket per pane of the model's glass (tools/unreal/setup_building_windows.py:
-// Window_00, Window_01, ...; X axis out of the glass, scale = pane width and height in metres), and every slot of the building is
-// given one of those panes here.
+// Window_00, Window_01, ...; X axis out of the glass, scale = pane width and height in metres), and every man inside is given one
+// of those panes here (FWindowBook, #1202: a free pane before a shared one, and he keeps it while he holds his slot).
 //
-// Pure rules (no actor, no asset): the game reads the sockets into FPane and the sim's facade into FSlot.
+// Pure rules (no actor, no asset): the game reads the sockets into FPane, the sim's facade into FSlot and the men inside into
+// FOccupant.
 namespace ContentionGarrisonWindows
 {
 inline constexpr TCHAR SocketPrefix[] = TEXT("Window_"); // tools/unreal/building_r20.py WINDOW_SOCKET
@@ -46,14 +47,24 @@ struct FSlot
 	int32 Floor = 0;
 };
 
-// Where the man of a slot is drawn: the pane he stands at (an index into the panes; INDEX_NONE when there are none), the preference
-// it was found by (Assign's 1..5, 0 with no pane), his place (sim metres) and the height of his feet (world cm).
+// Where a man is drawn: the pane he stands at (an index into the panes; INDEX_NONE when there are none), the preference it was
+// found by (FWindowBook's order of preference, 1..5; 0 with no pane), his spot at that pane (SpotAcross), his place (sim metres)
+// and the height of his feet (world cm).
 struct FPlace
 {
 	int32 Pane = INDEX_NONE;
 	int32 Tier = 0;
+	int32 Spot = 0;
 	FVector2f AtM = FVector2f::ZeroVector;
 	float FeetCm = 0.f;
+};
+
+// One man inside the building: his sim soldier id and the index of the slot he holds in the building's slot list (the FSlot array
+// given to FWindowBook).
+struct FOccupant
+{
+	uint32 Soldier = 0;
+	int32 Slot = INDEX_NONE;
 };
 
 // A pane counts as on a face's wall line when its glass is this close to the line (the run-20 panes sit 0.28 m in) and no further
@@ -77,11 +88,62 @@ inline constexpr float LevelToleranceM = 0.6f;
 // LevelToleranceM over the previous band's start).
 TArray<int32> PaneLevels(TConstArrayView<FPane> Panes);
 
-// The place of every slot. A slot takes, in this order of preference, the nearest pane (to its cell centre):
-//   1. on its face's wall line, at its floor's storey of the model;
+// Where the j-th man at one pane stands across its width, as a fraction of the width from its centre (along the wall, the tangent
+// (-out.y, out.x)): the first at the centre, the next a third of the width to one side, the third a third to the other. A spot,
+// once taken, is kept, so a man joining or leaving a pane moves nobody else at it. Spot j uses SpotAcross[j % NumSpots]: a fourth
+// man at one pane would stand where the first does. A newcomer goes to a pane with the fewest men, so a pane gets a third man only
+// when every pane has two: more men than village_house_1 (29 panes, 46 slots) or the farmhouse (30 panes, 50 slots) can hold.
+inline constexpr float SpotAcross[] = {0.f, -1.f / 3.f, 1.f / 3.f};
+inline constexpr int32 NumSpots = UE_ARRAY_COUNT(SpotAcross);
+
+// The panes of one building and the men at them (#1202). A man is given a pane when he comes in and keeps it while he holds the
+// same slot; when he leaves (or the sim moves him to another slot) his pane is free again and nobody else moves.
+//
+// A newcomer takes a free pane if there is one anywhere on the building, else the pane with the fewest men; among those, in this
+// order of preference, the nearest one (to his slot cell's centre):
+//   1. on his slot's face wall line, at his floor's storey of the model;
 //   2. facing the same way (another wall line, e.g. the house behind a one-storey wing), at that storey;
-//   3. on its wall line at the storey nearest its floor (a lower one on a tie);
+//   3. on his wall line at the storey nearest his floor (a lower one on a tie);
 //   4. anywhere at that storey; 5. anywhere.
-// Slots that share a pane stand side by side across its width, in slot order (the same men on every frame and every run).
-TArray<FPlace> Assign(TConstArrayView<FPane> Panes, TConstArrayView<FSlot> Slots);
+// then the lowest pane index. At his pane he takes the lowest spot nobody there holds (SpotAcross).
+//
+// Determinism (review lesson 148): no map or pointer order. Update releases first, then places the newcomers in ascending soldier
+// id, so the same sequence of Update calls gives every man the same pane and spot in every run, whatever order each call lists
+// the men in.
+class FWindowBook
+{
+public:
+	FWindowBook() = default;
+	FWindowBook(TArray<FPane> InPanes, TArray<FSlot> InSlots);
+
+	// Brings the book to the men inside now: everyone held who is no longer listed, or is listed at another slot, is released; then
+	// everyone listed and not held is placed. An entry whose slot is not an index into the slots is ignored; a soldier listed twice
+	// counts once, at the lower slot. Returns whether anyone was placed or released. With no panes nobody is placed.
+	bool Update(TConstArrayView<FOccupant> Inside);
+	// The place of a man now held, else null.
+	const FPlace* PlaceOf(uint32 Soldier) const;
+
+	int32 NumPanes() const { return Panes.Num(); }
+	int32 NumSlots() const { return Slots.Num(); }
+	int32 MenInside() const { return Held.Num(); }
+	// Panes with at least one man.
+	int32 PanesUsed() const;
+	// Men at a pane that holds more than one.
+	int32 MenSharing() const;
+
+private:
+	struct FHeld
+	{
+		uint32 Soldier = 0;
+		int32 Slot = INDEX_NONE;
+		FPlace Place;
+	};
+	FPlace Place(int32 Slot) const;
+
+	TArray<FPane> Panes;
+	TArray<int32> Levels; // PaneLevels(Panes)
+	TArray<FSlot> Slots;
+	TArray<FHeld> Held;   // ascending soldier id
+	TArray<int32> Men;    // per pane: the men held at it
+};
 } // namespace ContentionGarrisonWindows

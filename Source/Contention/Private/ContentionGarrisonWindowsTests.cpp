@@ -1,5 +1,6 @@
 #include "ContentionGarrisonWindows.h"
 
+#include "Algo/Reverse.h"
 #include "ContentionBuildingModel.h"
 #include "ContentionCoords.h"
 #include "Engine/StaticMesh.h"
@@ -40,6 +41,16 @@ FSlot MakeSlot(float X, float Y, FVector2f Out, FVector2f From, FVector2f To, in
 	S.FaceToM = To;
 	S.Floor = Floor;
 	return S;
+}
+
+// The place a man gets at slot Slot when he is alone in the building (every pane free): the preference order alone decides.
+FPlace Alone(TConstArrayView<FPane> Panes, TConstArrayView<FSlot> Slots, int32 Slot)
+{
+	FWindowBook Book{TArray<FPane>(Panes), TArray<FSlot>(Slots)};
+	const FOccupant Man{1, Slot};
+	Book.Update(MakeArrayView(&Man, 1));
+	const FPlace* Place = Book.PlaceOf(1);
+	return Place ? *Place : FPlace();
 }
 } // namespace
 
@@ -82,10 +93,10 @@ bool FContentionGarrisonWindowsRulesTest::RunTest(const FString&)
 		MakeSlot(1.f, 1.f, FVector2f(0.f, -1.f), FVector2f(20.f, 0.f), FVector2f(0.f, 0.f), 0), // 6: south wall, no south pane: the
 		                                                                                     // west pane (near) beats the north ones
 	};
-	const TArray<FPlace> Places = Assign(Panes, Slots);
-	if (!TestEqual(TEXT("one place per slot"), Places.Num(), Slots.Num()))
+	TArray<FPlace> Places;
+	for (int32 S = 0; S < Slots.Num(); ++S)
 	{
-		return false;
+		Places.Add(Alone(Panes, Slots, S));
 	}
 	TestEqual(TEXT("own wall, own storey"), Places[0].Pane, 0);
 	TestEqual(TEXT("  found first"), Places[0].Tier, 1);
@@ -102,23 +113,10 @@ bool FContentionGarrisonWindowsRulesTest::RunTest(const FString&)
 	TestEqual(TEXT("south wall without panes: the nearest, the west one"), Places[6].Pane, 5);
 	TestEqual(TEXT("  found fourth"), Places[6].Tier, 4);
 
-	// A pane alone: the man at its centre, StandOutM out of the glass, feet FeetUnderSillM under the sill.
+	// A pane alone: the man at its centre (spot 0), StandOutM out of the glass, feet FeetUnderSillM under the sill.
+	TestEqual(TEXT("alone: the first spot"), Places[0].Spot, 0);
 	TestTrue(TEXT("alone at the pane's centre"), Places[0].AtM.Equals(FVector2f(2.f, 5.72f + StandOutM), 1e-4f));
 	TestTrue(TEXT("feet under the sill"), FMath::IsNearlyEqual(Places[0].FeetCm, 104.5f - FeetUnderSillM * 100.f, 0.01f));
-	// Shared panes: pane 3 holds slots 1 and 2, pane 4 slots 3, 4 and 5, side by side across the pane's 1 m (width / n apart,
-	// centred), in slot order. North-facing glass: the wall runs along -x (the tangent is (-out.y, out.x)).
-	TestTrue(TEXT("two at one pane: a quarter each side"), Places[1].AtM.Equals(FVector2f(7.25f, 5.8f), 1e-4f)
-		&& Places[2].AtM.Equals(FVector2f(6.75f, 5.8f), 1e-4f));
-	TestTrue(TEXT("three at one pane: a third apart"), Places[3].AtM.Equals(FVector2f(15.f + 1.f / 3.f, 3.8f), 1e-4f)
-		&& Places[4].AtM.Equals(FVector2f(15.f, 3.8f), 1e-4f) && Places[5].AtM.Equals(FVector2f(15.f - 1.f / 3.f, 3.8f), 1e-4f));
-	// The same input, the same places (presentation must not flicker between frames or runs).
-	const TArray<FPlace> Again = Assign(Panes, Slots);
-	bool bSame = true;
-	for (int32 I = 0; I < Places.Num(); ++I)
-	{
-		bSame &= Again[I].Pane == Places[I].Pane && Again[I].AtM.Equals(Places[I].AtM, 0.f);
-	}
-	TestTrue(TEXT("deterministic"), bSame);
 	// The socket names are the importer's (tools/unreal/building_r20.py): its prefix and its cap, read from the file as text.
 	FString Importer;
 	if (TestTrue(TEXT("building_r20.py read"), FFileHelper::LoadFileToString(Importer,
@@ -128,9 +126,139 @@ bool FContentionGarrisonWindowsRulesTest::RunTest(const FString&)
 			Importer.Contains(FString::Printf(TEXT("WINDOW_SOCKET = \"%s\""), SocketPrefix)));
 		TestTrue(TEXT("same socket cap as the importer"), Importer.Contains(FString::Printf(TEXT("MAX_WINDOWS = %d "), MaxSockets)));
 	}
-	// No panes: no place (the game keeps the shell's placement).
-	const TArray<FPlace> None = Assign(TArray<FPane>(), Slots);
-	TestTrue(TEXT("no panes, no pane"), None.Num() == Slots.Num() && None[0].Pane == INDEX_NONE && None[0].Tier == 0);
+	// No panes: nobody is placed (the game keeps the shell's placement).
+	FWindowBook Empty{TArray<FPane>(), TArray<FSlot>(Slots)};
+	const FOccupant Man{1, 0};
+	TestFalse(TEXT("no panes: nothing changes"), Empty.Update(MakeArrayView(&Man, 1)));
+	TestTrue(TEXT("no panes, no place"), Empty.PlaceOf(1) == nullptr && Empty.MenInside() == 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionGarrisonWindowsBookTest, "Contention.GarrisonWindows.Book",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionGarrisonWindowsBookTest::RunTest(const FString&)
+{
+	// #1202. A house 10 m by 6 m: three ground-storey panes on its north wall (y = 6) at x 2, 5 and 8, one on its south wall (y = 0)
+	// at x 5, each 1.2 m wide. Slots 0-4: the north wall's ground-floor cells at x 1, 3, 5, 7, 9; slot 5: a south cell at x 5.
+	const FVector2f North(0.f, 1.f), South(0.f, -1.f);
+	const TArray<FPane> Panes = {
+		MakePane(2.f, 5.72f, 0, 1, 104.5f, 1.2f), // 0
+		MakePane(5.f, 5.72f, 0, 1, 104.5f, 1.2f), // 1
+		MakePane(8.f, 5.72f, 0, 1, 104.5f, 1.2f), // 2
+		MakePane(5.f, 0.28f, 0, -1, 104.5f, 1.2f), // 3: south
+	};
+	const FVector2f NA(0.f, 6.f), NB(10.f, 6.f), SA(10.f, 0.f), SB(0.f, 0.f);
+	const TArray<FSlot> Slots = {MakeSlot(1.f, 5.f, North, NA, NB, 0), MakeSlot(3.f, 5.f, North, NA, NB, 0),
+		MakeSlot(5.f, 5.f, North, NA, NB, 0), MakeSlot(7.f, 5.f, North, NA, NB, 0), MakeSlot(9.f, 5.f, North, NA, NB, 0),
+		MakeSlot(5.f, 1.f, South, SA, SB, 0)};
+	// The men inside after each Update (soldier, slot).
+	const TArray<TArray<FOccupant>> Steps = {
+		{{10, 3}},                                                  // 0: 10 alone: pane 2, the nearest
+		{{10, 3}, {11, 4}},                                         // 1: 11 at x 9: pane 2 is nearer but held, so the free pane 1
+		{{10, 3}, {11, 4}, {12, 0}},                                // 2: 12: pane 0
+		{{10, 3}, {11, 4}, {12, 0}, {13, 1}},                       // 3: 13 at x 3: the free south pane before a shared north one
+		{{10, 3}, {11, 4}, {12, 0}, {13, 1}, {14, 2}},              // 4: 14 at x 5: none free: shares pane 1, spot 1
+		{{10, 3}, {11, 4}, {12, 0}, {13, 1}, {14, 2}, {15, 2}},     // 5: 15 at x 5: panes 0 and 2 (one man, 3 m) tie: the lower, 0
+		{{10, 3}, {11, 4}, {14, 2}, {15, 2}},                       // 6: 12 and 13 leave: nobody moves; 15 keeps spot 1 at pane 0
+		{{10, 3}, {11, 4}, {14, 2}, {15, 2}, {16, 4}},              // 7: 16 at x 9: the free south pane
+		{{10, 3}, {11, 4}, {14, 2}, {15, 2}, {16, 4}, {17, 0}},     // 8: 17 at x 1: pane 0, the spot 12 left (0, the centre)
+		{{11, 4}, {14, 2}, {15, 2}, {16, 4}, {17, 0}, {18, 3}},     // 9: 10 leaves and 18 comes in one update: 18 takes pane 2
+		{{11, 4}, {14, 5}, {15, 2}, {16, 4}, {17, 0}, {18, 3}},     // 10: the sim moves 14 to the south slot: placed again, pane 3
+	};
+	constexpr uint32 FirstMan = 10, LastMan = 18;
+	// Every man's place after every step, from a book fed the steps as listed, or with each list reversed.
+	const auto Run = [&](bool bReversed) {
+		FWindowBook Book{TArray<FPane>(Panes), TArray<FSlot>(Slots)};
+		TArray<TArray<FPlace>> Seen;
+		for (const TArray<FOccupant>& Step : Steps)
+		{
+			TArray<FOccupant> List = Step;
+			if (bReversed)
+			{
+				Algo::Reverse(List);
+			}
+			Book.Update(List);
+			TArray<FPlace>& Now = Seen.AddDefaulted_GetRef();
+			for (uint32 Man = FirstMan; Man <= LastMan; ++Man)
+			{
+				const FPlace* Place = Book.PlaceOf(Man);
+				Now.Add(Place ? *Place : FPlace());
+			}
+		}
+		return Seen;
+	};
+	const TArray<TArray<FPlace>> Seen = Run(false);
+	const auto At = [&](int32 Step, uint32 Man) { return Seen[Step][Man - FirstMan]; };
+	const auto Same = [](const FPlace& A, const FPlace& B) {
+		return A.Pane == B.Pane && A.Spot == B.Spot && A.Tier == B.Tier && A.AtM.Equals(B.AtM, 0.f) && A.FeetCm == B.FeetCm;
+	};
+
+	// Fill order: a free pane before a shared one.
+	TestEqual(TEXT("alone: the nearest pane"), At(0, 10).Pane, 2);
+	TestEqual(TEXT("a nearer held pane loses to a farther free one on the same wall"), At(1, 11).Pane, 1);
+	TestEqual(TEXT("  still found first (own wall, own storey)"), At(1, 11).Tier, 1);
+	TestEqual(TEXT("the last free north pane"), At(2, 12).Pane, 0);
+	TestEqual(TEXT("a free pane on another wall before sharing one on his own"), At(3, 13).Pane, 3);
+	TestEqual(TEXT("  found fourth (another facing, his storey)"), At(3, 13).Tier, 4);
+	TestEqual(TEXT("no pane free: shares his own"), At(4, 14).Pane, 1);
+	TestEqual(TEXT("  at the next spot"), At(4, 14).Spot, 1);
+	// Spot 1 is a third of the width along the tangent's negative side: north-facing glass, tangent (-1, 0), so x + 0.4.
+	TestTrue(TEXT("  a third of the pane to one side"), At(4, 14).AtM.Equals(FVector2f(5.4f, 5.72f + StandOutM), 1e-4f));
+	TestEqual(TEXT("a pane with one man before one with two; distance tie: the lower pane"), At(5, 15).Pane, 0);
+	TestEqual(TEXT("  next spot there"), At(5, 15).Spot, 1);
+
+	// Stability: an entry or an exit moves nobody else.
+	for (int32 Step = 1; Step < Steps.Num(); ++Step)
+	{
+		for (const FOccupant& Before : Steps[Step - 1])
+		{
+			const bool bStays = Steps[Step].ContainsByPredicate(
+				[&](const FOccupant& O) { return O.Soldier == Before.Soldier && O.Slot == Before.Slot; });
+			if (bStays)
+			{
+				TestTrue(*FString::Printf(TEXT("step %d: man %u kept his place"), Step, Before.Soldier),
+					Same(At(Step - 1, Before.Soldier), At(Step, Before.Soldier)));
+			}
+		}
+	}
+	TestEqual(TEXT("leavers released"), At(6, 12).Pane, INDEX_NONE);
+	TestEqual(TEXT("a freed pane is free again"), At(7, 16).Pane, 3);
+	TestEqual(TEXT("the lowest spot nobody holds"), At(8, 17).Pane, 0);
+	TestEqual(TEXT("  the centre, while 15 keeps his"), At(8, 17).Spot, 0);
+	TestEqual(TEXT("an exit frees its pane before the same update's entry"), At(9, 18).Pane, 2);
+	TestEqual(TEXT("  first spot"), At(9, 18).Spot, 0);
+	TestEqual(TEXT("moved to another slot: placed again, his own (south) wall"), At(10, 14).Pane, 3);
+	TestEqual(TEXT("  found first"), At(10, 14).Tier, 1);
+	TestEqual(TEXT("  beside 16"), At(10, 14).Spot, 1);
+
+	// Determinism: the same sequence, each list in the other order, gives the same places at every step.
+	const TArray<TArray<FPlace>> Reversed = Run(true);
+	bool bSame = true;
+	for (int32 Step = 0; Step < Steps.Num(); ++Step)
+	{
+		for (int32 M = 0; M < Seen[Step].Num(); ++M)
+		{
+			bSame &= Same(Seen[Step][M], Reversed[Step][M]);
+		}
+	}
+	TestTrue(TEXT("deterministic: same steps, same places, whatever the list order"), bSame);
+
+	// Counts for the log: after step 5, 6 men at 4 panes, panes 0 and 1 hold two each.
+	FWindowBook Counted{TArray<FPane>(Panes), TArray<FSlot>(Slots)};
+	TestTrue(TEXT("placing changes the book"), Counted.Update(Steps[5]));
+	TestFalse(TEXT("the same men again change nothing"), Counted.Update(Steps[5]));
+	TestEqual(TEXT("men inside"), Counted.MenInside(), 6);
+	TestEqual(TEXT("panes used"), Counted.PanesUsed(), 4);
+	TestEqual(TEXT("men sharing"), Counted.MenSharing(), 4);
+
+	// Bad input: a slot out of range is ignored; a soldier listed twice is placed once, at the lower slot.
+	FWindowBook Odd{TArray<FPane>(Panes), TArray<FSlot>(Slots)};
+	const TArray<FOccupant> Bad = {{30, Slots.Num()}, {31, 4}, {31, 0}, {32, INDEX_NONE}};
+	Odd.Update(Bad);
+	TestEqual(TEXT("one man placed"), Odd.MenInside(), 1);
+	TestTrue(TEXT("bad slots ignored"), Odd.PlaceOf(30) == nullptr && Odd.PlaceOf(32) == nullptr);
+	TestEqual(TEXT("twice listed: the lower slot (x 1: pane 0)"), Odd.PlaceOf(31) ? Odd.PlaceOf(31)->Pane : INDEX_NONE, 0);
 	return true;
 }
 

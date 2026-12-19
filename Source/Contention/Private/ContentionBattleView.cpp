@@ -2,6 +2,7 @@
 #include "ContentionArcs.h"
 #include "ContentionBore.h"
 
+#include "Algo/StableSort.h"
 #include "Animation/AnimSequence.h"
 #include "Components/DecalComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -2195,7 +2196,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	{
 		if (const std::optional<simcore::SoldierSlot> Slot = Sim->soldierSlot(S))
 		{
-			SetWindow(V, *Slot);
+			SetWindow(V, S, *Slot);
 		}
 		else
 		{
@@ -4109,7 +4110,13 @@ bool AContentionBattleView::GetSideCentre(int32 Side, FVector& Out) const
 	return true;
 }
 
-const AContentionBattleView::FModelWindows* AContentionBattleView::ModelWindowsFor(uint32 Building) const
+int32 AContentionBattleView::FModelWindows::SlotIndex(const simcore::SoldierSlot& Slot) const
+{
+	const int32* Facade = FacadeIndex.Find(FIntPoint(Slot.cell.x, Slot.cell.y));
+	return Facade && Floors > 0 ? *Facade * Floors + FMath::Clamp(Slot.floor, 0, Floors - 1) : INDEX_NONE;
+}
+
+AContentionBattleView::FModelWindows* AContentionBattleView::ModelWindowsFor(uint32 Building)
 {
 	const AContentionMapView* Map = Subsystem->GetMapView();
 	const simcore::World* Sim = Subsystem->GetSim();
@@ -4122,11 +4129,13 @@ const AContentionBattleView::FModelWindows* AContentionBattleView::ModelWindowsF
 	FModelWindows* Found = ModelWindows.Find(Building);
 	if (Found && Found->Model.Get() == Model)
 	{
-		return Found->Places.IsEmpty() ? nullptr : Found;
+		return Found->Book.NumPanes() == 0 ? nullptr : Found;
 	}
 	// Kept for this component even when it has no panes: its mesh's sockets do not change while it is drawn, so it is not read again.
+	// A table made for an earlier component is replaced, book and all: SyncModelWindows places the men inside afresh.
 	FModelWindows& Table = ModelWindows.Add(Building);
 	Table.Model = Model;
+	Table.MeshName = Mesh->GetName();
 	// The model's panes, from its Window_00.. sockets (tools/unreal/setup_building_windows.py), in world space.
 	TArray<ContentionGarrisonWindows::FPane> Panes;
 	for (int32 I = 0; I < ContentionGarrisonWindows::MaxSockets; ++I)
@@ -4174,37 +4183,80 @@ const AContentionBattleView::FModelWindows* AContentionBattleView::ModelWindowsF
 			Slots.Add(Slot);
 		}
 	}
-	Table.Places = ContentionGarrisonWindows::Assign(Panes, Slots);
-	int32 Tiers[6] = {};
-	for (const ContentionGarrisonWindows::FPlace& Place : Table.Places)
-	{
-		Table.LiftCm.Add(Place.FeetCm - GroundAt(Place.AtM));
-		++Tiers[FMath::Clamp(Place.Tier, 0, 5)];
-	}
-	TSet<int32> Used;
-	for (const ContentionGarrisonWindows::FPlace& Place : Table.Places)
-	{
-		Used.Add(Place.Pane);
-	}
-	// Evidence for a capture run: the slot count is the sim's (facade x floors), unchanged; the tiers say how many slots found a pane
-	// on their own wall at their own storey (1) and how many had to look further (2-5).
-	UE_LOG(LogContention, Display, TEXT("Garrison windows: building %u drawn by %s: %d panes (%d used), %d slots (%d facade cells x %d floors); by preference 1-5: %d %d %d %d %d"),
-		Building, *Mesh->GetName(), Panes.Num(), Used.Num(), Table.Places.Num(), static_cast<int32>(Info.facade.size()), Table.Floors,
-		Tiers[1], Tiers[2], Tiers[3], Tiers[4], Tiers[5]);
+	const int32 NumPanes = Panes.Num();
+	Table.Book = ContentionGarrisonWindows::FWindowBook(MoveTemp(Panes), MoveTemp(Slots));
+	// Evidence for a capture run: the slot count is the sim's (facade x floors), unchanged.
+	UE_LOG(LogContention, Display, TEXT("Garrison windows: building %u drawn by %s: %d panes, %d slots (%d facade cells x %d floors)"),
+		Building, *Table.MeshName, NumPanes, Table.Book.NumSlots(), static_cast<int32>(Info.facade.size()), Table.Floors);
 	return &Table;
 }
 
-void AContentionBattleView::SetWindow(FSoldierView& V, const simcore::SoldierSlot& Slot) const
+void AContentionBattleView::SyncModelWindows()
 {
-	if (const FModelWindows* Table = ModelWindowsFor(Slot.building))
+	const simcore::World* Sim = Subsystem->GetSim();
+	if (!Sim)
 	{
-		const int32* Facade = Table->FacadeIndex.Find(FIntPoint(Slot.cell.x, Slot.cell.y));
-		const int32 Index = Facade ? *Facade * Table->Floors + FMath::Clamp(Slot.floor, 0, Table->Floors - 1) : INDEX_NONE;
-		if (Table->Places.IsValidIndex(Index))
+		return;
+	}
+	// Every man inside, in soldier order, then grouped by building (a stable sort keeps soldier order within each building).
+	WindowEntries.Reset();
+	const uint32 Soldiers = static_cast<uint32>(Sim->soldierCount());
+	for (uint32 S = 0; S < Soldiers; ++S)
+	{
+		if (const std::optional<simcore::SoldierSlot> Slot = Sim->soldierSlot(S)) // the dead hold none
+		{
+			WindowEntries.Emplace(S, *Slot);
+		}
+	}
+	Algo::StableSortBy(WindowEntries, [](const TPair<uint32, simcore::SoldierSlot>& E) { return E.Value.building; });
+	const uint32 Buildings = static_cast<uint32>(Sim->buildingCount());
+	int32 E = 0;
+	for (uint32 B = 0; B < Buildings; ++B)
+	{
+		const int32 First = E;
+		while (E < WindowEntries.Num() && WindowEntries[E].Value.building == B)
+		{
+			++E;
+		}
+		FModelWindows* Table = E > First ? ModelWindowsFor(B) : nullptr;
+		if (!Table)
+		{
+			// Nobody inside, or no model with panes now (it went away while men were inside): whoever the old table holds is released,
+			// and SetWindow draws anyone still inside by the shell's rule.
+			FModelWindows* Old = ModelWindows.Find(B);
+			if (Old && Old->Book.MenInside() > 0)
+			{
+				Old->Book.Update(TConstArrayView<ContentionGarrisonWindows::FOccupant>());
+				UE_LOG(LogContention, Display, TEXT("Garrison windows: building %u (%s): all released"), B, *Old->MeshName);
+			}
+			continue;
+		}
+		WindowOccupants.Reset();
+		for (int32 I = First; I < E; ++I)
+		{
+			WindowOccupants.Add({WindowEntries[I].Key, Table->SlotIndex(WindowEntries[I].Value)});
+		}
+		if (Table->Book.Update(WindowOccupants))
+		{
+			// Evidence for a capture run (#1202): a newcomer shares only when no pane is free, so while men only come in,
+			// "sharing" stays 0 until "free" is 0. Men who shared keep sharing when a pane frees later (nobody moves).
+			const int32 Used = Table->Book.PanesUsed();
+			UE_LOG(LogContention, Display, TEXT("Garrison windows: building %u (%s): %d men at %d of %d panes (%d free), %d sharing"), B,
+				*Table->MeshName, Table->Book.MenInside(), Used, Table->Book.NumPanes(), Table->Book.NumPanes() - Used,
+				Table->Book.MenSharing());
+		}
+	}
+}
+
+void AContentionBattleView::SetWindow(FSoldierView& V, uint32 S, const simcore::SoldierSlot& Slot) const
+{
+	if (const FModelWindows* Table = ModelWindows.Find(Slot.building))
+	{
+		if (const ContentionGarrisonWindows::FPlace* Place = Table->Book.PlaceOf(S))
 		{
 			V.bInWindow = true;
-			V.WindowAt = Table->Places[Index].AtM;
-			V.LiftCm = Table->LiftCm[Index];
+			V.WindowAt = Place->AtM;
+			V.LiftCm = Place->FeetCm - GroundAt(Place->AtM);
 			return;
 		}
 	}
@@ -4651,6 +4703,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 	}
 	int32 Hidden = 0;
 	UpdateTubes(Now);
+	SyncModelWindows(); // before the soldiers: each man's pane for this frame (#1202)
 	for (int32 I = 0; I < Views.Num(); ++I)
 	{
 		UpdateSoldier(I, Now, DeltaSeconds);

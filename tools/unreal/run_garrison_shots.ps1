@@ -9,7 +9,8 @@
 # Usage (PowerShell tool, from the repo root):
 #   & tools/unreal/run_garrison_shots.ps1 -Out D:\Contention\work\228\a [-Name garrison] [-Building village_house_1|farmhouse]
 # The game log (<Name>.log in -Out) has "Orders: squads ... garrison ... at <pace> pace" and "Garrison: squad N is in building B"
-# lines with their ticks.
+# lines with their ticks. On a building drawn by a model with window sockets, every change of the men inside logs
+# "Garrison windows: building B (SM_...): N men at U of P panes (F free), S sharing" (#1202: S stays 0 while F > 0 as men come in).
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [string]$Name = "garrison",

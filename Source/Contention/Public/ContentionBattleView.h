@@ -473,22 +473,31 @@ private:
 	void BindDoorPaint(UStaticMeshComponent* Panel, const FSoldierView& V, const FVehicleArt& Art, ContentionLtvDoors::EKey Key,
 		ContentionLtvDoors::ESkin Shape, int32 Body) const;
 	void UpdateSoldier(int32 Index, float Now, float DeltaSeconds);
-	// Puts V at the window of Slot (see FSoldierView::bInWindow): one of the model's drawn panes when the building is drawn by a model
-	// that carries them (#708, ModelWindowsFor), else the shell's (his slot cell moved onto the wall, at the sim's storey height).
-	void SetWindow(FSoldierView& V, const simcore::SoldierSlot& Slot) const;
-	// #708: every garrison slot of a building drawn by a model with Window_ sockets, placed at the model's panes
-	// (ContentionGarrisonWindows::Assign). Made on first use for that model component; a redraw (a new component) makes it again.
+	// Puts soldier S's view V at the window of Slot (see FSoldierView::bInWindow): the model's pane SyncModelWindows gave him when the
+	// building is drawn by a model that carries panes (#708, #1202), else the shell's (his slot cell moved onto the wall, at the sim's
+	// storey height).
+	void SetWindow(FSoldierView& V, uint32 S, const simcore::SoldierSlot& Slot) const;
+	// #708, #1202: the panes of a building drawn by a model with Window_ sockets, and the men at them (FWindowBook: a free pane before
+	// a shared one, kept while he holds his slot). Made on first use for that model component; a redraw (a new component) makes it
+	// again, and the men inside are placed afresh.
 	struct FModelWindows
 	{
 		TWeakObjectPtr<const UStaticMeshComponent> Model;
-		int32 Floors = 0;                                 // BuildingInfo::floors: Places index = facade index * Floors + floor
-		TMap<FIntPoint, int32> FacadeIndex;               // facade cell -> its index in BuildingInfo::facade
-		TArray<ContentionGarrisonWindows::FPlace> Places; // empty: the model has no panes (the shell's placement is used)
-		TArray<float> LiftCm;                             // per place: feet over the drawn ground there
+		FString MeshName;                                 // for the log
+		int32 Floors = 0;                                 // BuildingInfo::floors: slot index = facade index * Floors + floor
+		TMap<FIntPoint, int32> FacadeIndex;               // facade cell -> its index in BuildingInfo::facade (looked up, never iterated)
+		ContentionGarrisonWindows::FWindowBook Book;      // no panes: the model has none (the shell's placement is used)
+		// The index of Slot in Book's slots, or INDEX_NONE when its cell is not on the facade.
+		int32 SlotIndex(const simcore::SoldierSlot& Slot) const;
 	};
-	mutable TMap<uint32, FModelWindows> ModelWindows;
+	TMap<uint32, FModelWindows> ModelWindows; // by building id, looked up, never iterated (review lesson 148)
 	// The table of a building now drawn by a model that has panes, else null (no map view, no model, or no Window_ sockets).
-	const FModelWindows* ModelWindowsFor(uint32 Building) const;
+	FModelWindows* ModelWindowsFor(uint32 Building);
+	// Once a frame, before the soldiers are drawn: every building's book is brought to the men the sim has inside it now, building
+	// by building in index order (FWindowBook::Update), and a building whose model went away releases its men to the shell.
+	void SyncModelWindows();
+	TArray<TPair<uint32, simcore::SoldierSlot>> WindowEntries;        // SyncModelWindows scratch: (soldier, slot) of every man inside
+	TArray<ContentionGarrisonWindows::FOccupant> WindowOccupants; // SyncModelWindows scratch: one building's men
 	// Contention.LookDev: the lineup of every model; Crowd > 0 (Contention.LookDevCrowd, #818): that many soldiers instead.
 	void BuildLookDev(FVector2f At, int32 Crowd = 0);
 	void PlaceRifle(FSoldierView& V) const;
