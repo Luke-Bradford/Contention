@@ -143,15 +143,15 @@ def check(folder):
 
 
 def main():
+    check_only = os.environ.get("CONTENTION_BREW_CHECK") == "1"
+    material_only = os.environ.get("CONTENTION_BREW_MATERIAL") == "1"
+    if check_only and material_only:
+        raise SystemExit("CONTENTION_BREW_CHECK and CONTENTION_BREW_MATERIAL: one at a time (the check is the run after a restart)")
     folder = source()
     check(folder)
     for path, script in ((f"{HULL}/V_HullFire", "setup_hull_fire.py"), (COLUMN, "setup_roof_column.py")):
         if not eal.does_asset_exist(path):
             raise SystemExit(f"{path} missing: run tools/unreal/{script} first")
-    check_only = os.environ.get("CONTENTION_BREW_CHECK") == "1"
-    material_only = os.environ.get("CONTENTION_BREW_MATERIAL") == "1"
-    if check_only and material_only:
-        raise SystemExit("CONTENTION_BREW_CHECK and CONTENTION_BREW_MATERIAL: one at a time (the check is the run after a restart)")
     brew = builder()
     if check_only:
         brew.run(folder, verify=True)  # Codex's verify pass: the volume, the material's settings, slots and textures

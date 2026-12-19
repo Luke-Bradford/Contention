@@ -79,6 +79,16 @@ def check(material, name):
     return sha(want)
 
 
+def referencers(path):
+    """The packages that reference the asset at path (a package path such as /Game/Fx/HullFire/V_HullFire). A commandlet's asset
+    registry may not have gathered /Game yet, and then the query answers nothing (setup_wake.py hit this), so /Game is scanned
+    first (a no-op once gathered). Proven on V_HullFire, which M_Brew reads (#1186 PR)."""
+    registry = unreal.AssetRegistryHelpers.get_asset_registry()
+    registry.scan_paths_synchronous(["/Game"], False)
+    registry.wait_for_completion()
+    return sorted(str(p) for p in eal.find_package_referencers_for_asset(path, True))
+
+
 def remake(builder, name, out, field, fallout, ignition=None):
     """M_<name> in out made again from the builder's SHADERS (use() first), reading the existing field and fallout volumes (and the
     brew-up's ignition volume). Nothing but the material is deleted; a referencer outside out stops it (the editor's delete is a
@@ -88,7 +98,7 @@ def remake(builder, name, out, field, fallout, ignition=None):
         if volume is not None and not eal.does_asset_exist(volume):
             raise SystemExit(f"{volume} missing: run the full build (without the material-only switch) first")
     if eal.does_asset_exist(path):
-        others = [str(p) for p in eal.find_package_referencers_for_asset(path, True)]
+        others = referencers(path)
         if others:
             raise RuntimeError(f"{path} is referenced by {others}: not deleted")
         if not eal.delete_asset(path) or eal.does_asset_exist(path):

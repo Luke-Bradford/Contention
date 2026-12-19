@@ -72,6 +72,9 @@ class CoalBinding(unittest.TestCase):
         self.assertIn('coal().remake(brew, brew.NAME, OUT, f"{HULL}/V_HullFire", COLUMN, ignition=f"{OUT}/V_Brew")', SETUP_BREW)
         self.assertIn("builder.make(name, builder.asset(field), root=out, slots=builder.SLOTS, shaders=builder.SHADERS,", BINDING)
         self.assertIn('hot = asset(hull_import.ROOT+\'/V_HullFire\')', BREW_IMPORT)
+        # The force delete is guarded by a referencer query that scans /Game first (a commandlet's registry can be empty).
+        self.assertIn("others = referencers(path)", BINDING)
+        self.assertIn('registry.scan_paths_synchronous(["/Game"], False)', BINDING)
         self.assertIn("gas = volume(tex, NAME, root=ROOT, dims=DIMS)", BREW_IMPORT)
 
     def test_check_runs_after_the_restart(self):

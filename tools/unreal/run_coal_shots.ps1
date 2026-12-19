@@ -71,7 +71,7 @@ if ($Set -eq "shots") {
 # The lineup's destroyed row at y 500 (LookDev y + 38), the village street of run_vale_shots.ps1's village_40 view.
 $fires = @("brew 506 500", "brew 554 500", "brew 518 500", "ko 494 500 2", "ko 542 500 2")
 $keys = @("nofire_40", "burst_40", "on_40", "off_40", "on_150", "off_150")
-$rx = "Frame window (\w+): .* mean ([0-9.]+) ms .* p95 ([0-9.]+) ms, .*GPU mean ([0-9.]+) ms.*game thread mean ([0-9.]+) ms.* peak ([0-9]+) MiB"
+$rx = "Frame window (\w+): .* mean ([0-9.]+) ms .* p95 ([0-9.]+) ms, .*GPU mean ([0-9.]+) ms.*game thread mean ([0-9.]+) ms.*MiB at the start, peak ([0-9]+) MiB"
 $results = @{}
 foreach ($i in 1..$Repeats) {
     # The map's shaders are ready by 45 s (run_eject_shots.ps1); every window opens 1 s after its switch, 2 s after the last closed.

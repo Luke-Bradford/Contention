@@ -43,7 +43,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
-#include "RenderTimer.h"
+#include "RenderTimer.h" // GGameThreadTime: "extern RENDERCORE_API uint32 GGameThreadTime;" (RenderCore is a private dependency)
 #include "simcore/data.h"
 #include "simcore/grid.h"
 #include "simcore/los.h"
@@ -163,7 +163,9 @@ struct FFrameWindow
 	TArray<float> Ms;
 	TArray<float> GpuMs; // #1081: the GPU's time of the latest frame it finished, each frame
 	TArray<float> GameMs; // #1186: the game thread's busy time of the latest drawn frame (GGameThreadTime, stat unit's "Game")
-	uint64 FirstUsedBytes = 0; // #1186: the process's physical memory in use at the window's first frame, and its peak over the window
+	// #1186: the process's physical memory in use at the window's first frame, and its peak over the window. Like every field here,
+	// zero again when a window opens (the command assigns a fresh FFrameWindow()).
+	uint64 FirstUsedBytes = 0;
 	uint64 PeakUsedBytes = 0;
 	int32 PeakParticles = 0;
 	int32 PeakBore = 0; // #1081: tank gun blasts live at once
@@ -240,7 +242,7 @@ FAutoConsoleCommandWithWorldAndArgs FrameWindowCommand(TEXT("Contention.FrameWin
 				GFrameWindow.bActive ? TEXT("a window is already open") : TEXT("usage"));
 			return;
 		}
-		GFrameWindow = FFrameWindow();
+		GFrameWindow = FFrameWindow(); // every field back to its default, the #1186 game thread and memory ones included
 		GFrameWindow.Label = Args[1];
 		GFrameWindow.End = FPlatformTime::Seconds() + FMath::Max(0.1, FCString::Atod(*Args[0]));
 		GFrameWindow.bActive = true;

@@ -134,11 +134,11 @@ def check():
 
 
 def main():
+    if CHECK_ONLY and MATERIAL_ONLY:
+        raise SystemExit("CONTENTION_HULL_CHECK and CONTENTION_HULL_MATERIAL: one at a time (the check is the run after a restart)")
     check()
     if not eal.does_asset_exist(COLUMN):
         raise SystemExit(f"{COLUMN} missing: run tools/unreal/setup_roof_column.py first")
-    if CHECK_ONLY and MATERIAL_ONLY:
-        raise SystemExit("CONTENTION_HULL_CHECK and CONTENTION_HULL_MATERIAL: one at a time (the check is the run after a restart)")
     hull = builder()
     if CHECK_ONLY:
         hull.run(SOURCE, verify=True)  # Codex's verify pass: the sheet, the volume, the material's settings, slots and textures
