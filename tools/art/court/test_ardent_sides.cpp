@@ -1,0 +1,108 @@
+// Compile with the generated header and run with plate.raw [Steel907/Mesh].
+#include "ardent_sides.h"
+#include "brew_capture.h"
+
+#include <cmath>
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+
+using namespace CourtDoor;
+using namespace CourtDoor::Capture;
+namespace A = CourtDoor::Ardent;
+
+void check(bool ok)
+{
+    if (!ok) throw std::runtime_error("Unexpected armour response");
+}
+
+void test(const Mesh& mesh, const Mesh* driving)
+{
+    int contacts = 0;
+    for (int i=0; i<A::count; ++i)
+    {
+        const Pose body{{-17600.,9000.,350.},turn(i*49.)};
+        const auto pose = A::mount(body,i);
+        const auto y = pose.axes.y;
+        const Vec point = pose.hinge+pose.axes.z*11.;
+        Vec start = point+y*900.;
+        Face under{point-y*21.,y};
+        auto trace = [&]()
+        {
+            if (!driving) return;
+            double distance = 1100.;
+            Vec normal;
+            check(driving->intersect(body,start,y*(-1.),distance,normal));
+            under = {start-y*distance,normal};
+        };
+        trace();
+        A::History history;
+        Flight loose;
+        auto contact = [&](int seq, Verdict v, Vec kick, Part part=Part::hull, int key=89)
+        {
+            return history.record(key,seq,mesh,body,part,under,start,v,&loose,{}, {},kick);
+        };
+        check(contact(1,Verdict::penetration,y*500.).index==-1);
+        history.reset(89);
+        check(contact(1,Verdict::unknown,y*500.).index==-1);
+        check(contact(1,Verdict::penetration,y*500.).index==-1);
+        check(contact(2,Verdict::penetration,y*500.,Part::barrel).index==-1);
+        check(contact(4,Verdict::penetration,y*500.,Part::hull,42).index==-1);
+        auto scrape = contact(3,Verdict::bounce,y*500.);
+        check(scrape.index==i && !scrape.released && history.panels()[i].damage==1);
+        check((scrape.face.point-start).square()<(under.point-start).square());
+        check(!contact(4,Verdict::penetration,y*(-500.)).released);
+        check(!history.panels()[i].gone && history.panels()[i].damage==2);
+        check(contact(5,Verdict::bounce,y*500.).index==-1 && history.panels()[i].damage==2);
+        start = start+pose.axes.x*16.;
+        under.point = under.point+pose.axes.x*16.;
+        trace();
+        const auto released = contact(6,Verdict::penetration,y*460.+Vec{0,0,118});
+        check(released.index==i && released.released && history.panels()[i].gone);
+        check(contact(7,Verdict::penetration,y*500.).index==-1);
+        check((loose.pose().hinge-pose.hinge).square()<1e-10);
+        const auto data = history.panels()[i].pack(i,0.);
+        check(data[1]==2. && std::abs(data[2])<.01 && std::abs(data[3]-11.)<.01);
+        for (int time=0; time<600; ++time)
+        {
+            history.advance(Flight::step);
+            loose.tick([](double x, double)
+            {
+                return Ground{348.+.018*(x+17600.),unit({-.018,0,1})};
+            });
+            check(loose.state()!=Flight::State::inactive);
+            check((loose.pose().hinge-pose.hinge).dot(y)>=-.001);
+        }
+        check(loose.state()==Flight::State::resting);
+        const auto end = loose.pose();
+        RoadHit impact;
+        loose.tick([](double,double){ return Ground{}; },&impact);
+        check((loose.pose().hinge-end.hinge).square()==0. && impact.impulse==0.);
+        for (int j=0; j<A::count; ++j)
+        {
+            check(history.panels()[j].gone==(j==i));
+            const auto before = A::mount(body,j), after = history.mounted(body,j);
+            const bool adjacent = i/7==j/7 && std::abs(i-j)==1;
+            check(((after.axes.z-before.axes.z).square()>.01)==adjacent);
+            const Vec pin{0,-1.8,37.2};
+            check((after.hinge+after.axes.world(pin)-before.hinge-before.axes.world(pin)).square()<1e-10);
+        }
+        history.reset(93);
+        for (auto m : history.panels()) check(!m.gone && !m.damage && m.bend==0.);
+        ++contacts;
+    }
+    std::cout << contacts << (driving ? " driving" : " synthetic") << " positions passed\n";
+}
+
+int main(int argc, char** argv)
+{
+    if (argc<2 || argc>3) return 1;
+    const auto mesh = readPart(argv[1]);
+    test(mesh,nullptr);
+    if (argc==3)
+    {
+        const auto hull = readPart(std::filesystem::path(argv[2])/"adc_mbt_Hull.raw");
+        test(mesh,&hull);
+    }
+    return 0;
+}

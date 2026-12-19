@@ -15,8 +15,8 @@ def frame_bytes(path):
     data = path.read_bytes()
     try:
         with Image.open(io.BytesIO(data)) as im:
-            if im.size != (2880, 1620) or im.format != "PNG":
-                raise ValueError("Expected a 2880 x 1620 PNG")
+            if im.size not in ((1920, 1080), (2880, 1620)) or im.format != "PNG":
+                raise ValueError("Expected a 1920 x 1080 or 2880 x 1620 PNG")
             im.verify()
         # Follow PNG chunk lengths. A match inside compressed IDAT is not an end marker.
         start = 8
@@ -85,9 +85,16 @@ def render(root, folder, h, ff, result):
         str(result),
     ]
     with subprocess.Popen(command, stdin=subprocess.PIPE) as proc:
+        size = None
         for n in range(180):
             path = folder / h / f"f{n:04d}.png"
-            proc.stdin.write(frame_bytes(path))
+            image = frame_bytes(path)
+            # frame_bytes returns the whole verified PNG through IEND.
+            # The first eight IHDR payload bytes are width and height.
+            if size is not None and size != image[16:24]:
+                raise ValueError(f"Mixed capture sizes at {path}")
+            size = image[16:24]
+            proc.stdin.write(image)
         proc.stdin.close()
         if proc.wait():
             raise RuntimeError("Encoder failed")

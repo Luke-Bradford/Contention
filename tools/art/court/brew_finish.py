@@ -43,7 +43,25 @@ return lerp(Prior,lerp(finish,float3(.002,.001,.001),gate*(1.-smoothstep(.08,.13
 """
 
 
-def finish(actor, point, vent, stripped):
+# The rim sheds paint in flakes. The lee of the blast and the belly
+# remain dark, while the torn upper sheet catches the light.
+SPALL = """
+float dry = smoothstep(.14,.9,Seconds);
+float swept = smoothstep(.58,1.32,heatDistance)*(1.-smoothstep(2.35,4.5,heatDistance));
+float2 st = float2(.71*p.x+.51*p.y,.67*p.y-.41*p.x+.87*p.z);
+float3 charred = Texture2DSample(Soot,SootSampler,.39*st).rgb;
+float3 oxideGrain = Texture2DSample(Soot,SootSampler,.137*st+float2(.17,.84)).rgb;
+float flakes = smoothstep(.11,.36,.75*charred.r+.48*oxideGrain.g-.09*runoff);
+float veil = saturate(.05+1.6*oxideGrain.g+.31*charred.r);
+float3 oxide = lerp(float3(.103,.053,.021),float3(.288,.253,.206),flakes);
+float hot = smoothstep(.1,.95,spread+.78-heatDistance);
+float exposed = dry*hot*upper*swept*veil;
+finish=lerp(finish,oxide*(.53+.35*flakes+.79*charred.r),exposed*(.13+.66*flakes));
+finish*=1.-.64*(1.-smoothstep(.42,.91,length(r.xy)+ragged))*dry;
+"""
+
+
+def finish(actor, point, vent, stripped, *, under_plate=False):
     part = actor.static_mesh_component
     m = part.get_material(0)
     lib = ue.MaterialEditingLibrary
@@ -73,7 +91,13 @@ def finish(actor, point, vent, stripped):
     links = dict(Rest=rest, Contact=local(point, 2250), Seconds=age, Prior=prior)
     if stripped:
         links["Vent"] = local(vent, 2480)
-    code = SCAR + (FRESH if stripped else "") + CHIP
+    if stripped and under_plate:
+        links["Soot"] = node(ue.MaterialExpressionTextureObject, -1920, 2730,
+                             texture=ue.load_asset("/Game/Environment/Vale/T_Ground112_Color"))
+    # A covered hull strike leaves a soot lip behind the torn skirt.
+    stripped_finish = FRESH + (SPALL if under_plate else "")
+    rim = CHIP.replace("gate*metal", "gate*metal*stain*.35") if under_plate else CHIP
+    code = SCAR + (stripped_finish if stripped else "") + rim
     layer = node(
         ue.MaterialExpressionCustom,
         -530,

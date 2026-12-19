@@ -13,7 +13,7 @@ from vale_break_film import add_clip
 N = 6 * RATE
 
 
-def mix(cuts, height, landing):
+def mix(cuts, height, landing, plate=None):
     if height not in (18, 40, 150) or not 90 <= landing < 115:
         raise ValueError("Expected camera and first ground contact frame")
     t = np.arange(N) / RATE
@@ -33,6 +33,14 @@ def mix(cuts, height, landing):
     hit("802/wav/impact_metal/metal_b_2", landing, 0.57, -0.31)
     hit("802/wav/blast_small/mid/single/small_0", landing, 0.46, -0.31)
     hit("802/wav/impact_metal/metal_a_0", landing + 3, 0.2, -0.31)
+    if plate:
+        for j, (tick, impulse, x, _, _) in enumerate(plate.impacts):
+            name = "802/wav/impact_metal/" + ("metal_b_2", "metal_a_0", "metal_a_2")[j % 3]
+            raw = cuts[name]
+            # Line up the measured onset to the 120 Hz support impulse.
+            at = round((25 / 30 + tick / 120) * RATE) - cue_start(raw, name)
+            pan_at_contact = max(-.78, min(.78, x * .00044 * pan))
+            add_clip(out, at, stereo(raw * min(.87, impulse * .0022), pan_at_contact))
     rng = np.random.default_rng(916)
     noise = rng.standard_normal(N)
     rumble = 0.86 * np.convolve(noise, np.ones(220) / 220, mode="same")
@@ -54,10 +62,15 @@ def mix(cuts, height, landing):
 
 
 if __name__ == "__main__":
-    work, dest, contact = sys.argv[1:]
+    from ardent_take import Take
+
+    work, dest, contact, *trace = sys.argv[1:]
+    if len(trace) > 1:
+        raise ValueError("Expected at most one panel trace")
+    plate = Take(Path(trace[0])) if trace else None
     sources = bank(Path(work))
     Path(dest).mkdir(parents=True, exist_ok=True)
     for h in (18, 40, 150):
         with wave.open(str(Path(dest) / f"Brew{h}.wav"), "wb") as f:
             f.setparams((2, 2, RATE, 0, "NONE", ""))
-            f.writeframes(mix(sources, h, int(contact)).tobytes())
+            f.writeframes(mix(sources, h, int(contact), plate).tobytes())

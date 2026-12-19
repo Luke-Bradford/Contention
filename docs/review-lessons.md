@@ -328,3 +328,5 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      reads); do them lazily inside the function that needs them (#1164, PR #1170).
 140. The reviewer sees only the diff. When a rebuttal rests on an unchanged line, bring that evidence into the diff
      (a comment beside the code); a file:line reply alone stays unverified (#1164, PR #1170).
+141. Run standalone art C++ contact tests from art discovery using regenerated public tables so CI covers
+     the geometry without the private delivery (#916, PR #1171).

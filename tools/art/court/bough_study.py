@@ -29,7 +29,7 @@ def original(load, component, _vertices):
             patches[name].add_instance(pose, world_space=False)
 
 
-def woodland(load, component, vertices, *, fallen=False):
+def woodland(load, component, vertices, *, fallen=False, fringe=()):
     ground = bough_field.Surface(vertices)
     heights = {row["name"]: row["bounds"][1][2] for row in json.loads(
         Path(__file__).with_name("bough_release.json").read_bytes())}
@@ -40,7 +40,7 @@ def woodland(load, component, vertices, *, fallen=False):
             patches[name] = component(load(MESHES + name))
         return patches[name]
 
-    for group in (bough_field.margin_trees(), bough_field.scrub(), bough_field.verge()):
+    for group in (bough_field.margin_trees(), bough_field.scrub(), bough_field.verge(), fringe):
         for name, x, y, s, angle in group:
             tree = name.startswith("tree_")
             z = ground.height(x, y) - (0.05 if tree else 0.012)

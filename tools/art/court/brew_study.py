@@ -27,7 +27,7 @@ FOLDER13 = "/Game/Units/Vehicles/Combat/Wreck13"
 VIEWS = (18, 40, 150)
 
 
-def track_material(margin):
+def track_material(margin, landing=False):
     # Only used in the scratch project. Preserve the Vale normal and all
     # world-space sampling. The strip supplies local cover and water masks.
     mat = kit.asset("/Game/Environment/Vale/M_ValeGround")
@@ -55,6 +55,9 @@ def track_material(margin):
         link(mask, "", rgba, "A")
         link(mask, "A", rgba, "B")
         sources["Wear"] = rgba
+    if landing:
+        sources["Slide"] = expr(ue.MaterialExpressionScalarParameter, -900, 5040,
+                                parameter_name="Skid", default_value=0.)
     for i, (name, texture) in enumerate([("Turf", "T_Grass004_Color"), ("Loam", "T_Ground112_Color")]):
         sources[name] = expr(
             ue.MaterialExpressionTextureObject,
@@ -88,12 +91,13 @@ def track_material(margin):
 
 
 def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), *,
-           woodland=None, margin=None):
+           woodland=None, margin=None, equipment=None):
     brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
     if dest.exists() or not set(views).issubset(VIEWS):
         raise ValueError("Select new output and known views")
     light = json.loads((hull / "hull_light.json").read_bytes())
-    trace = [list(map(float, line.split())) for line in (root / "steel.txt").read_text().splitlines()]
+    trace_root = equipment.take.folder if equipment else root
+    trace = [list(map(float, line.split())) for line in (trace_root / "steel.txt").read_text().splitlines()]
     if len(trace) < 2 or len(trace[0]) != 6 or any(len(v) != 20 for v in trace[1:]):
         raise ValueError("Expected impact and contact trace")
     world, actors = blank_stage()
@@ -174,6 +178,10 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
         sunlight(39, -26, 3.95, (1.0, 0.82, 0.63), True)
         sunlight(-106, -20, 3.44, (0.81, 0.851, 0.94), False)
         sunlight(156, -31, 1.26, (0.73, 0.78, 0.88), False)
+    elif equipment:
+        sunlight(-31, -27, 4.62, (1.0, 0.90, 0.76), True)
+        sunlight(-105, -41, 2.07, (0.67, 0.81, 1.0), False)
+        sunlight(122, -47, 1.48, (0.67, 0.80, 1.0), False)
     else:
         # Same softer, cooler daylight on both sides of the plant comparison.
         sunlight(39, -32, 3.22, (1.0, 0.94, 0.85), True)
@@ -208,7 +216,10 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
         [],
         False,
     )
-    ground.set_material(0, track_material(margin))
+    surface_mat = track_material(margin, bool(equipment))
+    ground.set_material(0, surface_mat)
+    if equipment:
+        skid = ground.create_dynamic_material_instance(0, surface_mat)
 
     def decal(name, x, y, w, d, yaw):
         a = spawn(ue.DecalActor)
@@ -301,6 +312,12 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
             raise RuntimeError("Equipment finish")
     if not lib.connect_material_property(gain, "", ue.MaterialProperty.MP_BASE_COLOR):
         raise RuntimeError("Cannot shade the equipment")
+    if equipment:
+        for prop, value in ((ue.MaterialProperty.MP_ROUGHNESS, .89), (ue.MaterialProperty.MP_SPECULAR, .11)):
+            setting = lib.create_material_expression(material, ue.MaterialExpressionConstant, -180, 550)
+            setting.set_editor_property("r", value)
+            if not lib.connect_material_property(setting, "", prop):
+                raise RuntimeError("Ground litter")
     lib.recompile_material(material)
 
     def fit(parts):
@@ -319,14 +336,22 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
         c.set_material(0, material)
         return c
 
-    fittings = fit(brew_fittings.turret())
-    side = fit(brew_fittings.hull())
-    fit(brew_field.straw(gateway=margin is not None))
+    if equipment:
+        equipment.install(component, full_mesh, origin)
+    else:
+        fittings = fit(brew_fittings.turret())
+        side = fit(brew_fittings.hull())
+        side.set_world_rotation(Rot(yaw=164.0), False, False)
+    if equipment:
+        from ardent_verge import shoulder, contact_grass
+        fit(shoulder(vertices))
+        upright, flattened = [fit(g) for g in contact_grass(vertices)]
+    else:
+        fit(brew_field.straw(gateway=margin is not None))
     if margin:
         import bough_deposit
 
         fit(bough_deposit.deposit())
-    side.set_world_rotation(Rot(yaw=164.0), False, False)
     fire = component(cube, len(brew.SLOTS[brew.NAME]))
     fire.set_cast_shadow(False)
     fire.set_material(0, asset(kit.ROOT + "/M_Brew"))
@@ -375,7 +400,9 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
     dust.set_cast_shadow(False)
     dust.set_material(0, asset("/Game/Bench/Court/Eject/M_verge"))
     hit = trace[0][:3]
-    coats = [brew_finish.finish(a, origin + V(*hit), origin + socket, a == h1) for a in (h0, h1)]
+    under = equipment.hull_point if equipment else hit
+    coats = [brew_finish.finish(a, origin + V(*under), origin + socket, a == h1, under_plate=bool(equipment))
+             for a in (h0, h1)]
     direction = trace[0][3:]
     incoming = math.degrees(math.atan2(direction[1], direction[0]))
 
@@ -457,8 +484,9 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
             a.set_actor_hidden_in_game(t >= 0)
         for a in (h1, t1, scorch):
             a.set_actor_hidden_in_game(t < 0)
-        side.set_visibility(t < 0, False)
-        if t < 0:
+        if not equipment:
+            side.set_visibility(t < 0, False)
+        if t < 0 and not equipment:
             fittings.set_world_location_and_rotation(
                 t0.get_actor_location(), t0.get_actor_rotation(), False, False
             )
@@ -487,7 +515,8 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
             move(t1, location, yaw, pitch, roll)
             pivot = t1.static_mesh_component.get_socket_location("Turret")
             fitting_angle = Rot(yaw=90.0).combine(orient)
-            fittings.set_world_location_and_rotation(pivot, fitting_angle, False, False)
+            if not equipment:
+                fittings.set_world_location_and_rotation(pivot, fitting_angle, False, False)
             s = 0.6 + 0.4 * min(1, t / 1.4)
             scorch.set_actor_scale3d(V(1, s, s))
             phase = 0.814
@@ -508,7 +537,15 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
             i = fire.add_instance(transform(*centre, scale), world_space=False)
             set_data(fire, i, brew.instance(data, t, phase, brewed=True))
             move(point, V(*(100 * a for a in lamp)))
-            bulb.set_intensity(31 * gain + 235 * math.exp(-t * 4))
+            bulb.set_intensity((31 * gain + 235 * math.exp(-t * 4)) * (.59 if equipment else 1.))
+        if equipment:
+            slide = min(1., max(0., (t - FLIGHT)/.285))
+            skid.set_scalar_parameter_value("Skid", slide)
+            upright.set_visibility(t < FLIGHT, False)
+            flattened.set_visibility(t >= FLIGHT, False)
+            if t < 0:
+                pivot, fitting_angle = t0.get_actor_location(), t0.get_actor_rotation()
+            equipment.draw(t, pivot, fitting_angle, earth)
         capture.capture_scene()
 
     for h in views:
