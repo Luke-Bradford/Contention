@@ -71,6 +71,15 @@ class SideSheets(unittest.TestCase):
         # The first mark follows the sheet, even on a slope.
         self.assertGreater(np.mean(np.asarray(marks[0][1].p)[:, 1]), 5.45)
 
+    def test_clearance(self):
+        ground = SimpleNamespace(height=lambda x, y: .2*x + .5*y)
+        # Local X points along world Y. The high side of the slope clears
+        # the edge by 1 cm after the second pose lifts the plate.
+        poses = [(100., 200., z, 0., 1., 0., -1., 0., 0., 0., 0., 1.)
+                 for z in (139., 141.)]
+        gaps = list(spur_ground.clearances(ground, [(0., 0., 0.), (.4, 0., 0.)], poses))
+        np.testing.assert_allclose(gaps, [-10., 10.])
+
     def test_soil_space(self):
         for code in (spur_skin.DRIVING, spur_skin.WRECK):
             self.assertIn(spur_skin.DIRT, code)

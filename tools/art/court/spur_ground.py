@@ -53,3 +53,33 @@ def contacts(ground, take):
         # The capture stores the sheet pivot in cm, sampled every 1/120 s.
         vx, vy = (q[0]-p[0])*1.2, (q[1]-p[1])*1.2
         yield tick, scuff(ground, x*.01, y*.01, vx, vy, impulse, tick)
+
+
+def clearances(ground, vertices, path):
+    """Closest rendered vertex to the strip at each tick, in millimetres."""
+    points = set(vertices)
+    for row in path:
+        pose = row[:12]
+
+        def gap(p):
+            u, v, w = p
+            x, y, z = (.01*pos + u*a + v*b + w*c for pos, a, b, c in
+                       zip(pose[:3], pose[3:6], pose[6:9], pose[9:12], strict=True))
+            return 1000. * (z - ground.height(x, y))
+
+        yield min(map(gap, points))
+
+
+if __name__ == "__main__":
+    from pathlib import Path
+    import sys
+    from ardent_take import Take
+    from bough_field import Surface
+    from marl_field import surface
+    from spur_sheet import BANK, sheet
+
+    take = Take(Path(sys.argv[1]))
+    gaps = list(clearances(Surface(surface()[0]), sheet(BANK[take.index]).p, take.path))
+    print(f"Minimum {min(gaps):.3f} mm at tick {gaps.index(min(gaps))}, rest {gaps[-1]:.3f} mm")
+    if min(gaps) < -1. or gaps[-1] > 1.:
+        raise ValueError("Check the loose sheet against the study terrain")
