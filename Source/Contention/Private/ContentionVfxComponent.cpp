@@ -403,7 +403,8 @@ TAutoConsoleVariable<int32> CVarRoofColumn(TEXT("Contention.RoofColumn"), 1,
 TAutoConsoleVariable<int32> CVarHullFire(TEXT("Contention.HullFire"), 1,
 	TEXT("Burning wreck (#907 step 6): 1 Codex's hull fire volume on Wreck13 wrecks (default; other wrecks keep the flame cards); 0 "
 		 "every wreck draws the twin flame cards and the oil column base (also when M_HullFire is not built: the A/B)."));
-// #1173: a brew-up's ammunition gas on the hull fire volume. Read every frame, so an in-session A/B swaps it at once.
+// #1173: a brew-up's ammunition gas on the hull fire volume. Read when each brew-up's death plays (FBurning::bGasBurst), so an
+// in-session A/B swaps it from the next brew-up on.
 TAutoConsoleVariable<int32> CVarBrew(TEXT("Contention.Brew"), 1,
 	TEXT("Brew-up ammunition fire (#1173): 1 Codex's Brew907 gas for the first 2.25 s of a brew-up the hull fire volume draws, in "
 		 "place of #1159's round fireball glows (default); 0 the round glows and sooty puffs (also when M_Brew is not built: the "
