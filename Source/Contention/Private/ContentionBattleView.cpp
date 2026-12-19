@@ -291,6 +291,17 @@ bool GRagdoll = true;
 FAutoConsoleVariableRef RagdollVar(TEXT("Contention.Ragdoll"), GRagdoll,
 	TEXT("1 (default): dead soldiers fall as ragdolls (#818); 0: they play the authored death clips."));
 
+// The look-dev wreck row's fates (#1164): 0 (default) mixed by lineup order (every other one brewed up, every fourth knocked out
+// after immobilisation); 1 all knocked out (Wreck13's burnt body); 2 all knocked out after immobilisation (the disabled body);
+// 3 all brewed up (turret off). Read when Contention.LookDev builds the lineup: lets a still show one body on every vehicle,
+// e.g. the LTVs' disabled carrier, which the mixed order never gives an LTV. Look-dev only: not registered in shipping builds.
+int32 GLookDevWreck = 0;
+#if !UE_BUILD_SHIPPING
+FAutoConsoleVariableRef LookDevWreckVar(TEXT("Contention.LookDevWreck"), GLookDevWreck,
+	TEXT("0 (default, and any value outside 1..3): the look-dev wreck row mixed by order; 1: all knocked out (burnt body); 2: all "
+		 "knocked out after immobilisation (disabled body); 3: all brewed up. Read when Contention.LookDev builds the lineup."));
+#endif
+
 // Wrecks draw Codex's Wreck13 pairs (#907 step 3) where complete, else the step-2 kit; Contention.WreckKit 1 draws the step-2
 // kit only and 0 the older Hull_Wreck, for before/after shots and frame time in one run. Read when a vehicle is wrecked: wrecks
 // already drawn stay as they are.
@@ -1201,7 +1212,9 @@ void AContentionBattleView::BuildLookDev(FVector2f At, int32 Crowd)
 		}
 		Rows += Column > 0 ? 1 : 0;
 	}
-	// Then every vehicle again, destroyed, in one row behind the factions' rows (#379).
+	// Then every vehicle again, destroyed, in one row behind the factions' rows (#379). Contention.LookDevWreck outside 1..3 is
+	// the mixed row.
+	const int32 Fate = GLookDevWreck >= 1 && GLookDevWreck <= 3 ? GLookDevWreck : 0;
 	for (int32 I = 0; I < Wrecks.Num(); ++I)
 	{
 		FSoldierView& V = LookDev.AddDefaulted_GetRef();
@@ -1210,8 +1223,10 @@ void AContentionBattleView::BuildLookDev(FVector2f At, int32 Crowd)
 		V.Vehicle->SetWorldLocationAndRotation(ContentionCoords::ToWorld(P, GroundAt(P)), FRotator(0, South, 0));
 		V.Yaw = South;
 		V.TurretYaw = South + 30.f * (I % 4 + 1);
-		V.bBrewedUp = I % 2 == 1; // every other one brewed up: its turret lies where the throw put it
-		V.bImmobilisedWreck = I % 4 == 2; // every fourth knocked out after its tracks went (Wreck13's disabled body)
+		// Mixed: every other one brewed up (its turret lies where the throw put it), every fourth knocked out after its tracks
+		// went (Wreck13's disabled body); or one fate for all (Contention.LookDevWreck).
+		V.bBrewedUp = Fate == 0 ? I % 2 == 1 : Fate == 3;
+		V.bImmobilisedWreck = Fate == 0 ? I % 4 == 2 : Fate == 2;
 		Wreck(V, static_cast<uint32>(I), 0.f);
 		UpdateThrownTurret(V, 1e4f); // already landed
 		if (V.Turret)
