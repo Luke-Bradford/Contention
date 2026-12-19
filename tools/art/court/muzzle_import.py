@@ -49,7 +49,8 @@ def volume(tex, name, *, root=ROOT, dims=DIMS):
     return field
 
 
-def make(name, tex, *, root=ROOT, slots=PARAMS, shaders=CODE, fallout=None, surface=None, additive=False):
+def make(name, tex, *, root=ROOT, slots=PARAMS, shaders=CODE, fallout=None, surface=None, additive=False,
+         ignition=None):
     mat = TOOLS.create_asset('M_'+name, root, ue.Material, ue.MaterialFactoryNew())
     mat.set_editor_property('used_with_instanced_static_meshes', True)
     mat.set_editor_property('blend_mode', ue.BlendMode.BLEND_ADDITIVE if additive else ue.BlendMode.BLEND_TRANSLUCENT)
@@ -103,6 +104,9 @@ def make(name, tex, *, root=ROOT, slots=PARAMS, shaders=CODE, fallout=None, surf
     if fallout is not None:
         inputs['Fallout'] = node(ue.MaterialExpressionTextureObject, -1150, -1490,
                                  texture=fallout, sampler_type=masks)
+    if ignition is not None:
+        inputs['Ignition'] = node(ue.MaterialExpressionTextureObject, -1150, -1680,
+                                  texture=ignition, sampler_type=masks)
     params, code = slots[name], shaders[name]
     for i, key in enumerate(params):
         data = node(ue.MaterialExpressionPerInstanceCustomData, -1250, i*160, data_index=i, const_default_value=0.)

@@ -57,7 +57,7 @@ class TestGallery(unittest.TestCase):
                'playback/Rush40.mp4', 'playback/Rush150.mp4',
                'battle-fadc3db72f7fa1eb.png', 'playback/Teams40.mp4',
                'battle-b00b2099aa2d8ca0.png', 'battle-74ae15f58bd66d2f.png', 'playback/04_bounding.mp4',
-               'battle-f6922c33d7ef0a41.png', 'playback/04_hedge.mp4']
+               'battle-f6922c33d7ef0a41.png', 'playback/04_hedge.mp4', 'battle-f1fa9218d6bd6e59.png']
         missing = [gallery.SNAPSHOT, *(path for path, _ in gallery.PLAYBACK)]
         doc = {'reviews': ['local.html', *old, *missing]}
         self.assertEqual(gallery.with_battle_review(doc, self.site)['reviews'], ['local.html'])
