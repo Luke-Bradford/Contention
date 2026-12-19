@@ -321,3 +321,10 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      stops short of the target), not only idealised lines (#907, PR #1147).
 137. A `Build*` function that can run again lists every member it owns and resets each one (arrays cleared, flags
      reset) on entry, or says in a comment why a member is kept (#1137, PR #1155).
+138. An editor script that rebuilds a shared asset updates it in place; `delete_asset` is a force delete and breaks
+     every material that reads it. If delete-then-build can't be avoided, build to a temp folder and swap, and
+     check every reader loads after an editor restart (#1162, PR #1165; #1164, PR #1170).
+139. A Python module that other setup scripts import has no import-time side effects (git subprocess, environment
+     reads); do them lazily inside the function that needs them (#1164, PR #1170).
+140. The reviewer sees only the diff. When a rebuttal rests on an unchanged line, bring that evidence into the diff
+     (a comment beside the code); a file:line reply alone stays unverified (#1164, PR #1170).
