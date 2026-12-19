@@ -27,7 +27,7 @@ FOLDER13 = "/Game/Units/Vehicles/Combat/Wreck13"
 VIEWS = (18, 40, 150)
 
 
-def track_material():
+def track_material(margin):
     # Only used in the scratch project. Preserve the Vale normal and all
     # world-space sampling. The strip supplies local cover and water masks.
     mat = kit.asset("/Game/Environment/Vale/M_ValeGround")
@@ -50,6 +50,11 @@ def track_material():
 
     mask = expr(ue.MaterialExpressionVertexColor, -900, 4000)
     sources = dict(Tex=expr(ue.MaterialExpressionTextureCoordinate, -900, 4300), Wear=mask, Base=base)
+    if margin:
+        rgba = expr(ue.MaterialExpressionAppendVector, -750, 4000)
+        link(mask, "", rgba, "A")
+        link(mask, "A", rgba, "B")
+        sources["Wear"] = rgba
     for i, (name, texture) in enumerate([("Turf", "T_Grass004_Color"), ("Loam", "T_Ground112_Color")]):
         sources[name] = expr(
             ue.MaterialExpressionTextureObject,
@@ -61,7 +66,7 @@ def track_material():
         ue.MaterialExpressionCustom,
         -500,
         3800,
-        code=brew_field.SOIL,
+        code=margin.soil() if margin else brew_field.SOIL,
         output_type=ue.CustomMaterialOutputType.CMOT_FLOAT3,
     )
     pins = []
@@ -82,7 +87,8 @@ def track_material():
     return mat
 
 
-def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180)):
+def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), *,
+           woodland=None, margin=None):
     brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
     if dest.exists() or not set(views).issubset(VIEWS):
         raise ValueError("Select new output and known views")
@@ -164,9 +170,15 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180)):
     atmosphere.set_fog_inscattering_color(ue.LinearColor(0.162, 0.169, 0.177, 1.0))
     atmosphere.set_fog_max_opacity(0.27)
     atmosphere.set_start_distance(480.0)
-    sunlight(39, -26, 3.95, (1.0, 0.82, 0.63), True)
-    sunlight(-106, -20, 3.44, (0.81, 0.851, 0.94), False)
-    sunlight(156, -31, 1.26, (0.73, 0.78, 0.88), False)
+    if woodland is None:
+        sunlight(39, -26, 3.95, (1.0, 0.82, 0.63), True)
+        sunlight(-106, -20, 3.44, (0.81, 0.851, 0.94), False)
+        sunlight(156, -31, 1.26, (0.73, 0.78, 0.88), False)
+    else:
+        # Same softer, cooler daylight on both sides of the plant comparison.
+        sunlight(39, -32, 3.22, (1.0, 0.94, 0.85), True)
+        sunlight(-101, -34, 3.14, (0.73, 0.85, 1.0), False)
+        sunlight(156, -24, 1.32, (0.75, 0.85, 0.94), False)
     point = spawn(ue.PointLight)
     bulb = point.get_component_by_class(ue.PointLightComponent)
     bulb.set_mobility(ue.ComponentMobility.MOVABLE)
@@ -175,20 +187,23 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180)):
     bulb.set_light_color(ue.LinearColor(1.0, 0.244, 0.045, 1.0))
     ground = component(None)
     vertices, normals, faces = track.surface()
+    def ground_color(x, y, _):
+        x, y = x * 0.01, y * 0.01
+        soil, water = track.cover(x, y)
+        brush, litter = margin.cover(x, y) if margin else (soil, 1.0)
+        return ue.Color(r=round(255 * soil), g=round(255 * water), b=round(255 * brush), a=round(255 * litter))
+
     ground.create_mesh_section(
         0,
         [V(*p) for p in vertices],
         faces,
         [V(*n) for n in normals],
         [ue.Vector2D(x * 0.0026, y * 0.0026) for x, y, z in vertices],
-        [
-            ue.Color(r=round(255 * soil), g=round(255 * water), b=round(255 * soil), a=255)
-            for soil, water in (track.cover(x * 0.01, y * 0.01) for x, y, z in vertices)
-        ],
+        [ground_color(*p) for p in vertices],
         [],
         False,
     )
-    ground.set_material(0, track_material())
+    ground.set_material(0, track_material(margin))
 
     def decal(name, x, y, w, d, yaw):
         a = spawn(ue.DecalActor)
@@ -234,9 +249,12 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180)):
             world_space=False,
         )
 
-    for cluster in (brew_field.woody(), brew_field.grass()):
-        for row in cluster:
-            plant(*row)
+    if woodland is None:
+        for cluster in (brew_field.woody(), brew_field.grass()):
+            for row in cluster:
+                plant(*row)
+    else:
+        woodland(full_mesh, component)
     scorch = decal("scorch", 0, 0, 13.2, 8.8, -16)
     h0 = mesh("/Game/Units/Vehicles/SM_adc_mbt_Hull", V(), 164.0)
     t0 = mesh(
@@ -298,14 +316,18 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180)):
 
     fittings = fit(brew_fittings.turret())
     side = fit(brew_fittings.hull())
-    fit(brew_field.straw())
+    fit(brew_field.straw(gateway=margin is not None))
+    if margin:
+        import bough_deposit
+
+        fit(bough_deposit.deposit())
     side.set_world_rotation(Rot(yaw=164.0), False, False)
     fire = component(cube, len(brew.SLOTS[brew.NAME]))
     fire.set_cast_shadow(False)
     fire.set_material(0, asset(kit.ROOT + "/M_Brew"))
     camera = spawn(ue.SceneCapture2D)
     capture = camera.capture_component2d
-    width, height = 2880, 1620
+    width, height = (2880, 1620) if woodland is None else (1920, 1080)
     target = R.create_render_target2d(world, width, height, ue.TextureRenderTargetFormat.RTF_RGBA8_SRGB)
     for k, v in dict(
         capture_every_frame=False,
@@ -316,7 +338,7 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180)):
     ).items():
         capture.set_editor_property(k, v)
     post = capture.get_editor_property("post_process_settings")
-    for k, v in dict(
+    settings = dict(
         auto_exposure_method=ue.AutoExposureMethod.AEM_MANUAL,
         auto_exposure_apply_physical_camera_exposure=False,
         auto_exposure_bias=0.13,
@@ -325,7 +347,12 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180)):
         vignette_intensity=0.21,
         color_saturation=ue.Vector4(0.83, 0.83, 0.83, 1.0),
         bloom_intensity=0.28,
-    ).items():
+    )
+    if woodland is not None:
+        for key in ("color_contrast", "color_offset", "color_saturation"):
+            del settings[key]
+        settings.update(vignette_intensity=0.0, bloom_intensity=0.0, motion_blur_amount=0.0)
+    for k, v in settings.items():
         post.set_editor_property("override_" + k, True)
         post.set_editor_property(k, v)
     capture.set_editor_property("post_process_settings", post)
@@ -480,7 +507,7 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180)):
         move(camera, V(aim.x, d, h * 100), -90, -pitch)
         sub = dest / str(h)
         sub.mkdir(parents=True, exist_ok=False)
-        for i in range(6):
+        for i in range(6 if woodland is None else 60):
             draw(0.42)
         for n in samples:
             draw((n - 30) / 30)

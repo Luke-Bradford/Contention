@@ -71,16 +71,83 @@ class Bough(unittest.TestCase):
                 np.testing.assert_array_equal(fallen[2], c)
         self.assertEqual(set(by_name), checked)
 
+    def test_track_contact(self):
+        # Sample the rendered triangles, including the ditch between the tree
+        # and wheel marks. After the FBX Y flip then Ry(90) and Rz(90), the
+        # local axes end up as (-up, right, forward).
+        import brew_track as track
+
+        xyz = np.asarray(track.surface()[0]) * 0.01
+        xs = np.unique(xyz[:, 0])
+        grid = xyz.reshape(-1, len(xs), 3)
+        cross = grid[:, 0, 1] - track.axis(xs[0])
+        _, x, y, scale, _ = next(row for row in bough_field.margin_trees() if row[1] == -19)
+        oak = bough.Plant("oak", 0).build()
+
+        def clearance(v):
+            height = v[:, 2].max()
+            a, b, c = v.T
+            along = x + scale * b
+            over = y + c * 12 / height
+            up = track.bed(x, y) - 0.05 + scale * (0.05 * height - a)
+            across = over - np.interp(along, xs, grid[0, :, 1]) + cross[0]
+            i = np.searchsorted(xs, along) - 1
+            j = np.searchsorted(cross, across) - 1
+            self.assertTrue(((i >= 0) & (i < len(xs) - 1) & (j >= 0) & (j < len(cross) - 1)).all())
+            u = (along - xs[i]) / (xs[i + 1] - xs[i])
+            w = (across - cross[j]) / (cross[j + 1] - cross[j])
+            # Each quad has its diagonal between the two mixed corners.
+            z = grid[:, :, 2]
+            ground = (z[j, i] * np.maximum(0, 1 - u - w)
+                      + z[j + 1, i + 1] * np.maximum(0, u + w - 1)
+                      + z[j, i + 1] * np.minimum(u, 1 - w)
+                      + z[j + 1, i] * np.minimum(1 - u, w))
+            return up - ground
+
+        self.assertLess(clearance(oak[0]).min(), -4.0)
+        settled = clearance(down(oak)[0])
+        self.assertGreater(settled.min(), -0.10)
+        self.assertLess(np.percentile(settled, 1), 0.05)
+
+    def test_stubble_and_spoil(self):
+        import bough_deposit
+        from brew_track import bed
+
+        detail = bough_deposit.deposit()
+        self.assertEqual(len(detail.tri), 3 * 12048)
+        points = np.asarray(detail.p)
+        self.assertTrue(np.isfinite(points).all())
+        self.assertEqual(len(points), len(detail.rgb))
+        np.testing.assert_array_equal(np.sort(detail.tri), np.arange(len(points)))
+        above = [z - bed(x, y) for x, y, z in detail.p]
+        self.assertLess(min(above), 0)
+        self.assertLess(max(above), 0.14)
+        self.assertGreater(max(above), 0.10)
+
+    def test_litter(self):
+        mask = bough_field.Footprints()
+        self.assertEqual(mask.cover(0, 0), (0., 0.))
+        self.assertEqual(mask.cover(0, 58), (0., 0.))
+        for vegetation, channel in ((bough_field.margin_trees, 1), (bough_field.scrub, 0)):
+            for _, x, y, *_ in vegetation():
+                self.assertEqual(mask.cover(x, y)[channel], 1.)
+                self.assertTrue(all(0 <= k <= 1 for k in mask.cover(x + 0.5, y - 0.25)))
+
     def test_field(self):
         trees = list(bough_field.margin_trees())
         self.assertEqual(trees, list(bough_field.margin_trees()))
         self.assertEqual([name for name, x, *_ in trees if x == -19], ["tree_oak_0"])
         kinds = {key.removeprefix("SM_") for key, *_ in bough.keys()}
-        for key, x, y, scale, _ in trees + list(bough_field.scrub()):
+        scrub, grass = list(bough_field.scrub()), list(bough_field.verge())
+        self.assertEqual((len(trees), len(scrub), len(grass)), (154, 1441, 16584))
+        cost = {row["name"].removeprefix("SM_"): row["triangles"]
+                for row in json.loads((HERE / "bough_release.json").read_bytes())}
+        self.assertEqual(sum(cost.get(name, 0) for name, *_ in trees + scrub + grass), 6885163)
+        for key, x, y, scale, _ in trees + scrub:
             self.assertIn(key, kinds)
             self.assertGreater(abs(y - axis(x)), 5.0)
             self.assertGreater(scale, 0.)
-        for key, x, y, scale, _ in bough_field.verge():
+        for key, x, y, scale, _ in grass:
             self.assertIn(key, kinds | {"weeds_0", "weeds_1"})
             self.assertGreater(scale, 0.)
             d = abs(y - axis(x))

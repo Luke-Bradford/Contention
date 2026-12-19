@@ -1823,3 +1823,26 @@ and triangle costs. Please check full traverse and elevation, sight
 clearance, the change to the stripped hull, cost in a column and
 the transition to the existing distant mesh. Neither part supplies
 new collision. Assess against a daylight hold before firing.
+
+### Field margins and fallen crowns · 19 December 2026 · #916
+
+For Unreal and design, try [the Bough kit](../../tools/art/court/BOUGH.md)
+from `Saved/Court/Bough916Kit` on a private Vale build. Verify the
+24 records against [the release](../../tools/art/court/bough_release.json).
+The gallery's Field edge tab shows a planted test strip at 40 m and
+150 m. It has no map or simulation changes.
+
+- Report actual mesh selections on the wood edge and at the bank. The
+  street substitutions can hide the new birch, alder and oak. Of the 361
+  trees in Vale's map, 172 are fruit trees, a separate family outside this kit.
+  Check visual height against existing map trees, crown fade, troop
+  silhouettes and sight under the branches. Preserve the original positions.
+- For a lying tree try the corresponding `_down` mesh when present.
+  Keep the current standing scale, pivot, fall direction and length from
+  the tree view. Retain the original fallback for every unpaired mesh.
+  Check snapped and felled cases, the stump after clearance and slopes.
+  Report any branches hanging or buried on the return to camera.
+- Use equivalent light, seed, battle size and view for the control. Measure
+  GPU, game thread and memory in the woods and under simultaneous impacts.
+  Check the ground masks separately. The track treatment and loose earth
+  illustrate local contacts. They still need live terrain and vehicle inputs.

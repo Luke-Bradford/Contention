@@ -1,6 +1,6 @@
 """Field margins for the private tank study. No gameplay scattering or state choices."""
 
-from math import cos, sin
+from math import cos, floor, sin
 from random import Random
 
 from brew_track import axis, bank_edge as bank, far_edge as margin
@@ -37,6 +37,15 @@ def margin_trees():
     ]:
         yield "tree_" + name, x, bank(x) + depth, scale, r(-180, 180)
 
+    # A few young trees reach out of the bank at the headlands.
+    for x, depth, species, size in [
+        (-62, -3.6, "birch_2", 0.45), (-51, -4.5, "birch_0", 0.49),
+        (-34, -3.4, "oak_1", 0.42), (-22, -3.5, "oak_0", 0.46),
+        (15, -4.1, "birch_2", 0.38), (42, -4.4, "pine_1", 0.51),
+        (46, -5.4, "pine_0", 0.34), (51, -5.6, "birch_1", 0.42),
+    ]:
+        yield "tree_" + species, x, bank(x) + depth, size, r(-180, 180)
+
     # The ends run out of shot. Tight pine stands open into a lower fringe
     # of volunteer birches on the meadow side of each wood.
     for x, y, tangent, count in [
@@ -55,12 +64,17 @@ def margin_trees():
             key = pick(["birch_0", "birch_1", "birch_2", "oak_0"]) if edge > 0.68 else pick(
                 ["pine_0", "pine_1", "pine_2", "pine_1", "oak_1"])
             yield "tree_" + key, a, b, r(0.84, 1.23) * (1.0 - 0.27 * edge), r(-180, 180)
+            if edge > 0.73 and j % 2:
+                # Younger trees face the open ground. Keep roots off the lane.
+                near = b - 3.3 if y > 0 else b + 3.3
+                if abs(near - axis(a + 1.5)) > 6:
+                    yield "tree_" + ("birch_1" if j % 3 else "pine_1"), a + 1.5, near, 0.36 + 0.15 * edge, 79 * j % 360
 
 
 def scrub():
     rng = Random(1249)
     r = rng.uniform
-    for first, end in [(-105, -69), (-60, -38), (-31, -8), (-4, 1), (4, 22), (26, 57), (61, 105)]:
+    for first, end in [(-105, -69), (-60, -38), (-31, -8), (4, 22), (26, 57), (61, 105)]:
         x = first
         while x < end:
             strength = r(0.54, 1.24)
@@ -69,10 +83,16 @@ def scrub():
                 u, v = x + r(-0.93, 0.98), r(-width, width)
                 yield f"shrub_{rng.randrange(3)}", u, bank(u) + v, strength * r(0.57, 1.21), r(-180, 180)
             x += r(1.17, 2.3)
+    # Projections at an old gate, wet corners and the woodland skirt.
+    for cx, width, reach in [(-55, 7, 5), (-22, 5, 4), (-12, 2, 2), (12, 7, 5), (47, 10, 7), (77, 4, 3)]:
+        for _ in range(7 * width):
+            x = cx + r(-width, width)
+            y = bank(x) - r(-0.75, reach) * (1 - 0.6 * abs(x - cx) / width)
+            yield f"shrub_{rng.randrange(3)}", x, y, r(0.57, 1.52), r(-180, 180)
     for _, x, y, scale, _ in margin_trees():
         if abs(y - bank(x)) < 2 or rng.random() < 0.17:
             continue
-        for _ in range(rng.randint(4, 13)):
+        for _ in range(rng.randint(3, 9)):
             a, b = x + r(-5, 5), y + r(-5, 5)
             if abs(b - axis(a)) > 5:
                 yield f"shrub_{rng.randrange(3)}", a, b, scale * r(0.53, 1.16), r(-180, 180)
@@ -83,7 +103,7 @@ def verge():
     # and the turret landing clear. The median grows outside the impact.
     rng = Random(4325)
     r = rng.uniform
-    for _ in range(3500):
+    for _ in range(2790):
         x = r(-69, 69)
         zone = rng.random()
         if zone < 0.46:
@@ -95,15 +115,95 @@ def verge():
         else:
             y = axis(x)
         habitat = 0.55 * sin(0.62 * x + 0.79 * y) + 0.29 * sin(0.83 * y - 0.28 * x)
-        if habitat < -0.46:
+        gateway = abs(x + 2) < 4 and abs(y - bank(x)) < 4
+        if habitat < -0.46 or gateway:
             continue
         for _ in range(rng.randint(3, 10)):
             a, b = x + r(-1.07, 1.05), y + r(-0.73, 0.79)
             lane = abs(b - axis(a))
             if lane < 2.03 and (lane > 0.67 or abs(a) < 5.5):
                 continue
-            s = r(0.61, 1.52) * (1.08 + 0.43 * habitat) if lane >= 2.03 else r(0.32, 0.79)
+            spread = 0.63 + 0.37 * cos(0.42 * a - 0.57 * b + sin(0.81 * a))
+            s = r(0.36, 1.26) * (0.58 + 0.42 * habitat + 0.57 * spread) if lane >= 2.03 else r(0.16, 0.58)
+            s *= min(1.0, 0.36 + abs(lane - 1.94))
             if lane > 2.58 and rng.random() < 0.07:
                 yield f"weeds_{rng.randrange(2)}", a, b, s * 0.73, r(-180, 180)
             else:
                 yield f"grass_{rng.randrange(3)}", a, b, s, r(-180, 180)
+    for _, x, y, _, _ in scrub():
+        if abs(y - bank(x)) > 8:
+            continue
+        for _ in range(3):
+            a, b = x + r(-1.58, 1.58), y + r(-1.58, 1.58)
+            if abs(b - axis(a)) > 2.35:
+                yield f"grass_{rng.randrange(3)}", a, b, r(0.46, 1.14), r(-180, 180)
+
+
+class Footprints:
+    """Local blue and alpha vertex channels for the bank and fallen leaf cover."""
+
+    def __init__(self):
+        self.cells = {}
+        for plants in (margin_trees(), scrub()):
+            for name, x, y, scale, _ in plants:
+                shrub = name.startswith("shrub")
+                radius = scale * (1.58 if shrub else 6.5 if "oak" in name else 4.65)
+                for u in range(floor((x - radius) / 4), floor((x + radius) / 4) + 1):
+                    for v in range(floor((y - radius) / 4), floor((y + radius) / 4) + 1):
+                        self.cells.setdefault((u, v), []).append((x, y, 1 / (radius * radius), shrub))
+
+    def cover(self, x, y):
+        brush = litter = 0.0
+        for a, b, inv, shrub in self.cells.get((floor(x / 4), floor(y / 4)), ()):
+            near = 1 - ((x - a) ** 2 + (y - b) ** 2) * inv
+            if shrub:
+                brush = max(brush, near)
+            else:
+                litter = max(litter, near)
+        return brush, litter
+
+    @staticmethod
+    def soil():
+        import brew_field
+
+        # Keep the original track and drainage, changing only the crop,
+        # vegetation contact and the disturbed lips of the two tank ruts.
+        return brew_field.soil(
+            shade="""
+float leaves=smoothstep(.045,.95,Wear.a+grain*.26);
+float brush=smoothstep(.04,.9,Wear.b+grain*.4);
+float thicket=max(saturate(.8*brush+.39*leaves),leaves);
+float3 litter=lerp(float3(.082,.065,.041),float3(.207,.134,.073),
+                   saturate(1.8*grain+.27*band+.44*seed+.19));
+head*=1.-smoothstep(.04,.57,thicket);
+""",
+            passes="""
+// Traffic turns across the stubble at the ends. Rows break up at damp
+// crossings and wear away in the shade at the wood boundary.
+float tramBreak=smoothstep(-.63,.55,.3+band+.7*sin(.081*x+.22*y));
+tram*=.19+.81*tramBreak;
+rows*=.36*smoothstep(.1,.64,.4+.3*band+2.*grain);
+""",
+            mulch="""
+float cutBand=.5+.5*sin(1.62*turn+warp*.26);
+float compact=head*(1.-smoothstep(1.6,7.4,away+.49*warp));
+field=lerp(field,lerp(sod,dirt*.68,.6),compact*(.31+.25*cutBand));
+field=lerp(field,lerp(dry*.59,litter,.67),thicket*.86);
+float swale=y-16.+.17*(x-27.)-3.7*sin(x*.13)+.55*warp;
+float washout=(1.-smoothstep(0.,6.,abs(swale)))*(1.-smoothstep(19.,38.,abs(x-27.)));
+float pasture=smoothstep(0.,6.,margin);
+float cut=.5+.5*cos(.3*x-.23*y+.004*y*y+band);
+field=lerp(field,lerp(dirt*.54,sod,.6),pasture*saturate(.12+.18*cut+.36*washout));
+float mouth=smoothstep(1.1,4.25,abs(x+2.+edge*.36)+band);
+float entrance=(1.-mouth)*(1.-smoothstep(0.,10.,abs(edge-1.)));
+field=lerp(field,lerp(sod,dirt*.55,.63),entrance*.8);
+float fringe=saturate((.8*brush+.71*leaves)*(1.-.85*Wear.r));
+field*=1.-.27*fringe;
+""",
+            tracking="""
+float traffic=abs(abs(lateral)-1.46);
+float crush=(1.-smoothstep(.26,.78,traffic+.34*grain))*(1.-smoothstep(2.7,10.8,abs(x)));
+float tread=.5+.5*stepMark;
+field=lerp(field,clay*(.73+.48*seed),crush*saturate(.31+grain*1.31+.24*tread));
+""",
+        )
