@@ -219,6 +219,9 @@ private:
 		bool bBrewUp = false;  // the ammunition cooks off (jets from the hatches) for the first CookoffS
 		bool bHullFire = false; // a Wreck13 body (FWreckAnchors::bWreck13): Codex's hull fire volume draws its flame and column base
 		bool bHullDrawn = false; // its volume has been drawn (NumHullFires counts each wreck once)
+		// #1173: decided once, when its death plays (BrewUpFireball): its burst is the Brew907 gas, not #1159's round glows. Kept
+		// on the wreck so the glows and the gas can never both draw or both be missing if Contention.Brew changes mid-burst.
+		bool bGasBurst = false;
 		bool bBrewDrawn = false; // #1173: its ammunition gas has been drawn (NumBrewGas counts each wreck once)
 		FRandomStream Random;
 	};
@@ -299,8 +302,8 @@ private:
 	TArray<FVent> Vents;
 	void EmitVents(float Now);
 	// #907 step 5: a brewed-up vehicle's fireball (ContentionVfx::BrewUpFireballM) at its fire point when its death plays, B.Start.
-	// #1173: on a wreck the Brew907 gas draws (BrewOn), only the first flash and the light: the gas replaces the round glows and puffs.
-	void BrewUpFireball(const FBurning& B, uint32 Seed);
+	// #1173: sets B.bGasBurst (BrewOn); on such a wreck only the first flash and the light: the gas replaces the round glows and puffs.
+	void BrewUpFireball(FBurning& B, uint32 Seed);
 	// This frame's flames and smoke for every burning vehicle; burnt-out ones are dropped.
 	void EmitBurning(float Now);
 	// Building fire (#1035, building-fire.md 12): what one burning building draws, from the sim's buildingFireStage and t_i read
@@ -450,7 +453,8 @@ private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Brew;
 	TArray<FTransform> BrewXf;
 	TArray<float> BrewData;
-	// Whether brewed-up wreck B gets the ammunition gas (a brew-up the hull fire volume draws, M_Brew built, Contention.Brew on).
+	// Whether brewed-up wreck B gets the ammunition gas (a brew-up the hull fire volume draws, M_Brew built, Contention.Brew on): asked
+	// once, when its death plays, and kept in FBurning::bGasBurst.
 	bool BrewOn(const FBurning& B) const;
 	// Fills HullXf, HullData, BrewXf, BrewData and HullLamps from the burning wrecks.
 	void EmitHullFires(float Now);
