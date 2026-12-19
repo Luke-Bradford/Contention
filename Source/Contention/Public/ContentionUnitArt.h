@@ -364,6 +364,7 @@ struct FWreckAnchors
 	FVector Fire = FVector::ZeroVector;
 	FVector Smoke = FVector::ZeroVector;
 	TArray<FVector, TInlineAllocator<MaxWreckHatches>> Hatches;
+	bool bWreck13 = false; // the body is a Wreck13 part: Codex's hull fire volume binds to its Fire socket (#907 step 6)
 };
 // The detached turret's centre on the kit's turret_off body (cm, kit frame), from the committed table
 // ContentionWreckMounts.inl (tools/unreal/wreck_mounts.py); unset for a unit without one.

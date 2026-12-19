@@ -806,6 +806,7 @@ bool AContentionBattleView::AnchorsOf(const FSoldierView& V, ContentionUnitArt::
 	const FTransform Frame = V.Vehicle->GetComponentTransform();
 	auto World = [&](const UStaticMeshSocket* S) { return Frame.TransformPosition(ContentionUnitArt::KitToHull(S->RelativeLocation)); };
 	Out.Fire = World(Fire);
+	Out.bWreck13 = ContentionUnitArt::Wreck13PairOf(Set).IsSet();
 	const UStaticMeshSocket* Smoke = Body->FindSocket(ContentionUnitArt::WreckSmokeSocket);
 	Out.Smoke = Smoke ? World(Smoke) : Out.Fire;
 	Out.Hatches.Reset();
