@@ -160,6 +160,10 @@ public:
 	// lasts and releases them once.
 	void SetStartZonesHeld(bool bHeld);
 
+	// #1188: the Vale ground's material pass (the turnouts' wheel paths and broken turf) on or off in a running game, for the A/B.
+	// False when this view has no traffic mask (not Vale, or the ground material without the reader).
+	bool SetValeTrafficOn(bool bOn);
+
 private:
 	// Cuts the wall or hedge over the cells of every breach not drawn yet and lays rubble or torn branches on them.
 	void SyncBreaches();
@@ -171,6 +175,17 @@ private:
 	void BuildBuildings();
 	void BuildValePlants(); // Brodek Vale only (#935): Codex's supplemental planting as hierarchical instances, cosmetic
 	void BuildValeStreet(); // Brodek Vale only (#915): the one street mesh with its footway, signs and churchyard path
+	// Field entrances and cut pasture, Brodek Vale only (#1188, ContentionPasture, ContentionMapViewPasture.cpp). BuildValeTraffic
+	// finds the turnouts and their wheel paths from the map's shapes and readies the plant pass's inputs (wetness, hedges, the
+	// sim's trees); it runs from BuildTerrain, before the cover and the planting. ValeGroundWithTraffic gives the Vale ground
+	// material with the traffic mask (Contention.ValeTraffic turns the material pass off and on in a running game).
+	void BuildValeTraffic(const simcore::GameplayGrid& Grid);
+	UMaterialInterface* ValeGroundWithTraffic(UMaterialInterface* ValeGround);
+	// The plant pass for one cosmetic plant at AtM (Layer: ContentionPasture::ELayer): false when it is not kept; else, with bShape,
+	// its rotation gains the lean and its scale the shortened height and it takes its place in the layer's spacing. Without bShape
+	// (reeds, stubble, bracken, the planting's trees) only its root is kept off traffic and the sim's trees. Counted for LogPasture.
+	bool ShapePasturePlant(uint8 Layer, bool bShape, const FVector2f& AtM, uint32 Hash, FQuat& InOutRotation, FVector& InOutScale);
+	void LogPasture() const;
 	void DrawBuilding(int32 Index, int32 State); // (re)draws one building in a damage state
 	// The burnt look (#1035, building-fire.md 8 and 12): from fire stage 3 every material slot of the building's drawn parts is
 	// charred. A ruin kit slot (M_Ruin_<family>[_Dust]) gets Codex's burnt material with its piece's BurnTile (#1073,
@@ -368,6 +383,14 @@ private:
 	UPROPERTY() TObjectPtr<UTexture2D> GroundMaskTexture;
 	UPROPERTY() TObjectPtr<UTexture2D> GroundDetailTexture;   // #883: road and track edges, lawn, ruts
 	UPROPERTY() TObjectPtr<UTexture2D> GroundMoistureTexture; // #883: wet hollows, dry rises
+	// #1188, Vale only: the traffic mask (ContentionPasture::FTraffic::Rasterise) and the ground material instance reading it.
+	UPROPERTY() TObjectPtr<UTexture2D> ValeTrafficTexture;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ValeGroundMid;
+	// The plant pass's inputs and its record, built by BuildValeTraffic, used by BuildCover and BuildValePlants and released after
+	// BuildValePlants. bPasture: Vale, the pass not turned off (-ContentionNoPasture).
+	struct FPastureState;
+	TSharedPtr<FPastureState> Pasture;
+	bool bPasture = false;
 	ContentionTerrain::FSurfaceHeights Surface; // the lit terrain's corner heights, for DrawnGroundM every frame
 	UPROPERTY() TObjectPtr<UStaticMesh> Cube;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ShapeMaterial;

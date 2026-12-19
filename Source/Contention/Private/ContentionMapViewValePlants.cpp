@@ -4,6 +4,7 @@
 #include "ContentionCoords.h"
 #include "ContentionMapMesh.h"
 #include "ContentionMapView.h"
+#include "ContentionPasture.h"
 #include "ContentionSimSubsystem.h"
 #include "ContentionValeBough.h"
 #include "ContentionValePlants.h"
@@ -23,6 +24,21 @@ TAutoConsoleVariable<float> CVarValePlants(TEXT("Contention.ValePlants"), 1.f,
 	TEXT("Brodek Vale's supplemental planting (#935): the share kept, 0..1, times the sg.FoliageQuality budget"), ECVF_Default);
 
 constexpr float MinScale = 0.25f, MaxScale = 4.f;
+
+// The plant pass's layer of a planting kind (#1188): grass and rush are grass, scrub the woody regrowth, fruit and alder trees.
+ContentionPasture::ELayer PastureLayer(ContentionValePlants::EKind Kind)
+{
+	switch (Kind)
+	{
+	case ContentionValePlants::EKind::Grass:
+	case ContentionValePlants::EKind::Rush:
+		return ContentionPasture::ELayer::Grass;
+	case ContentionValePlants::EKind::Scrub:
+		return ContentionPasture::ELayer::Shrub;
+	default:
+		return ContentionPasture::ELayer::Tree;
+	}
+}
 } // namespace
 
 void AContentionMapView::BuildValePlants()
@@ -61,7 +77,7 @@ void AContentionMapView::BuildValePlants()
 		TArray<FTransform> At;
 	};
 	TMap<FName, FBatch> Batches;
-	int32 Kept = 0, Missing = 0;
+	int32 Kept = 0, Missing = 0, Cleared = 0;
 	for (const ContentionValePlants::FPlant& P : Plants)
 	{
 		if (!ContentionValePlants::Keep(P, Budget))
@@ -98,8 +114,15 @@ void AContentionMapView::BuildValePlants()
 		const float BaseCm = ContentionValeBough::BaseRadiusCm(Name) * Scale;
 		const float GroundCm = BaseCm > 0.f ? BaseGroundCm(FVector2f(P.X, P.Y), BaseCm)
 											: DrawnGroundM(P.X, P.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
-		B->At.Emplace(FRotator(0.f, -FMath::RadiansToDegrees(P.YawRad), 0.f), ContentionCoords::ToWorld(FVector2f(P.X, P.Y), GroundCm - 2.f),
-			FVector(Scale));
+		FQuat Rotation = FRotator(0.f, -FMath::RadiansToDegrees(P.YawRad), 0.f).Quaternion();
+		FVector Scale3(Scale);
+		if (!ShapePasturePlant(static_cast<uint8>(PastureLayer(P.Kind)), P.Kind == ContentionValePlants::EKind::Grass
+				|| P.Kind == ContentionValePlants::EKind::Scrub, FVector2f(P.X, P.Y), ContentionValePlants::PlaceHash(P), Rotation, Scale3))
+		{
+			++Cleared;
+			continue;
+		}
+		B->At.Emplace(Rotation, ContentionCoords::ToWorld(FVector2f(P.X, P.Y), GroundCm - 2.f), Scale3);
 		++Kept;
 	}
 	Batches.KeySort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
@@ -139,7 +162,7 @@ void AContentionMapView::BuildValePlants()
 	{
 		LogBoughContact(TEXT("planting"), PlantContact);
 	}
-	UE_LOG(LogContention, Display, TEXT("Map view: Vale planting %d of %d plants (budget %.2f) in %d meshes, %d lacked a mesh, %.0f ms"), Kept, Plants.Num(),
-		Budget, Batches.Num(), Missing, (FPlatformTime::Seconds() - Start) * 1000.0);
+	UE_LOG(LogContention, Display, TEXT("Map view: Vale planting %d of %d plants (budget %.2f) in %d meshes, %d lacked a mesh, %d left out by the pasture pass, %.0f ms"),
+		Kept, Plants.Num(), Budget, Batches.Num(), Missing, Cleared, (FPlatformTime::Seconds() - Start) * 1000.0);
 	UE_LOG(LogContention, Display, TEXT("Map view: Vale planting meshes:%s"), *ByMesh);
 }
