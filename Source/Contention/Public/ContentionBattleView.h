@@ -5,6 +5,7 @@
 #include "ContentionAppearance.h"
 #include "ContentionCrewKit.h"
 #include "ContentionFittings.h"
+#include "ContentionGarrisonWindows.h"
 #include "ContentionPlates.h"
 #include "ContentionLtvDoors.h"
 #include "ContentionLtvPaint.h"
@@ -472,8 +473,22 @@ private:
 	void BindDoorPaint(UStaticMeshComponent* Panel, const FSoldierView& V, const FVehicleArt& Art, ContentionLtvDoors::EKey Key,
 		ContentionLtvDoors::ESkin Shape, int32 Body) const;
 	void UpdateSoldier(int32 Index, float Now, float DeltaSeconds);
-	// Puts V at the window of Slot (see FSoldierView::bInWindow).
+	// Puts V at the window of Slot (see FSoldierView::bInWindow): one of the model's drawn panes when the building is drawn by a model
+	// that carries them (#708, ModelWindowsFor), else the shell's (his slot cell moved onto the wall, at the sim's storey height).
 	void SetWindow(FSoldierView& V, const simcore::SoldierSlot& Slot) const;
+	// #708: every garrison slot of a building drawn by a model with Window_ sockets, placed at the model's panes
+	// (ContentionGarrisonWindows::Assign). Made on first use for that model component; a redraw (a new component) makes it again.
+	struct FModelWindows
+	{
+		TWeakObjectPtr<const UStaticMeshComponent> Model;
+		int32 Floors = 0;                                 // BuildingInfo::floors: Places index = facade index * Floors + floor
+		TMap<FIntPoint, int32> FacadeIndex;               // facade cell -> its index in BuildingInfo::facade
+		TArray<ContentionGarrisonWindows::FPlace> Places; // empty: the model has no panes (the shell's placement is used)
+		TArray<float> LiftCm;                             // per place: feet over the drawn ground there
+	};
+	mutable TMap<uint32, FModelWindows> ModelWindows;
+	// The table of a building now drawn by a model that has panes, else null (no map view, no model, or no Window_ sockets).
+	const FModelWindows* ModelWindowsFor(uint32 Building) const;
 	// Contention.LookDev: the lineup of every model; Crowd > 0 (Contention.LookDevCrowd, #818): that many soldiers instead.
 	void BuildLookDev(FVector2f At, int32 Crowd = 0);
 	void PlaceRifle(FSoldierView& V) const;
