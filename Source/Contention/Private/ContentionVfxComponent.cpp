@@ -80,6 +80,7 @@ constexpr float SparkGlow = 1.2f;
 // A brewed-up vehicle's fire (#151): where on the vehicle it sits (cm above the ground), and its cosmetic seed's salt.
 constexpr float BurningRoofCm = 200.f;
 constexpr uint32 BurningSalt = 15485863u;
+constexpr uint32 BrewUpFireballSalt = 0xB12E0Fu; // #907 step 5: the brew-up fireball's own stream, apart from the wreck's fire
 constexpr float MuzzleLightCandela = 0.06f;
 constexpr float BlastLightCandela = 2.f;
 constexpr int32 MuzzleLightPool = 16; // vfx.json budget.muzzle_lights caps the ones used
@@ -1154,7 +1155,25 @@ void UContentionVfxComponent::Bounce(const FVector& At, const FVector& ShotDir, 
 	}
 }
 
-void UContentionVfxComponent::Penetration(const FVector& At, float Scale, float Time, uint32 Seed)
+namespace
+{
+// A penetration's smoke puff (4.2): dark, rising out of the hole and spreading. Its random draws in a fixed order (#1059).
+constexpr float VentPuffLifeS = 2.f;
+constexpr float VentPuffCm[2] = {80.f, 300.f}; // at birth, at death
+const FLinearColor VentSmoke(0.06f, 0.06f, 0.06f);
+constexpr float VentOutCm = 20.f; // a vent puff starts this far off the plate, away from the hull's centre, and VentLiftCm up
+constexpr float VentLiftCm = 20.f;
+constexpr uint32 VentSalt = 0x5E17u; // the vent's own stream, apart from the strike's flash and sparks
+FVector VentPuffVelocity(FRandomStream& R)
+{
+	const float X = R.FRandRange(-20.f, 20.f);
+	const float Y = R.FRandRange(-20.f, 20.f);
+	const float Z = R.FRandRange(120.f, 200.f);
+	return FVector(X, Y, Z);
+}
+} // namespace
+
+void UContentionVfxComponent::Penetration(const FVector& At, float Scale, float Time, uint32 Seed, uint32 Target)
 {
 	const uint32 Id = Admit(EPool::Impacts, ERung::Never, At, Time + Config.Penetration.SmokeS, Time);
 	++NumImpacts;
@@ -1164,20 +1183,101 @@ void UContentionVfxComponent::Penetration(const FVector& At, float Scale, float 
 	F.MinPx = Config.FlashMinPx * 2.f;
 	F.Read = Config.ReadSecondary;
 	Sparks(At, 10, 1200.f, 8.f, Time, Id, R);
-	// A wisp of dark smoke out of the hull for smoke_s (4.2).
-	for (int32 K = 0; K < 6; ++K)
+	// A wisp of dark smoke out of the hull for smoke_s (4.2). #907 step 5: out of the hole on the vehicle as it is drawn when each
+	// puff is let out (EmitVents), so a vehicle that drives on does not leave its smoke standing where it was struck.
+	FTransform Frame;
+	FBox Hull;
+	if (Target != UINT32_MAX && BattleView && BattleView->GetVehicleHull(Target, Frame, Hull))
 	{
-		const float T = Time + Config.Penetration.SmokeS * K / 8.f;
-		FParticle& P = Add(EKind::Puff, At + FVector(0, 0, 60.f), T, 2.f, 80.f, 300.f, FLinearColor(0.06f, 0.06f, 0.06f), Id);
-		P.Vel = FVector(R.FRandRange(-20.f, 20.f), R.FRandRange(-20.f, 20.f), R.FRandRange(120.f, 200.f));
-		P.Drag = 0.5f;
-		P.Alpha0 = 0.7f;
-		P.FadeIn = 0.1f;
-		P.Cell = static_cast<uint8>(K % 4);
-		P.Roll = R.FRandRange(0.f, 360.f);
-		P.Read = Config.ReadSecondary;
+		FVent& V = Vents.AddDefaulted_GetRef();
+		V.Target = Target;
+		V.Local = Frame.InverseTransformPosition(At);
+		const FVector Away = FVector(V.Local.X - Hull.GetCenter().X, V.Local.Y - Hull.GetCenter().Y, 0.0).GetSafeNormal();
+		V.Out = Away * VentOutCm + FVector(0.f, 0.f, VentLiftCm);
+		V.Start = Time;
+		V.Effect = Id;
+		V.Random.Initialize(static_cast<int32>(HashCombine(Seed, VentSalt)));
+		++NumVents;
+	}
+	else
+	{
+		for (int32 K = 0; K < VentPuffs; ++K)
+		{
+			FParticle& P = Add(EKind::Puff, At + FVector(0, 0, 60.f), Time + VentPuffDueS(K, Config.Penetration.SmokeS), VentPuffLifeS,
+				VentPuffCm[0], VentPuffCm[1], VentSmoke, Id);
+			P.Vel = VentPuffVelocity(R);
+			P.Drag = 0.5f;
+			P.Alpha0 = 0.7f;
+			P.FadeIn = 0.1f;
+			P.Cell = static_cast<uint8>(K % 4);
+			P.Roll = R.FRandRange(0.f, 360.f);
+			P.Read = Config.ReadSecondary;
+		}
 	}
 	LightRequests.Add({At, Time, 0.2f, 6.f * Scale * CmPerMetre, BlastLightCandela * 0.3f, true});
+}
+
+void UContentionVfxComponent::EmitVents(float Now)
+{
+	const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
+	for (int32 I = Vents.Num() - 1; I >= 0; --I)
+	{
+		FVent& V = Vents[I];
+		if (Now < V.Start + VentPuffDueS(V.Emitted, Config.Penetration.SmokeS))
+		{
+			continue; // not due yet (a round still in flight, or between puffs)
+		}
+		// Never sample a vehicle the player does not see (its smoke would show where it went); one no longer drawn has no hole.
+		FTransform Frame;
+		FBox Hull;
+		if (!Sim || V.Target >= Sim->soldierCount()
+			|| !ContentionFog::IsShown(*Sim, Subsystem->GetFog(), UContentionSimSubsystem::GetLocalPlayer(), V.Target)
+			|| !BattleView->GetVehicleHull(V.Target, Frame, Hull))
+		{
+			++NumVentsStopped;
+			Vents.RemoveAtSwap(I);
+			continue;
+		}
+		const FVector Hole = Frame.TransformPosition(V.Local + V.Out);
+		for (; V.Emitted < VentPuffs && Now >= V.Start + VentPuffDueS(V.Emitted, Config.Penetration.SmokeS); ++V.Emitted)
+		{
+			FParticle& P = Add(EKind::Puff, Hole, Now, VentPuffLifeS, VentPuffCm[0], VentPuffCm[1], VentSmoke, V.Effect);
+			P.Vel = VentPuffVelocity(V.Random);
+			P.Drag = 0.5f;
+			P.Alpha0 = 0.7f;
+			P.FadeIn = 0.1f;
+			P.Cell = static_cast<uint8>(V.Emitted % 4);
+			P.Roll = V.Random.FRandRange(0.f, 360.f);
+			P.Read = Config.ReadSecondary;
+			++NumVentPuffs;
+		}
+		if (V.Emitted >= VentPuffs)
+		{
+			Vents.RemoveAtSwap(I);
+		}
+	}
+}
+
+TOptional<FVector> UContentionVfxComponent::HullHit(TConstArrayView<CombatEvent> Events, int32 HitIndex, const FVector& From) const
+{
+	const int32 A = SimArmourIndex(Events, HitIndex);
+	FTransform Frame;
+	FBox Hull;
+	const simcore::World& Sim = *Subsystem->GetSim();
+	if (A == INDEX_NONE || !Events[A].contact.hit || !BattleView
+		|| !ContentionFog::IsShown(Sim, Subsystem->GetFog(), UContentionSimSubsystem::GetLocalPlayer(), Events[A].target)
+		|| !BattleView->GetVehicleHull(Events[A].target, Frame, Hull))
+	{
+		return {}; // a hidden vehicle's hits stay at the aim point: its drawn heading is not shown
+	}
+	const simcore::HullContact Contact = Events[A].contact;
+	// The aim height (AimUpCm) is above the drawn ground, the vehicle frame's origin.
+	const TOptional<FVector> Local = HullContactLocal(Hull, Contact.facing, Contact.side, Frame.InverseTransformPosition(From), AimUpCm[1]);
+	if (!Local)
+	{
+		return {};
+	}
+	return Frame.TransformPosition(*Local);
 }
 
 bool UContentionVfxComponent::Linger(const FVector& At, float Time, float LifeS, float Size0, float Size1,
@@ -1882,11 +1982,18 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		}
 		// #907 step 4: a side hit on a split-door vehicle changes the door it strikes when it arrives; the tracer and the impact
 		// end on that door's skin, not at the placeholder aim point in front of it.
+		bool bOnHull = false;
 		if (Pair.Outcome[I] == EOutcome::Hit)
 		{
 			if (const TOptional<FVector> OnDoor = DoorHit(Events, Pair.End[I], MuzzleAt, End, Arrive))
 			{
 				End = *OnDoor;
+			}
+			else if (const TOptional<FVector> OnHull = HullHit(Events, Pair.End[I], MuzzleAt)) // #907 step 5: on the plate the sim hit
+			{
+				End = *OnHull;
+				bOnHull = true;
+				++NumHullContacts;
 			}
 		}
 		const bool bShown = SeenShooter(I);
@@ -2024,8 +2131,18 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			Blast(UTF8_TO_TCHAR(Data.weapons[E.weapon].id.c_str()), End, Arrive, Seed);
 			break;
 		case EOutcome::Hit:
+		{
 			// The sim's Bounce or Penetration for this Hit (#151); the armour guess only for a sim without the rules.
-			switch (SimHitLook(Events, Pair.End[I], HitLook(Data.weapons[E.weapon], UnitOf(E.target))))
+			const EHitLook Look = SimHitLook(Events, Pair.End[I], HitLook(Data.weapons[E.weapon], UnitOf(E.target)));
+			if (Look != EHitLook::Soft)
+			{
+				// For framing stills on real hits (`log LogContention Verbose`, tools/unreal/run_kill_sequence_shots.ps1).
+				const FVector2f At2 = ContentionCoords::ToSim(End);
+				UE_LOG(LogContention, Verbose, TEXT("Armour hit: %s on soldier %u at (%.1f, %.1f), %s, game time %.2f s"),
+					Look == EHitLook::Bounce ? TEXT("bounce") : TEXT("penetration"), E.target, At2.X, At2.Y,
+					bOnHull ? TEXT("on the contact's hull face") : TEXT("at the aim point"), Arrive);
+			}
+			switch (Look)
 			{
 			case EHitLook::Bounce:
 				++NumBounces;
@@ -2033,7 +2150,7 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 				break;
 			case EHitLook::Penetration:
 				++NumPenetrations;
-				Penetration(End, Class.ImpactScale, Arrive, Seed);
+				Penetration(End, Class.ImpactScale, Arrive, Seed, E.target);
 				break;
 			default:
 				if (ContentionFog::IsShown(Sim, Subsystem->GetFog(), UContentionSimSubsystem::GetLocalPlayer(), E.target))
@@ -2043,6 +2160,7 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 				break;
 			}
 			break;
+		}
 		default:
 			if (bImpact)
 			{
@@ -2096,7 +2214,7 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 				if (SimHitLook(Events, I, HitLook(Data.weapons[E.weapon], UnitOf(E.target))) == EHitLook::Penetration)
 				{
 					++NumPenetrations;
-					Penetration(Roof, Scale, When, Seed);
+					Penetration(Roof, Scale, When, Seed, E.target);
 				}
 				else
 				{
@@ -2235,6 +2353,11 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			{
 				End = *OnDoor;
 			}
+			else if (const TOptional<FVector> OnHull = HullHit(Events, I, From)) // #907 step 5
+			{
+				End = *OnHull;
+				++NumHullContacts;
+			}
 			const FVector Dir = (End - From).GetSafeNormal();
 			switch (SimHitLook(Events, I, HitLook(Data.weapons[E.weapon], UnitOf(E.target))))
 			{
@@ -2244,7 +2367,7 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 				break;
 			case EHitLook::Penetration:
 				++NumPenetrations;
-				Penetration(End, Class.ImpactScale, Now, Seed);
+				Penetration(End, Class.ImpactScale, Now, Seed, E.target);
 				break;
 			default:
 				if (ContentionFog::IsShown(Sim, Subsystem->GetFog(), UContentionSimSubsystem::GetLocalPlayer(), E.target))
@@ -2279,6 +2402,10 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		{
 			Anchor(B, Anchors); // the fire, smoke and jets where Codex's burnt model puts them
 		}
+		if (bBrewUp)
+		{
+			BrewUpFireball(B, HashCombine(Step, static_cast<uint32>(I) + BrewUpFireballSalt)); // as its death plays, before the fire
+		}
 		++(bBrewUp ? NumBrewUps : NumKnockouts);
 	}
 }
@@ -2298,6 +2425,58 @@ UContentionVfxComponent::FBurning& UContentionVfxComponent::AddWreck(const FVect
 	B.FireFromS = bBrewUp ? 0.f : bCatches ? FMath::Max(0.1f, B.Random.FRandRange(Look.KoFireFromS, Look.KoFireToS)) : -1.f;
 	B.SmokeAt = Roof;
 	return B;
+}
+
+void UContentionVfxComponent::BrewUpFireball(const FBurning& B, uint32 Seed)
+{
+	// The ammunition and fuel going up at the moment of the kill (#907 step 5), drawn as #819's blast fireball at the wreck's fire
+	// point: a flash, rolling orange balls that swell and rise, and a sooty shell born round them as they burn out. Effect 0, as the
+	// fire after it (never dropped). Every draw in a fixed order from the wreck's own seed (#1059).
+	FRandomStream R(static_cast<int32>(Seed));
+	const float BallCm = FMath::Max(BrewUpFireballM * CmPerMetre, PxToCm(B.At, Config.BlastFlashMinPx));
+	FParticle& Flash = Add(EKind::Glow, B.At + FVector(0.f, 0.f, BallCm * 0.15f), B.Start, 0.15f, BallCm * 0.4f, BallCm * 0.7f,
+		FLinearColor(1.f, 0.7f, 0.4f) * FireballGlow, 0);
+	Flash.MinPx = Config.BlastFlashMinPx;
+	Flash.Read = Config.ReadBlast;
+	for (int32 K = 0; K < BrewUpBalls; ++K)
+	{
+		const float X = R.FRandRange(-0.25f, 0.25f);
+		const float Y = R.FRandRange(-0.25f, 0.25f);
+		const float Z = R.FRandRange(0.05f, 0.4f);
+		const float Life = BrewUpFireballS * R.FRandRange(0.7f, 1.2f);
+		const float Grow = R.FRandRange(0.6f, 0.9f);
+		const float VX = R.FRandRange(-60.f, 60.f);
+		const float VY = R.FRandRange(-60.f, 60.f);
+		const float VZ = R.FRandRange(200.f, 450.f);
+		FParticle& P = Add(EKind::Glow, B.At + FVector(X, Y, Z) * BallCm, B.Start + 0.03f * K, Life, BallCm * 0.3f, BallCm * Grow,
+			FLinearColor(1.f, 0.48f, 0.16f) * FireballGlow, 0);
+		P.Vel = FVector(VX, VY, VZ) * (BallCm / 300.f);
+		P.Drag = 3.f;
+		P.Read = Config.ReadBlast;
+		P.MinPx = Config.FlashMinPx;
+	}
+	for (int32 K = 0; K < BrewUpBalls; ++K)
+	{
+		const float X = R.FRandRange(-0.35f, 0.35f);
+		const float Y = R.FRandRange(-0.35f, 0.35f);
+		const float Z = R.FRandRange(0.3f, 0.7f);
+		const float VZ = R.FRandRange(150.f, 350.f);
+		const float Roll = R.FRandRange(0.f, 360.f);
+		const float Spin = R.FRandRange(-15.f, 15.f);
+		FParticle& P = Add(EKind::Puff, B.At + FVector(X, Y, Z) * BallCm, B.Start + BrewUpFireballS * 0.5f, 4.f, BallCm * 0.5f,
+			BallCm * 1.3f, Config.BrewUp.SmokeColour, 0);
+		P.Vel = FVector(0.f, 0.f, VZ) * (BallCm / 300.f);
+		P.Drag = 1.5f;
+		P.Alpha0 = 0.8f;
+		P.FadeIn = 0.1f;
+		P.Read = Config.ReadBlast;
+		P.Cell = static_cast<uint8>(K % 4);
+		P.Roll = Roll;
+		P.Spin = Spin;
+	}
+	LightRequests.Add({B.At + FVector(0.f, 0.f, BallCm * 0.3f), B.Start, BrewUpFireballS, 3.f * BallCm, BlastLightCandela * 2.f, true});
+	++NumFireballs;
+	++NumBrewUpFireballs;
 }
 
 void UContentionVfxComponent::Anchor(FBurning& B, const ContentionUnitArt::FWreckAnchors& A) const
@@ -2605,6 +2784,10 @@ void UContentionVfxComponent::DebugWreck(FVector2f At, bool bBrewUp, float Catch
 	{
 		Anchor(B, Anchors); // on a drawn wreck (the look-dev lineup's): its model's fire, smoke and hatches (#907 step 2)
 	}
+	if (bBrewUp)
+	{
+		BrewUpFireball(B, HashCombine(GetTypeHash(At), BrewUpFireballSalt));
+	}
 }
 
 void UContentionVfxComponent::SpawnPendingFx(float Now)
@@ -2813,6 +2996,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	}
 	UpdateView();
 	EmitBurning(Now);
+	EmitVents(Now);
 	EmitBuildingFires(Now);
 	SpawnPendingFx(Now);
 	const float GlowScale = CVarGlowScale.GetValueOnGameThread();
@@ -3277,7 +3461,9 @@ FString UContentionVfxComponent::Summary() const
 		EjectKept = TEXT("none");
 	}
 	return FString::Printf(TEXT("Combat effects: %d tracers, %d muzzle flashes, %d impacts, %d blasts, %d dropped (caps), "
-								"peak %d particles, up to %d smoke clouds; armour: %d bounces, %d penetrations, %d brewed up, %d knocked out; "
+								"peak %d particles, up to %d smoke clouds; armour: %d bounces, %d penetrations, %d brewed up, %d knocked out "
+								"(#907: %d hits on the contact's hull face, %d hole vents letting out %d puffs, %d cut short, %d brew-up "
+								"fireballs); "
 								"missiles: %d launched, %d struck, %d lost, %d missed; %d fireballs, peak %d lingering smoke puffs "
 								"(up to %d trail segments on the wake strip); "
 								"buildings: up to %d burning at once, %d roofs fell in, up to %d volume columns (%d on a measured root), "
@@ -3287,7 +3473,7 @@ FString UContentionVfxComponent::Summary() const
 								"water), up to %d at once; surface bursts: %d road, %d verge (%d of them past a refused plane fit, look-dev), "
 								"%d retired (ground changed), up to %d at once; kept the Niagara dirt: %s"),
 		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds, NumBounces, NumPenetrations,
-		NumBrewUps, NumKnockouts, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger, PeakWake,
+		NumBrewUps, NumKnockouts, NumHullContacts, NumVents, NumVentPuffs, NumVentsStopped, NumBrewUpFireballs, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger, PeakWake,
 		PeakBuildingFires, NumRoofFalls, PeakColumns, PeakColumnsMeasured, PeakHoles, PeakPanes, PeakGables, PeakStreakGroups, NumMgPulses, NumMgAnchored, NumMgTracers, NumBore, NumBoreBarrel,
 		NumBoreProfiles, NumBoreNoSlot, NumBoreWater, PeakBoreLive, NumEject[0], NumEject[1], NumEjectPastPlane, NumEjectRetired, PeakEjectLive,
 		*EjectKept);

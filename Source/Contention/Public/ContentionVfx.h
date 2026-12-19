@@ -6,6 +6,7 @@
 namespace simcore
 {
 class GameplayGrid;
+enum ArmourFacing : uint8; // simcore/data.h: std::uint8_t, the same type
 struct CombatEvent;
 struct UnitDef;
 struct WeaponDef;
@@ -307,6 +308,33 @@ CONTENTION_API EHitLook HitLook(const simcore::WeaponDef& Weapon, const simcore:
 CONTENTION_API EHitLook SimHitLook(TConstArrayView<simcore::CombatEvent> Events, int32 HitIndex, EHitLook Fallback);
 // The index of that Bounce or Penetration event (its `contact` says where on the hull it struck, #1107); INDEX_NONE without one.
 CONTENTION_API int32 SimArmourIndex(TConstArrayView<simcore::CombatEvent> Events, int32 HitIndex);
+
+// --- #907 step 5: where on the drawn hull an armour hit lands ---
+// The hull's box is in the vehicle's own frame: +X forward, +Y right, Z up, cm (the frame the hull model is drawn in).
+// A face is inset by this share of its size from each edge, so the strike sits on the plate, not on a corner of the box.
+inline constexpr float HullFaceInset = 0.12f;
+// A strike on a front, side or rear face sits at least this share of the hull's height above its foot: above the running gear.
+inline constexpr float HullFaceLowZ = 0.3f;
+// The sim's contact (#1107: Facing the armour the roll used; Side +1 shooter left of the hull heading, -1 right, for a side hit)
+// on the hull box Hull (vehicle frame): the point where the line from FromLocal (the muzzle) to the box's centre at height AimZ crosses the face the sim
+// named (front +X, rear -X, side +1 the left face -Y, side -1 the right face +Y, top +Z), kept within that face (HullFaceInset,
+// HullFaceLowZ). Unset when the box is empty or has no size, a side hit has no side, or the muzzle is not outside that face
+// (the line would reach it through the hull): the caller keeps its aim point.
+CONTENTION_API TOptional<FVector> HullContactLocal(const FBox& Hull, simcore::ArmourFacing Facing, int32 Side,
+	const FVector& FromLocal, float AimZ);
+// The penetration's smoke (vfx.json hits.armour_pen smoke_s): VentPuffs puffs, the k-th due at k / VentSpacing of smoke_s after
+// the strike, each let out where the hole is on the hull at that moment (the vehicle may be driving on), then left to drift.
+inline constexpr int32 VentPuffs = 6;
+inline constexpr float VentSpacing = 8.f;
+// The age (seconds after the strike) at which vent puff K is let out.
+CONTENTION_API float VentPuffDueS(int32 K, float SmokeS);
+
+// --- #907 step 5: a brew-up's fireball ---
+// At the moment a brewed-up vehicle's death plays, before its burning wreck: a flash, BrewUpBalls rolling orange balls that swell
+// to about BrewUpFireballM across and rise for BrewUpFireballS, and a sooty shell of BrewUpBalls dark puffs as they burn out.
+inline constexpr float BrewUpFireballM = 9.f;
+inline constexpr float BrewUpFireballS = 1.3f;
+inline constexpr int32 BrewUpBalls = 6;
 
 // --- #151: a brewed-up vehicle's fire ---
 // How strongly it burns AgeS seconds after it brewed up: 0 before 0 and from BurnS on, 1 until BurnS - FadeS, falling

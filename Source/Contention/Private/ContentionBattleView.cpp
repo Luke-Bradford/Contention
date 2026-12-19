@@ -1887,6 +1887,45 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			}
 		}
 	}
+	// Crew bail-out (#907 step 5): a man of a crew the sim just put on its dead vehicle's centre climbs out of a hatch, crosses the
+	// deck, jumps down beside the hull and eases onto where the sim has him by then. Before his turn he is inside: not drawn.
+	using ContentionUnitArt::EBailPhase;
+	const ContentionUnitArt::FBailPose Bail = V.Body ? BailPoseOf(S, Alive, Now) : ContentionUnitArt::FBailPose();
+	const bool bBailing = Bail.Phase != EBailPhase::Done;
+	float BailLiftCm = 0.f;
+	V.bBailDrawn = false;
+	if (const FBail* B = bBailing ? Bails.Find(S) : nullptr; B && B->bPlaced)
+	{
+		const FVector2f Land2 = ContentionCoords::ToSim(B->Land);
+		if (Bail.Phase == EBailPhase::Catch)
+		{
+			Drawn = FMath::Lerp(Land2, Drawn, Bail.Catch); // a man killed getting out: Catch 0, he lies where he landed
+			if (Alive)
+			{
+				DrawnSpeed = FMath::Max(DrawnSpeed, FVector2f::Distance(Land2, P) / ContentionUnitArt::BailCatchSeconds);
+			}
+			if (Alive && !TargetYaw.IsSet() && FVector2f::DistSquared(Drawn, P) > 0.01f)
+			{
+				V.Yaw = FMath::FixedTurn(V.Yaw, ContentionCoords::YawOf(P.X - Drawn.X, P.Y - Drawn.Y), TurnDegPerSec * DeltaSeconds);
+			}
+		}
+		else
+		{
+			// On the vehicle: his feet where the pose has them, lifted off the ground under him; facing the way he gets off.
+			Drawn = ContentionCoords::ToSim(Bail.At);
+			const FVector2f Off = Land2 - ContentionCoords::ToSim(B->Hatch);
+			V.Yaw = ContentionCoords::YawOf(Off.X, Off.Y);
+			DrawnSpeed = Bail.Phase == EBailPhase::Cross ? FVector::Dist(B->Hatch, B->Edge) / CmPerMetre / ContentionUnitArt::BailCrossSeconds
+					   : Bail.Phase == EBailPhase::Drop  ? FVector2f::Distance(ContentionCoords::ToSim(B->Edge), Land2) / ContentionUnitArt::BailDropSeconds
+														 : 0.f;
+		}
+		V.GroundZ = GroundAt(Drawn);
+		V.LastTraced = Drawn;
+		BailLiftCm = Bail.Phase == EBailPhase::Catch ? 0.f : FMath::Max(0.f, static_cast<float>(Bail.At.Z) - V.GroundZ);
+		V.bBailDrawn = true;
+		V.BailDrawn = Drawn;
+		V.BailLiftCm = BailLiftCm;
+	}
 	// Mortar crew (#812): a man serving a deployed tube walks to his crew spot and kneels there facing along the line of
 	// fire; when the tube is picked up he walks back to where the sim has him. A dead man stays where he fell.
 	if (Alive)
@@ -1936,7 +1975,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	ContentionUnitArt::FWallPose Wall;
 	FVector2f CoverShiftTarget = FVector2f::ZeroVector;
 	if (const simcore::GameplayGrid* Grid = Sim->grid(); Grid && Alive && V.Body && !V.bInWindow && !Aboard &&
-		V.CrewWeight <= 0.f && !V.bCrewWanted)
+		V.CrewWeight <= 0.f && !V.bCrewWanted && !bBailing)
 	{
 		const auto FeatureAt = [Grid](int32 X, int32 Y) {
 			return X >= 0 && Y >= 0 && X < static_cast<int32>(Grid->width()) && Y < static_cast<int32>(Grid->height())
@@ -2038,15 +2077,15 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			}
 		}
 	}
-	const FVector Location = ContentionCoords::ToWorld(Drawn, V.GroundZ + V.LiftCm + V.CrossLiftCm);
+	const FVector Location = ContentionCoords::ToWorld(Drawn, V.GroundZ + V.LiftCm + V.CrossLiftCm + BailLiftCm);
 	V.MoveVelocity = V.bPlaced && DeltaSeconds > 0.f ? (Location - V.Location) / DeltaSeconds : FVector::ZeroVector;
 	V.Location = Location;
 	V.bPlaced = true;
 
 	// Fog of war (hud.md 8.1): an enemy the local side does not spot is not drawn, nor one that died out of sight; nor a
-	// passenger (bShown is "drawn").
-	const bool bShown =
-		!Aboard && ContentionFog::IsShown(*Sim, Subsystem->GetFog(), UContentionSimSubsystem::GetLocalPlayer(), S);
+	// passenger, nor a crewman still inside his dead vehicle (#907 step 5) (bShown is "drawn").
+	const bool bShown = !Aboard && Bail.Phase != EBailPhase::Inside
+		&& ContentionFog::IsShown(*Sim, Subsystem->GetFog(), UContentionSimSubsystem::GetLocalPlayer(), S);
 	if (bShown != V.bShown)
 	{
 		V.bShown = bShown;
@@ -2460,6 +2499,97 @@ int32 AContentionBattleView::SetLookDevDoors(const ContentionLtvDoors::FDoors& D
 	return Changed;
 }
 
+bool AContentionBattleView::GetVehicleHull(uint32 Soldier, FTransform& OutFrame, FBox& OutHull) const
+{
+	const FSoldierView* V = Views.IsValidIndex(static_cast<int32>(Soldier)) ? &Views[Soldier] : nullptr;
+	if (!V || !V->Vehicle || !V->bPlaced)
+	{
+		return false;
+	}
+	OutFrame = V->Vehicle->GetComponentTransform();
+	// The hull drawn now (a kit wreck body is turned onto the hull by its own relative rotation), else MakeVehicle's placeholder
+	// hull block: a 1 m cube scaled 7.0 x 3.6 x 1.2 at 90 cm up.
+	OutHull = V->Hull && V->Hull->GetStaticMesh() ? V->Hull->CalcBounds(V->Hull->GetRelativeTransform()).GetBox()
+												  : FBox(FVector(-350.f, -180.f, 30.f), FVector(350.f, 180.f, 150.f));
+	return true;
+}
+
+bool AContentionBattleView::PlaceBail(FBail& B)
+{
+	using namespace ContentionUnitArt;
+	FTransform Frame;
+	FBox Hull;
+	if (!GetVehicleHull(B.Vehicle, Frame, Hull))
+	{
+		return false;
+	}
+	// Out of one of the wreck's hatches (its kit body's Hatch_N sockets), else the middle of the deck.
+	FWreckAnchors Anchors;
+	const bool bHatch = WreckAnchors(B.Vehicle, Views[B.Vehicle].bBrewedUp, Anchors) && Anchors.Hatches.Num() > 0;
+	const int32 Exits = bHatch ? Anchors.Hatches.Num() : 1;
+	const FVector HatchLocal = bHatch ? Frame.InverseTransformPosition(Anchors.Hatches[B.Order % Exits])
+									  : FVector(Hull.GetCenter().X, Hull.GetCenter().Y, Hull.Max.Z);
+	FVector EdgeLocal, LandLocal;
+	BailEdgeLocal(Hull, HatchLocal, EdgeLocal, LandLocal, B.Order / Exits);
+	B.Hatch = Frame.TransformPosition(HatchLocal);
+	B.Edge = Frame.TransformPosition(EdgeLocal);
+	B.Land = Frame.TransformPosition(LandLocal);
+	B.Land.Z = GroundAt(ContentionCoords::ToSim(B.Land));
+	B.bPlaced = true;
+	B.bFromHatch = bHatch;
+	return true;
+}
+
+ContentionUnitArt::FBailPose AContentionBattleView::BailPoseOf(uint32 S, bool bAlive, float Now)
+{
+	using namespace ContentionUnitArt;
+	FBail* B = Bails.Find(S);
+	if (!B)
+	{
+		return FBailPose();
+	}
+	if (!bAlive || B->bDied)
+	{
+		// Killed before his turn or on his way out (a crew spawned in the open is often cut down at once): he made it out and
+		// fell beside the hull, at his landing point, and lies there; never drawn inside the wreck where the sim has him.
+		if (!B->bDied)
+		{
+			UE_LOG(LogContention, Display, TEXT("Crew bail-out: soldier %u killed %s, game time %.2f s"), S,
+				B->bPlaced ? TEXT("getting out") : TEXT("before his turn"), Now);
+			if (!B->bPlaced && !PlaceBail(*B))
+			{
+				Bails.Remove(S); // the vehicle is not drawn: where the sim has him
+				return FBailPose();
+			}
+			B->bDied = true;
+			++BailDied;
+		}
+		FBailPose Fell;
+		Fell.Phase = EBailPhase::Catch;
+		Fell.At = B->Land;
+		Fell.Catch = 0.f;
+		return Fell;
+	}
+	if (!B->bPlaced && Now >= B->Start)
+	{
+		if (!PlaceBail(*B))
+		{
+			UE_LOG(LogContention, Display, TEXT("Crew bail-out: soldier %u, vehicle %u not drawn: none"), S, B->Vehicle);
+			Bails.Remove(S);
+			return FBailPose();
+		}
+		++BailMenDrawn;
+		BailFromHatch += B->bFromHatch ? 1 : 0;
+	}
+	const FBailPose Pose = B->bPlaced ? BailOutPose(Now - B->Start, B->Hatch, B->Edge, B->Land) : BailOutPose(-1.f, FVector::ZeroVector,
+		FVector::ZeroVector, FVector::ZeroVector);
+	if (Pose.Phase == EBailPhase::Done)
+	{
+		Bails.Remove(S);
+	}
+	return Pose;
+}
+
 void AContentionBattleView::UpdateThrownTurret(FSoldierView& V, float Now) const
 {
 	if (!V.Thrown || V.bThrownLanded)
@@ -2764,6 +2894,28 @@ void AContentionBattleView::DrawEvents(float Now)
 			V.bBrewedUp = true;
 		}
 	}
+	// Crew bail-out (#907 step 5, vehicles.md 8.6): the sim spawned the survivors as a new squad on the hull centre. Each man is
+	// drawn climbing out of a hatch once the vehicle's death has played (its DieAt, set above from this step's death delays), one
+	// after another; until his turn he is inside, not drawn. A crew of none (all lost) draws nothing.
+	for (const simcore::CombatEvent& E : Events)
+	{
+		if (E.type != simcore::CombatEventType::CrewBailed || E.squad >= Sim->squads().size()
+			|| !Views.IsValidIndex(static_cast<int32>(E.target)) || !Views[E.target].Vehicle)
+		{
+			continue;
+		}
+		const float Out = FMath::Max(Now, Views[E.target].DieAt) + ContentionUnitArt::BailFirstSeconds;
+		int32 Order = 0;
+		for (const uint32 M : Sim->squads()[E.squad].members)
+		{
+			FBail& B = Bails.Add(M);
+			B.Vehicle = E.target;
+			B.Start = Out + ContentionUnitArt::BailGapSeconds * static_cast<float>(Order);
+			B.Order = Order++;
+		}
+		++BailOutsDrawn;
+		UE_LOG(LogContention, Display, TEXT("Crew bail-out drawn: vehicle %u, crew of %d from game time %.2f s"), E.target, Order, Out);
+	}
 	// Buildings reaching a damage state (#297): the dust over the footprint where AContentionMapView swaps the model.
 	for (const simcore::CombatEvent& E : Events)
 	{
@@ -3002,6 +3154,10 @@ FVector2f AContentionBattleView::DrawnSimAt(uint32 Soldier) const
 	{
 		return Views[Soldier].CrewDrawn; // a mortar crewman at (or on his way to) his tube (#812)
 	}
+	if (Views.IsValidIndex(static_cast<int32>(Soldier)) && Views[Soldier].bBailDrawn)
+	{
+		return Views[Soldier].BailDrawn; // a crewman getting out of his dead vehicle (#907 step 5)
+	}
 	const simcore::Vec2 P = Subsystem->GetSim()->soldierPosition(Soldier);
 	// A wounded man drawn behind his dragger (#840): every reader of where he is drawn sees the same place.
 	const FVector2f Haul = Views.IsValidIndex(static_cast<int32>(Soldier)) ? Views[Soldier].HaulOffset : FVector2f::ZeroVector;
@@ -3010,7 +3166,9 @@ FVector2f AContentionBattleView::DrawnSimAt(uint32 Soldier) const
 
 float AContentionBattleView::DrawnLiftCm(uint32 Soldier) const
 {
-	return Views.IsValidIndex(static_cast<int32>(Soldier)) ? Views[Soldier].LiftCm : 0.f;
+	return Views.IsValidIndex(static_cast<int32>(Soldier))
+		? Views[Soldier].LiftCm + (Views[Soldier].bBailDrawn ? Views[Soldier].BailLiftCm : 0.f) // #907 step 5: on the deck
+		: 0.f;
 }
 
 bool AContentionBattleView::GetSoldierLocation(uint32 Soldier, FVector& Out) const
@@ -3456,6 +3614,8 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		UE_LOG(LogContention, Display, TEXT("Soldier ragdolls (#818): %d fell, %d settled (%.1f s on average), %d still falling"),
 			RagdollsStarted, RagdollsSettled, RagdollsSettled > 0 ? RagdollSettleSum / RagdollsSettled : 0.f,
 			RagdollsStarted - RagdollsSettled);
+		UE_LOG(LogContention, Display, TEXT("Crew bail-outs (#907): %d crews, %d men drawn climbing out (%d from a model's hatch), "
+			"%d killed before or while getting out (drawn fallen beside the hull)"), BailOutsDrawn, BailMenDrawn, BailFromHatch, BailDied);
 		UE_LOG(LogContention, Display, TEXT("%s"), *Vfx->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *Audio->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *DestructionFx->Summary());

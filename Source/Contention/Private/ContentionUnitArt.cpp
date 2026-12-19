@@ -529,6 +529,73 @@ FVector2f ContentionUnitArt::HaulOffset(FVector2f Step, FVector2f Previous)
 	return Step.SizeSquared() > 1e-6f ? -Step.GetSafeNormal() * HaulBehindMetres : Previous;
 }
 
+ContentionUnitArt::FBailPose ContentionUnitArt::BailOutPose(float ElapsedS, const FVector& Hatch, const FVector& Edge,
+	const FVector& Land)
+{
+	FBailPose Out;
+	if (FMath::IsNaN(ElapsedS))
+	{
+		return Out; // Done
+	}
+	if (ElapsedS < 0.f)
+	{
+		Out.Phase = EBailPhase::Inside;
+		Out.At = Hatch - FVector(0.f, 0.f, BailBelowHatchCm);
+		Out.Catch = 0.f;
+		return Out;
+	}
+	float T = ElapsedS;
+	if (T < BailClimbSeconds)
+	{
+		Out.Phase = EBailPhase::Climb;
+		Out.At = Hatch - FVector(0.f, 0.f, BailBelowHatchCm * (1.f - FMath::SmoothStep(0.f, 1.f, T / BailClimbSeconds)));
+		Out.Catch = 0.f;
+		return Out;
+	}
+	T -= BailClimbSeconds;
+	if (T < BailCrossSeconds)
+	{
+		Out.Phase = EBailPhase::Cross;
+		Out.At = FMath::Lerp(Hatch, Edge, T / BailCrossSeconds);
+		Out.Catch = 0.f;
+		return Out;
+	}
+	T -= BailCrossSeconds;
+	if (T < BailDropSeconds)
+	{
+		// Off the edge: across at a steady pace, down under gravity (slow at first, fast at the end), a little hop over the line.
+		const float U = T / BailDropSeconds;
+		Out.Phase = EBailPhase::Drop;
+		Out.At = FMath::Lerp(Edge, Land, U);
+		Out.At.Z = Edge.Z + (Land.Z - Edge.Z) * U * U + 4.f * BailHopCm * U * (1.f - U);
+		Out.Catch = 0.f;
+		return Out;
+	}
+	T -= BailDropSeconds;
+	if (T < BailCatchSeconds)
+	{
+		Out.Phase = EBailPhase::Catch;
+		Out.At = Land;
+		Out.Catch = FMath::SmoothStep(0.f, 1.f, T / BailCatchSeconds);
+		return Out;
+	}
+	Out.At = Land;
+	return Out; // Done
+}
+
+void ContentionUnitArt::BailEdgeLocal(const FBox& Hull, const FVector& HatchLocal, FVector& OutEdge, FVector& OutLand, int32 Round)
+{
+	// The nearer side; a hatch on the centre line goes out to the left (-Y), the commander's usual side.
+	const double SideY = HatchLocal.Y > 0.0 ? Hull.Max.Y : Hull.Min.Y;
+	const double Out = HatchLocal.Y > 0.0 ? BailOutsideCm : -BailOutsideCm;
+	// Round 0, 1, 2, 3, 4... steps 0, +1, -1, +2, -2... spreads along the hull.
+	const int32 R = FMath::Max(0, Round);
+	const double Step = static_cast<double>((R + 1) / 2) * (R % 2 == 1 ? 1.0 : -1.0);
+	const double X = Hull.IsValid ? FMath::Clamp(HatchLocal.X + Step * BailSpreadCm, Hull.Min.X, Hull.Max.X) : HatchLocal.X;
+	OutEdge = FVector(X, SideY, HatchLocal.Z);
+	OutLand = FVector(X, SideY + Out, Hull.Min.Z);
+}
+
 float ContentionUnitArt::SoldierWantYaw(float CurrentYaw, TOptional<float> TargetYaw, bool bMoving, FVector2f Step,
 	FVector2f Pos, TOptional<FVector2f> Threat)
 {
