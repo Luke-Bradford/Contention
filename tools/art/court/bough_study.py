@@ -16,7 +16,7 @@ from muzzle_gpu import transform
 MESHES = "/Game/Environment/Dressing/Meshes/SM_"
 
 
-def original(load, component):
+def original(load, component, _vertices):
     patches = {}
     rng = Random(8321)
     for group in (brew_field.woody(), brew_field.grass()):
@@ -29,7 +29,8 @@ def original(load, component):
             patches[name].add_instance(pose, world_space=False)
 
 
-def woodland(load, component, *, fallen=False):
+def woodland(load, component, vertices, *, fallen=False):
+    ground = bough_field.Surface(vertices)
     heights = {row["name"]: row["bounds"][1][2] for row in json.loads(
         Path(__file__).with_name("bough_release.json").read_bytes())}
     patches = {}
@@ -42,7 +43,7 @@ def woodland(load, component, *, fallen=False):
     for group in (bough_field.margin_trees(), bough_field.scrub(), bough_field.verge()):
         for name, x, y, s, angle in group:
             tree = name.startswith("tree_")
-            z = brew_track.bed(x, y) - (0.05 if tree else 0.012)
+            z = ground.height(x, y) - (0.05 if tree else 0.012)
             if fallen and tree and x == -19:
                 # One fixed test of the existing #641 transform. Six cardinal
                 # cells towards +Y in the view. No simulation outcome implied.
@@ -64,8 +65,8 @@ def woodland(load, component, *, fallen=False):
 def record(root, dest, *, before=False, fallen=False):
     if before and fallen:
         raise ValueError("The original field has no corresponding oak")
-    def place(load, component):
-        woodland(load, component, fallen=fallen)
+    def place(load, component, vertices):
+        woodland(load, component, vertices, fallen=fallen)
     brew_study.record(root, root.parent / "Hull907", dest,
                       views=(150, 40, 18), samples=(4, 61, 168),
                       woodland=original if before else place, margin=None if before else bough_field.Footprints())

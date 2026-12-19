@@ -62,12 +62,24 @@ The contact test in [test_bough.py](test_bough.py) turns the first oak
 towards world +Y on this track at x = −19 m. The top is limited to
 six 2 m cells. The test interpolates the actual triangles under all
 50,888 authored vertices. The rigid rotation puts the lowest point
-5.33 m below the road and 27.4% of vertices more than 5 cm below ground.
-The folded crown reaches 2.9 cm below the surface at its lowest point.
+5.34 m below the road and 27.5% of vertices more than 5 cm below ground.
+The folded crown reaches 3.7 cm below the surface at its lowest point.
 The flat-ground target assumes the nominal height and the existing 5 cm
 root sink. Recheck scaled trees, different slopes, diagonal and truncated
 falls in battle. This is a static end pose. It does not animate a fall
 or change cover, sight or vehicle movement.
+
+On the wider triangles towards the ends of the strip, using the
+underlying height formula left some grass up to 2.4 cm off the ground.
+The new planting uses the rendered triangle under each origin. A second
+calculation in the test checks all 18,179 heights. A separate local
+vertex check found contact on every new tree, shrub and grass clump.
+It does not check every individual blade or the legacy weeds.
+
+The meadow takes 3,187 clumps from the verge. Its low patches hold
+taller grass and damp soil. They share an elevation mask with the
+roughness response. The gate has light tractor marks and the worn
+track shows flattening instead of dark mud on some dry stretches.
 
 ## Reproduction
 
@@ -91,8 +103,9 @@ single commandlet tick. It cannot check streaming, temporal stability
 or the game's lighting history. The local gallery shows frame 4 at
 the two game heights. All six stills must verify before that tab appears.
 
-At 40 m inspect a 50 × 12 px patch of wheel and shadow at (939,624),
-using the top left as origin on the raw frame 4. On the art machine
+Before the last meadow revision we inspected a 50 × 12 px patch of
+wheel and shadow at (939,624) on the raw 40 m frame 4, with the
+origin at the top left. On the art machine
 the first 8-bit sRGB target at default gamma gave 309 pure black pixels
 out of 600. In a separate capture check the plain RGBA8 target with
 target gamma 2.2 gave zero. For the same Final Color LDR capture at
@@ -107,11 +120,14 @@ any conclusion about the live camera.
 
 A separate viewer checked the field at both heights against local
 context photos of farmland, trees and tracks. The new readback separates
-the near wheels and tread from the shadow. At 150 m the long stretches
-where hedge and ruts run in parallel and the smooth meadow still give
-the scene away. At 40 m some oak branches form shelves of leaves and the
+the near wheels and tread from the shadow. At 150 m the first pass had a smooth
+meadow and long stretches of parallel hedge and ruts. The new
+planting breaks up the meadow. The long track still shows through.
+At 40 m some oak branches form shelves of leaves and the
 birch twigs break up into speckles. The photos have different angles and
 lighting. This is progress evidence, with no photorealism verdict.
+
+## Integration notes
 
 The blue and alpha vertex channels carry local scrub and tree cover in
 the new treatment. They change the ground around the plants, including

@@ -187,9 +187,14 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
     bulb.set_light_color(ue.LinearColor(1.0, 0.244, 0.045, 1.0))
     ground = component(None)
     vertices, normals, faces = track.surface()
-    def ground_color(x, y, _):
+    if margin:
+        from bough_field import damp
+
+    def ground_color(x, y, z):
         x, y = x * 0.01, y * 0.01
         soil, water = track.cover(x, y)
+        if margin:
+            water = max(water, damp(x, y, z * .01))
         brush, litter = margin.cover(x, y) if margin else (soil, 1.0)
         return ue.Color(r=round(255 * soil), g=round(255 * water), b=round(255 * brush), a=round(255 * litter))
 
@@ -254,7 +259,7 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
             for row in cluster:
                 plant(*row)
     else:
-        woodland(full_mesh, component)
+        woodland(full_mesh, component, vertices)
     scorch = decal("scorch", 0, 0, 13.2, 8.8, -16)
     h0 = mesh("/Game/Units/Vehicles/SM_adc_mbt_Hull", V(), 164.0)
     t0 = mesh(

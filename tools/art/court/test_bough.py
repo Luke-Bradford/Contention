@@ -77,7 +77,9 @@ class Bough(unittest.TestCase):
         # local axes end up as (-up, right, forward).
         import brew_track as track
 
-        xyz = np.asarray(track.surface()[0]) * 0.01
+        vertices = track.surface()[0]
+        surface = bough_field.Surface(vertices)
+        xyz = np.asarray(vertices) * 0.01
         xs = np.unique(xyz[:, 0])
         grid = xyz.reshape(-1, len(xs), 3)
         cross = grid[:, 0, 1] - track.axis(xs[0])
@@ -89,7 +91,10 @@ class Bough(unittest.TestCase):
             a, b, c = v.T
             along = x + scale * b
             over = y + c * 12 / height
-            up = track.bed(x, y) - 0.05 + scale * (0.05 * height - a)
+            up = surface.height(x, y) - 0.05 + scale * (0.05 * height - a)
+            return up - triangulated(along, over)
+
+        def triangulated(along, over):
             across = over - np.interp(along, xs, grid[0, :, 1]) + cross[0]
             i = np.searchsorted(xs, along) - 1
             j = np.searchsorted(cross, across) - 1
@@ -102,11 +107,25 @@ class Bough(unittest.TestCase):
                       + z[j + 1, i + 1] * np.maximum(0, u + w - 1)
                       + z[j, i + 1] * np.minimum(u, 1 - w)
                       + z[j + 1, i] * np.minimum(1 - u, w))
-            return up - ground
+            return ground
+
+        # Use all origins. The analytic height diverges by centimetres
+        # on the wider triangles at the ends of the track and across banks.
+        roots = [row[1:3] for group in (bough_field.margin_trees, bough_field.scrub, bough_field.verge)
+                 for row in group()]
+        points = np.asarray(roots)
+        heights = [surface.height(a, b) for a, b in roots]
+        np.testing.assert_allclose(heights, triangulated(*points.T), atol=1.e-8)
+        analytic = [track.bed(*p) for p in roots]
+        self.assertGreater(np.max(np.subtract(analytic, heights)), 0.04)
+        with self.assertRaises(ValueError):
+            surface.height(200., 0.)
+        with self.assertRaises(ValueError):
+            surface.height(0., 300.)
 
         self.assertLess(clearance(oak[0]).min(), -4.0)
         settled = clearance(down(oak)[0])
-        self.assertGreater(settled.min(), -0.10)
+        self.assertGreater(settled.min(), -0.05)
         self.assertLess(np.percentile(settled, 1), 0.05)
 
     def test_stubble_and_spoil(self):
@@ -124,6 +143,17 @@ class Bough(unittest.TestCase):
         self.assertLess(max(above), 0.14)
         self.assertGreater(max(above), 0.10)
 
+    def test_hollows(self):
+        field = bough_field
+        self.assertEqual(field.damp(0., field.margin(0.), -2.), 0.)
+        self.assertEqual(field.damp(0., field.margin(0.) + 6., 0.5), 0.)
+        self.assertEqual(field.damp(0., field.margin(0.) + 6., -1.), 1.)
+        changed = [q for p, q in zip(field._verge(), field.verge(), strict=True) if p != q]
+        self.assertEqual(len(changed), 3187)
+        self.assertTrue(all(name.startswith("grass") for name, *_ in changed))
+        wet = [field.damp(x, y, field.bed(x, y)) for _, x, y, _, _ in changed]
+        self.assertGreater(np.mean(wet), 0.5)
+
     def test_litter(self):
         mask = bough_field.Footprints()
         self.assertEqual(mask.cover(0, 0), (0., 0.))
@@ -139,6 +169,7 @@ class Bough(unittest.TestCase):
         self.assertEqual([name for name, x, *_ in trees if x == -19], ["tree_oak_0"])
         kinds = {key.removeprefix("SM_") for key, *_ in bough.keys()}
         scrub, grass = list(bough_field.scrub()), list(bough_field.verge())
+        self.assertGreater(sum(y - bough_field.margin(x) > 4. for _, x, y, _, _ in grass), 2400)
         self.assertEqual((len(trees), len(scrub), len(grass)), (154, 1441, 16584))
         cost = {row["name"].removeprefix("SM_"): row["triangles"]
                 for row in json.loads((HERE / "bough_release.json").read_bytes())}

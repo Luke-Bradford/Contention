@@ -1,9 +1,10 @@
 """Field margins for the private tank study. No gameplay scattering or state choices."""
 
+from bisect import bisect_right
 from math import cos, floor, sin
 from random import Random
 
-from brew_track import axis, bank_edge as bank, far_edge as margin
+from brew_track import axis, bank_edge as bank, bed, far_edge as margin, ramp
 
 
 def margin_trees():
@@ -98,7 +99,7 @@ def scrub():
                 yield f"shrub_{rng.randrange(3)}", a, b, scale * r(0.53, 1.16), r(-180, 180)
 
 
-def verge():
+def _verge():
     # Knee-high clumps fade into the shorter cut. Leave the wheel paths
     # and the turret landing clear. The median grows outside the impact.
     rng = Random(4325)
@@ -137,6 +138,60 @@ def verge():
             a, b = x + r(-1.58, 1.58), y + r(-1.58, 1.58)
             if abs(b - axis(a)) > 2.35:
                 yield f"grass_{rng.randrange(3)}", a, b, r(0.46, 1.14), r(-180, 180)
+
+
+def damp(x, y, z):
+    """Seasonal wet ground stays in the low parts beyond the cut verge."""
+    return ramp((y - margin(x)) / 5.) * ramp((.22 - z) / 1.18)
+
+
+def verge():
+    """Move some verge grass into the hollows without increasing its budget."""
+    rng = Random(7542)
+    for name, x, y, scale, angle in _verge():
+        if name.startswith("grass") and abs(y - axis(x)) > 2.6 and rng.random() < 0.23:
+            # The cut misses the bottoms of the wet hollows. Use the
+            # elevation of this field to favour their uneven margins.
+            for _ in range(10):
+                a = rng.uniform(-67., 65.)
+                b = margin(a) + rng.triangular(1.2, 43., 5.)
+                if b <= axis(a) + 6:
+                    continue
+                wet = damp(a, b, bed(a, b))
+                tuft = .44 * sin(.63 * a - .44 * b) + .24 * cos(1.2 * a + .72 * b)
+                if wet + tuft > rng.uniform(.24, .87):
+                    x, y = a, b
+                    scale = (.42 + wet * .57 + tuft * .6) * rng.uniform(.6, 1.48)
+                    break
+        yield name, x, y, scale, angle
+
+
+class Surface:
+    """Height on the two triangles of a Brew strip quad, in metres."""
+
+    def __init__(self, vertices):
+        self.points = vertices
+        self.width = next(i for i, p in enumerate(vertices) if i and p[0] == vertices[0][0])
+        self.xs = [x * .01 for x, _, _ in vertices[:self.width]]
+        self.ys = [y * .01 for _, y, _ in vertices[::self.width]]
+        self.edge = [y * .01 - self.ys[0] for _, y, _ in vertices[:self.width]]
+
+    def height(self, x, y):
+        i = bisect_right(self.xs, x) - 1
+        if not 0 <= i < self.width - 1:
+            raise ValueError("Outside strip length")
+        u = (x - self.xs[i]) / (self.xs[i + 1] - self.xs[i])
+        cross = y - ((1 - u) * self.edge[i] + u * self.edge[i + 1])
+        j = bisect_right(self.ys, cross) - 1
+        if not 0 <= j < len(self.ys) - 1:
+            raise ValueError("Outside strip width")
+        v = (cross - self.ys[j]) / (self.ys[j + 1] - self.ys[j])
+        k = j * self.width + i
+        a, b = self.points[k][2], self.points[k + 1][2]
+        c, d = self.points[k + self.width][2], self.points[k + self.width + 1][2]
+        if u + v <= 1:
+            return .01 * (a + u * (b - a) + v * (c - a))
+        return .01 * (d + (1 - u) * (c - d) + (1 - v) * (b - d))
 
 
 class Footprints:
@@ -189,18 +244,38 @@ float cutBand=.5+.5*sin(1.62*turn+warp*.26);
 float compact=head*(1.-smoothstep(1.6,7.4,away+.49*warp));
 field=lerp(field,lerp(sod,dirt*.68,.6),compact*(.31+.25*cutBand));
 field=lerp(field,lerp(dry*.59,litter,.67),thicket*.86);
-float swale=y-16.+.17*(x-27.)-3.7*sin(x*.13)+.55*warp;
-float washout=(1.-smoothstep(0.,6.,abs(swale)))*(1.-smoothstep(19.,38.,abs(x-27.)));
+// Use the same terrain moisture as the grass, including roughness.
+float hollow=saturate(Wear.g+.24*band+.81*grain);
+float rushes=smoothstep(.11,.55,hollow)*(1.-smoothstep(.63,.97,hollow));
+float wetland=smoothstep(.52,.98,hollow)*saturate(.59+.48*band+grain);
+float tussock=saturate(.42+1.42*grain+.24*warp+.41*sin(.63*x-.44*y)+.23*cos(1.2*x+.72*y));
+float3 straw=lerp(float3(.075,.066,.034),float3(.278,.217,.112),tussock);
+float3 marsh=lerp(straw,dirt*float3(.43,.46,.27),wetland);
 float pasture=smoothstep(0.,6.,margin);
 float cut=.5+.5*cos(.3*x-.23*y+.004*y*y+band);
-field=lerp(field,lerp(dirt*.54,sod,.6),pasture*saturate(.12+.18*cut+.36*washout));
+float growth=smoothstep(-.39,.56,band+.41*sin(.061*x+.33*y)+grain);
+field=lerp(field,lerp(dirt*.46,sod,.69),pasture*saturate(.05+.19*cut+.32*growth));
+field=lerp(field,marsh,pasture*saturate(wetland+rushes*(.46+.38*tussock)));
+field*=1.+pasture*(.12*warp+.51*grain-.12*growth);
 float mouth=smoothstep(1.1,4.25,abs(x+2.+edge*.36)+band);
 float entrance=(1.-mouth)*(1.-smoothstep(0.,10.,abs(edge-1.)));
 field=lerp(field,lerp(sod,dirt*.55,.63),entrance*.8);
+// Shallow tractor arcs turn off the muddy approach through the gap.
+float gateRun=x+2.+.11*edge-.041*edge*edge+.15*warp;
+float sidePath=abs(abs(gateRun)-.98)+.21*grain;
+float turnoff=(1.-smoothstep(.13,.43,sidePath))*(1.-smoothstep(5.,12.,abs(edge)));
+field=lerp(field,dirt*float3(.51,.442,.354),turnoff*saturate(.31+.55*band+.21*grain));
 float fringe=saturate((.8*brush+.71*leaves)*(1.-.85*Wear.r));
 field*=1.-.27*fringe;
 """,
             tracking="""
+// Worn-in muddy sections alternate with flattened dry turf. Protect
+// standing water and the full contact patch directly under the hull.
+float dryLip=smoothstep(3.5,10.,abs(x))*(1.-Wear.g);
+float sward=smoothstep(-.17,.65,band+grain+.47*sin(.155*x+.41*y));
+float torn=smoothstep(.04,.64,.28+1.73*grain+.32*warp);
+clay=lerp(clay,sod*(.76+.52*grass.g),dryLip*sward*(.34+.57*torn));
+exposure*=1.-.35*dryLip*sward*torn;
 float traffic=abs(abs(lateral)-1.46);
 float crush=(1.-smoothstep(.26,.78,traffic+.34*grain))*(1.-smoothstep(2.7,10.8,abs(x)));
 float tread=.5+.5*stepMark;
