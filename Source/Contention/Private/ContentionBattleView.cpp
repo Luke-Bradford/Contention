@@ -3329,10 +3329,11 @@ void AContentionBattleView::UpdatePlates(float Now, float DeltaSeconds)
 			Batch->SetNumCustomDataFloats(ContentionPlates::CustomFloats);
 			Batch->RegisterComponent();
 		}
-		if (!Art)
+		if (!Art || !Art->PlateMesh[M])
 		{
-			// Nothing sizes or cuts the batch without the kit's art, so it draws nothing. Not expected: VehicleArtFor only adds to
-			// VehicleArts and nothing removes an entry, and a tank has plates only while its art has them.
+			// Nothing sizes, cuts or shapes the batch without the kit's art and its mesh, so it draws nothing. Not expected:
+			// VehicleArtFor only adds to VehicleArts and nothing removes an entry, bPlates needs all six meshes loaded, and a tank
+			// has plates only while its art has them.
 			if (Batch->GetInstanceCount() > 0)
 			{
 				Batch->ClearInstances();
@@ -3341,6 +3342,10 @@ void AContentionBattleView::UpdatePlates(float Now, float DeltaSeconds)
 			PlateDrawnTransforms[M].Reset();
 			PlateDrawnData[M].Reset();
 			continue;
+		}
+		if (Batch->GetStaticMesh() != Art->PlateMesh[M])
+		{
+			Batch->SetStaticMesh(Art->PlateMesh[M]); // the batch draws the art's mesh, whichever art made it
 		}
 		// The rail and the rack are close-camera detail, cut where the fittings are (the hull's last LOD, read from the art each frame
 		// so a rebuilt art is followed); the plates are the hull's skirt, part of its outline at every range (cut with them, the tank
