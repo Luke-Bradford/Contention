@@ -246,6 +246,16 @@ def main():
     except (Exception, SystemExit) as e:
         unreal.log_error(f"CONTENTION ltv doors: folds not put back ({e}): the bent doors keep their stock material; "
                          "run setup_ltv_crease.py with CONTENTION_CREASE_PART=assign")
+    # The reimport also put the driving doors back on the hulls' screen sizes: the radius-scaled ones go back on (#1174,
+    # CLOSED_HULLS.md 4: "Reapply after a Run13 or door reimport"). Logged, not raised, like the folds: Contention.Units.LtvPaint.Assets
+    # fails until setup_ltv_marks.py lods runs.
+    if PART in ("all", "driving"):
+        try:
+            import setup_ltv_marks  # noqa: E402  (this folder)
+            setup_ltv_marks.apply_lods()
+        except (Exception, SystemExit) as e:
+            unreal.log_error(f"CONTENTION ltv doors: door screen sizes not scaled ({e}): run setup_ltv_marks.py with "
+                             "CONTENTION_MARKS_PART=lods")
     print(f"CONTENTION ltv doors ready ({PART})")
 
 

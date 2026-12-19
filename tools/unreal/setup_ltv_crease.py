@@ -210,9 +210,10 @@ def blank_stage():
     return world, unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 
 
-def probe(rows, plates, folds):
+def probe(rows, plates, folds, scored_root=None):
     """Codex's crease_probe on the stock meshes, with our blank_stage in place of eject_gpu's for the call. Slot 0 is set to stock
-    in memory only (nothing is saved here); each mesh's slot 0 and crease_probe.blank_stage are put back after it, also on failure."""
+    in memory only (nothing is saved here); each mesh's slot 0 and crease_probe.blank_stage are put back after it, also on failure.
+    scored_root: the marked folds' folder (#1174, setup_ltv_marks.py verify), probed with the folds (DENTS.md)."""
     was = [(mesh, mesh.get_material(0)) for mesh, _, _ in rows]
     for mesh, stock, _ in rows:
         if mesh.get_material(0) != stock:
@@ -221,7 +222,8 @@ def probe(rows, plates, folds):
     theirs = crease_probe.blank_stage
     crease_probe.blank_stage = blank_stage
     try:
-        crease_probe.run(plates, folds)   # logs CREASE (wreck, height) count/min/median/max of pixels changed
+        # logs CREASE (wreck, height) count/min/median/max of pixels changed; with scored_root also SCORED visible strikes
+        crease_probe.run(plates, folds, scored_root=scored_root)
     finally:
         crease_probe.blank_stage = theirs
         for mesh, material in was:

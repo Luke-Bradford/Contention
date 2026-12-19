@@ -256,6 +256,87 @@ FAutoConsoleCommandWithArgsAndOutputDevice LtvDoorsCommand(TEXT("Contention.LtvD
 	}));
 #endif
 
+// Look-dev door hits and the forced split (#1174): Contention.LtvDoorHit queues a plate hit for every split-door vehicle of the
+// lineup, Contention.LtvSplit draws them on their carriers; both applied on the next tick (LookDevDoorHit, SetLookDevSplit).
+struct FLookDevDoorHit
+{
+	ContentionLtvDoors::EKey Key = ContentionLtvDoors::EKey::NegFront;
+	bool bPenetration = false;
+	bool bHeavy = false;
+	double U = 0.5, V = 0.5, Along = 0.5;
+};
+TArray<FLookDevDoorHit> GLookDevDoorHits;
+TOptional<bool> GLookDevSplit;
+// The A/B switches (#1174), read when a vehicle is drawn (a hit, a swap, a new lineup): Contention.ClosedHulls 0 draws the run-13
+// singles in place of Codex's closed hulls, Contention.DoorMarks 0 draws no marks (the doors keep their own materials, and a
+// mark alone splits nothing). Marks are still recorded, so turning them back on shows them.
+bool GClosedHulls = true;
+bool GDoorMarks = true;
+
+#if !UE_BUILD_SHIPPING
+FAutoConsoleCommandWithArgsAndOutputDevice LtvDoorHitCommand(TEXT("Contention.LtvDoorHit"),
+	TEXT("Contention.LtvDoorHit <neg_front|neg_rear|pos_front|pos_rear> <bounce|pen> [u v] [along] [heavy]: a confirmed hit on that "
+		 "door's plate at u, v (0..1 on its sheet, default 0.5 0.5; u toward the hinge, v up) of every split-door vehicle in the "
+		 "look-dev lineup, alive and wrecked, from outside that side, travelling along (default 0.5) cm along the hull per cm "
+		 "inward; heavy: an anti-tank round. Runs the battle's door path: the mark, then the door's new shape (#1174). Look-dev only."),
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Out) {
+		FLookDevDoorHit Hit;
+		bool bOk = Args.Num() >= 2 && Args.Num() <= 6;
+		bool bKey = false;
+		for (int32 K = 0; bOk && K < ContentionLtvDoors::KeyCount; ++K)
+		{
+			if (Args[0].Equals(ContentionLtvDoors::KeyName(static_cast<ContentionLtvDoors::EKey>(K)), ESearchCase::IgnoreCase))
+			{
+				Hit.Key = static_cast<ContentionLtvDoors::EKey>(K);
+				bKey = true;
+			}
+		}
+		bOk = bOk && bKey && (Args[1].Equals(TEXT("bounce"), ESearchCase::IgnoreCase) || Args[1].Equals(TEXT("pen"), ESearchCase::IgnoreCase));
+		Hit.bPenetration = bOk && Args[1].Equals(TEXT("pen"), ESearchCase::IgnoreCase);
+		int32 Next = 2;
+		if (bOk && Args.Num() >= 4 && !Args[2].Equals(TEXT("heavy"), ESearchCase::IgnoreCase))
+		{
+			bOk = LexTryParseString(Hit.U, *Args[2]) && LexTryParseString(Hit.V, *Args[3]) && Hit.U >= 0.0 && Hit.U <= 1.0 && Hit.V >= 0.0
+				&& Hit.V <= 1.0;
+			Next = 4;
+		}
+		if (bOk && Args.IsValidIndex(Next) && !Args[Next].Equals(TEXT("heavy"), ESearchCase::IgnoreCase))
+		{
+			bOk = LexTryParseString(Hit.Along, *Args[Next]) && FMath::Abs(Hit.Along) <= ContentionLtvDoors::MaxAlongPerInward;
+			++Next;
+		}
+		if (bOk && Args.IsValidIndex(Next))
+		{
+			bOk = Args[Next].Equals(TEXT("heavy"), ESearchCase::IgnoreCase) && Next == Args.Num() - 1;
+			Hit.bHeavy = bOk;
+		}
+		if (!bOk)
+		{
+			Out.Log(TEXT("usage: Contention.LtvDoorHit <neg_front|neg_rear|pos_front|pos_rear> <bounce|pen> [u v] [along] [heavy]"));
+			return;
+		}
+		GLookDevDoorHits.Add(Hit);
+	}));
+FAutoConsoleCommandWithArgsAndOutputDevice LtvSplitCommand(TEXT("Contention.LtvSplit"),
+	TEXT("Contention.LtvSplit 0|1: 1 draws every split-door vehicle of the look-dev lineup on its carrier with its four door panels "
+		 "even while they are whole and unmarked (the swap a first scrape makes); 0 puts them back on the single hull (#1174). "
+		 "Look-dev only."),
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Out) {
+		if (Args.Num() != 1 || (Args[0] != TEXT("0") && Args[0] != TEXT("1")))
+		{
+			Out.Log(TEXT("usage: Contention.LtvSplit 0|1"));
+			return;
+		}
+		GLookDevSplit = Args[0] == TEXT("1");
+	}));
+FAutoConsoleVariableRef ClosedHullsVar(TEXT("Contention.ClosedHulls"), GClosedHulls,
+	TEXT("1 (default): split-door light vehicles draw Codex's closed hulls while their doors are whole and unmarked (#1174); 0: the "
+		 "run-13 single hulls. Read when a vehicle is drawn (a hit, a swap, a new look-dev lineup)."));
+FAutoConsoleVariableRef DoorMarksVar(TEXT("Contention.DoorMarks"), GDoorMarks,
+	TEXT("1 (default): the split doors draw their marks (#1174); 0: no marks, and a mark alone splits nothing. Marks are still "
+		 "recorded. Read when a vehicle is drawn."));
+#endif
+
 // The look-dev soldiers' clip (#378): Contention.LookDevPose sets every look-dev soldier to one combat clip (Count: dead),
 // for close shots of each pose.
 TOptional<ContentionUnitArt::ESoldierAnim> GLookDevPose;
@@ -300,6 +381,15 @@ int32 GLookDevWreck = 0;
 FAutoConsoleVariableRef LookDevWreckVar(TEXT("Contention.LookDevWreck"), GLookDevWreck,
 	TEXT("0 (default, and any value outside 1..3): the look-dev wreck row mixed by order; 1: all knocked out (burnt body); 2: all "
 		 "knocked out after immobilisation (disabled body); 3: all brewed up. Read when Contention.LookDev builds the lineup."));
+#endif
+// The look-dev vehicle rows drawn immobilised (#1174): 1 stands every living look-dev vehicle on its immobilised model (lowered and
+// leaning; Codex's closed damaged hull for a split-door LTV), for the closed-hull switch on both driving poses. Read when
+// Contention.LookDev builds the lineup. Look-dev only: not registered in shipping builds.
+bool GLookDevImmobilised = false;
+#if !UE_BUILD_SHIPPING
+FAutoConsoleVariableRef LookDevImmobilisedVar(TEXT("Contention.LookDevImmobilised"), GLookDevImmobilised,
+	TEXT("0 (default): the look-dev vehicle rows stand intact; 1: on their immobilised models. Read when Contention.LookDev builds "
+		 "the lineup."));
 #endif
 
 // Wrecks draw Codex's Wreck13 pairs (#907 step 3) where complete, else the step-2 kit; Contention.WreckKit 1 draws the step-2
@@ -694,6 +784,56 @@ const AContentionBattleView::FVehicleArt& AContentionBattleView::VehicleArtFor(c
 			Art.WreckDoorBodies |= static_cast<uint8>(bBody ? (1u << B) : 0u);
 			DoorKit += FString::Printf(TEXT(", %s wreck %s"), WreckDoorLabel(B), bBody ? TEXT("yes") : TEXT("no"));
 		}
+		// Codex's closed hulls (#1174, CLOSED_HULLS.md 4: "only when the complete matching set is ready"): both poses, seated
+		// like the carriers, and only with the driving kit they match.
+		bool bClosed = Art.bDoors;
+		for (int32 P = 0; P < static_cast<int32>(EPose::Count); ++P)
+		{
+			Art.ClosedHull[P] = Load(ContentionLtvDoors::ClosedHullPath(UnitId, static_cast<EPose>(P)));
+			bClosed &= Seats(Art.ClosedHull[P]);
+		}
+		Art.bClosed = bClosed;
+		DoorKit += Art.bClosed ? TEXT(", closed hulls") : TEXT(", no closed hulls");
+		// The marks' materials (#1174, ContentionLtvPaint): Plate13 for the faction and the char, a Dent instance per bent mesh of
+		// the driving kit and of each complete wreck body. All or none: a door is never left half bound.
+		using ContentionLtvPaint::EBody;
+		auto LoadMaterial = [](const FString& Path) -> UMaterialInterface* {
+			return Path.IsEmpty() ? nullptr : LoadObject<UMaterialInterface>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		};
+		Art.PlateMaterial[0] = LoadMaterial(ContentionLtvPaint::PlateMaterialPath(UnitId, EBody::Driving));
+		Art.PlateMaterial[1] = LoadMaterial(ContentionLtvPaint::PlateMaterialPath(UnitId, EBody::Burnt));
+		bool bMarks = Art.bDoors && Art.PlateMaterial[0] && Art.PlateMaterial[1];
+		for (int32 B = 0; B < static_cast<int32>(EBody::Count); ++B)
+		{
+			const bool bUsed = B == 0 || (Art.WreckDoorBodies & (1u << (B - 1)));
+			for (int32 K = 0; bUsed && K < ContentionLtvDoors::KeyCount; ++K)
+			{
+				Art.DentInstance[B][K] = LoadMaterial(ContentionLtvPaint::DentInstancePath(UnitId, static_cast<EBody>(B), static_cast<EKey>(K)));
+				bMarks &= Art.DentInstance[B][K] != nullptr;
+			}
+		}
+		Art.bMarks = bMarks;
+		DoorKit += Art.bMarks ? TEXT(", marks") : TEXT(", no marks");
+		if (Art.bDoors && !Art.bMarks)
+		{
+			// Some or none of the marks' materials loaded: name the first missing one, so a half-installed kit is not silent.
+			FString Missing = !Art.PlateMaterial[0] ? ContentionLtvPaint::PlateMaterialPath(UnitId, EBody::Driving)
+				: !Art.PlateMaterial[1]			   ? ContentionLtvPaint::PlateMaterialPath(UnitId, EBody::Burnt)
+												   : FString();
+			for (int32 B = 0; Missing.IsEmpty() && B < static_cast<int32>(EBody::Count); ++B)
+			{
+				const bool bUsed = B == 0 || (Art.WreckDoorBodies & (1u << (B - 1)));
+				for (int32 K = 0; Missing.IsEmpty() && bUsed && K < ContentionLtvDoors::KeyCount; ++K)
+				{
+					if (!Art.DentInstance[B][K])
+					{
+						Missing = ContentionLtvPaint::DentInstancePath(UnitId, static_cast<EBody>(B), static_cast<EKey>(K));
+					}
+				}
+			}
+			UE_LOG(LogContention, Warning, TEXT("Battle view: %s draws no door marks: %s did not load (tools/unreal/setup_ltv_marks.py build)"),
+				*UnitId, Missing.IsEmpty() ? TEXT("a marks material") : *Missing);
+		}
 	}
 	for (UStaticMesh* Mesh : {Art.Hull, Art.Turret, Art.HullImmobilised, Art.TurretImmobilised, Art.HullWreck, Art.WreckBurnt,
 			 Art.WreckTurretOff, Art.WreckTurret})
@@ -719,6 +859,27 @@ const AContentionBattleView::FVehicleArt& AContentionBattleView::VehicleArtFor(c
 	for (UStaticMesh* Mesh : Art.DoorCarrier)
 	{
 		Keep(Mesh);
+	}
+	for (UStaticMesh* Mesh : Art.ClosedHull)
+	{
+		Keep(Mesh);
+	}
+	for (UMaterialInterface* Material : Art.PlateMaterial)
+	{
+		if (Material)
+		{
+			Loaded.Add(Material);
+		}
+	}
+	for (const auto& Body : Art.DentInstance)
+	{
+		for (UMaterialInterface* Material : Body)
+		{
+			if (Material)
+			{
+				Loaded.Add(Material);
+			}
+		}
 	}
 	for (UStaticMesh* Mesh : Art.WreckDoorCarrier)
 	{
@@ -1024,7 +1185,8 @@ void AContentionBattleView::MakeVehicle(FSoldierView& V, int32 Side, const FStri
 	{
 		// The model (#360): the hull follows the sim's heading, the turret turns toward the target on its own.
 		UStaticMeshComponent* Hull = NewObject<UStaticMeshComponent>(this);
-		Hull->SetStaticMesh(Art.Hull);
+		UStaticMesh* HullMesh = SingleHull(Art, ContentionUnitArt::EVehicleLook::Sound);
+		Hull->SetStaticMesh(HullMesh);
 		Hull->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Hull->SetupAttachment(V.Vehicle);
 		Hull->RegisterComponent();
@@ -1041,7 +1203,7 @@ void AContentionBattleView::MakeVehicle(FSoldierView& V, int32 Side, const FStri
 			Turret->SetStaticMesh(Art.Turret);
 			Turret->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			// The turret ring: the hull's socket if the model has one, else the hull's origin.
-			Turret->SetupAttachment(Hull, Art.Hull->FindSocket(ContentionUnitArt::TurretSocket) ? ContentionUnitArt::TurretSocket : NAME_None);
+			Turret->SetupAttachment(Hull, HullMesh->FindSocket(ContentionUnitArt::TurretSocket) ? ContentionUnitArt::TurretSocket : NAME_None);
 			Turret->RegisterComponent();
 			for (int32 M = 0; M < Turret->GetNumMaterials(); ++M)
 			{
@@ -1207,6 +1369,10 @@ void AContentionBattleView::BuildLookDev(FVector2f At, int32 Crowd)
 			if (V.Turret)
 			{
 				V.Turret->SetWorldRotation(FRotator(0, V.TurretYaw, 0));
+			}
+			if (GLookDevImmobilised)
+			{
+				SetVehicleLook(V, ContentionUnitArt::EVehicleLook::Immobilised); // its immobilised model, where it has one
 			}
 			Wrecks.Emplace(Id, Row == 0 ? 0 : 1);
 		}
@@ -2315,11 +2481,10 @@ void AContentionBattleView::SetVehicleLook(FSoldierView& V, ContentionUnitArt::E
 	// (#907 step 4), in the same frame as the body it stands in for.
 	UStaticMesh* Kit = Look == EVehicleLook::Wreck ? Art->WreckBodyMesh(V.WreckSet) : nullptr;
 	UStaticMesh* Carrier = DoorCarrierFor(V, *Art, Look);
-	UStaticMesh* Hull = Carrier					 ? Carrier
-		: Kit								 ? Kit
-		: Look == EVehicleLook::Wreck		 ? Art->HullWreck
-		: Look == EVehicleLook::Immobilised ? Art->HullImmobilised
-											 : Art->Hull;
+	UStaticMesh* Hull = Carrier			   ? Carrier
+		: Kit						   ? Kit
+		: Look == EVehicleLook::Wreck ? Art->HullWreck
+									   : SingleHull(*Art, Look);
 	if (!Hull)
 	{
 		return; // no model for this look: the last one stays
@@ -2362,9 +2527,11 @@ void AContentionBattleView::SetVehicleLook(FSoldierView& V, ContentionUnitArt::E
 
 UStaticMesh* AContentionBattleView::DoorCarrierFor(const FSoldierView& V, const FVehicleArt& Art, ContentionUnitArt::EVehicleLook Look) const
 {
-	if (!V.Doors.IsSplit())
+	// Never struck on a door, or only on a pane or a pillar: the single hull (DOORS.md: "keep undamaged vehicles on their single
+	// hull"). A mark splits it too, so a scrape shows on a whole door (DENTS.md 3: "split for Doors.IsSplit() || history.any()").
+	if (!V.Doors.IsSplit() && !(Art.bMarks && GDoorMarks && V.DoorPaint.Any()) && !V.bLookDevSplit)
 	{
-		return nullptr; // never struck on a door: the single hull (DOORS.md: "keep undamaged vehicles on their single hull")
+		return nullptr;
 	}
 	if (Look == ContentionUnitArt::EVehicleLook::Wreck)
 	{
@@ -2429,8 +2596,45 @@ void AContentionBattleView::PlaceDoorPanels(FSoldierView& V)
 			Panel->AttachToComponent(V.Hull, FAttachmentTransformRules::KeepRelativeTransform, NAME_None);
 			Panel->SetRelativeLocationAndRotation(Pin, Rotation);
 		}
+		BindDoorPaint(Panel, V, *Art, static_cast<EKey>(K), Skin, Body);
 		Panel->SetVisibility(V.Vehicle->IsVisible()); // made or moved while the vehicle is hidden by fog: hidden too
 	}
+}
+
+void AContentionBattleView::BindDoorPaint(UStaticMeshComponent* Panel, const FSoldierView& V, const FVehicleArt& Art,
+	ContentionLtvDoors::EKey Key, ContentionLtvDoors::ESkin Shape, int32 Body) const
+{
+	using ContentionLtvPaint::EBody;
+	// PLATE_SCARS.md 4-5, DENTS.md 4: packed for the mesh drawn (its body's sheet; the driving sheets serve both poses).
+	const EBody PaintBody = Body == INDEX_NONE ? EBody::Driving : static_cast<EBody>(Body + 1);
+	const ContentionLtvPaint::FPaintData Data = Art.bMarks && GDoorMarks
+		? V.DoorPaint.Pack(ContentionLtvPaint::Sheet(V.UnitId, PaintBody, Key, Shape), Key)
+		: ContentionLtvPaint::FPaintData();
+	UMaterialInterface* Marked = !Data.IsMarked()				  ? nullptr
+		: Shape == ContentionLtvDoors::ESkin::Bent ? Art.DentInstance[static_cast<int32>(PaintBody)][static_cast<int32>(Key)]
+												   : Art.PlateMaterial[Body == INDEX_NONE ? 0 : 1];
+	// A reused component keeps its override and its data through SetStaticMesh: both go first ("reset old overrides and all 32
+	// custom primitive floats when changing or pooling a mesh"). Unmarked, the mesh's own slot 0 draws: the stock paint, or the
+	// fold on a bent door (Crease907).
+	Panel->EmptyOverrideMaterials();
+	Panel->ResetCustomPrimitiveData();
+	if (Marked)
+	{
+		Panel->SetMaterial(0, Marked);
+		Panel->SetCustomPrimitiveDataFloatArray(0, TConstArrayView<float>(Data.Values, UE_ARRAY_COUNT(Data.Values)));
+	}
+}
+
+UStaticMesh* AContentionBattleView::SingleHull(const FVehicleArt& Art, ContentionUnitArt::EVehicleLook Look) const
+{
+	// CLOSED_HULLS.md 4: the closed singles stand in for the run-13 hulls of a vehicle with the complete kit; the run-13 hulls stay
+	// the fallback (and the A/B, Contention.ClosedHulls 0).
+	const bool bClosed = Art.bClosed && GClosedHulls;
+	if (Look == ContentionUnitArt::EVehicleLook::Immobilised)
+	{
+		return bClosed ? Art.ClosedHull[static_cast<int32>(ContentionLtvDoors::EPose::Damaged)] : Art.HullImmobilised;
+	}
+	return bClosed ? Art.ClosedHull[static_cast<int32>(ContentionLtvDoors::EPose::Intact)] : Art.Hull;
 }
 
 TOptional<FVector> AContentionBattleView::QueueDoorHit(uint32 Target, const FVector& From, const FVector& To, int32 Side, bool bPenetration,
@@ -2463,37 +2667,57 @@ TOptional<FVector> AContentionBattleView::QueueDoorHit(uint32 Target, const FVec
 
 void AContentionBattleView::UpdateDoorHits(FSoldierView& V, uint32 Soldier, float Now)
 {
-	using ContentionLtvDoors::ESkin;
-	using ContentionLtvDoors::ESurface;
 	bool bChanged = false;
 	while (V.DoorHits.Num() > 0 && V.DoorHits[0].At <= Now)
 	{
 		const FSoldierView::FDoorHit Hit = V.DoorHits[0];
 		V.DoorHits.RemoveAt(0);
-		// Against the pose it was struck in: the driving carrier's (a killing round lands on the body before the wreck swap).
-		const bool bDamaged = V.Pose == EPose::Dead ? V.bImmobilisedWreck : V.Look == ContentionUnitArt::EVehicleLook::Immobilised;
-		const ContentionLtvDoors::FContact Contact = ContentionLtvDoors::Resolve(V.UnitId,
-			bDamaged ? ContentionLtvDoors::EPose::Damaged : ContentionLtvDoors::EPose::Intact, V.Doors, Hit.Side, Hit.From, Hit.To);
-		if (Contact.Surface == ESurface::None)
-		{
-			continue; // a pillar, the bonnet, an empty opening: the door states stay
-		}
-		const int32 K = static_cast<int32>(Contact.Key);
-		const ESkin Was = V.Doors.Skin[K];
-		const ESkin Next = ContentionLtvDoors::Respond(Was, Contact.Surface, Hit.bPenetration, Hit.bHeavy);
-		static const TCHAR* const Skins[] = {TEXT("whole"), TEXT("broken"), TEXT("bent"), TEXT("missing")};
-		UE_LOG(LogContention, Display, TEXT("LTV door: soldier %u %s, %s %s by a %s%s, %s -> %s, game time %.2f s"), Soldier,
-			Hit.Side > 0 ? TEXT("left") : TEXT("right"), ContentionLtvDoors::KeyName(Contact.Key),
-			Contact.Surface == ESurface::Glass ? TEXT("pane") : TEXT("plate"), Hit.bHeavy ? TEXT("heavy ") : TEXT(""),
-			Hit.bPenetration ? TEXT("penetration") : TEXT("bounce"), Skins[static_cast<int32>(Was)], Skins[static_cast<int32>(Next)], Now);
-		bChanged |= Next != Was;
-		V.Doors.Skin[K] = Next;
+		bChanged |= ApplyDoorHit(V, Hit, Soldier, Now);
 	}
 	// A wreck redraws only on a split-door body: any other wreck body keeps the materials Wreck set (and has no openings).
 	if (bChanged && (V.Look != ContentionUnitArt::EVehicleLook::Wreck || WreckDoorBody(V.WreckSet) != INDEX_NONE))
 	{
 		SetVehicleLook(V, V.Look, true);
 	}
+}
+
+bool AContentionBattleView::ApplyDoorHit(FSoldierView& V, const FSoldierView::FDoorHit& Hit, uint32 Soldier, float Now)
+{
+	using ContentionLtvDoors::ESkin;
+	using ContentionLtvDoors::ESurface;
+	// Against the pose it was struck in: the driving carrier's (a killing round lands on the body before the wreck swap).
+	const bool bDamaged = V.Pose == EPose::Dead ? V.bImmobilisedWreck : V.Look == ContentionUnitArt::EVehicleLook::Immobilised;
+	const ContentionLtvDoors::EPose Pose = bDamaged ? ContentionLtvDoors::EPose::Damaged : ContentionLtvDoors::EPose::Intact;
+	const ContentionLtvDoors::FContact Contact = ContentionLtvDoors::Resolve(V.UnitId, Pose, V.Doors, Hit.Side, Hit.From, Hit.To);
+	if (Contact.Surface == ESurface::None)
+	{
+		return false; // a pillar, the bonnet, an empty opening: the door states stay
+	}
+	const int32 K = static_cast<int32>(Contact.Key);
+	const ESkin Was = V.Doors.Skin[K];
+	const ESkin Next = ContentionLtvDoors::Respond(Was, Contact.Surface, Hit.bPenetration, Hit.bHeavy);
+	// The mark first, on the door as it was struck (DENTS.md 1-2, PLATE_SCARS.md 2): a plate only, the contact and the round's
+	// travel in that door's frame in the struck pose, against the driving sheet of its shape then. The sim's verdict decides the
+	// finish; a mark that does not take never stops the shape change.
+	ContentionLtvPaint::FSlot Mark;
+	const FVehicleArt* Art = VehicleArts.Find(V.UnitId);
+	if (Art && Art->bMarks)
+	{
+		ContentionLtvPaint::RecordHit(V.DoorPaint, V.UnitId, Pose, Contact, Was, Hit.From, Hit.To, Hit.bPenetration, Hit.bHeavy, &Mark);
+	}
+	static const TCHAR* const Skins[] = {TEXT("whole"), TEXT("broken"), TEXT("bent"), TEXT("missing")};
+	const FString Marked = Mark.Radius == 0.f ? FString(TEXT("no mark"))
+		: FString::Printf(TEXT("%s %.1f cm at u %.2f v %.2f"), Mark.Radius < 0.f ? TEXT("scrape") : TEXT("pit"), FMath::Abs(Mark.Radius),
+			Mark.U, Mark.V);
+	UE_LOG(LogContention, Display, TEXT("LTV door: soldier %u %s, %s %s by a %s%s, %s -> %s, %s, game time %.2f s"), Soldier,
+		Hit.Side > 0 ? TEXT("left") : TEXT("right"), ContentionLtvDoors::KeyName(Contact.Key),
+		Contact.Surface == ESurface::Glass ? TEXT("pane") : TEXT("plate"), Hit.bHeavy ? TEXT("heavy ") : TEXT(""),
+		Hit.bPenetration ? TEXT("penetration") : TEXT("bounce"), Skins[static_cast<int32>(Was)], Skins[static_cast<int32>(Next)], *Marked,
+		Now);
+	V.Doors.Skin[K] = Next;
+	// A new mark (only recorded with Art->bMarks, above) redraws only while marks are drawn (Contention.DoorMarks): with them off
+	// it changes nothing on screen.
+	return Next != Was || (Mark.Radius != 0.f && GDoorMarks);
 }
 
 int32 AContentionBattleView::SetLookDevDoors(const ContentionLtvDoors::FDoors& Doors)
@@ -2507,11 +2731,79 @@ int32 AContentionBattleView::SetLookDevDoors(const ContentionLtvDoors::FDoors& D
 			continue;
 		}
 		V.Doors = Doors;
+		V.DoorPaint = ContentionLtvPaint::FHistory(); // a new state: no marks (Contention.LtvDoorHit adds them)
+		V.bLookDevSplit = false;                     // and no forced split: whole doors go back on the single hull
 		if (V.Look != ContentionUnitArt::EVehicleLook::Wreck || WreckDoorBody(V.WreckSet) != INDEX_NONE)
 		{
 			SetVehicleLook(V, V.Look, true);
 			++Changed;
 		}
+	}
+	return Changed;
+}
+
+int32 AContentionBattleView::LookDevDoorHit(ContentionLtvDoors::EKey Key, bool bPenetration, bool bHeavy, double U, double V, double AlongPerInward)
+{
+	using ContentionLtvDoors::EKey;
+	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	int32 Changed = 0;
+	for (int32 I = 0; I < LookDev.Num(); ++I)
+	{
+		FSoldierView& View = LookDev[I];
+		const FVehicleArt* Art = View.Hull ? VehicleArts.Find(View.UnitId) : nullptr;
+		if (!Art || !Art->bDoors)
+		{
+			continue;
+		}
+		// The point on the door's plate as it is now (its driving sheet), in the pose ApplyDoorHit resolves against.
+		const bool bDamaged = View.Pose == EPose::Dead ? View.bImmobilisedWreck : View.Look == ContentionUnitArt::EVehicleLook::Immobilised;
+		const ContentionLtvDoors::EPose Pose = bDamaged ? ContentionLtvDoors::EPose::Damaged : ContentionLtvDoors::EPose::Intact;
+		const ContentionLtvPaint::FQuad* Sheet = ContentionLtvPaint::Sheet(View.UnitId, ContentionLtvPaint::EBody::Driving, Key,
+			View.Doors.Skin[static_cast<int32>(Key)]);
+		FVector Pin;
+		FQuat Rotation;
+		if (!Sheet || !ContentionLtvDoors::DoorMount(View.UnitId, Pose, Key, Pin, Rotation))
+		{
+			continue; // a missing door: nothing to hit
+		}
+		const FVector Point = Pin + Rotation.RotateVector(Sheet->At(U, V));
+		// The neg doors are the vehicle's right (+Y, the sim's side -1): a round from outside travels toward -Y; pos: its left.
+		const bool bLeft = Key == EKey::PosFront || Key == EKey::PosRear;
+		const FVector Travel(AlongPerInward, bLeft ? 1.0 : -1.0, 0.0);
+		FSoldierView::FDoorHit Hit;
+		Hit.At = Now;
+		Hit.From = Point - Travel * 300.0;
+		Hit.To = ContentionLtvDoors::ThroughHull(Hit.From, Point);
+		Hit.Side = bLeft ? 1 : -1;
+		Hit.bPenetration = bPenetration;
+		Hit.bHeavy = bHeavy;
+		if (ApplyDoorHit(View, Hit, static_cast<uint32>(I), Now)
+			&& (View.Look != ContentionUnitArt::EVehicleLook::Wreck || WreckDoorBody(View.WreckSet) != INDEX_NONE))
+		{
+			SetVehicleLook(View, View.Look, true);
+			++Changed;
+		}
+	}
+	return Changed;
+}
+
+int32 AContentionBattleView::SetLookDevSplit(bool bSplit)
+{
+	int32 Changed = 0;
+	for (FSoldierView& V : LookDev)
+	{
+		const FVehicleArt* Art = V.Hull ? VehicleArts.Find(V.UnitId) : nullptr;
+		if (!Art || !Art->bDoors)
+		{
+			continue;
+		}
+		if (V.Pose == EPose::Dead)
+		{
+			continue; // the switch under test is a driving one (CLOSED_HULLS.md); the wreck row keeps its bodies
+		}
+		V.bLookDevSplit = bSplit;
+		SetVehicleLook(V, V.Look, true);
+		++Changed;
 	}
 	return Changed;
 }
@@ -3574,6 +3866,19 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		const int32 Changed = SetLookDevDoors(*GLookDevDoors);
 		UE_LOG(LogContention, Display, TEXT("Contention.LtvDoors: %d look-dev vehicle(s) changed"), Changed);
 		GLookDevDoors.Reset();
+	}
+	for (const FLookDevDoorHit& Hit : GLookDevDoorHits)
+	{
+		const int32 Changed = LookDevDoorHit(Hit.Key, Hit.bPenetration, Hit.bHeavy, Hit.U, Hit.V, Hit.Along);
+		UE_LOG(LogContention, Display, TEXT("Contention.LtvDoorHit: %s %s at %.2f %.2f: %d look-dev vehicle(s) changed"),
+			ContentionLtvDoors::KeyName(Hit.Key), Hit.bPenetration ? TEXT("pen") : TEXT("bounce"), Hit.U, Hit.V, Changed);
+	}
+	GLookDevDoorHits.Reset();
+	if (GLookDevSplit.IsSet())
+	{
+		const int32 Changed = SetLookDevSplit(*GLookDevSplit);
+		UE_LOG(LogContention, Display, TEXT("Contention.LtvSplit %d: %d look-dev vehicle(s) changed"), *GLookDevSplit ? 1 : 0, Changed);
+		GLookDevSplit.Reset();
 	}
 	int32 Hidden = 0;
 	UpdateTubes(Now);

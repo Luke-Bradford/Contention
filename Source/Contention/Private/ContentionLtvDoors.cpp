@@ -80,6 +80,7 @@ FString Path(const TCHAR* Folder, const FString& Name)
 
 const TCHAR* const DrivingFolder = TEXT("/Game/Units/Vehicles/Doors");
 const TCHAR* const WreckFolder = TEXT("/Game/Units/Vehicles/Combat/Wreck13/Doors");
+const TCHAR* const ClosedFolder = TEXT("/Game/Units/Vehicles/Closed");
 } // namespace
 
 bool ContentionLtvDoors::FDoors::IsSplit() const
@@ -203,6 +204,16 @@ FString ContentionLtvDoors::DrivingCarrierPath(const FString& UnitId, EPose Pose
 		return FString();
 	}
 	return Path(DrivingFolder, FString::Printf(TEXT("SM_%s_%s_carrier"), *U, Pose == EPose::Intact ? TEXT("intact") : TEXT("damaged")));
+}
+
+FString ContentionLtvDoors::ClosedHullPath(const FString& UnitId, EPose Pose)
+{
+	const FString U = ContentionUnitArt::AssetId(UnitId);
+	if (U.IsEmpty() || (Pose != EPose::Intact && Pose != EPose::Damaged))
+	{
+		return FString();
+	}
+	return Path(ClosedFolder, FString::Printf(TEXT("SM_%s_closed_%s"), *U, Pose == EPose::Intact ? TEXT("intact") : TEXT("damaged")));
 }
 
 FString ContentionLtvDoors::DrivingPanelPath(const FString& UnitId, EKey Key, ESkin Shape)
