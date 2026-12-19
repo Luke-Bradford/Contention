@@ -3,6 +3,7 @@
 #include "ContentionUnitArt.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
+#include "Materials/MaterialInstance.h"
 #include "Misc/AutomationTest.h"
 
 using namespace ContentionLtvDoors;
@@ -180,5 +181,57 @@ bool FContentionLtvDoorsKitTest::RunTest(const FString&)
 			}
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionLtvDoorsCreaseTest, "Contention.Units.LtvDoors.Crease",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #1164: Codex's folded finish (tools/unreal/setup_ltv_crease.py, tools/art/court/CREASE.md) on slot 0 of every bent door, driving
+// and wreck, and on nothing else: the whole and broken doors keep the kit's own material. The battle view sets no override material
+// on a door panel (PlaceDoorPanels), so the mesh's slot 0 is what draws.
+bool FContentionLtvDoorsCreaseTest::RunTest(const FString&)
+{
+	const FString Folder = TEXT("/Game/Units/Vehicles/Crease/"); // setup_ltv_crease.OUT
+	static const TCHAR* const Bodies[] = {TEXT("burnt"), TEXT("disabled"), TEXT("turret_off")};
+	int32 Folded = 0;
+	for (const TCHAR* Unit : {TEXT("adc_ltv"), TEXT("edp_ltv")})
+	{
+		for (int32 K = 0; K < KeyCount; ++K)
+		{
+			for (int32 S = 0; S < ShapeCount; ++S)
+			{
+				TArray<FString> Paths = {DrivingPanelPath(Unit, static_cast<EKey>(K), static_cast<ESkin>(S))};
+				for (const TCHAR* Body : Bodies)
+				{
+					Paths.Add(WreckPanelPath(Unit, Body, static_cast<EKey>(K), static_cast<ESkin>(S)));
+				}
+				for (const FString& Path : Paths)
+				{
+					const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Path);
+					const UMaterialInterface* Material = Mesh ? Mesh->GetMaterial(0) : nullptr;
+					if (!TestNotNull(*FString::Printf(TEXT("%s slot 0"), *Path), Material))
+					{
+						continue;
+					}
+					if (static_cast<ESkin>(S) == ESkin::Bent)
+					{
+						// MI_<unit>_<body_><key>_bent for SM_<unit>_<body_><key>_bent; its parent M_Fold_<adc|edp|char> beside it.
+						const FString Name = TEXT("MI_") + Mesh->GetName().RightChop(3);
+						TestEqual(*FString::Printf(TEXT("%s wears its fold"), *Path), Material->GetPathName(), Folder + Name + TEXT(".") + Name);
+						const UMaterialInstance* Instance = Cast<UMaterialInstance>(Material);
+						TestTrue(*FString::Printf(TEXT("%s fold's parent is in %s"), *Path, *Folder),
+							Instance && Instance->Parent && Instance->Parent->GetPathName().StartsWith(Folder + TEXT("M_Fold_")));
+						++Folded;
+					}
+					else
+					{
+						TestFalse(*FString::Printf(TEXT("%s keeps the kit's material"), *Path), Material->GetPathName().StartsWith(Folder));
+					}
+				}
+			}
+		}
+	}
+	TestEqual(TEXT("bent doors with a fold (crease.bindings())"), Folded, 32);
 	return true;
 }
