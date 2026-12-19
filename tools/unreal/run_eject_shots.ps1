@@ -74,6 +74,8 @@ $ErrorActionPreference = "Stop"
 $inv = [cultureinfo]::InvariantCulture
 function F([double]$x) { $x.ToString("0.###", $inv) }
 if ($Field.Count -ne 2 -or $Road.Count -ne 2 -or $RoadDir.Count -ne 2) { throw "-Field, -Road and -RoadDir are X,Y pairs" }
+if ($Round.Count -gt 0 -and $Set -ne "live") { throw "-Round is for -Set live only" }
+if ($Layout -ne "mixed" -and $Set -ne "budget") { throw "-Layout is for -Set budget only" }
 # Brodek Vale is 1024 m square (map.json size_m); a pattern reaches 12 m from its point.
 foreach ($v in @($Field) + @($Road)) {
     if (-not ($v -ge 12 -and $v -le 1012)) { throw "-Field and -Road: sim metres, 12 to 1012 (the pattern stays on the map)" }

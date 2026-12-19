@@ -45,7 +45,9 @@ def main_checkout():
                                 capture_output=True, text=True, check=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return Path(REPO)
-    return Path(common).parent
+    common = Path(common)
+    # A checkout's common dir is <checkout>/.git; anything else (a bare repo, a custom git dir) has no checkout beside it.
+    return common.parent if common.name == ".git" else Path(REPO)
 
 
 def sha256(path):
