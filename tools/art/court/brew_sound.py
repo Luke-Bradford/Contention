@@ -1,0 +1,62 @@
+"""Private sound guide for the six-second tank study. Use verified game cuts."""
+
+from pathlib import Path
+import sys
+import wave
+
+import numpy as np
+
+from armour_audio import bank, BEDS, MOTOR, WEIGHT, DEBRIS, cue_start
+from exchange_audio import RATE, stereo
+from vale_break_film import add_clip
+
+N = 6 * RATE
+
+
+def mix(cuts, height, landing):
+    if height not in (18, 40, 150) or not 90 <= landing < 115:
+        raise ValueError("Expected camera and first ground contact frame")
+    t = np.arange(N) / RATE
+    pan = 40 / height
+    out = stereo(0.082 * cuts[BEDS["air"]][:N], 0.0)
+    out += stereo(0.36 * cuts[MOTOR][:N] * np.interp(t, [0, 0.82, 1.1], [1.0, 0.95, 0.0]), 0.06 * pan)
+
+    def hit(name, frame, power, side):
+        raw = cuts[name]
+        at = max(0, cue_start(raw, name) - 240)
+        add_clip(out, frame * (RATE // 30), stereo(raw[at:] * power, side * pan))
+
+    hit("802/wav/hit_pen/pen_1", 25, 1.08, -0.035)
+    hit("802/wav/impact_metal/metal_a_2", 26, 0.37, -0.038)
+    hit(WEIGHT, 30, 1.31, 0.075)
+    hit(DEBRIS, 37, 0.75, 0.015)
+    hit("802/wav/impact_metal/metal_b_2", landing, 0.57, -0.31)
+    hit("802/wav/blast_small/mid/single/small_0", landing, 0.46, -0.31)
+    hit("802/wav/impact_metal/metal_a_0", landing + 3, 0.2, -0.31)
+    rng = np.random.default_rng(916)
+    noise = rng.standard_normal(N)
+    rumble = 0.86 * np.convolve(noise, np.ones(220) / 220, mode="same")
+    rumble += 0.053 * np.convolve(noise, np.ones(12) / 12, mode="same")
+    for start in rng.integers(RATE, N, 133):
+        add_clip(
+            rumble, start, rng.uniform(0.02, 0.19) * rng.standard_normal(950) * np.exp(-np.arange(950) / 145)
+        )
+    envelope = np.interp(t, [0.0, 1.0, 1.08, 2.1, 3.7, 5.95], [0.0, 0.0, 1.15, 0.52, 0.31, 0.46])
+    out += stereo(rumble * envelope, 0.07 * pan)
+    dry = out.copy()
+    for delay, level in ((2731, 0.19), (4321, 0.124), (8872, 0.081), (13572, 0.054)):
+        add_clip(out, delay, dry[:, ::-1] * level)
+    if height == 150:
+        for channel in range(2):
+            out[:, channel] = 0.62 * np.convolve(out[:, channel], np.ones(5) / 5, mode="same")
+    fade = np.interp(t, [0.0, 0.11, 5.62, 6.0], [0.0, 1.0, 1.0, 0.0])
+    return np.rint(26300 * np.tanh(1.45 * out) * fade[:, None]).astype("<i2")
+
+
+if __name__ == "__main__":
+    work, dest, contact = sys.argv[1:]
+    sources = bank(Path(work))
+    for h in (18, 40, 150):
+        with wave.open(str(Path(dest) / f"Brew{h}.wav"), "wb") as f:
+            f.setparams((2, 2, RATE, 0, "NONE", ""))
+            f.writeframes(mix(sources, h, int(contact)).tobytes())
