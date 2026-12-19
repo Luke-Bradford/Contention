@@ -11,6 +11,19 @@ import marl_field as field
 
 
 class Headland(unittest.TestCase):
+    def test_one_imprint_behind_the_runner(self):
+        earlier = ardent_verge.Landing.soil()
+        self.assertIn(ardent_verge.TREAD, earlier)
+        self.assertIn("float stepMark=cos(40.", earlier)
+        strip = field.Edge.soil()
+        self.assertNotIn(ardent_verge.TREAD, strip)
+        self.assertIn("float stepMark=0.;", strip)
+        self.assertEqual(strip.count("float grip="), 1)
+        self.assertNotIn("padMark", strip)
+        self.assertIn("float behind=smoothstep(2.,6.,x)*(1.-smoothstep(10.,23.,x));", strip)
+        self.assertIn("float packed=trail*behind*shoes*saturate(.74+grain+.61*bits+.21*warp-.68*Wear.g);", strip)
+        self.assertIn("clay*=1.+packed*(1.-2.*grip)*.40*(1.-smoothstep(.047,.106,fwidth(flow.x)));", strip)
+
     def test_planting(self):
         plots = field.planting()
         self.assertEqual(plots, field.planting())

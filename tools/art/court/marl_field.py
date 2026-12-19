@@ -241,7 +241,6 @@ float3 older=lerp(clay*float3(1.,.94,.78),dirt*.53,.33);
 float offset=abs(abs(lateral-laneBend-.12*sin(.5*x)-.07*bits)-1.46);
 float trail=1.-smoothstep(.12,.46,offset+.24*grain+.15*bits);
 float wetTrail=saturate(.51+.33*band+.72*bits+.28*sin(.47*x+.38*y));
-float padMark=.5+.5*cos(27.7*(flow.x+.08*offset)+1.32*bits+.57*warp);
 float footNoise=saturate(.56+.79*grain+.39*bits+.25*band);
 float treadWear=saturate(trail*(.29+.6*wetTrail+.27*footNoise));
 float behind=smoothstep(2.,6.,x)*(1.-smoothstep(10.,23.,x));
@@ -250,7 +249,10 @@ float debris=smoothstep(.22,.52,bits+grain+.17*warp)*rimMass;
 field=lerp(field,older,saturate(treadWear*.67+debris*.9));
 field*=1.-(1.-thicket)*saturate(.22*rimMass+.22*trail*wetTrail);
 clay*=1.-.32*wetTrail;
-clay*=1.+behind*(2.*padMark-1.)*.35*(1.-smoothstep(.057,.14,fwidth(x)));
+// Only mud that holds an edge takes a print. Wet churn fills the grooves.
+float packed=trail*behind*shoes*saturate(.74+grain+.61*bits+.21*warp-.68*Wear.g);
+clay*=1.+packed*(1.-2.*grip)*.40*(1.-smoothstep(.047,.106,fwidth(flow.x)));
+clay*=1.-.44*debris+.14*footNoise;
 exposure=saturate(exposure+treadWear*(.27+.39*behind)+.4*debris)*(.96-.18*deflect);
 field=lerp(field,older,.26*trampled);
 field*=1.-.23*trampled*washed;
@@ -280,10 +282,18 @@ field=lerp(field,dirt*float3(.46,.38,.22),patchwork*(.36+.23*roughHay));
 """
 
 
+# Give both track shoes a single pitch. Ease the pressure out of the
+# print on dry turf. Leave the head of the lane clear ahead of the hull.
+PADS = """float grouser=abs(abs(flow.y)-1.41);
+float padPitch=31.42*(flow.x+.095*grouser)+.93*bits+.43*warp+1.16*step(0.,flow.y);
+float grip=smoothstep(-.39,.29,cos(padPitch));
+float trackPrint=0.;"""
+
+
 class Edge(ardent_verge.Landing):
     @staticmethod
     def soil():
-        return ardent_verge.Landing.soil(ardent_verge.CONTACT + TURN)
+        return bough_field.Footprints.soil(ardent_verge.contact(PADS) + TURN, imprint=False)
 
 
 def spaced(rows, gap):

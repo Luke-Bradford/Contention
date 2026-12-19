@@ -218,12 +218,13 @@ class Footprints:
         return brush, litter
 
     @staticmethod
-    def soil(contact=""):
+    def soil(contact="", *, imprint=True):
         import brew_field
 
         # Keep the original track and drainage, changing only the crop,
         # vegetation contact and the disturbed lips of the two tank ruts.
         return brew_field.soil(
+            imprint=imprint,
             shade="""
 float leaves=smoothstep(.045,.95,Wear.a+grain*.26);
 float brush=smoothstep(.04,.9,Wear.b+grain*.4);

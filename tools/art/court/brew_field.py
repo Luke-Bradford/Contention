@@ -113,7 +113,8 @@ def grass():
 
 # The cultivated side has long passes, a turning strip, wheel pairs and
 # interrupted drill rows. The opposite meadow has broad arcs from mowing.
-def soil(*, shade="", passes="", mulch="", tracking=""):
+def soil(*, shade="", passes="", mulch="", tracking="", imprint=True):
+    step = "cos(40.*(x-.26*y+.18*abs(abs(lateral)-1.46))) * (1.-smoothstep(.046,.135,fwidth(x)))" if imprint else "0."
     return f"""
 float2 p=Tex/.26;
 float x=p.x, y=p.y;
@@ -162,7 +163,7 @@ field=lerp(field,hay*(.71+stalk.g+grass.r+grain*.73+.08*warp),meadow);
 {mulch}float exposure=saturate(Wear.r+(grain+.258*warp)*4.*Wear.r*(1.-Wear.r));
 float3 clay = (dry*.68+dirt*.32)*float3(.54,.452,.369)*(1.-.34*Wear.g);
 float lateral=y+.286745*x;
-float stepMark=cos(40.*(x-.26*y+.18*abs(abs(lateral)-1.46))) * (1.-smoothstep(.046,.135,fwidth(x)));
+float stepMark={step};
 clay*=1.+.23*stepMark*exp(-.024*x*x)+.14*band;
 {tracking}return max(.003,lerp(field,clay,exposure));
 """
