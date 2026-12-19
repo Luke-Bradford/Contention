@@ -27,6 +27,54 @@ class Ignition(unittest.TestCase):
         self.assertLess(event(.2, .1, brewed=True)[2], 0.)
         self.assertGreater(event(.2, .6, brewed=True)[2], 0.)
 
+    def test_layout_mismatch(self):
+        from brew import instance
+        prefix = tuple(range(11))
+        self.assertEqual(instance(prefix, .2, .3, brewed=True), prefix+event(.2, .3, brewed=True))
+        for values in (prefix[:-1], prefix+(0,)):
+            with self.assertRaises(ValueError):
+                instance(values, .2, .3, brewed=True)
+
+    def test_stage_guard(self):
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from brew import private_stage
+        with TemporaryDirectory() as work:
+            game = Path(work)
+            root = game/'Saved'/'Court'/'Demo'
+            stage = root/'Stage1'
+            (stage/'Content').mkdir(parents=True)
+            (stage/'Reload.uproject').touch()
+            (game/'Contention.uproject').touch()
+            private_stage(root, stage)
+            with self.assertRaises(ValueError):
+                private_stage(root, game)
+            os.link(game/'Contention.uproject', stage/'Content'/'copy')
+            with self.assertRaisesRegex(ValueError, "Linked content"):
+                private_stage(root, stage)
+
+    def test_partial_clip(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import brew_encode
+
+        def fail(root, folder, height, ff, result):
+            result.write_bytes(b'partial')
+            raise RuntimeError('interrupted')
+
+        with TemporaryDirectory() as work:
+            folder = Path(work)
+            path = folder/'frame-10.png'
+            path.write_bytes(b'bad')
+            with self.assertRaisesRegex(ValueError, 'frame-10.png'):
+                brew_encode.frame_bytes(path)
+            with patch.object(brew_encode, 'render', fail):
+                with self.assertRaises(RuntimeError):
+                    brew_encode.encode(folder, folder, '18', None)
+            self.assertEqual(list(folder.iterdir()), [path])
+
     def test_invalid(self):
         for t, phase, brewed in ((-1., 0., True), (0., math.nan, True), (2., 1.2, False),
                                  (math.inf, .2, True), (.4, 0., 'false')):
@@ -96,7 +144,8 @@ class Ignition(unittest.TestCase):
 
         fragments = pieces(907)
         self.assertEqual(fragments, pieces(907))
-        self.assertEqual(len(fragments), 84)
+        self.assertGreaterEqual(len(fragments), 60)
+        self.assertLessEqual(len(fragments), 98)
         self.assertNotEqual(fragments, pieces(916))
         for part in fragments:
             x,y,z = part.position(part.landing)

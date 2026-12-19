@@ -90,7 +90,10 @@ kills and the return to steady burning at both heights before sign-off.
 1. Build `brew_study.cpp` as C++20 and pass the Steel907 Mesh folder
    and a new output file `steel.txt`. The trace supplies the contact
    and the short burst of exterior sparks against the intact tank.
-2. Use a copy of the stage with Brew, Hull907, [Steel907](STEEL.md),
+2. Place the disposable project in `Saved/Court/<study>/Stage1` as
+   `Reload.uproject` and `steel.txt` in `Saved/Court/<study>`. Use physical
+   copies of the assets. The loader rejects linked Content and expects
+   a blank untitled level. Include Brew, Hull907, [Steel907](STEEL.md),
    [Eject904](EJECT.md), the ADC tank and Wreck13 parts, Vale ground
    and dressing. Call `brew_study.record(root, hull, dest)` with
    absolute Path objects for the trace directory, Hull907 and a new

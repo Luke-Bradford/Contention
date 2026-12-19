@@ -963,6 +963,7 @@ window.artNow=({template,data,revision})=>{
     img.parentElement.onclick=()=>showDoors(img.dataset.still);
    }
   }
+  let openedFilm=false;
   function showClip(name,index=name===burn?1:0,position=0,paused=false){
    doorPair.hidden=true;
    if(name===doors){showDoors();return}
@@ -1015,7 +1016,8 @@ window.artNow=({template,data,revision})=>{
     // Subsequent native reloads should start at the beginning.
     position=0;paused=false;
    };
-   if(name!==burn||!playback.getAttribute('src')?.startsWith('playback/Brew'))playback.muted=name===burn;
+   if(!openedFilm&&name===burn)playback.muted=true;
+   openedFilm=true;
    playback.pause();playback.src=file;
    if(paused){playback.preload='metadata';playback.load();return}
    playback.play().catch(error=>{

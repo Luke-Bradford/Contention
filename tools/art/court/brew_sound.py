@@ -56,6 +56,7 @@ def mix(cuts, height, landing):
 if __name__ == "__main__":
     work, dest, contact = sys.argv[1:]
     sources = bank(Path(work))
+    Path(dest).mkdir(parents=True, exist_ok=True)
     for h in (18, 40, 150):
         with wave.open(str(Path(dest) / f"Brew{h}.wav"), "wb") as f:
             f.setparams((2, 2, RATE, 0, "NONE", ""))

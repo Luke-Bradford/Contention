@@ -83,6 +83,7 @@ def track_material():
 
 
 def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180)):
+    brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
     if dest.exists() or not set(views).issubset(VIEWS):
         raise ValueError("Select new output and known views")
     light = json.loads((hull / "hull_light.json").read_bytes())
@@ -299,7 +300,7 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180)):
     side = fit(brew_fittings.hull())
     fit(brew_field.straw())
     side.set_world_rotation(Rot(yaw=164.0), False, False)
-    fire = component(cube, 14)
+    fire = component(cube, len(brew.SLOTS[brew.NAME]))
     fire.set_cast_shadow(False)
     fire.set_material(0, asset(kit.ROOT + "/M_Brew"))
     camera = spawn(ue.SceneCapture2D)
@@ -467,7 +468,7 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180)):
                 sun=(-0.71, -0.55),
             )
             i = fire.add_instance(transform(*centre, scale), world_space=False)
-            set_data(fire, i, data + brew.event(t, phase, brewed=True))
+            set_data(fire, i, brew.instance(data, t, phase, brewed=True))
             move(point, V(*(100 * a for a in lamp)))
             bulb.set_intensity(31 * gain + 235 * math.exp(-t * 4))
         capture.capture_scene()

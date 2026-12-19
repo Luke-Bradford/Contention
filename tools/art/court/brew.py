@@ -1,5 +1,6 @@
 """Playback of the one-shot layer on the existing Hull907 instance."""
 from math import isfinite, log1p, tau
+from pathlib import Path
 
 import hull_fire
 
@@ -25,3 +26,32 @@ def event(seconds, phase, *, brewed):
     frame = (FRAMES-1)*log1p(speed*(seconds/END))/log1p(speed)
     width = .81+.19*((phase*11.) % 1.)
     return (frame, phase*tau, -width if phase < .5 else width)
+
+
+def private_stage(root, project):
+    """Reject the game project and linked asset trees, even in an empty level."""
+    root = Path(root).resolve(strict=True)
+    stage = Path(project).resolve(strict=True)
+    if (stage.parent != root or root.parent.name != "Court" or root.parent.parent.name != "Saved"
+            or not (stage/"Reload.uproject").is_file() or (stage/"Contention.uproject").exists()):
+        raise ValueError("Use a disposable Reload project below Saved/Court/<study>")
+    content = stage/"Content"
+    if not content.is_dir():
+        raise ValueError("Missing stage content")
+    pending = [content]
+    while pending:
+        folder = pending.pop()
+        if folder.resolve(strict=True) != folder:
+            raise ValueError(f"Linked content directory {folder}")
+        for file in folder.iterdir():
+            if file.is_dir():
+                pending.append(file)
+            elif file.is_symlink() or file.stat().st_nlink != 1:
+                raise ValueError(f"Linked content file {file}")
+
+
+def instance(values, seconds, phase, *, brewed):
+    burst = event(seconds, phase, brewed=brewed)
+    if len(values) != len(hull_fire.SLOTS[hull_fire.NAME]) or len(values)+len(burst) != len(SLOTS[NAME]):
+        raise ValueError("Hull and ammunition instance layout mismatch")
+    return tuple(values) + burst
