@@ -22,6 +22,7 @@
 #include "ContentionSoldierAnimInstance.h"
 #include "ContentionUnitArt.h"
 #include "ContentionBreachComponent.h"
+#include "ContentionCameraSettings.h"
 #include "ContentionDestructionFxComponent.h"
 #include "ContentionVfxComponent.h"
 #include "ContentionWeatherComponent.h"
@@ -30,6 +31,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
+#include "StaticMeshResources.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -401,6 +403,56 @@ FAutoConsoleVariableRef WreckKitVar(TEXT("Contention.WreckKit"), GWreckKit,
 		 "step-2 kit; 1: the step-2 kit only; 0: the older wreck hull."));
 // The Wreck13 pairs a wreck may draw under Contention.WreckKit.
 uint8 Wreck13PairsAllowed(uint8 Pairs) { return GWreckKit >= 2 ? Pairs : 0; }
+
+// Codex's close-camera fittings (#1175): Contention.Fittings 0 draws vehicles without them, for before/after shots and frame time
+// in one run. Read when a vehicle is made (a battle's vehicles, a new look-dev lineup): vehicles already drawn keep theirs.
+bool GFittings = true;
+#if !UE_BUILD_SHIPPING
+FAutoConsoleVariableRef FittingsVar(TEXT("Contention.Fittings"), GFittings,
+	TEXT("1 (default): vehicles with Codex's close-camera fittings draw them (#1175); 0: without. Read when a vehicle is made."));
+#endif
+// The look-dev column (#1175): Contention.LookDevColumn puts Count copies of one vehicle in a column in place of the lineup (no
+// soldiers, no other vehicles), for a unit's close look and its frame time; with wrecks, its three Wreck13 fates beside it. Read
+// when Contention.LookDev builds. Look-dev only.
+struct FLookDevColumn
+{
+	FString UnitId;
+	int32 Count = 0;
+	float TraverseDeg = 0.f; // every other turret (the 2nd, 4th, ...) turned this far off the hull's heading, and every wreck's
+	bool bWrecks = false;
+};
+TOptional<FLookDevColumn> GLookDevColumn;
+#if !UE_BUILD_SHIPPING
+FAutoConsoleCommandWithArgsAndOutputDevice LookDevColumnCommand(TEXT("Contention.LookDevColumn"),
+	TEXT("Contention.LookDevColumn <unit> <count 1..16> <traverse degrees> <wrecks 0|1> | off: the next Contention.LookDev <x> <y> "
+		 "stands <count> of that vehicle facing south in a column 12 m apart from 10 m north of the point, every other turret turned "
+		 "<traverse> degrees; with wrecks, the unit knocked out, knocked out after immobilisation and brewed up (its turret thrown and "
+		 "landed) 16 m east of the column's first three, turrets at the same traverse (#1175). off: the usual lineup. Look-dev only."),
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Out) {
+		if (Args.Num() == 1 && Args[0].Equals(TEXT("off"), ESearchCase::IgnoreCase))
+		{
+			GLookDevColumn.Reset();
+			return;
+		}
+		FLookDevColumn Column;
+		// LexTryParseString is lenient ("8x" reads as 8), so the count is one or two digits before it is read.
+		bool bCountDigits = Args.Num() == 4 && Args[1].Len() >= 1 && Args[1].Len() <= 2;
+		for (int32 I = 0; bCountDigits && I < Args[1].Len(); ++I)
+		{
+			bCountDigits = FChar::IsDigit(Args[1][I]);
+		}
+		if (!bCountDigits || Args[0].IsEmpty() || !LexTryParseString(Column.Count, *Args[1]) || Column.Count < 1 || Column.Count > 16
+			|| !LexTryParseString(Column.TraverseDeg, *Args[2]) || !FMath::IsFinite(Column.TraverseDeg) || FMath::Abs(Column.TraverseDeg) > 360.f
+			|| (Args[3] != TEXT("0") && Args[3] != TEXT("1")))
+		{
+			Out.Log(TEXT("usage: Contention.LookDevColumn <unit> <count 1..16> <traverse degrees, -360..360> <wrecks 0|1> | off"));
+			return;
+		}
+		Column.UnitId = Args[0];
+		Column.bWrecks = Args[3] == TEXT("1");
+		GLookDevColumn = Column;
+	}));
+#endif
 
 // The split-door wreck bodies (#907 step 4, FVehicleArt::WreckDoorCarrier order): Codex's labels and the Wreck13 pair each stands
 // in for; the set a wreck draws picks one (INDEX_NONE: a set without split-door bodies).
@@ -835,6 +887,39 @@ const AContentionBattleView::FVehicleArt& AContentionBattleView::VehicleArtFor(c
 				*UnitId, Missing.IsEmpty() ? TEXT("a marks material") : *Missing);
 		}
 	}
+	// Codex's close-camera fittings (#1175, setup_ardent_fittings.py), for a vehicle drawn with a model; each part on its own (a
+	// turret fitting needs the turret). Drawn while the hull is above its last LOD (ContentionFittings::MaxDrawCm).
+	FString Fittings = TEXT("none");
+	for (int32 P = 0; Art.Hull && P < ContentionFittings::PartCount; ++P)
+	{
+		const ContentionFittings::EPart Part = static_cast<ContentionFittings::EPart>(P);
+		const FString Path = Part == ContentionFittings::EPart::Turret && !Art.Turret ? FString() : ContentionFittings::MeshPath(UnitId, Part);
+		Art.Fitting[P] = Path.IsEmpty() ? nullptr : LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (Art.Fitting[P])
+		{
+			Loaded.Add(Art.Fitting[P]);
+			Fittings = (Fittings == TEXT("none") ? FString() : Fittings + TEXT(", ")) + ContentionFittings::PartName(Part);
+		}
+	}
+	if (Art.Fitting[0] || Art.Fitting[1])
+	{
+		// Without a last-LOD distance (no render data, one LOD, a bad bound) there is nowhere to stop them: the fittings are not
+		// drawn rather than drawn at every range.
+		const FStaticMeshRenderData* Render = Art.Hull->GetRenderData();
+		const int32 Lods = Render ? FMath::Min(Render->LODResources.Num(), MAX_STATIC_MESH_LODS) : 0;
+		Art.FittingDrawCm = Lods > 1 ? ContentionFittings::MaxDrawCm(static_cast<float>(Art.Hull->GetBounds().SphereRadius),
+			Render->ScreenSize[Lods - 1].GetValue(), GetDefault<UContentionCameraSettings>()->FieldOfView, ContentionFittings::DrawAspect)
+									 : 0.f;
+		if (Art.FittingDrawCm > 0.f)
+		{
+			Fittings += FString::Printf(TEXT(" to %.0f m"), Art.FittingDrawCm / 100.f);
+		}
+		else
+		{
+			Art.Fitting[0] = Art.Fitting[1] = nullptr;
+			Fittings = FString::Printf(TEXT("none (the hull has no last-LOD distance to draw %s to)"), *Fittings);
+		}
+	}
 	for (UStaticMesh* Mesh : {Art.Hull, Art.Turret, Art.HullImmobilised, Art.TurretImmobilised, Art.HullWreck, Art.WreckBurnt,
 			 Art.WreckTurretOff, Art.WreckTurret})
 	{
@@ -897,11 +982,11 @@ const AContentionBattleView::FVehicleArt& AContentionBattleView::VehicleArtFor(c
 		}
 	}
 	UE_LOG(LogContention, Display, TEXT("Battle view: vehicle %s drawn with %s (immobilised model %s, wreck model %s, wreck kit %s, Wreck13 %s, "
-		"split doors %s)"),
+		"split doors %s, fittings %s)"),
 		*UnitId, Art.Hull ? (Art.Turret ? TEXT("its hull and turret models") : TEXT("its hull model")) : TEXT("placeholder boxes"),
 		Art.HullImmobilised ? TEXT("yes") : TEXT("no"), Art.HullWreck ? TEXT("yes") : TEXT("no"),
 		!Art.WreckBurnt ? TEXT("none") : Art.WreckTurret ? TEXT("burnt, turret off and thrown turret") : TEXT("burnt"),
-		Pairs.IsEmpty() ? TEXT("none") : *Pairs, *DoorKit);
+		Pairs.IsEmpty() ? TEXT("none") : *Pairs, *DoorKit, *Fittings);
 	return Art;
 }
 
@@ -1211,6 +1296,22 @@ void AContentionBattleView::MakeVehicle(FSoldierView& V, int32 Side, const FStri
 			}
 			V.Turret = Turret;
 		}
+		// The fittings (#1175): plain components with the mesh's own material, on the live parts (PlaceFittings); the battle view
+		// makes their instances with the others' when the look changes (a wreck chars them).
+		for (int32 P = 0; GFittings && P < ContentionFittings::PartCount; ++P)
+		{
+			if (Art.Fitting[P])
+			{
+				UStaticMeshComponent* Fitting = NewObject<UStaticMeshComponent>(this);
+				Fitting->SetStaticMesh(Art.Fitting[P]);
+				Fitting->SetCollisionEnabled(ECollisionEnabled::NoCollision); // presentation only (rule 3)
+				Fitting->SetCullDistance(Art.FittingDrawCm);
+				Fitting->SetupAttachment(Hull);
+				Fitting->RegisterComponent();
+				V.Fitting[P] = Fitting;
+			}
+		}
+		PlaceFittings(V);
 		return;
 	}
 	// Placeholder vehicle: hull, turret and gun from engine basic shapes (1 m cubes and cylinders).
@@ -1280,6 +1381,60 @@ void AContentionBattleView::BuildLookDev(FVector2f At, int32 Crowd)
 		Factions.AddUnique(UTF8_TO_TCHAR(U.faction.c_str()));
 	}
 	const float South = ContentionCoords::YawOf(0.f, -1.f);
+	if (GLookDevColumn.IsSet())
+	{
+		// Contention.LookDevColumn (#1175): one vehicle, Count times in a column, and its three wreck fates beside it.
+		const FLookDevColumn& C = *GLookDevColumn;
+		const simcore::UnitDef* Unit = nullptr;
+		for (const simcore::UnitDef& U : Data->units)
+		{
+			if (IsVehicle(U.unitClass) && C.UnitId.Equals(UTF8_TO_TCHAR(U.id.c_str()), ESearchCase::IgnoreCase))
+			{
+				Unit = &U;
+			}
+		}
+		const FString Id = Unit ? FString(UTF8_TO_TCHAR(Unit->id.c_str())) : FString();
+		if (Id.IsEmpty() || !VehicleArtFor(Id).Hull)
+		{
+			UE_LOG(LogContention, Warning, TEXT("Battle view: Contention.LookDevColumn %s is not a vehicle drawn with a model"), *C.UnitId);
+			return;
+		}
+		const int32 Side = Factions.IndexOfByKey(FString(UTF8_TO_TCHAR(Unit->faction.c_str()))) == 0 ? 0 : 1;
+		for (int32 I = 0; I < C.Count; ++I)
+		{
+			FSoldierView& V = LookDev.AddDefaulted_GetRef();
+			MakeVehicle(V, Side, Id);
+			const FVector2f P(At.X, At.Y + 10.f + 12.f * I);
+			V.Vehicle->SetWorldLocationAndRotation(ContentionCoords::ToWorld(P, GroundAt(P)), FRotator(0, South, 0));
+			V.Yaw = South;
+			V.TurretYaw = South + (I % 2 == 1 ? C.TraverseDeg : 0.f);
+			if (V.Turret)
+			{
+				V.Turret->SetWorldRotation(FRotator(0, V.TurretYaw, 0));
+			}
+			if (GLookDevImmobilised)
+			{
+				SetVehicleLook(V, ContentionUnitArt::EVehicleLook::Immobilised);
+			}
+		}
+		for (int32 K = 0; C.bWrecks && K < 3; ++K)
+		{
+			// Knocked out, knocked out after immobilisation, brewed up (its turret landed where the throw put it).
+			FSoldierView& V = LookDev.AddDefaulted_GetRef();
+			MakeVehicle(V, Side, Id);
+			const FVector2f P(At.X + 16.f, At.Y + 10.f + 12.f * K);
+			V.Vehicle->SetWorldLocationAndRotation(ContentionCoords::ToWorld(P, GroundAt(P)), FRotator(0, South, 0));
+			V.Yaw = South;
+			V.TurretYaw = South + C.TraverseDeg;
+			V.bImmobilisedWreck = K == 1;
+			V.bBrewedUp = K == 2;
+			Wreck(V, static_cast<uint32>(K), 0.f);
+			UpdateThrownTurret(V, 1e4f);
+		}
+		UE_LOG(LogContention, Display, TEXT("Battle view: look-dev column of %d %s at (%.0f, %.0f)%s"), C.Count, *Id, At.X, At.Y,
+			C.bWrecks ? TEXT(" with its three wrecks") : TEXT(""));
+		return;
+	}
 	if (Crowd > 0 && Factions.Num() > 0)
 	{
 		// Contention.LookDevCrowd (#818): the factions and roles in turn, a grid 2 m apart, each man in a clip of the mix.
@@ -2493,6 +2648,7 @@ void AContentionBattleView::SetVehicleLook(FSoldierView& V, ContentionUnitArt::E
 	V.Hull->SetStaticMesh(Hull);
 	// The hull's own rotation is otherwise always zero (MakeVehicle; the heading is on V.Vehicle): only the kit turns it.
 	V.Hull->SetRelativeRotation(FRotator(0.f, Kit ? ContentionUnitArt::WreckKitYawDeg : 0.f, 0.f));
+	ParkFittings(V); // off the turret before it may go, and off the old mesh's frame
 	if (Look == EVehicleLook::Wreck)
 	{
 		if (V.Turret)
@@ -2508,7 +2664,7 @@ void AContentionBattleView::SetVehicleLook(FSoldierView& V, ContentionUnitArt::E
 	// A new mesh brings its own materials: the instances made for the old one are no longer on it. SetStaticMesh keeps a
 	// component's override materials, so they are cleared first: otherwise the wreck wears the sound hull's atlas (#634).
 	V.Paint.Reset();
-	for (UStaticMeshComponent* C : {V.Hull, Cast<UStaticMeshComponent>(V.Turret)})
+	for (UStaticMeshComponent* C : {V.Hull, Cast<UStaticMeshComponent>(V.Turret), V.Fitting[0], V.Fitting[1]})
 	{
 		if (C)
 		{
@@ -2523,6 +2679,92 @@ void AContentionBattleView::SetVehicleLook(FSoldierView& V, ContentionUnitArt::E
 	// vehicle next moves (a wreck never does); the split carriers keep the bodies' Turret socket (DOORS.md).
 	V.Hull->UpdateChildTransforms();
 	PlaceDoorPanels(V);
+	PlaceFittings(V);
+}
+
+void AContentionBattleView::ParkFittings(FSoldierView& V) const
+{
+	// Under the vehicle (destroyed with it by BuildLookDev, like every component under V.Vehicle) and hidden until placed again.
+	for (UStaticMeshComponent* Fitting : V.Fitting)
+	{
+		if (Fitting && V.Vehicle)
+		{
+			Fitting->AttachToComponent(V.Vehicle, FAttachmentTransformRules::KeepRelativeTransform);
+			Fitting->SetHiddenInGame(true);
+		}
+	}
+}
+
+void AContentionBattleView::PlaceFittings(FSoldierView& V) const
+{
+	using ContentionFittings::EPart;
+	using ContentionFittings::EPose;
+	using ContentionUnitArt::EWreck13Part;
+	using ContentionUnitArt::EWreckSet;
+	const FVehicleArt* Art = V.Hull ? VehicleArts.Find(V.UnitId) : nullptr;
+	if (!Art)
+	{
+		return;
+	}
+	const bool bWreck = V.Look == ContentionUnitArt::EVehicleLook::Wreck;
+	auto Wreck13 = [Art](EWreck13Part Part) { return Art->Wreck13[static_cast<int32>(Part)]; };
+	for (int32 P = 0; P < ContentionFittings::PartCount; ++P)
+	{
+		UStaticMeshComponent* Fitting = V.Fitting[P];
+		if (!Fitting)
+		{
+			continue;
+		}
+		// The parent this part fits and the run-13 state its mesh was cut from. The hull's: the live hulls, and the Wreck13 bodies
+		// cut from them; the brewed-up turret_off body is stripped (BREW.md: the study "drops the side equipment when changing
+		// hulls"), and the other wreck hulls are other models. The turret's: the live turrets, a Wreck13 top seated on the ring or
+		// thrown (BREW.md: "retains the upper equipment through the throw"), on its Turret socket.
+		UStaticMeshComponent* Parent = nullptr;
+		EPose Pose = EPose::Intact;
+		bool bKit = false;
+		if (static_cast<EPart>(P) == EPart::Hull)
+		{
+			const UStaticMesh* Mesh = V.Hull->GetStaticMesh();
+			const bool bBurnt = bWreck && V.WreckSet == EWreckSet::Burnt13 && Mesh == Wreck13(EWreck13Part::Burnt);
+			const bool bDisabled = bWreck && V.WreckSet == EWreckSet::Disabled13 && Mesh == Wreck13(EWreck13Part::Disabled);
+			if ((!bWreck && Mesh && (Mesh == Art->Hull || Mesh == Art->HullImmobilised)) || bBurnt || bDisabled)
+			{
+				Parent = V.Hull;
+				Pose = Mesh == Art->HullImmobilised || bDisabled ? EPose::Damaged : EPose::Intact;
+				bKit = bWreck;
+			}
+		}
+		else if (UStaticMeshComponent* Live = !bWreck ? Cast<UStaticMeshComponent>(V.Turret) : nullptr)
+		{
+			const UStaticMesh* Mesh = Live->GetStaticMesh();
+			Parent = Mesh && (Mesh == Art->Turret || Mesh == Art->TurretImmobilised) ? Live : nullptr;
+			Pose = Mesh == Art->TurretImmobilised ? EPose::Damaged : EPose::Intact;
+		}
+		else if (bWreck && V.Seated && (V.WreckSet == EWreckSet::Burnt13 || V.WreckSet == EWreckSet::Disabled13))
+		{
+			Parent = V.Seated;
+			Pose = V.WreckSet == EWreckSet::Disabled13 ? EPose::Damaged : EPose::Intact;
+			bKit = true;
+		}
+		else if (bWreck && V.Thrown && V.WreckSet == EWreckSet::Thrown13)
+		{
+			Parent = V.Thrown; // the knocked-out turret, unturned in its own frame
+			bKit = true;
+		}
+		const UStaticMeshSocket* Socket = bKit && Parent && Parent != V.Hull && Parent->GetStaticMesh()
+			? Parent->GetStaticMesh()->FindSocket(ContentionUnitArt::TurretSocket) : nullptr;
+		const TOptional<FTransform> Rel = Parent && (!bKit || Parent == V.Hull || Socket)
+			? ContentionFittings::OnParent(V.UnitId, Pose, static_cast<EPart>(P), bKit, Socket ? Socket->RelativeLocation : FVector::ZeroVector)
+			: TOptional<FTransform>();
+		// Fitted or not is bHiddenInGame: fog shows and hides the whole vehicle with SetVisibility(bShown, true), which reaches
+		// every child and would bring back a fitting hidden here.
+		if (Rel.IsSet())
+		{
+			Fitting->AttachToComponent(Parent, FAttachmentTransformRules::KeepRelativeTransform);
+			Fitting->SetRelativeTransform(*Rel);
+		}
+		Fitting->SetHiddenInGame(!Rel.IsSet());
+	}
 }
 
 UStaticMesh* AContentionBattleView::DoorCarrierFor(const FSoldierView& V, const FVehicleArt& Art, ContentionUnitArt::EVehicleLook Look) const
@@ -3054,6 +3296,7 @@ void AContentionBattleView::Wreck(FSoldierView& V, uint32 Seed, float Now)
 		V.ThrowDropCm = FMath::Max(0.f, V.ThrowDropCm - Rise);
 		UpdateThrownTurret(V, Now);
 	}
+	PlaceFittings(V); // on the seated or thrown top made above (#1175)
 	// The ground scorch (#1041), under a kit body only: the older Hull_Wreck carries its own residue quad.
 	if (bBodyDrawn && !V.Scorch)
 	{
