@@ -26,9 +26,9 @@ class ArdentContact(unittest.TestCase):
             source = court / "test_ardent_sides.cpp"
             test = root / ("contact.exe" if os.name == "nt" else "contact")
             if msvc:
-                args = [compiler, "/nologo", "/EHsc", "/std:c++20", f"/I{tables}", f"/Fe{test}", source]
+                args = [compiler, "/nologo", "/EHsc", "/std:c++20", f"/I{tables}", f"/I{court}", f"/Fe{test}", source]
             else:
-                args = [compiler, "-std=c++20", "-I", tables, "-o", test, source]
+                args = [compiler, "-std=c++20", "-I", tables, "-I", court, "-o", test, source]
             subprocess.run(args, check=True, cwd=root)
             result = subprocess.run([test, tables/"plate.raw"], cwd=root, check=True, stdout=subprocess.PIPE)
             self.assertIn(b"14 synthetic positions passed", result.stdout)
