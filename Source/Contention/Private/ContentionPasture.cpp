@@ -193,7 +193,7 @@ TArray<FTurnout> FindTurnouts(const TArray<TArray<FVector2f>>& Fields, const TAr
 			{
 				continue;
 			}
-			// The sample at half the run's length.
+			// The sample at half the run's length (Run holds at least First, which is open).
 			int32 Mid = Run[0];
 			for (float Walked = 0.f; const int32 S : Run)
 			{

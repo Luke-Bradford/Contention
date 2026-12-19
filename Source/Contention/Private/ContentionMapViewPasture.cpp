@@ -53,7 +53,7 @@ UTexture2D* MaskTexture(int32 Size, const TArray<FColor>& Texels)
 		return nullptr;
 	}
 	UTexture2D* Tex = UTexture2D::CreateTransient(Size, Size, PF_B8G8R8A8);
-	if (!Tex)
+	if (!Tex || !Tex->GetPlatformData() || Tex->GetPlatformData()->Mips.Num() == 0)
 	{
 		return nullptr;
 	}
@@ -125,6 +125,10 @@ void AContentionMapView::BuildValeTraffic(const simcore::GameplayGrid& Grid)
 	int32 Size = 0;
 	const TArray<FColor> Texels = Pasture->Traffic.Rasterise(MapM, Size);
 	ValeTrafficTexture = MaskTexture(Size, Texels);
+	if (!ValeTrafficTexture)
+	{
+		UE_LOG(LogContention, Warning, TEXT("Map view: the Vale traffic mask (%dx%d) could not be made; the ground draws no wheel paths"), Size, Size);
+	}
 	UE_LOG(LogContention, Display, TEXT("Map view: Vale traffic: %d turnouts, %d wheel paths, mask %dx%d texels of %.2f m (%.0f MiB) in %.0f ms"),
 		Pasture->Traffic.Turnouts().Num(), Pasture->Traffic.Wheels().Num(), Size, Size, CP::MaskTexelM,
 		Size * Size * 4.0 / (1024.0 * 1024.0), (FPlatformTime::Seconds() - Start) * 1000.0);
