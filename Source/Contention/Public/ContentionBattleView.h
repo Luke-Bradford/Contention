@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "ContentionAppearance.h"
 #include "ContentionCrewKit.h"
+#include "ContentionFittings.h"
 #include "ContentionLtvDoors.h"
 #include "ContentionLtvPaint.h"
 #include "ContentionMortar.h"
@@ -213,6 +214,10 @@ private:
 		UStaticMesh* WreckDoorCarrier[3] = {};
 		UStaticMesh* WreckDoorPanel[3][ContentionLtvDoors::KeyCount][ContentionLtvDoors::ShapeCount] = {};
 		uint8 WreckDoorBodies = 0;
+		// Codex's close-camera fittings (#1175, ContentionFittings), each null where the unit has none: drawn on the hull and the
+		// turret while the hull is nearer than FittingDrawCm (its last LOD's distance; 0: always).
+		UStaticMesh* Fitting[ContentionFittings::PartCount] = {};
+		float FittingDrawCm = 0.f;
 		// What a wreck of this vehicle draws for a fate (ContentionUnitArt::ChooseWreck).
 		ContentionUnitArt::EWreckSet WreckSet(bool bBrewedUp, bool bImmobilised) const;
 		// The kit body a set draws; null: none (HullWreck is drawn).
@@ -256,6 +261,8 @@ private:
 		bool bImmobilisedWreck = false;
 		ContentionUnitArt::EWreckSet WreckSet = ContentionUnitArt::EWreckSet::Hull;
 		UStaticMeshComponent* Seated = nullptr;
+		// Vehicles with fittings (#1175): one component per part, on the part they fit (PlaceFittings); hidden where none fits.
+		UStaticMeshComponent* Fitting[ContentionFittings::PartCount] = {};
 		FQuat ThrownStart = FQuat::Identity;
 		UStaticMeshComponent* Thrown = nullptr;
 		ContentionUnitArt::FTurretThrow Throw;
@@ -398,6 +405,11 @@ private:
 	UStaticMesh* DoorCarrierFor(const FSoldierView& V, const FVehicleArt& Art, ContentionUnitArt::EVehicleLook Look) const;
 	// The door panels on the carrier drawn now (none on any other hull).
 	void PlaceDoorPanels(FSoldierView& V);
+	// The fittings (#1175) on the hull and turret drawn now: the live parts in either driving pose, the Wreck13 pieces cut from them
+	// (burnt and seated, disabled and its seated top, the thrown top); hidden on any other mesh (the brewed-up body, the step-2 kit,
+	// the older wreck hull). ParkFittings takes them off the turret before it is destroyed.
+	void PlaceFittings(FSoldierView& V) const;
+	void ParkFittings(FSoldierView& V) const;
 	// The door hits due by Now, applied in arrival order (ContentionLtvDoors::Resolve, Respond).
 	void UpdateDoorHits(FSoldierView& V, uint32 Soldier, float Now);
 	// One door hit applied: the door it meets in the pose it was struck in, the mark it leaves on a plate (before the shape
