@@ -130,6 +130,9 @@ public:
 	// Look-dev (Contention.LtvDoors): every split-door vehicle of the look-dev lineup, alive and wrecked, takes these doors (not
 	// sim state). Returns how many did.
 	int32 SetLookDevDoors(const ContentionLtvDoors::FDoors& Doors);
+	// #907 step 5: vehicle Soldier as drawn now: its frame (world: on the ground, +X its heading) and its hull's box in that frame
+	// (cm; the hull model drawn now, or the placeholder's hull block). False when it is not a vehicle or not drawn yet.
+	bool GetVehicleHull(uint32 Soldier, FTransform& OutFrame, FBox& OutHull) const;
 
 private:
 	enum class EPose : uint8 { None, Alive, Dead };
@@ -297,6 +300,14 @@ private:
 		FVector2f CrewAt = FVector2f::ZeroVector;
 		float CrewYaw = 0.f;
 		FVector2f CrewDrawn = FVector2f::ZeroVector; // where he is drawn while CrewWeight > 0 (DrawnSimAt)
+		// Crew bail-out (#907 step 5, FBail): while he climbs out of his dead vehicle and onto the ground, where he is drawn (sim
+		// metres) and how high off the ground (cm), for DrawnSimAt and DrawnLiftCm (shots at him start and end there).
+		bool bBailDrawn = false;
+		FVector2f BailDrawn = FVector2f::ZeroVector;
+		float BailLiftCm = 0.f;
+		// A crewman killed before or while getting out lies here (world), beside the hull, from then on; his FBail is dropped.
+		bool bBailFell = false;
+		FVector BailFellAt = FVector::ZeroVector;
 		// The drag (drills.md 10, #840): a wounded man is drawn this far (sim metres) from where the sim has him, behind his
 		// dragger, from the first hauled step on (ContentionUnitArt::HaulOffset). Presentation only.
 		FVector2f HaulOffset = FVector2f::ZeroVector;
@@ -419,6 +430,31 @@ private:
 	// The ground scorch under a wreck drawn with a kit body (#1041): Codex's wreck_scorch decal sized to the body's footprint,
 	// seeded by Seed. Each one laid draws over those laid before it (a fixed sort order, so two that overlap never flicker).
 	void LayWreckScorch(FSoldierView& V, const FVehicleArt& Art, uint32 Seed);
+
+	// Crew bail-out (#907 step 5, ContentionUnitArt::BailOutPose): a man of a crew the sim just spawned on a dead vehicle (its
+	// CrewBailed event), drawn climbing out of one of its hatches from Start. The hatch, the deck's edge and the landing point
+	// (world cm) are fixed the first frame he climbs (the vehicle is drawn dead by then). Kept by soldier until he is out, or
+	// until he falls (then FSoldierView::BailFellAt holds where he lies).
+	struct FBail
+	{
+		uint32 Vehicle = 0;
+		float Start = 0.f;
+		int32 Order = 0; // his place in the crew: which hatch (Order % hatches)
+		bool bPlaced = false;
+		bool bFromHatch = false; // placed at a Hatch_N socket (else the middle of the deck)
+		FVector Hatch = FVector::ZeroVector;
+		FVector Edge = FVector::ZeroVector;
+		FVector Land = FVector::ZeroVector;
+	};
+	TMap<uint32, FBail> Bails;
+	// Soldier S's bail now (Phase Done: none); fixes its points on the first frame he climbs. Ends (and forgets) it once he is out.
+	// A man killed before or while getting out is drawn fallen at his landing point (Phase Catch, Catch 0) from then on.
+	ContentionUnitArt::FBailPose BailPoseOf(FSoldierView& V, uint32 S, bool bAlive, float Now);
+	// Fixes B's hatch, deck edge and landing point on its vehicle as drawn now; false when the vehicle is not drawn.
+	bool PlaceBail(FBail& B);
+	// For the summary line: crews, men drawn climbing out, of them out of a model's hatch, and men killed before or while getting
+	// out (drawn fallen beside the hull).
+	int32 BailOutsDrawn = 0, BailMenDrawn = 0, BailFromHatch = 0, BailDied = 0;
 
 	UMaterialInstanceDynamic* SideTints[2] = {};
 	bool bSideTintTried = false;

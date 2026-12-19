@@ -1075,4 +1075,58 @@ bool FContentionVfxMgBurstTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxHullContactTest, "Contention.Vfx.HullContact",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #907 step 5: an armour hit lands on the face of the drawn hull the sim's contact names (#1107), on the shot's line, on the plate.
+bool FContentionVfxHullContactTest::RunTest(const FString&)
+{
+	// An MBT-sized hull box in the vehicle frame: 8 m long (+X forward), 3.6 m wide, from 40 to 240 cm up.
+	const FBox Hull(FVector(-400.0, -180.0, 40.0), FVector(400.0, 180.0, 240.0));
+	const float AimZ = 120.f;
+	const double LowZ = 40.0 + 200.0 * HullFaceLowZ;
+	auto On = [&](simcore::ArmourFacing Facing, int32 Side, const FVector& From) { return HullContactLocal(Hull, Facing, Side, From, AimZ); };
+
+	// Front, straight ahead: the middle of the front plate at the aim height.
+	const TOptional<FVector> Front = On(simcore::ArmourFront, 0, FVector(5000.0, 0.0, 150.0));
+	TestTrue(TEXT("front: a point"), Front.IsSet());
+	TestTrue(TEXT("front: on the front plate, on the line, at about aim height"),
+		Front && Front->Equals(FVector(400.0, 0.0, 120.0 + 30.0 * 400.0 / 5000.0), 0.01));
+	// Rear from behind and a little to the right.
+	const TOptional<FVector> Rear = On(simcore::ArmourRear, 0, FVector(-3000.0, 500.0, 150.0));
+	TestTrue(TEXT("rear: on the rear plate"), Rear && FMath::IsNearlyEqual(Rear->X, -400.0) && Rear->Y > 0.0 && Rear->Y < 180.0);
+	// Side +1: the shooter is on the hull's left, UE local -Y; side -1 the right, +Y.
+	const TOptional<FVector> Left = On(simcore::ArmourSide, 1, FVector(300.0, -4000.0, 150.0));
+	const TOptional<FVector> Right = On(simcore::ArmourSide, -1, FVector(-300.0, 4000.0, 150.0));
+	TestTrue(TEXT("side +1: the left face (-Y)"), Left && FMath::IsNearlyEqual(Left->Y, -180.0) && Left->X > 0.0);
+	TestTrue(TEXT("side -1: the right face (+Y)"), Right && FMath::IsNearlyEqual(Right->Y, 180.0) && Right->X < 0.0);
+	TestFalse(TEXT("a side hit with no side: none"), On(simcore::ArmourSide, 0, FVector(0.0, -4000.0, 150.0)).IsSet());
+	// The face the sim named but the muzzle on the other side: no point (the line would reach it through the hull).
+	TestFalse(TEXT("side +1 from the right: none"), On(simcore::ArmourSide, 1, FVector(0.0, 4000.0, 150.0)).IsSet());
+	TestFalse(TEXT("front from behind: none"), On(simcore::ArmourFront, 0, FVector(-5000.0, 0.0, 150.0)).IsSet());
+	TestFalse(TEXT("top from below the roof: none"), On(simcore::ArmourTop, 0, FVector(3000.0, 0.0, 150.0)).IsSet());
+	// Top from high above: on the roof, inside its edges.
+	const TOptional<FVector> Top = On(simcore::ArmourTop, 0, FVector(200.0, 100.0, 3000.0));
+	TestTrue(TEXT("top: on the roof"), Top && FMath::IsNearlyEqual(Top->Z, 240.0) && FMath::Abs(Top->X) <= 400.0 * (1.0 - 2.0 * HullFaceInset)
+		&& FMath::Abs(Top->Y) <= 180.0 * (1.0 - 2.0 * HullFaceInset) + 1e-6);
+	// A grazing line along the side: kept on the plate, inset from the corner, above the running gear.
+	const TOptional<FVector> Graze = On(simcore::ArmourSide, 1, FVector(20000.0, -200.0, -500.0));
+	TestTrue(TEXT("grazing: inside the face's inset edges"), Graze && FMath::IsNearlyEqual(Graze->Y, -180.0)
+		&& Graze->X <= 400.0 - 800.0 * HullFaceInset + 1e-6 && Graze->Z >= LowZ - 1e-6);
+	// Bad input: no point.
+	TestFalse(TEXT("an empty box: none"), HullContactLocal(FBox(ForceInit), simcore::ArmourFront, 0, FVector(5000.0, 0.0, 150.0), AimZ).IsSet());
+	TestFalse(TEXT("a flat box: none"), HullContactLocal(FBox(FVector(-1.0, -1.0, 0.0), FVector(1.0, 1.0, 0.0)), simcore::ArmourFront, 0,
+		FVector(5000.0, 0.0, 150.0), AimZ).IsSet());
+	TestFalse(TEXT("NaN muzzle: none"), On(simcore::ArmourFront, 0, FVector(std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0)).IsSet());
+	TestFalse(TEXT("NaN aim height: none"), HullContactLocal(Hull, simcore::ArmourFront, 0, FVector(5000.0, 0.0, 150.0),
+		std::numeric_limits<float>::quiet_NaN()).IsSet());
+
+	// The vent's puffs: as #151's, the k-th at k/8 of smoke_s; never before the strike.
+	TestEqual(TEXT("vent puff 0 at the strike"), VentPuffDueS(0, 3.f), 0.f);
+	TestEqual(TEXT("vent puff 4 at half of smoke_s"), VentPuffDueS(4, 3.f), 1.5f);
+	TestEqual(TEXT("the last puff before smoke_s"), VentPuffDueS(VentPuffs - 1, 3.f), 3.f * (VentPuffs - 1) / VentSpacing);
+	TestEqual(TEXT("negative index or smoke: at the strike"), VentPuffDueS(-2, 3.f) + VentPuffDueS(3, -1.f), 0.f);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

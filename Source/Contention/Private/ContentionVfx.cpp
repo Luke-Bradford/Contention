@@ -642,6 +642,60 @@ int32 SimArmourIndex(TConstArrayView<simcore::CombatEvent> Events, int32 HitInde
 	return INDEX_NONE;
 }
 
+TOptional<FVector> HullContactLocal(const FBox& Hull, simcore::ArmourFacing Facing, int32 Side, const FVector& FromLocal,
+	float AimZ)
+{
+	const FVector Size = Hull.GetSize();
+	if (!Hull.IsValid || !(Size.GetMin() > 1.0) || FromLocal.ContainsNaN() || !FMath::IsFinite(AimZ))
+	{
+		return {};
+	}
+	int32 Axis = 0;
+	double Sign = 1.0;
+	switch (Facing)
+	{
+	case simcore::ArmourFront: break;
+	case simcore::ArmourRear: Sign = -1.0; break;
+	case simcore::ArmourSide:
+		if (Side == 0)
+		{
+			return {};
+		}
+		Axis = 1;
+		Sign = Side > 0 ? -1.0 : 1.0; // +1: the shooter is on the hull's left, UE local -Y
+		break;
+	case simcore::ArmourTop: Axis = 2; break;
+	default: return {};
+	}
+	const double Plane = Sign > 0.0 ? Hull.Max[Axis] : Hull.Min[Axis];
+	const FVector Centre = Hull.GetCenter();
+	const FVector Aim(Centre.X, Centre.Y, FMath::Clamp(static_cast<double>(AimZ), Hull.Min.Z, Hull.Max.Z));
+	const double FromOut = (FromLocal[Axis] - Plane) * Sign; // > 0: the muzzle is outside the face
+	const double AimOut = (Aim[Axis] - Plane) * Sign;        // < 0: the aim point is inside the box
+	if (!(FromOut > 0.0))
+	{
+		return {};
+	}
+	FVector P = FMath::Lerp(FromLocal, Aim, FromOut / (FromOut - AimOut));
+	P[Axis] = Plane;
+	for (int32 A = 0; A < 3; ++A)
+	{
+		if (A == Axis)
+		{
+			continue;
+		}
+		const double Inset = Size[A] * HullFaceInset;
+		const double Lo = A == 2 ? Hull.Min.Z + Size.Z * HullFaceLowZ : Hull.Min[A] + Inset;
+		P[A] = FMath::Clamp(P[A], Lo, FMath::Max(Lo, Hull.Max[A] - Inset));
+	}
+	return P;
+}
+
+float VentPuffDueS(int32 K, float SmokeS)
+{
+	return FMath::Max(0.f, SmokeS) * static_cast<float>(FMath::Max(0, K)) / VentSpacing;
+}
+
 float BrewUpLevel(float AgeS, const FBrewUp& Look)
 {
 	if (!(AgeS >= 0.f) || AgeS >= Look.BurnS)

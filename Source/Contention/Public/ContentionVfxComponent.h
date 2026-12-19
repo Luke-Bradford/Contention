@@ -247,7 +247,9 @@ private:
 	void ImpactPuff(const FString& Surface, float Scale, const FVector& At, float Time, ContentionVfx::ERung Rung, uint32 Seed);
 	void SoftHit(const FVector& At, float Time, uint32 Seed);
 	void Bounce(const FVector& At, const FVector& ShotDir, float Scale, float Time, uint32 Seed);
-	void Penetration(const FVector& At, float Scale, float Time, uint32 Seed);
+	// Target (#907 step 5): the struck vehicle; its smoke comes out of the hole as the vehicle is drawn when each puff is let out
+	// (EmitVents). UINT32_MAX or a vehicle not drawn: the puffs are laid at At up front, as before.
+	void Penetration(const FVector& At, float Scale, float Time, uint32 Seed, uint32 Target = UINT32_MAX);
 	void Blast(const FString& WeaponId, const FVector& At, float Time, uint32 Seed);
 	// #888: a grenade that went in a window (CombatEvent.interior): a short flash and a puff of smoke and dust at the window,
 	// no ground column, no decal (destruction-v2.md 11.4). Sized by the weapon's blast row.
@@ -275,6 +277,26 @@ private:
 	// hit, ArmourSide, a side) where the local player sees it: its door hit is queued on the battle view for At along the drawn
 	// line From -> To. Returns where that line meets a door's skin now (the tracer's end and the impact); unset otherwise.
 	TOptional<FVector> DoorHit(TConstArrayView<simcore::CombatEvent> Events, int32 HitIndex, const FVector& From, const FVector& To, float At);
+	// #907 step 5: the Hit at HitIndex, paired with its sim verdict (a Bounce or Penetration whose contact is hit), on the face of the
+	// drawn hull that contact names, along the line from From (ContentionVfx::HullContactLocal): world cm, where the tracer ends and
+	// the spark or spall flashes. Unset without a confirmed contact, a drawn vehicle, or a face that line reaches from outside.
+	TOptional<FVector> HullHit(TConstArrayView<simcore::CombatEvent> Events, int32 HitIndex, const FVector& From) const;
+	// #907 step 5: a penetration's smoke let out of its hole (ContentionVfx::VentPuffDueS) where the hole is on the vehicle now: Local
+	// in the vehicle's frame. Only while the local player sees the vehicle; a vehicle lost to fog or no longer drawn stops it.
+	struct FVent
+	{
+		uint32 Target = 0;
+		FVector Local = FVector::ZeroVector;
+		FVector Out = FVector::ZeroVector; // vehicle frame: off the hull, away from its centre, so a puff starts outside the plate
+		float Start = 0.f;
+		int32 Emitted = 0;
+		uint32 Effect = 0;
+		FRandomStream Random;
+	};
+	TArray<FVent> Vents;
+	void EmitVents(float Now);
+	// #907 step 5: a brewed-up vehicle's fireball (ContentionVfx::BrewUpFireballM) at its fire point when its death plays, B.Start.
+	void BrewUpFireball(const FBurning& B, uint32 Seed);
 	// This frame's flames and smoke for every burning vehicle; burnt-out ones are dropped.
 	void EmitBurning(float Now);
 	// Building fire (#1035, building-fire.md 12): what one burning building draws, from the sim's buildingFireStage and t_i read
@@ -512,6 +534,9 @@ private:
 	int32 NumTracers = 0, NumFlashes = 0, NumImpacts = 0, NumBlasts = 0, NumDropped = 0, PeakParticles = 0, PeakClouds = 0;
 	// Vehicle damage (#151): armour hits drawn by the sim's own verdict, and vehicles set burning.
 	int32 NumBounces = 0, NumPenetrations = 0, NumBrewUps = 0, NumKnockouts = 0;
+	// #907 step 5: armour hits drawn on the hull face the sim's contact names; penetration vents and their puffs let out on a vehicle
+	// (vents cut short by fog or the vehicle going); brew-up fireballs.
+	int32 NumHullContacts = 0, NumVents = 0, NumVentPuffs = 0, NumVentsStopped = 0, NumBrewUpFireballs = 0;
 	// Missiles (#388): launched, struck (Hit or CoverHit), lost (MissileLost) and missed (vanished with no event).
 	int32 NumMissilesLaunched = 0, NumMissilesStruck = 0, NumMissilesLost = 0, NumMissilesMissed = 0;
 	// #819: lingering smoke puffs live (counted each frame) and their peak; fireballs drawn.
