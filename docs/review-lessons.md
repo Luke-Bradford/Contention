@@ -330,3 +330,7 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      (a comment beside the code); a file:line reply alone stays unverified (#1164, PR #1170).
 141. Run standalone art C++ contact tests from art discovery using regenerated public tables so CI covers
      the geometry without the private delivery (#916, PR #1171).
+142. Initialise comparison controls before the first shared draw, including values usually
+     set by the capture loop (#916, PR #1178).
+143. Test a shader gain against the complete colour and alpha expression, including
+     grouping and placement relative to normalisation (#916, PR #1178).

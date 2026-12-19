@@ -11,6 +11,8 @@ TILES = 16
 DIMS = {NAME: (SIDE*4, SIDE*4, SIDE*3)}
 SLOTS = {NAME: hull_fire.SLOTS[hull_fire.NAME]+('BurstFrame', 'BurstAngle', 'BurstScale')}
 END = 2.25
+PITCH = {18: 30.314102434898068, 40: 42.17779, 150: 52.78174}
+FOLDER13 = "/Game/Units/Vehicles/Combat/Wreck13"
 
 
 def event(seconds, phase, *, brewed):

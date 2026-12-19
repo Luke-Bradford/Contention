@@ -23,7 +23,7 @@ from math import sin, tan, radians
 
 V = ue.Vector
 Rot = ue.Rotator
-FOLDER13 = "/Game/Units/Vehicles/Combat/Wreck13"
+FOLDER13 = brew.FOLDER13
 VIEWS = (18, 40, 150)
 
 
@@ -91,7 +91,7 @@ def track_material(margin, landing=False):
 
 
 def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), *,
-           woodland=None, margin=None, equipment=None):
+           woodland=None, margin=None, equipment=None, comparison=None):
     brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
     if dest.exists() or not set(views).issubset(VIEWS):
         raise ValueError("Select new output and known views")
@@ -155,11 +155,14 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
         batch.set_world_location(origin, False, False)
         return batch
 
+    lamps = []
+
     def sunlight(y, p, n, color, shadow):
         a = spawn(ue.DirectionalLight)
         sun = a.get_component_by_class(ue.DirectionalLightComponent)
         sun.set_mobility(ue.ComponentMobility.MOVABLE)
         move(a, V(), y, p)
+        lamps.append((sun, n))
         sun.set_intensity(n)
         sun.set_light_color(ue.LinearColor(*color, 1.0))
         sun.set_cast_shadows(shadow)
@@ -399,6 +402,8 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
     dust = component(cube, 10)
     dust.set_cast_shadow(False)
     dust.set_material(0, asset("/Game/Bench/Court/Eject/M_verge"))
+    if comparison:
+        comparison.setup(component, cube, fire, dust)
     hit = trace[0][:3]
     under = equipment.hull_point if equipment else hit
     coats = [brew_finish.finish(a, origin + V(*under), origin + socket, a == h1, under_plate=bool(equipment))
@@ -491,6 +496,8 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
                 t0.get_actor_location(), t0.get_actor_rotation(), False, False
             )
         fire.clear_instances()
+        if comparison:
+            comparison.hull.clear_instances()
         bulb.set_intensity(0.0)
         arrival(t)
         fragments(t)
@@ -531,13 +538,16 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
                 oil=1.0,
                 bottom=0.0,
                 top=min(HEIGHT, t * 5.2),
-                sky=0.88,
+                sky=comparison.sky if comparison else 0.88,
                 sun=(-0.71, -0.55),
             )
-            i = fire.add_instance(transform(*centre, scale), world_space=False)
-            set_data(fire, i, brew.instance(data, t, phase, brewed=True))
+            draw_fire = comparison.hull if comparison and t >= brew.END else fire
+            i = draw_fire.add_instance(transform(*centre, scale), world_space=False)
+            values = brew.instance(data, t, phase, brewed=True) if draw_fire is fire else data
+            set_data(draw_fire, i, values)
             move(point, V(*(100 * a for a in lamp)))
-            bulb.set_intensity((31 * gain + 235 * math.exp(-t * 4)) * (.59 if equipment else 1.))
+            bulb.set_intensity((31 * gain + 235 * math.exp(-t * 4)) * (.59 if equipment else 1.)
+                               * (comparison.factor if comparison else 1.))
         if equipment:
             slide = min(1., max(0., (t - FLIGHT)/.285))
             skid.set_scalar_parameter_value("Skid", slide)
@@ -549,10 +559,13 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
         capture.capture_scene()
 
     for h in views:
-        pitch = {18: 30.314102434898068, 40: 42.17779, 150: 52.78174}[h]
+        pitch = brew.PITCH[h]
         aim = V(-195.0 if h == 18 else -140.0, 0.0, 235.0)
         d = (h * 100 - aim.z) / tan(radians(pitch))
         move(camera, V(aim.x, d, h * 100), -90, -pitch)
+        if comparison:
+            comparison.inspect(world, dest / str(h), samples, draw, capture, lamps, target, atmosphere)
+            continue
         sub = dest / str(h)
         sub.mkdir(parents=True, exist_ok=False)
         for i in range(6 if woodland is None else 60):
