@@ -13,6 +13,8 @@
 #include "simcore/grid.h"
 #include "Misc/AutomationTest.h"
 
+#include <limits>
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 // Run: UnrealEditor-Cmd.exe Contention.uproject -ExecCmds="Automation RunTests Contention.Units;Quit" -unattended
@@ -1111,6 +1113,66 @@ bool FContentionUnitArtCoverBattleTest::RunTest(const FString&)
 	AddInfo(FString::Printf(TEXT("300 s: %d man-frames halted in a solid cell (moved out), %d crossing, %d with cover rank > 0"),
 		HaltedInSolid, Crossing, CoverPosed));
 	TestEqual(TEXT("no halted man is drawn inside a hedge, wall, fence or building"), StillInSolid, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtBailOutTest, "Contention.Units.BailOut",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #907 step 5: a crewman climbs out of a hatch, crosses the deck, jumps down beside the hull and eases onto the sim's position.
+bool FContentionUnitArtBailOutTest::RunTest(const FString&)
+{
+	const FBox Hull(FVector(-400.0, -180.0, 40.0), FVector(400.0, 180.0, 240.0));
+	FVector Edge, Land;
+	BailEdgeLocal(Hull, FVector(-50.0, 60.0, 250.0), Edge, Land);
+	TestTrue(TEXT("a hatch right of centre: out over the right side"), Edge.Equals(FVector(-50.0, 180.0, 250.0)));
+	TestTrue(TEXT("lands outside the right side, at the hull's foot"), Land.Equals(FVector(-50.0, 180.0 + BailOutsideCm, 40.0)));
+	BailEdgeLocal(Hull, FVector(30.0, -20.0, 245.0), Edge, Land);
+	TestTrue(TEXT("left of centre: the left side"), FMath::IsNearlyEqual(Edge.Y, -180.0) && FMath::IsNearlyEqual(Land.Y, -180.0 - BailOutsideCm));
+	BailEdgeLocal(Hull, FVector(0.0, 0.0, 245.0), Edge, Land);
+	TestTrue(TEXT("on the centre line: the left side"), FMath::IsNearlyEqual(Edge.Y, -180.0));
+	// Men after the first out of one hatch land along the hull, ahead then behind, never past its ends.
+	const double Spread[] = {0.0, BailSpreadCm, -BailSpreadCm, 2.0 * BailSpreadCm, -2.0 * BailSpreadCm};
+	for (int32 Round = 0; Round < UE_ARRAY_COUNT(Spread); ++Round)
+	{
+		BailEdgeLocal(Hull, FVector(-50.0, 60.0, 250.0), Edge, Land, Round);
+		TestTrue(FString::Printf(TEXT("round %d: %.0f cm along the hull"), Round, Spread[Round]),
+			FMath::IsNearlyEqual(Land.X, -50.0 + Spread[Round]) && FMath::IsNearlyEqual(Edge.X, Land.X)
+				&& FMath::IsNearlyEqual(Land.Y, 180.0 + BailOutsideCm));
+	}
+	BailEdgeLocal(Hull, FVector(350.0, 60.0, 250.0), Edge, Land, 3);
+	TestTrue(TEXT("kept within the hull's length"), FMath::IsNearlyEqual(Land.X, 400.0));
+	BailEdgeLocal(Hull, FVector(-50.0, 60.0, 250.0), Edge, Land, -3);
+	TestTrue(TEXT("a negative round: as the first"), FMath::IsNearlyEqual(Land.X, -50.0));
+
+	const FVector Hatch(1000.0, 2000.0, 250.0);
+	const FVector EdgeW(1000.0, 2180.0, 250.0);
+	const FVector LandW(1000.0, 2260.0, 10.0);
+	auto At = [&](float T) { return BailOutPose(T, Hatch, EdgeW, LandW); };
+	TestTrue(TEXT("before his turn: inside"), At(-0.1f).Phase == EBailPhase::Inside);
+	TestTrue(TEXT("inside: below the hatch rim"), At(-0.1f).At.Z < Hatch.Z - 100.0);
+	TestTrue(TEXT("climbing"), At(0.1f).Phase == EBailPhase::Climb && At(0.1f).At.Z < Hatch.Z);
+	TestTrue(TEXT("crossing the deck"), At(BailClimbSeconds + 0.1f).Phase == EBailPhase::Cross);
+	TestTrue(TEXT("jumping down"), At(BailClimbSeconds + BailCrossSeconds + 0.1f).Phase == EBailPhase::Drop);
+	const float Landed = BailClimbSeconds + BailCrossSeconds + BailDropSeconds;
+	TestTrue(TEXT("easing onto the sim's place"), At(Landed + 0.5f).Phase == EBailPhase::Catch && At(Landed + 0.5f).Catch > 0.f
+		&& At(Landed + 0.5f).Catch < 1.f);
+	TestTrue(TEXT("then done"), At(Landed + BailCatchSeconds + 0.01f).Phase == EBailPhase::Done);
+	TestTrue(TEXT("NaN: done"), At(std::numeric_limits<float>::quiet_NaN()).Phase == EBailPhase::Done);
+	// Continuous: no jump between frames 1/120 s apart through the whole climb, cross and drop (at most a running man's step),
+	// and he passes the hatch rim, the deck's edge and the landing point.
+	FVector Was = At(0.f).At;
+	float MaxStep = 0.f;
+	for (float T = 1.f / 120.f; T < Landed; T += 1.f / 120.f)
+	{
+		const FVector Now = At(T).At;
+		MaxStep = FMath::Max(MaxStep, static_cast<float>(FVector::Dist(Now, Was)));
+		Was = Now;
+	}
+	TestTrue(FString::Printf(TEXT("no jump: %.1f cm at most a frame"), MaxStep), MaxStep < 15.f);
+	TestTrue(TEXT("at the hatch rim when the climb ends"), At(BailClimbSeconds).At.Equals(Hatch, 0.5));
+	TestTrue(TEXT("at the deck's edge when the cross ends"), At(BailClimbSeconds + BailCrossSeconds).At.Equals(EdgeW, 0.5));
+	TestTrue(TEXT("on the ground at the landing point"), At(Landed).At.Equals(LandW, 0.5) && At(Landed).Catch < 1e-3f);
 	return true;
 }
 

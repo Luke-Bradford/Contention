@@ -118,6 +118,35 @@ CONTENTION_API bool IsHauling(FVector2f Dragger, FVector2f Wounded);
 CONTENTION_API FVector2f HaulOffset(FVector2f Step, FVector2f Previous);
 // A man getting out of a carrier walks from the hull centre to the ramp point over this long (transport.md 13).
 inline constexpr float RampExitSeconds = 1.2f;
+// #907 step 5, crew bail-out (vehicles.md 8.6): the sim puts a dead vehicle's surviving crew, a new squad, on the hull centre and
+// they fall back at once. Each man is drawn instead climbing out of a hatch (up from inside, unseen, BailBelowHatchCm below the
+// rim), crossing the deck to its edge, jumping down BailOutsideCm outside the hull, then easing onto where the sim has him by
+// then. The first man is out BailFirstSeconds after the vehicle's death plays, each next one BailGapSeconds later.
+inline constexpr float BailFirstSeconds = 0.8f;
+inline constexpr float BailGapSeconds = 0.7f;
+inline constexpr float BailClimbSeconds = 0.6f;
+inline constexpr float BailCrossSeconds = 0.4f;
+inline constexpr float BailDropSeconds = 0.45f;
+inline constexpr float BailCatchSeconds = 1.f;
+inline constexpr float BailBelowHatchCm = 140.f;
+inline constexpr float BailOutsideCm = 80.f;
+inline constexpr float BailHopCm = 30.f; // the jump's rise over the straight line down
+inline constexpr float BailSpreadCm = 70.f; // along the hull between men who leave by the same hatch
+enum class EBailPhase : uint8 { Inside, Climb, Cross, Drop, Catch, Done };
+struct FBailPose
+{
+	EBailPhase Phase = EBailPhase::Done;
+	FVector At = FVector::ZeroVector; // Climb, Cross, Drop: his feet (world cm)
+	float Catch = 1.f;                // Catch: 0 at the landing point .. 1 where the sim has him (eased)
+};
+// A man ElapsedS after his own start (negative: still inside), climbing out at Hatch (world cm, the hatch rim), crossing to
+// Edge (the deck's edge, world cm) and landing at Land (the ground, world cm). NaN: Done.
+CONTENTION_API FBailPose BailOutPose(float ElapsedS, const FVector& Hatch, const FVector& Edge, const FVector& Land);
+// The deck's edge and the landing point (vehicle frame, cm) for a hatch at HatchLocal on a hull box: straight out to the nearer
+// side (+Y or -Y) at the hatch's height, and BailOutsideCm past that side at the box's foot. Round is how many men left by
+// that hatch before this one: each next one goes down BailSpreadCm further along the hull (ahead, behind, then twice as far...),
+// kept within the hull's length, so a crew cut down as they get out does not lie in one heap.
+CONTENTION_API void BailEdgeLocal(const FBox& Hull, const FVector& HatchLocal, FVector& OutEdge, FVector& OutLand, int32 Round = 0);
 inline constexpr float KneelAfterSeconds = 0.6f; // a man who stops stands a moment, then kneels
 inline constexpr float FireHoldSeconds = 1.5f;
 inline constexpr float HitHoldSeconds = 0.7f; // the hit reaction's length
