@@ -18,21 +18,28 @@ float mud = (1.-smoothstep(.62,1.6,p.z-.35*a+.27*b))*saturate(.52+.4*chips+.2*ru
 float3 finish = Prior*(.64+.49*stain+.089*runoff);
 finish=lerp(finish,float3(.061,.041,.023)*(.61+.59*stain),mud*.64);
 """
-FRESH = """
+
+
+def fresh(spread=".41 + .93*sqrt(t) + .12*t", intact=".74"):
+    return """
 // The stripped mesh already has baked rust and soot. Mix back islands of
 // surviving paint beyond the burning ring. This is an approximation of
 // the runner's livery, not a recovery of its atlas from the wreck.
 float3 r = p - Vent*.01;
 float heatDistance = length(r*float3(1.,.76,1.4)) + .32*a + .13*b + .12*chips;
 float t = max(0., Seconds);
-float spread = .41 + .93*sqrt(t) + .12*t;
+float spread = """ + spread + """;
 float upper = smoothstep(.54,1.32,p.z);
 float clean = smoothstep(spread-.43,spread+.75,heatDistance)*upper;
 float shade = saturate(.27 + 3.8*Prior.r + .12*b + .06*chips);
 float mottle = smoothstep(-.35,.25,sin(p.y*2.+.72*p.x)+.34*cos(p.x*4.-p.y)+ragged);
 float3 enamel = lerp(float3(.081,.083,.042), float3(.19,.151,.091),mottle);
-finish = lerp(Prior, enamel*(.41+.65*shade),.74*clean*step(0.,Seconds));
+finish = lerp(Prior, enamel*(.41+.65*shade),""" + intact + """*clean*step(0.,Seconds));
 """
+
+
+FRESH = fresh()
+LOCAL_BURN = fresh(".29 + .56*sqrt(t) + .069*t", ".89")
 CHIP = """
 float gate = step(-.16667,Seconds);
 float scuff = 1.-smoothstep(.15,.89,d);
@@ -61,7 +68,7 @@ finish*=1.-.64*(1.-smoothstep(.42,.91,length(r.xy)+ragged))*dry;
 """
 
 
-def finish(actor, point, vent, stripped, *, under_plate=False):
+def finish(actor, point, vent, stripped, *, under_plate=False, retain_paint=False):
     part = actor.static_mesh_component
     m = part.get_material(0)
     lib = ue.MaterialEditingLibrary
@@ -95,7 +102,7 @@ def finish(actor, point, vent, stripped, *, under_plate=False):
         links["Soot"] = node(ue.MaterialExpressionTextureObject, -1920, 2730,
                              texture=ue.load_asset("/Game/Environment/Vale/T_Ground112_Color"))
     # A covered hull strike leaves a soot lip behind the torn skirt.
-    stripped_finish = FRESH + (SPALL if under_plate else "")
+    stripped_finish = (LOCAL_BURN if retain_paint else FRESH) + (SPALL if under_plate else "")
     rim = CHIP.replace("gate*metal", "gate*metal*stain*.35") if under_plate else CHIP
     code = SCAR + (stripped_finish if stripped else "") + rim
     layer = node(

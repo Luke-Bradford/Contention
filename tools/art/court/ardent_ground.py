@@ -8,8 +8,8 @@ from bough_field import Surface
 from brew_track import surface
 
 
-def write(dest):
-    ground = Surface(surface()[0])
+def write(dest, *, strip=surface):
+    ground = Surface(strip()[0])
     data = array('f', (100 * ground.height(i * .05, j * .05)
                        for j in range(-200, 201) for i in range(-200, 201)))
     if sys.byteorder != 'little':

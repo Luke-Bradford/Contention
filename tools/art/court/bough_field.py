@@ -197,9 +197,9 @@ class Surface:
 class Footprints:
     """Local blue and alpha vertex channels for the bank and fallen leaf cover."""
 
-    def __init__(self, *, fringe=()):
+    def __init__(self, *, fringe=(), woody=None):
         self.cells = {}
-        for plants in (margin_trees(), scrub(), fringe):
+        for plants in ((margin_trees(), scrub(), fringe) if woody is None else woody):
             for name, x, y, scale, _ in plants:
                 shrub = name.startswith("shrub")
                 radius = scale * (1.58 if shrub else 6.5 if "oak" in name else 4.65)

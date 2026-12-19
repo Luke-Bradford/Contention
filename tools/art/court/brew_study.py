@@ -8,7 +8,7 @@ import unreal as ue
 import brew_import as kit
 from glass_gpu import transform as oriented
 import eject
-import brew_track as track
+import brew_track
 import brew_finish
 from brew_fragments import pieces, FLIGHT, PIVOT, throw
 import brew_field
@@ -91,7 +91,8 @@ def track_material(margin, landing=False):
 
 
 def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), *,
-           woodland=None, margin=None, equipment=None, comparison=None):
+           woodland=None, margin=None, equipment=None, comparison=None, track=brew_track, trees=None,
+           retain_paint=False):
     brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
     if dest.exists() or not set(views).issubset(VIEWS):
         raise ValueError("Select new output and known views")
@@ -205,7 +206,7 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
         x, y = x * 0.01, y * 0.01
         soil, water = track.cover(x, y)
         if margin:
-            water = max(water, damp(x, y, z * .01))
+            water = max(water, (damp if track is brew_track else track.damp)(x, y, z*.01))
         brush, litter = margin.cover(x, y) if margin else (soil, 1.0)
         return ue.Color(r=round(255 * soil), g=round(255 * water), b=round(255 * brush), a=round(255 * litter))
 
@@ -347,14 +348,18 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
         side.set_world_rotation(Rot(yaw=164.0), False, False)
     if equipment:
         from ardent_verge import shoulder, contact_grass
-        fit(shoulder(vertices))
+        fit((shoulder if track is brew_track else track.shoulder)(vertices))
         upright, flattened = [fit(g) for g in contact_grass(vertices)]
     else:
         fit(brew_field.straw(gateway=margin is not None))
     if margin:
         import bough_deposit
 
-        fit(bough_deposit.deposit())
+        if trees is None:
+            fit(bough_deposit.deposit())
+        else:
+            from bough_field import Surface
+            fit(bough_deposit.deposit(height=Surface(vertices).height, trees=trees))
     fire = component(cube, len(brew.SLOTS[brew.NAME]))
     fire.set_cast_shadow(False)
     fire.set_material(0, asset(kit.ROOT + "/M_Brew"))
@@ -406,7 +411,8 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
         comparison.setup(component, cube, fire, dust)
     hit = trace[0][:3]
     under = equipment.hull_point if equipment else hit
-    coats = [brew_finish.finish(a, origin + V(*under), origin + socket, a == h1, under_plate=bool(equipment))
+    coats = [brew_finish.finish(a, origin + V(*under), origin + socket, a == h1,
+                                under_plate=bool(equipment), retain_paint=retain_paint)
              for a in (h0, h1)]
     direction = trace[0][3:]
     incoming = math.degrees(math.atan2(direction[1], direction[0]))

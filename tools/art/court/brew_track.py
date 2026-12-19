@@ -53,12 +53,12 @@ def bed(x, y):
     return h + bank + ditch + lateral * roll
 
 
-def profile(x, y):
+def profile(x, y, height=bed):
     step = 0.09
-    a = (bed(x - step, y) - bed(x + step, y)) / (2 * step)
-    b = (bed(x, y - step) - bed(x, y + step)) / (2 * step)
+    a = (height(x - step, y) - height(x + step, y)) / (2 * step)
+    b = (height(x, y - step) - height(x, y + step)) / (2 * step)
     w = 1.0 / sqrt(1.0 + a * a + b * b)
-    return bed(x, y), (w * a, w * b, w)
+    return height(x, y), (w * a, w * b, w)
 
 
 def offsets(inner, step, mid, outer):
@@ -69,7 +69,7 @@ def offsets(inner, step, mid, outer):
     return [-x for x in reversed(one)] + [0.0] + one
 
 
-def surface():
+def surface(*, height=bed):
     xs = offsets(106, 0.21, 26, 52)
     ys = offsets(37, 0.105, 29, 74)
     coords, normals, faces = [], [], []
@@ -77,7 +77,7 @@ def surface():
     for j, d in enumerate(ys):
         for i, x in enumerate(xs):
             y = axis(x) + d
-            z, n = profile(x, y)
+            z, n = profile(x, y, height)
             coords.append((100 * x, 100 * y, 100 * z))
             normals.append(n)
             if i and j:
