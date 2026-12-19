@@ -286,7 +286,14 @@ private:
 	// #907 step 5: the Hit at HitIndex, paired with its sim verdict (a Bounce or Penetration whose contact is hit), on the face of the
 	// drawn hull that contact names, along the line from From (ContentionVfx::HullContactLocal): world cm, where the tracer ends and
 	// the spark or spall flashes. Unset without a confirmed contact, a drawn vehicle, or a face that line reaches from outside.
-	TOptional<FVector> HullHit(TConstArrayView<simcore::CombatEvent> Events, int32 HitIndex, const FVector& From) const;
+	// OutNormal: that face's outward unit normal (world), when set.
+	TOptional<FVector> HullHit(TConstArrayView<simcore::CombatEvent> Events, int32 HitIndex, const FVector& From,
+		FVector* OutNormal = nullptr) const;
+	// #1187: the same Hit on an ADC tank with Codex's moving plates: queued on the battle view for At (the line From -> Wear, the
+	// hull contact HullHit gave and its face's normal; the sim's verdict; a loss only where ContentionVfx::PlateLossAdmitted).
+	// Returns where that line meets a plate now (the tracer's end and the impact); unset where it meets none.
+	TOptional<FVector> PlateHit(TConstArrayView<simcore::CombatEvent> Events, int32 HitIndex, const FVector& From, const FVector& Wear,
+		const FVector& WearNormal, float At);
 	// #907 step 5: a penetration's smoke let out of its hole (ContentionVfx::VentPuffDueS) where the hole is on the vehicle now: Local
 	// in the vehicle's frame. Only while the local player sees the vehicle; a vehicle lost to fog or no longer drawn stops it.
 	struct FVent

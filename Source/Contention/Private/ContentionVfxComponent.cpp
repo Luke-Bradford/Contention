@@ -1,5 +1,6 @@
 #include "ContentionVfxComponent.h"
 
+#include "RHIStats.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/DecalComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -163,6 +164,8 @@ struct FFrameWindow
 	TArray<float> Ms;
 	TArray<float> GpuMs; // #1081: the GPU's time of the latest frame it finished, each frame
 	TArray<float> GameMs; // #1186: the game thread's busy time of the latest drawn frame (GGameThreadTime, stat unit's "Game")
+	TArray<float> Draws; // #1187: the RHI's draw calls and primitives of the latest frame the GPU finished (stat rhi's counts)
+	TArray<float> Prims;
 	// #1186: the process's physical memory in use at the window's first frame, and its peak over the window. Like every field here,
 	// zero again when a window opens (the command assigns a fresh FFrameWindow()).
 	uint64 FirstUsedBytes = 0;
@@ -200,6 +203,8 @@ bool TickFrameWindow(float)
 	W.Last = Now;
 	W.GpuMs.Add(static_cast<float>(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0))));
 	W.GameMs.Add(static_cast<float>(FPlatformTime::ToMilliseconds(GGameThreadTime)));
+	W.Draws.Add(static_cast<float>(GNumDrawCallsRHI[0]));
+	W.Prims.Add(static_cast<float>(GNumPrimitivesDrawnRHI[0]));
 	const uint64 Used = FPlatformMemory::GetStats().UsedPhysical;
 	W.FirstUsedBytes = W.FirstUsedBytes > 0 ? W.FirstUsedBytes : Used;
 	W.PeakUsedBytes = FMath::Max(W.PeakUsedBytes, Used);
@@ -213,8 +218,11 @@ bool TickFrameWindow(float)
 	{
 		return true;
 	}
-	float Mean, P95, Worst, GpuMean, GpuP95, GpuWorst, GameMean, GameP95, GameWorst;
+	float Mean, P95, Worst, GpuMean, GpuP95, GpuWorst, GameMean, GameP95, GameWorst, DrawMean, DrawP95, DrawWorst, PrimMean, PrimP95,
+		PrimWorst;
 	FrameStats(W.Ms, Mean, P95, Worst);
+	FrameStats(W.Draws, DrawMean, DrawP95, DrawWorst);
+	FrameStats(W.Prims, PrimMean, PrimP95, PrimWorst);
 	FrameStats(W.GpuMs, GpuMean, GpuP95, GpuWorst);
 	FrameStats(W.GameMs, GameMean, GameP95, GameWorst);
 	constexpr double MiB = 1024.0 * 1024.0;
@@ -223,11 +231,13 @@ bool TickFrameWindow(float)
 	// The same for the game thread: GGameThreadTime is set where a viewport draws, so a run that draws none logs n/a.
 	const FString Game = GameWorst > 0.f ? FString::Printf(TEXT("game thread mean %.2f ms, p95 %.2f ms"), GameMean, GameP95)
 										 : FString(TEXT("game thread n/a"));
-	// #1186: the game thread and memory go last, so every runner's pattern over the earlier fields still matches.
+	// #1186: the game thread and memory go last, so every runner's pattern over the earlier fields still matches; #1187's draw calls
+	// after them for the same reason.
 	UE_LOG(LogContention, Display, TEXT("Frame window %s: %d frames, mean %.2f ms (%.1f fps), p95 %.2f ms, worst %.2f ms; %s; peak %d effect "
-		"particles, %d tank gun blasts, %d surface bursts; %s; memory %.0f MiB at the start, peak %.0f MiB"),
+		"particles, %d tank gun blasts, %d surface bursts; %s; memory %.0f MiB at the start, peak %.0f MiB; draw calls mean %.0f, worst %.0f, "
+		"primitives mean %.0f"),
 		*W.Label, W.Ms.Num(), Mean, Mean > 0.f ? 1000.f / Mean : 0.f, P95, Worst, *Gpu, W.PeakParticles, W.PeakBore, W.PeakEject, *Game,
-		W.FirstUsedBytes / MiB, W.PeakUsedBytes / MiB);
+		W.FirstUsedBytes / MiB, W.PeakUsedBytes / MiB, DrawMean, DrawWorst, PrimMean);
 	W.bActive = false;
 	return false;
 }
@@ -1315,7 +1325,8 @@ void UContentionVfxComponent::EmitVents(float Now)
 	}
 }
 
-TOptional<FVector> UContentionVfxComponent::HullHit(TConstArrayView<CombatEvent> Events, int32 HitIndex, const FVector& From) const
+TOptional<FVector> UContentionVfxComponent::HullHit(TConstArrayView<CombatEvent> Events, int32 HitIndex, const FVector& From,
+	FVector* OutNormal) const
 {
 	const int32 A = SimArmourIndex(Events, HitIndex);
 	FTransform Frame;
@@ -1334,7 +1345,26 @@ TOptional<FVector> UContentionVfxComponent::HullHit(TConstArrayView<CombatEvent>
 	{
 		return {};
 	}
+	if (OutNormal)
+	{
+		// The frame is the view's Vehicle scene component (MakeVehicle: NewObject<USceneComponent>, never scaled), so its
+		// rotation alone carries the face normal; no mirrored axis to correct for.
+		*OutNormal = Frame.TransformVectorNoScale(HullFaceNormalLocal(Contact.facing, Contact.side));
+	}
 	return Frame.TransformPosition(*Local);
+}
+
+TOptional<FVector> UContentionVfxComponent::PlateHit(TConstArrayView<CombatEvent> Events, int32 HitIndex, const FVector& From,
+	const FVector& Wear, const FVector& WearNormal, float At)
+{
+	const int32 A = SimArmourIndex(Events, HitIndex);
+	if (A == INDEX_NONE || !BattleView || WearNormal.IsNearlyZero())
+	{
+		return {};
+	}
+	// HullHit already required a confirmed contact on a vehicle the local player sees.
+	return BattleView->QueuePlateHit(Events[A].target, From, Wear, WearNormal, Events[A].type == CombatEventType::Penetration,
+		PlateLossAdmitted(Events, A), At);
 }
 
 bool UContentionVfxComponent::Linger(const FVector& At, float Time, float LifeS, float Size0, float Size1,
@@ -2040,17 +2070,23 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		// #907 step 4: a side hit on a split-door vehicle changes the door it strikes when it arrives; the tracer and the impact
 		// end on that door's skin, not at the placeholder aim point in front of it.
 		bool bOnHull = false;
+		FVector Normal = FVector::ZeroVector; // the hull face's, when HullHit gives one
 		if (Pair.Outcome[I] == EOutcome::Hit)
 		{
 			if (const TOptional<FVector> OnDoor = DoorHit(Events, Pair.End[I], MuzzleAt, End, Arrive))
 			{
 				End = *OnDoor;
 			}
-			else if (const TOptional<FVector> OnHull = HullHit(Events, Pair.End[I], MuzzleAt)) // #907 step 5: on the plate the sim hit
+			else if (const TOptional<FVector> OnHull = HullHit(Events, Pair.End[I], MuzzleAt, &Normal)) // #907 step 5: on the plate the sim hit
 			{
 				End = *OnHull;
 				bOnHull = true;
 				++NumHullContacts;
+				// #1187: a moving side plate in front of that contact takes the round there instead.
+				if (const TOptional<FVector> OnPlate = PlateHit(Events, Pair.End[I], MuzzleAt, End, Normal, Arrive))
+				{
+					End = *OnPlate;
+				}
 			}
 		}
 		const bool bShown = SeenShooter(I);
@@ -2406,14 +2442,19 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		{
 			End = AimPoint(E.shooter, E.target);
 			const FVector From = Ti != INDEX_NONE ? Tracers[Ti].From : Ground(Pos(E.shooter));
+			FVector Normal = FVector::ZeroVector;
 			if (const TOptional<FVector> OnDoor = DoorHit(Events, I, From, End, Now)) // #907 step 4, as a direct-fire Hit
 			{
 				End = *OnDoor;
 			}
-			else if (const TOptional<FVector> OnHull = HullHit(Events, I, From)) // #907 step 5
+			else if (const TOptional<FVector> OnHull = HullHit(Events, I, From, &Normal)) // #907 step 5
 			{
 				End = *OnHull;
 				++NumHullContacts;
+				if (const TOptional<FVector> OnPlate = PlateHit(Events, I, From, End, Normal, Now)) // #1187
+				{
+					End = *OnPlate;
+				}
 			}
 			const FVector Dir = (End - From).GetSafeNormal();
 			switch (SimHitLook(Events, I, HitLook(Data.weapons[E.weapon], UnitOf(E.target))))
