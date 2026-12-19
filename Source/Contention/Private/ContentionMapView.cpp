@@ -522,6 +522,7 @@ void AContentionMapView::BuildBuildings()
 			if (Look)
 			{
 				Draw.Spec.Entrances = Look->Entrances;
+				Draw.Massing = Look->Massing; // the model's roof, for the section marks on it (#1199)
 			}
 			Draw.Spec.Seed = ContentionDressing::StableHash(Draw.Spec.Id, static_cast<uint32>(Plan.Seed));
 			Draw.Spec.Variant = LookCount.FindOrAdd(Draw.Spec.Look)++;
@@ -594,7 +595,7 @@ bool AContentionMapView::DrawBuildingModel(int32 Index, int32 State, uint8 Falle
 		return false;
 	}
 	// Stands on the lowest ground under the footprint, sunk a little so a slope shows no gap under the plinth.
-	const float GroundM = Draw.Spec.BaseM - 0.1f;
+	const float GroundM = Draw.Spec.BaseM - ContentionBuildingModel::GroundSinkM;
 	UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(this,
 		MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("BuildingModel_%s_s%d"), *Draw.Spec.Id, State))); // a redraw must not reuse the name of the component being destroyed
 	Component->SetStaticMesh(Mesh);
@@ -935,6 +936,7 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 		Ism->AddInstances(Group.Value, false);
 		Draw.KitParts.Add(Ism);
 	}
+	int32 DecalsOffModel = 0;
 	for (const ContentionRuinKit::FDecal& D : KitPlan.Decals)
 	{
 		UMaterialInterface* Material = RuinDecalMaterial(D.Id);
@@ -944,16 +946,31 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 		}
 		const float GroundCm = DrawnGroundM(D.AtM.X, D.AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
 		const FVector2f U(FMath::Cos(D.YawRad), FMath::Sin(D.YawRad));
-		UDecalComponent* Decal = NewObject<UDecalComponent>(this);
-		UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Material, Decal); // owned by the decal: collected with it
-		Instance->SetScalarParameterValue(TEXT("Opacity"), D.Opacity);
-		Decal->SetDecalMaterial(Instance);
 		// Sizes are the manifest's (width, height, depth) in metres; the extent is half of each.
 		static const TMap<FName, FVector> SizeM = {{TEXT("soot_plume"), {1.9, 2.6, 0.5}}, {TEXT("scorch_ground"), {3.8, 3.0, 0.5}},
 			{TEXT("dust_layer"), {4.2, 3.0, 0.5}}, {TEXT("shell_pocks_small"), {1.35, 0.95, 0.5}},
 			{TEXT("shell_pocks_blast"), {2.4, 1.85, 0.5}}};
 		const FVector* Size = SizeM.Find(D.Id);
 		const FVector Extent = (Size ? *Size : FVector(1, 1, 0.5)) * 0.5 * CmPerMetre;
+		float ZM = D.ZM;
+		if (D.bWall && Draw.Model.IsValid())
+		{
+			// #1199: the plan follows the sim's storeys; the model's wall may stop lower (a 3 m wing under a 9 m prism). A mark centred
+			// over the wall's top there has no wall to sit on (projected onto the roof it smears into a dark slab); one that only
+			// reaches past the top is lowered under it.
+			const float HalfM = static_cast<float>(Extent.Y) * D.Scale / CmPerMetre;
+			float TopM = 0.f;
+			if (!ModelWallTopAt(static_cast<uint32>(Index), D.AtM, FVector2f(-U.Y, U.X), TopM) || ZM >= TopM)
+			{
+				++DecalsOffModel;
+				continue;
+			}
+			ZM = FMath::Min(ZM, TopM - HalfM);
+		}
+		UDecalComponent* Decal = NewObject<UDecalComponent>(this);
+		UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Material, Decal); // owned by the decal: collected with it
+		Instance->SetScalarParameterValue(TEXT("Opacity"), D.Opacity);
+		Decal->SetDecalMaterial(Instance);
 		Decal->DecalSize = FVector(Extent.Z, Extent.X * D.Scale, Extent.Y * D.Scale);
 		FRotator Rot;
 		FVector At;
@@ -962,7 +979,7 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 			// Projects into the wall: the decal's X is the wall's inward direction, Z up, in world space (sim y flips).
 			const FVector2f In(-U.Y, U.X);
 			Rot = FRotationMatrix::MakeFromXZ(FVector(In.X, -In.Y, 0.f), FVector::UpVector).Rotator();
-			At = ContentionCoords::ToWorld(D.AtM, BaseCm + D.ZM * CmPerMetre);
+			At = ContentionCoords::ToWorld(D.AtM, BaseCm + ZM * CmPerMetre);
 		}
 		else
 		{
@@ -980,8 +997,9 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 		UE_LOG(LogContention, Warning, TEXT("Map view: building %s state %d: %d ruin kit pieces missing (run tools/unreal/setup_ruins.py)"),
 			*Spec.Id, Spec.State, Missing);
 	}
-	UE_LOG(LogContention, Display, TEXT("Map view: building %s ruin kit: %d pieces in %d groups, %d decals, %d walls, %d breaches, %d mounds, %d roofs, body %.1f m"),
-		*Spec.Id, KitPlan.Pieces.Num(), ById.Num(), KitPlan.Decals.Num(), KitPlan.Walls, KitPlan.Breaches, KitPlan.Mounds, KitPlan.Roofs, KitPlan.BodyM);
+	UE_LOG(LogContention, Display, TEXT("Map view: building %s ruin kit: %d pieces in %d groups, %d decals (%d off the model), %d walls, %d breaches, %d mounds, %d roofs, body %.1f m"),
+		*Spec.Id, KitPlan.Pieces.Num(), ById.Num(), KitPlan.Decals.Num(), DecalsOffModel, KitPlan.Walls, KitPlan.Breaches, KitPlan.Mounds, KitPlan.Roofs,
+		KitPlan.BodyM);
 	return true;
 }
 
@@ -1029,10 +1047,12 @@ void AContentionMapView::SyncBuildings()
 			|| (bBurntChanged && BuildingDraws[I].bCharred) || bSootChanged)
 		{
 			const bool bRoofWas = ContentionSections::RoofStanding(BuildingDraws[I].Drawn, false);
+			const bool bModelWas = DrawnByModel(static_cast<uint32>(I));
 			DrawBuilding(I, State);
-			if (bRoofWas != ContentionSections::RoofStanding(BuildingDraws[I].Drawn, false))
+			if (bRoofWas != ContentionSections::RoofStanding(BuildingDraws[I].Drawn, false) || bModelWas != DrawnByModel(static_cast<uint32>(I)))
 			{
-				// The drawn roof came or went (state 2 has none, #616): the section pieces are read again, so the roof markers follow it.
+				// The drawn roof came or went (state 2 has none, #616), or the model and the shell swapped (their roofs differ, #1199): the
+				// section pieces are read again, so the roof markers and wall openings follow what is drawn.
 				SectionLedger.MarkStale(static_cast<uint32>(I));
 			}
 		}

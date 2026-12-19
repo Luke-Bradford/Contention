@@ -54,6 +54,9 @@ FVector2f PolygonCentroid(const TArray<FVector2f>& Polygon);
 // A mesh point (the imported static mesh's local space, cm) in sim metres relative to the footprint centroid (x east, y north).
 FVector2f MeshToSimLocal(const FVector& MeshLocalCm);
 
+// A model stands this far below the lowest ground under its footprint, so a slope shows no gap under the plinth (m).
+inline constexpr float GroundSinkM = 0.1f;
+
 // The model's world transform for a building: pivot at the polygon's centroid, GroundM (metres) high.
 FTransform PlacementFor(const TArray<FVector2f>& Polygon, float GroundM);
 

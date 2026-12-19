@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "ContentionBuildingMesh.h"
+#include "ContentionBuildingParts.h"
 #include "ContentionGroundMask.h"
 #include "ContentionTerrainMesh.h"
 #include "simcore/grid.h"
@@ -47,6 +48,7 @@ struct FBuildingPlan
 {
 	FString Look;
 	TArray<ContentionBuildingMesh::FEntrance> Entrances;
+	ContentionBuildingParts::FMassing Massing; // front and parts (#1199): the roof of the model built from them
 };
 
 struct FPlan

@@ -134,9 +134,11 @@ struct FRoofDraw
 	FString Construction;
 	int32 CellX = 0, CellY = 0;
 	FVector2f CellMinM = FVector2f::ZeroVector; // the cell square [x, x + 2] x [y, y + 2], sim metres
-	float TopM = 0.f;                           // the top of the walls over the building's ground
+	float TopM = 0.f;                           // the roof surface at the cell's centre over the building's ground
+	FVector2f SlopeM = FVector2f::ZeroVector;   // the roof's rise per metre there along sim x and y (#1199: a model's pitched roof; 0 on the shell)
 	ERoofState State = ERoofState::Intact;
 	bool bRoofGone = false; // the whole roof is gone: !RoofStanding (the fire has fallen, or the building is drawn in state 2 or more)
+	bool bOffRoof = false;  // #1199: the building is drawn by a model whose roof does not cover this cell: nothing to mark here
 	uint32 CosmeticSeed = 0;
 };
 class IPresenter
@@ -162,7 +164,7 @@ struct FOpening
 FOpening OpeningFor(ESectionState State, int32 Storey, uint8 U);
 // A roof cell's opening: the side of the square (0 intact, 1 m holed, 2 m open).
 float RoofOpeningM(ERoofState State);
-// The hole marker the grey box lays over a roof cell: RoofOpeningM of its state, and none once the whole roof is gone (fire stage
+// The hole marker the grey box lays over a roof cell: RoofOpeningM of its state, none off a model's roof (bOffRoof), and none once the whole roof is gone (fire stage
 // 3+: the building is drawn in its burnt state, 2 or more, which draws what is left of the roof; a marker would be a dark lid over
 // the fire).
 float RoofMarkerM(const FRoofDraw& Draw);
