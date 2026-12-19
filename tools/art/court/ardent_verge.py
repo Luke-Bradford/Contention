@@ -9,7 +9,13 @@ from brew_track import axis, bank_edge, ramp, wheel
 
 # Use the existing two scans. The grounding lives on the surface through
 # camera motion, with the fresh tread ending just ahead of the runner.
-CONTACT = """
+TREAD = """float grip=smoothstep(-.7,.43,cos(32.*(flow.x+.11*abs(abs(flow.y)-1.41))+.36*bits));
+float fresh=smoothstep(-4.8,-2.9,flow.x)*(1.-smoothstep(5.5,10.,flow.x));
+float trackPrint=fresh*shoes*(1.-smoothstep(.042,.12,fwidth(flow.x)));"""
+
+
+def contact(tread):
+    return """
 float2 flow=float2(.961*x-.276*y,.276*x+.961*y);
 float2 furrow=float2(.81*flow.x,.96*flow.y)+float2(.17,.34);
 float3 sodden=Texture2DSample(Loam,LoamSampler,furrow*.69).rgb;
@@ -17,9 +23,7 @@ float bits=clamp((sodden.r-dry.r)*2.7,-.46,.46);
 float edgeMask=4.*Wear.r*(1.-Wear.r);
 float mulch=smoothstep(-.2,.53,2.1*grain+bits+.35*warp);
 float shoes=(1.-smoothstep(.18,.4,abs(abs(flow.y)-1.41)+.19*bits));
-float grip=smoothstep(-.7,.43,cos(32.*(flow.x+.11*abs(abs(flow.y)-1.41))+.36*bits));
-float fresh=smoothstep(-4.8,-2.9,flow.x)*(1.-smoothstep(5.5,10.,flow.x));
-float trackPrint=fresh*shoes*(1.-smoothstep(.042,.12,fwidth(flow.x)));
+""" + tread + """
 float crown=1.-smoothstep(0.,2.6,abs(lateral));
 float shoulders=1.-smoothstep(.49,1.19,traffic-.62*bits-.35*grain);
 float spill=shoulders*(1.-shoes)*(1.-smoothstep(2.2,11.,abs(x)));
@@ -51,6 +55,9 @@ float lip=smoothstep(1.02,1.39,cutRim)*(1.-smoothstep(1.45,1.7,cutRim));
 field=lerp(field,sodden*float3(.41,.265,.137)*(.81+.37*lip+bits),contact);
 field*=1.-.48*contact*(1.-smoothstep(.8,1.36,cutRim));
 """
+
+
+CONTACT = contact(TREAD)
 
 
 class Landing(Footprints):

@@ -7,6 +7,14 @@ from random import Random
 from brew_track import axis, bank_edge as bank, bed, far_edge as margin, ramp
 
 
+FALL_OAK = (-19, 0.7, "oak_0", 0.82)
+
+
+def is_fall_oak(name, x, y):
+    u, depth, species, _ = FALL_OAK
+    return name == "tree_" + species and x == u and y == bank(u) + depth
+
+
 def margin_trees():
     """Small trees on a ditch, older oak and evergreen cover on drier shoulders."""
     rng = Random(725)
@@ -23,7 +31,7 @@ def margin_trees():
         (-48, -1.0, "birch_2", 0.73),
         (-31, 0.1, "birch_1", 0.86),
         (-25, -0.9, "birch_0", 0.78),
-        (-19, 0.7, "oak_0", 0.82),
+        FALL_OAK,
         (-13, -0.7, "birch_1", 0.64),
         (8, 0.4, "alder_0", 0.91),
         (13, -1.2, "alder_0", 0.67),
@@ -197,9 +205,9 @@ class Surface:
 class Footprints:
     """Local blue and alpha vertex channels for the bank and fallen leaf cover."""
 
-    def __init__(self, *, fringe=()):
+    def __init__(self, *, fringe=(), woody=None):
         self.cells = {}
-        for plants in (margin_trees(), scrub(), fringe):
+        for plants in ((margin_trees(), scrub(), fringe) if woody is None else woody):
             for name, x, y, scale, _ in plants:
                 shrub = name.startswith("shrub")
                 radius = scale * (1.58 if shrub else 6.5 if "oak" in name else 4.65)
@@ -218,12 +226,13 @@ class Footprints:
         return brush, litter
 
     @staticmethod
-    def soil(contact=""):
+    def soil(contact="", *, imprint=True):
         import brew_field
 
         # Keep the original track and drainage, changing only the crop,
         # vegetation contact and the disturbed lips of the two tank ruts.
         return brew_field.soil(
+            imprint=imprint,
             shade="""
 float leaves=smoothstep(.045,.95,Wear.a+grain*.26);
 float brush=smoothstep(.04,.9,Wear.b+grain*.4);

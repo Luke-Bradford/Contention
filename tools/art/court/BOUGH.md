@@ -100,8 +100,8 @@ At 1920 × 1080, fixed horizontal FOV 50°, yaw −90°, the cameras are
 Use the ungraded comparison settings, manual exposure, warm-up of
 60 scene captures and frames 4, 61 and 168. The warm-up is in a
 single commandlet tick. It cannot check streaming, temporal stability
-or the game's lighting history. The local gallery shows frame 4 at
-the two game heights. All six stills must verify before that tab appears.
+or the game's lighting history. The original six stills used frame 4 at
+the two game heights. [MARL.md](MARL.md) covers the current field study.
 
 Before the last meadow revision we inspected a 50 × 12 px patch of
 wheel and shadow at (939,624) on the raw 40 m frame 4, with the

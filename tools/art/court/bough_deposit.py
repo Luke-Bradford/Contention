@@ -8,7 +8,7 @@ from brew_track import axis, bed, wheel
 from bough_field import margin_trees
 
 
-def deposit():
+def deposit(*, height=bed, trees=None):
     rng = Random(9044)
     r = rng.uniform
     m = Metal()
@@ -18,7 +18,7 @@ def deposit():
         def at(t, side, up):
             a = x + t * length * cos(az) - side * width * sin(az)
             b = y + t * length * sin(az) + side * width * cos(az)
-            return a, b, bed(a, b) + up
+            return a, b, height(a, b) + up
         p = at(0, 0, 0.009)
         tip = at(1, 0, 0.024)
         m.face([p, at(0.46, -1, lift), tip], tint)
@@ -35,21 +35,21 @@ def deposit():
                 a = x + r(-0.39, 0.39)
                 b = wheel(a, side) + out * r(0.33, 0.77)
                 reach = r(0.042, 0.178)
-                point = (a, b, bed(a, b) + reach * r(0.27, 0.77))
+                point = (a, b, height(a, b) + reach * r(0.27, 0.77))
                 rim = []
                 tint = mul((0.164, 0.106, 0.057), r(0.53, 1.38))
                 for j in range(5):
                     angle = j * tau / 5
                     u = a + cos(angle) * reach * r(0.63, 1.51)
                     v = b + sin(angle) * reach * r(0.41, 0.93)
-                    rim.append((u, v, bed(u, v) - 0.024))
+                    rim.append((u, v, height(u, v) - 0.024))
                 for j in range(5):
                     m.face([point, rim[j - 1], rim[j]], mul(tint, r(0.69, 1.19)))
                 if out == side:
                     blade(a, b + side * reach, r(-0.6, 0.28), r(0.12, 0.48), r(0.012, 0.038),
                           r(0.026, 0.072), mul((0.234, 0.196, 0.082), r(0.54, 1.19)))
 
-    for kind, x, y, s, _ in margin_trees():
+    for kind, x, y, s, _ in (margin_trees() if trees is None else trees):
         if abs(x) > 31 or abs(y) > 20 or "pine" in kind:
             continue
         # Pockets in the hollow on the lane side, with lighter scatter beyond.

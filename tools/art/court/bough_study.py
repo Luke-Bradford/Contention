@@ -29,7 +29,7 @@ def original(load, component, _vertices):
             patches[name].add_instance(pose, world_space=False)
 
 
-def woodland(load, component, vertices, *, fallen=False, fringe=()):
+def woodland(load, component, vertices, *, fallen=False, fringe=(), plants=None):
     ground = bough_field.Surface(vertices)
     heights = {row["name"]: row["bounds"][1][2] for row in json.loads(
         Path(__file__).with_name("bough_release.json").read_bytes())}
@@ -40,11 +40,13 @@ def woodland(load, component, vertices, *, fallen=False, fringe=()):
             patches[name] = component(load(MESHES + name))
         return patches[name]
 
-    for group in (bough_field.margin_trees(), bough_field.scrub(), bough_field.verge(), fringe):
+    if plants is None:
+        plants = bough_field.margin_trees(), bough_field.scrub(), bough_field.verge(), fringe
+    for group in plants:
         for name, x, y, s, angle in group:
             tree = name.startswith("tree_")
             z = ground.height(x, y) - (0.05 if tree else 0.012)
-            if fallen and tree and x == -19:
+            if fallen and bough_field.is_fall_oak(name, x, y):
                 # One fixed test of the existing #641 transform. Six cardinal
                 # cells towards +Y in the view. No simulation outcome implied.
                 top = heights["SM_" + name]
