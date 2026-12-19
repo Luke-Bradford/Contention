@@ -49,7 +49,9 @@ inline constexpr int32 RestingCap = 128;   // loose plates kept lying on the gro
 inline const TCHAR* const Folder = TEXT("/Game/Units/Vehicles/Combat/Plates");
 CONTENTION_API const TCHAR* MeshName(EMesh Mesh);
 CONTENTION_API FString MeshPath(EMesh Mesh);
-// The unit the kit is for (adc_mbt, any case).
+// The one unit the kit is for (Codex's packs: "unit": "adc_mbt"), the battle view's VehicleArts key for it, and HasKit's test.
+inline const TCHAR* const KitUnit = TEXT("adc_mbt");
+// Whether UnitId is KitUnit (any case).
 CONTENTION_API bool HasKit(const FString& UnitId);
 // The plate mesh seat Station draws in Set (Plate for Original; Deep, Lift or Fold for Spur); Count for Fixed or a bad station.
 CONTENTION_API EMesh StationMesh(ESet Set, int32 Station);

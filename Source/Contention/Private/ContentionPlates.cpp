@@ -53,6 +53,8 @@ struct FTables
 	bool bReady = false;
 };
 
+// The tables are little-endian 32-bit words (plates_table.py packs them '<I'); reading them back as bytes gives the file's bytes only
+// on a little-endian target, which the PLATFORM_LITTLE_ENDIAN static_assert above guarantees.
 template <size_t N> bool Load(CourtDoor::Steel::Mesh& Mesh, const uint32 (&Words)[N])
 {
 	return Mesh.load(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(Words), sizeof(Words)));
@@ -95,7 +97,7 @@ FString MeshPath(EMesh Mesh)
 
 bool HasKit(const FString& UnitId)
 {
-	return UnitId.Equals(TEXT("adc_mbt"), ESearchCase::IgnoreCase);
+	return UnitId.Equals(KitUnit, ESearchCase::IgnoreCase);
 }
 
 EMesh StationMesh(ESet Set, int32 Station)

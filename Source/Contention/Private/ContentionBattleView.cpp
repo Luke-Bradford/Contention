@@ -430,6 +430,7 @@ struct FLookDevPlateHit
 	bool bLoss = false;
 };
 TArray<FLookDevPlateHit> GLookDevPlateHits;
+constexpr int32 MaxLookDevPlateHits = 64; // per tick: more than every seat of a column of four tanks
 int32 GPlateHitSquad = -1;
 FAutoConsoleVariableRef PlateHitSquadVar(TEXT("Contention.PlateHitSquad"), GPlateHitSquad,
 	TEXT("Contention.PlateHit's target (#1187): -1 (default) every tank it can reach, else only that battle squad's (staging one tank "
@@ -463,6 +464,12 @@ FAutoConsoleCommandWithArgsAndOutputDevice PlateHitCommand(TEXT("Contention.Plat
 		if (!bOk)
 		{
 			Out.Log(TEXT("usage: Contention.PlateHit <left|right> <x cm> <z cm> <bounce|pen|loss> [along]"));
+			return;
+		}
+		// A cap on what one tick applies: a script cannot grow the queue without limit between ticks.
+		if (GLookDevPlateHits.Num() >= MaxLookDevPlateHits)
+		{
+			Out.Log(FString::Printf(TEXT("Contention.PlateHit: %d hits already queued for this tick; this one is dropped"), MaxLookDevPlateHits));
 			return;
 		}
 		GLookDevPlateHits.Add(Hit);
@@ -3290,11 +3297,9 @@ void AContentionBattleView::UpdatePlates(float Now, float DeltaSeconds)
 	// One batch per mesh, from this frame's instances (world space). A batch whose instances did not change is left alone, and one
 	// whose count did not change is updated in place (its render proxy kept: rebuilding all six every frame cost 1.4 ms of GPU on
 	// eight standing tanks in the #1187 frame-time runs); only a count change rebuilds it.
-	const FVehicleArt* Art = nullptr;
-	for (const TPair<FString, FVehicleArt>& Pair : VehicleArts)
-	{
-		Art = Pair.Value.bPlates ? &Pair.Value : Art;
-	}
+	// The kit is one unit's (ContentionPlates::KitUnit): its art gives the meshes and the rail and rack's cut, never a map order.
+	const FVehicleArt* Art = VehicleArts.Find(ContentionPlates::KitUnit);
+	Art = Art && Art->bPlates ? Art : nullptr;
 	TArray<FTransform> Transforms;
 	TArray<float> Data;
 	for (int32 M = 0; M < ContentionPlates::MeshCount; ++M)
@@ -3322,41 +3327,51 @@ void AContentionBattleView::UpdatePlates(float Now, float DeltaSeconds)
 			Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision); // presentation only (rule 3)
 			Batch->SetCanEverAffectNavigation(false);
 			Batch->SetNumCustomDataFloats(ContentionPlates::CustomFloats);
-			// The rail and the rack are close-camera detail, cut where the fittings are (the hull's last LOD); the plates are the hull's
-			// skirt, part of its outline at every range (cut with them, the tank lost its skirts past 130 m in the #1187 stills).
-			if (M == static_cast<int32>(ContentionPlates::EMesh::Rail) || M == static_cast<int32>(ContentionPlates::EMesh::Rack))
-			{
-				Batch->SetCullDistances(0, FMath::CeilToInt32(Art->PlateDrawCm));
-			}
 			Batch->RegisterComponent();
+		}
+		// The rail and the rack are close-camera detail, cut where the fittings are (the hull's last LOD, read from the art each frame
+		// so a rebuilt art is followed); the plates are the hull's skirt, part of its outline at every range (cut with them, the tank
+		// lost its skirts past 130 m in the #1187 stills).
+		if (Art && (M == static_cast<int32>(ContentionPlates::EMesh::Rail) || M == static_cast<int32>(ContentionPlates::EMesh::Rack)))
+		{
+			int32 Start = 0;
+			int32 End = 0;
+			Batch->GetCullDistances(Start, End);
+			const int32 Cut = FMath::CeilToInt32(Art->PlateDrawCm);
+			if (Start != 0 || End != Cut)
+			{
+				Batch->SetCullDistances(0, Cut);
+			}
 		}
 		TArray<FTransform>& DrawnTransforms = PlateDrawnTransforms[M];
 		TArray<float>& DrawnData = PlateDrawnData[M];
 		const bool bSameCount = Batch->GetInstanceCount() == Transforms.Num() && DrawnTransforms.Num() == Transforms.Num();
-		if (bSameCount && DrawnData == Data)
+		bool bMoved = !bSameCount;
+		for (int32 N = 0; N < Transforms.Num() && !bMoved; ++N)
 		{
-			bool bMoved = false;
-			for (int32 N = 0; N < Transforms.Num() && !bMoved; ++N)
-			{
-				bMoved = !Transforms[N].Equals(DrawnTransforms[N], 0.01);
-			}
-			if (!bMoved)
-			{
-				continue; // as drawn last frame
-			}
+			bMoved = !Transforms[N].Equals(DrawnTransforms[N], 0.01);
 		}
-		if (bSameCount)
+		const bool bNewData = !bSameCount || DrawnData != Data;
+		if (!bMoved && !bNewData)
 		{
-			Batch->BatchUpdateInstancesTransforms(0, Transforms, true, false, true);
+			continue; // as drawn last frame
 		}
-		else
+		if (!bSameCount)
 		{
 			Batch->ClearInstances();
 			Batch->AddInstances(Transforms, false, true, false);
 		}
-		for (int32 N = 0; N < Transforms.Num(); ++N)
+		else if (bMoved)
 		{
-			Batch->SetCustomData(N, TArrayView<const float>(&Data[N * ContentionPlates::CustomFloats], ContentionPlates::CustomFloats), false);
+			Batch->BatchUpdateInstancesTransforms(0, Transforms, true, false, true);
+		}
+		if (bNewData)
+		{
+			for (int32 N = 0; N < Transforms.Num(); ++N)
+			{
+				Batch->SetCustomData(N, TArrayView<const float>(&Data[N * ContentionPlates::CustomFloats], ContentionPlates::CustomFloats),
+					false);
+			}
 		}
 		if (!bSameCount)
 		{
