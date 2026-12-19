@@ -14,16 +14,26 @@ struct FLtvSheetRow
 };
 #include "ContentionLtvPaintTable.inl"
 
-// The sheet rows as quads, built once (the table is constant).
+// The sheet rows as quads, built once (the table is constant): per unit, indexed by body, key and shape, so a lookup on the
+// redraw path is one map find and three array indices. A slot the table has no row for keeps bSet false.
+struct FUnitSheets
+{
+	ContentionLtvPaint::FQuad Quads[static_cast<int32>(ContentionLtvPaint::EBody::Count)][ContentionLtvDoors::KeyCount]
+								   [ContentionLtvDoors::ShapeCount];
+	bool bSet[static_cast<int32>(ContentionLtvPaint::EBody::Count)][ContentionLtvDoors::KeyCount][ContentionLtvDoors::ShapeCount] = {};
+};
 struct FSheetIndex
 {
-	TArray<TPair<FString, ContentionLtvPaint::FQuad>> Rows; // "<unit>/<body>/<key>/<shape>"
+	TMap<FString, FUnitSheets> Units; // by asset id (the table's unit names)
 	FSheetIndex()
 	{
 		for (const FLtvSheetRow& R : GLtvSheets)
 		{
-			Rows.Emplace(FString::Printf(TEXT("%s/%d/%d/%d"), R.Unit, R.Body, R.Key, R.Shape),
-				ContentionLtvPaint::FQuad{R.Corners[0], R.Corners[1], R.Corners[2], R.Corners[3]});
+			check(R.Body >= 0 && R.Body < static_cast<int32>(ContentionLtvPaint::EBody::Count) && R.Key >= 0
+				&& R.Key < ContentionLtvDoors::KeyCount && R.Shape >= 0 && R.Shape < ContentionLtvDoors::ShapeCount);
+			FUnitSheets& U = Units.FindOrAdd(R.Unit);
+			U.Quads[R.Body][R.Key][R.Shape] = ContentionLtvPaint::FQuad{R.Corners[0], R.Corners[1], R.Corners[2], R.Corners[3]};
+			U.bSet[R.Body][R.Key][R.Shape] = true;
 		}
 	}
 };
@@ -63,15 +73,8 @@ const ContentionLtvPaint::FQuad* ContentionLtvPaint::Sheet(const FString& UnitId
 	{
 		return nullptr;
 	}
-	const FString Want = FString::Printf(TEXT("%s/%d/%d/%d"), *ContentionUnitArt::AssetId(UnitId), B, K, S);
-	for (const TPair<FString, FQuad>& Row : Index.Rows)
-	{
-		if (Row.Key == Want)
-		{
-			return &Row.Value;
-		}
-	}
-	return nullptr;
+	const FUnitSheets* U = Index.Units.Find(ContentionUnitArt::AssetId(UnitId));
+	return U && U->bSet[B][K][S] ? &U->Quads[B][K][S] : nullptr;
 }
 
 ContentionLtvPaint::FSlot ContentionLtvPaint::Project(const FQuad& Sheet, EKey Key, const FVector& Point, const FVector& Incoming,

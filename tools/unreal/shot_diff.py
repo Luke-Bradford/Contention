@@ -1,7 +1,7 @@
 """Count the pixels two stills differ in (#1174): the closed-hull switch test of tools/art/court/CLOSED_HULLS.md ("count pixels
 with absolute linear luminance change over .004"), on the game's own 8-bit sRGB stills.
 
-  python tools/unreal/shot_diff.py <folder> [--threshold 0.004] [--box x0 y0 x1 y1]
+  python tools/unreal/shot_diff.py <folder> [--threshold 0.004] [--box x0 y0 x1 y1] [--prefix <capture name>]
 
 Pairs every <name>_single.png in folder (the capture's numbered names: <Name>_<nn>_<view>.png) with its <view>_split.png and
 prints the changed pixels per pair (full frame, or the box), and the noise pair (noise_<view>_single against <view>_single) first:
@@ -46,13 +46,17 @@ def changed(a, b, threshold=THRESHOLD, box=None):
     return int(np.count_nonzero(d > threshold))
 
 
-def views(folder):
-    """{view name: path} for the capture's stills (<Name>_<nn>_<view>.png)."""
+def views(folder, prefix=None):
+    """{view name: path} for the capture's stills (<Name>_<nn>_<view>.png). Name is prefix when given (it may hold underscores),
+    else one run of letters and digits. Every other .png is listed on stderr, never dropped without a word."""
+    pattern = (re.escape(prefix) if prefix else r"[A-Za-z0-9]+") + r"_\d+_(.+)\.png"
     out = {}
     for name in sorted(os.listdir(folder)):
-        m = re.fullmatch(r"[A-Za-z0-9]+_\d+_(.+)\.png", name)
+        m = re.fullmatch(pattern, name)
         if m:
             out[m.group(1)] = os.path.join(folder, name)
+        elif name.endswith(".png"):
+            print(f"skipped {name}: not <Name>_<nn>_<view>.png (pass --prefix for a capture name with underscores)", file=sys.stderr)
     return out
 
 
@@ -61,8 +65,9 @@ def main(argv):
     ap.add_argument("folder")
     ap.add_argument("--threshold", type=float, default=THRESHOLD)
     ap.add_argument("--box", type=int, nargs=4)
+    ap.add_argument("--prefix", help="the capture's -Name, when it holds underscores")
     args = ap.parse_args(argv)
-    shots = views(args.folder)
+    shots = views(args.folder, args.prefix)
     pairs = [(v, v[len("noise_"):]) for v in shots if v.startswith("noise_")]
     pairs += [(v, v[: -len("_single")] + "_split") for v in shots if v.endswith("_single") and not v.startswith("noise_")]
     for a, b in pairs:

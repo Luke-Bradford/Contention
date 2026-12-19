@@ -814,6 +814,26 @@ const AContentionBattleView::FVehicleArt& AContentionBattleView::VehicleArtFor(c
 		}
 		Art.bMarks = bMarks;
 		DoorKit += Art.bMarks ? TEXT(", marks") : TEXT(", no marks");
+		if (Art.bDoors && !Art.bMarks)
+		{
+			// Some or none of the marks' materials loaded: name the first missing one, so a half-installed kit is not silent.
+			FString Missing = !Art.PlateMaterial[0] ? ContentionLtvPaint::PlateMaterialPath(UnitId, EBody::Driving)
+				: !Art.PlateMaterial[1]			   ? ContentionLtvPaint::PlateMaterialPath(UnitId, EBody::Burnt)
+												   : FString();
+			for (int32 B = 0; Missing.IsEmpty() && B < static_cast<int32>(EBody::Count); ++B)
+			{
+				const bool bUsed = B == 0 || (Art.WreckDoorBodies & (1u << (B - 1)));
+				for (int32 K = 0; Missing.IsEmpty() && bUsed && K < ContentionLtvDoors::KeyCount; ++K)
+				{
+					if (!Art.DentInstance[B][K])
+					{
+						Missing = ContentionLtvPaint::DentInstancePath(UnitId, static_cast<EBody>(B), static_cast<EKey>(K));
+					}
+				}
+			}
+			UE_LOG(LogContention, Warning, TEXT("Battle view: %s draws no door marks: %s did not load (tools/unreal/setup_ltv_marks.py build)"),
+				*UnitId, Missing.IsEmpty() ? TEXT("a marks material") : *Missing);
+		}
 	}
 	for (UStaticMesh* Mesh : {Art.Hull, Art.Turret, Art.HullImmobilised, Art.TurretImmobilised, Art.HullWreck, Art.WreckBurnt,
 			 Art.WreckTurretOff, Art.WreckTurret})
@@ -2695,7 +2715,9 @@ bool AContentionBattleView::ApplyDoorHit(FSoldierView& V, const FSoldierView::FD
 		Hit.bPenetration ? TEXT("penetration") : TEXT("bounce"), Skins[static_cast<int32>(Was)], Skins[static_cast<int32>(Next)], *Marked,
 		Now);
 	V.Doors.Skin[K] = Next;
-	return Next != Was || Mark.Radius != 0.f;
+	// A new mark (only recorded with Art->bMarks, above) redraws only while marks are drawn (Contention.DoorMarks): with them off
+	// it changes nothing on screen.
+	return Next != Was || (Mark.Radius != 0.f && GDoorMarks);
 }
 
 int32 AContentionBattleView::SetLookDevDoors(const ContentionLtvDoors::FDoors& Doors)
@@ -2710,6 +2732,7 @@ int32 AContentionBattleView::SetLookDevDoors(const ContentionLtvDoors::FDoors& D
 		}
 		V.Doors = Doors;
 		V.DoorPaint = ContentionLtvPaint::FHistory(); // a new state: no marks (Contention.LtvDoorHit adds them)
+		V.bLookDevSplit = false;                     // and no forced split: whole doors go back on the single hull
 		if (V.Look != ContentionUnitArt::EVehicleLook::Wreck || WreckDoorBody(V.WreckSet) != INDEX_NONE)
 		{
 			SetVehicleLook(V, V.Look, true);

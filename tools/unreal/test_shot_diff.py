@@ -1,4 +1,6 @@
 """Tests for shot_diff.py (#1174): the pixel count, the box and threshold checks, the pairing of a capture's stills."""
+import contextlib
+import io
 import os
 import tempfile
 import unittest
@@ -51,6 +53,15 @@ class PairingTest(unittest.TestCase):
             self.assertEqual(shot_diff.main([folder]), 0)
             with self.assertRaises(SystemExit):
                 shot_diff.main([folder, "--box", "0", "0", "4", "2"])
+
+    def test_prefix_with_underscores(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("door_shots_01_a_single", "door_shots_02_a_split"):
+                Image.new("RGB", (3, 2)).save(os.path.join(folder, name + ".png"))
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(shot_diff.views(folder), {})
+            self.assertIn("skipped door_shots_01_a_single.png", err.getvalue())
+            self.assertEqual(sorted(shot_diff.views(folder, "door_shots")), ["a_single", "a_split"])
 
 
 if __name__ == "__main__":
