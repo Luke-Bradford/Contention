@@ -66,8 +66,11 @@
 #   and 150 m; -Repeats runs. Alternate -Before runs for the A/B.
 # -Set valevolley (Brodek Vale, scenario valley, fixed 1/60 s step, uncapped): -Pairs ADC and EDP LTVs -Gap m apart on Vale
 #   ground at (ValeX, ValeY) firing at each other's sides (the ADC guns strike the EDP LTVs' left, pos, doors); the camera on
-#   the EDP line from 40 m, west of it looking east; Contention.FrameWindow over 49.5-53.5 s (fight: the door hits, the first
-#   splits and marks) and 54-60 s (after: the split, marked carriers standing). The log's door lines count the hits and marks.
+#   the EDP line from 40 m, west of it looking east; Contention.FrameWindow from 49.5 s for 3 s (fight: the door hits, the first
+#   splits and marks) and from 55 s for 5 s (after: the split, marked carriers standing), then one still at 63 s (ko_40: the
+#   EDP line, knocked out by then, with the marks the fight left; outside the windows, a still hitches its frame). A window
+#   counts wall seconds and only one is open at a time: on this uncapped fixed step the game clock runs ahead of the wall
+#   (about 4:3 at 80 fps), so each window closes before the next game-time start. The log's door lines count the hits and marks.
 #   -Repeats runs, alternate -Before for the A/B.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
@@ -280,8 +283,8 @@ elseif ($Set -eq "valevolley") {
             $at += "$(& $f (48.5 + $i * 0.1))=Contention.Order spawn edp_ltv 1 $($ValeX + $Gap) $y"
         }
         $at += @("49=Contention.CameraLook $($ValeX + $Gap) $($ValeY + 10) 0", "49.2=Contention.CameraGame 40",
-            "49.5=Contention.FrameWindow 4 fight", "54=Contention.FrameWindow 6 after")
-        $run = Invoke-ContentionCapture -Out (Join-Path $Out "run$r") -Name "valev" -Schedule $at -Seconds 80 -MaxFps 0 `
+            "49.5=Contention.FrameWindow 3 fight", "55=Contention.FrameWindow 5 after", "63=Shot")
+        $run = Invoke-ContentionCapture -Out (Join-Path $Out "run$r") -Name "valev" -Schedule $at -ShotNames @("ko_40") -Seconds 90 -MaxFps 0 `
             -GameArgs @("-ContentionMap=brodek_vale", "-ContentionScenario=valley", "-UseFixedTimeStep", "-FPS=60") `
             -LogPattern "Frame window|LTV door|Vehicle damage|DoorMarks|Error:" -Engine $Engine
         $doors = @(Get-Content $run.Log | Select-String "LTV door:")
