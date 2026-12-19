@@ -67,6 +67,27 @@ class RoofColumnBinding(unittest.TestCase):
             self.assertIn(name, pins)
         self.assertIn("'/Game/Bench/Court/RoofSmoke'", read("tools", "art", "court", "column_import.py"))
 
+    def test_shared_field_is_never_deleted(self):
+        # #1162: the editor's delete is a force delete, so the sheet and volume other materials read (HULL_FIRE.md) are kept or
+        # updated in place; only the materials are deleted, and those only when nothing else references them.
+        setup = read("tools", "unreal", "setup_roof_column.py")
+        shared = re.search(r"^SHARED = \[(.*?)\]$", setup, re.M)
+        materials = re.search(r"^MATERIALS = \[(.*?)\]$", setup, re.M)
+        self.assertIsNotNone(shared)
+        self.assertIsNotNone(materials)
+        self.assertEqual(re.findall(r'"(\w+)"', shared.group(1)), ["T_RoofSlices", "V_RoofSmoke"])
+        self.assertNotIn("T_RoofSlices", materials.group(1))
+        self.assertNotIn("V_RoofSmoke", materials.group(1))
+        column = read("tools", "art", "court", "column_import.py")
+        self.assertIn("SHEET = 'T_RoofSlices'", column)
+        self.assertIn("FIELD = 'V_RoofSmoke'", column)
+        self.assertIn("'/Game/Bench/Court/RoofSmoke/V_RoofSmoke'", read("tools", "art", "court", "hull_import.py"))
+        # One delete call, in delete_materials(), behind the referencer check.
+        self.assertEqual(setup.count("eal.delete_asset("), 1)
+        body = setup[setup.index("def delete_materials("):setup.index("def save(")]
+        self.assertIn("for name in MATERIALS", body)
+        self.assertLess(body.index("outside_referencers("), body.index("eal.delete_asset("))
+
     def test_cube_and_loop_are_the_guides(self):
         guide = read("tools", "art", "court", "ROOF_SMOKE.md")
         self.assertIn("`(18 + 32*s, 18, 32)`", guide)
