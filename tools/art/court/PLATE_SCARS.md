@@ -1,8 +1,9 @@
 # Lasting marks on Run 13 light vehicle doors
 
 Private art handoff for #907 and #916, 18 December 2026. The battle
-presenter still needs the [split doors](DOORS.md), [confirmed contact](DOOR_CONTACT.md)
-and this optional finish. No gameplay state changes here.
+presenter has [split doors](DOORS.md) and contact selection in #1147.
+For its existing result and the optional [combined finish](DENTS.md),
+use the local contact path there. No gameplay state changes here.
 
 A confirmed glancing hit leaves a directional gouge with broken paint,
 bright steel and a taper along the incoming tangent. A penetration
@@ -43,7 +44,8 @@ ballistic effect or sight line through it.
    A missing door on the carrier returns zeros. A [loose panel](DOOR_FLIGHT.md)
    takes its own packed copy for the flying mesh, normally driving/bent.
    It keeps its paint through flight and rest, even if the wreck changes.
-5. On the separate door component only, bind slot 0 to `M_Plate13_adc`
+5. For marked bent metal use [the scored instance](DENTS.md). For
+   other marked doors bind slot 0 on the door to `M_Plate13_adc`
    or `M_Plate13_edp` for driving, `M_Plate13_char` for wrecks. Reset old
    overrides and all 32 custom primitive floats when changing or pooling
    a mesh. An empty pack (width at index 3 is zero) leaves the original

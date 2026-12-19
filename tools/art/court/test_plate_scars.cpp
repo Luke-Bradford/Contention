@@ -42,6 +42,8 @@ void checkSheet(const Quad& q, Key k)
 
 void synthetic()
 {
+    static_assert(width(Key::neg_front)==160.f && width(Key::pos_front)==160.f);
+    static_assert(width(Key::neg_rear)==138.f && width(Key::pos_rear)==138.f);
     constexpr Key key = Key::neg_front;
     const Quad q{{0,0,0},{160,0,0},{160,0,52},{4,18,40}};
     checkSheet(q,key);
@@ -69,6 +71,36 @@ void synthetic()
     auto record = [&] { return h.record(pose,s,panels,c,heading,Finish::scrape,3.); };
     require(record() && !record(),"single mark");
     const PaintData old = h.pack(s,key,Skin::whole);
+    History direct{};
+    Slot hit{};
+    auto apply = [&] {
+        return direct.recordLocal(s,panels[0],c,{-1.,-2.,1.},Finish::scrape,3.,&hit);
+    };
+    require(!direct.any() && apply() && direct.any() && hit.radius==-3,"split on first bounce");
+    require(!apply() && hit==Slot{} && direct.pack(s,key,panels[0])==old,"same result without resolving twice");
+    c.local = {120.,0.,8.};
+    for (Surface surface : {Surface::none, Surface::glass, Surface::hardware})
+    {
+        c.surface = surface;
+        require(!apply(),"ignore non-metal contacts");
+    }
+    c.surface = Surface::plate;
+    for (Key invalid : {Key(-1),Key::none,Key(63)})
+    {
+        c.key = invalid;
+        require(!apply() && !record(),"invalid key before indexing");
+    }
+    c.key = key;
+    require(!direct.recordLocal(s,Skin::bent,c,{1.,2.,3.},Finish::scrape,3.),"stale local contact");
+    c.observed = Skin::bent;
+    c.local = sample(s.panel[0][2],.28,.76);
+    require(direct.recordLocal(s,Skin::bent,c,{1.,2.,3.},Finish::penetration,7.),"second hit on folded steel");
+    const PaintData repeated = direct.pack(s,key,Skin::bent);
+    require(repeated[19]==-3 && repeated[23]==7 && repeated[20]==.28f && repeated[21]==.76f,"both traces");
+    direct = {};
+    require(!direct.any() && direct.pack(s,key,Skin::bent)==PaintData{},"reset vehicle");
+    c.observed = Skin::whole;
+    c.local = {115.,0.,12.};
     History sparse{};
     sparse.doors[0].slots[3] = h.doors[0].slots[0];
     const PaintData last = sparse.pack(s,key,Skin::whole);
@@ -78,6 +110,9 @@ void synthetic()
         Sheets bad = s;
         (first ? bad.panel[0][0].b : bad.panel[0][0].d) = q.c;
         require(h.pack(bad,key,Skin::whole)==PaintData{},"suppress both halves of degenerate sheet");
+        History empty{};
+        require(!empty.recordLocal(bad,Skin::whole,c,{1.,2.,3.},Finish::penetration,4.) && !empty.any(),
+                "no split for a degenerate sheet");
     }
     for (double distance : {.05,.0999,.10,.1001})
     {
@@ -129,15 +164,17 @@ void fitted(const Sheets& running, const Sheets& wreck)
         checkSheet(*wreck.get(k,skin),k);
         Panels p{};
         p[i] = skin;
-        History h{};
+        History h{}, local{};
         const Vec arrow = pose.axes.world({.5,i<2 ? -1. : 1.,-.2});
         for (double x : {.24, .72})
         {
             const Vec point = sample(q,x,.42);
             Contact c{Surface::plate,k,{},{},point,skin};
             require(h.record(pose,running,p,c,arrow,Finish::penetration,4.),"valid plate contact");
+            require(local.recordLocal(running,skin,c,{.5,i<2 ? -1. : 1.,-.2},Finish::penetration,4.),"local");
         }
         const PaintData mark = h.pack(wreck,k,skin);
+        require(local.pack(wreck,k,skin)==mark,"pre-resolved transfer");
         require(mark[19]==4 && mark[23]==4 && mark[16]<.25 && mark[20]>.7,"both faces");
         require(mark[3]==width(k) && mark[0]==float(wreck.get(k,skin)->a.x),"wreck basis");
         const PaintData loose = h.pack(running,k,Skin::bent);

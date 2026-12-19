@@ -59,11 +59,13 @@ return wear;
 """
 
 
-def build(side, *, fold=None, folder=None):
+def build(side, *, fold=None, folder=None, scored=False):
     """The static bent finish and the optional hit history share the original paint response."""
     char = side == 'char'
     dest = ROOT if folder is None else folder
-    name = ('M_Plate13_' if fold is None else 'M_Fold_')+side
+    if scored and fold is None:
+        raise ValueError('Scored folds need a crease texture')
+    name = ('M_Plate13_' if fold is None else 'M_Scored_' if scored else 'M_Fold_')+side
     mat = TOOLS.create_asset(name, dest, ue.Material, ue.MaterialFactoryNew())
     if not mat or mat.get_path_name() != f'{dest}/{name}.{name}':
         raise ValueError(name)
@@ -98,23 +100,27 @@ def build(side, *, fold=None, folder=None):
 
     params = [node(ue.MaterialExpressionVectorParameter, -2050, i*205-1050,
                    parameter_name=label, default_value=ue.LinearColor(0., 0., 0., 0.),
-                   use_custom_primitive_data=fold is None, primitive_data_index=i*4)
-              for i, label in enumerate(NAMES if fold is None else NAMES[:4])]
+                   use_custom_primitive_data=fold is None or i >= 4, primitive_data_index=i*4)
+              for i, label in enumerate(NAMES if fold is None or scored else NAMES[:4])]
     local = node(ue.MaterialExpressionPreSkinnedPosition, -2050, -1240)
     coord = code('Hinged sheet', CHART, -1560, -1090,
                  dict(PositionCm=local, A=params[0], B=params[1], C=params[2], D=params[3]))
     sheet = node(ue.MaterialExpressionVertexInterpolator, -1210, -930)
     link(coord, sheet)
-    if fold is None:
+    # Scored doors keep fixed corners even when the presenter clears
+    # all primitive data. Their mark indices still match PaintData.
+    if fold is None or scored:
         sources = dict(Sheet=sheet, Width=(params[0], 'A'))
         for i in range(4, 8):
             full = node(ue.MaterialExpressionAppendVector, -1540, i*205-1050)
             link(params[i], full, 'A')
             link((params[i], 'A'), full, 'B')
             sources[NAMES[i]] = full
-        mask = code('Scorch, bare steel, cavity', WEAR, -960, -540, sources)
+        strikes = code('Scorch, bare steel, cavity', WEAR, -960, -540, sources)
+    if fold is None:
+        mask = strikes
     else:
-        # Fixed per mesh. No primitive data, hit location or camera projection.
+        # The folded surface is fixed per mesh, independent of the strikes.
         uv = node(ue.MaterialExpressionComponentMask, -990, -920, r=True, g=True, b=False, a=False)
         link(sheet, uv)
         tex = node(ue.MaterialExpressionTextureSampleParameter2D, -760, -930,
@@ -180,16 +186,29 @@ return step(.9999,Sheet.z)*(u*(2.*Map.r-1.)+v*(2.*Map.g-1.));
 float3 original = {albedo};
 float3 ash = lerp(original, float3(.013,.009,.006), Wear.x);
 float3 scraped = lerp(ash, {edge}, Wear.y);
-return lerp(scraped, float3(.003,.002,.002), Wear.z);
+float3 surface = lerp(scraped, float3(.003,.002,.002), Wear.z);
 """
-    output(code('Paint loss', formula, -460, -200, inputs), PROP.MP_BASE_COLOR)
     finish = dict(Wear=mask)
+    if scored:
+        # Apply fresh damage over the folded finish. max() would let
+        # dark troughs erase a scrape or bare ridges erase its soot.
+        inputs['Hit'] = finish['Hit'] = strikes
+        exposed = 'float3(.142,.108,.081)' if char else edge
+        formula += f"""
+surface = lerp(surface, float3(.013,.009,.006), Hit.x);
+surface = lerp(surface, {exposed}, Hit.y);
+surface = lerp(surface, float3(.003,.002,.002), Hit.z);
+"""
+    output(code('Paint loss', formula+'return surface;', -460, -200, inputs), PROP.MP_BASE_COLOR)
     if not char:
         finish['Orm'] = orm
     for label, value, prop, y, steel, soot in (
             ('Roughness', rough, PROP.MP_ROUGHNESS, 360, .42 if char else .31, .93),
             ('Metallic', metal, PROP.MP_METALLIC, 700, .46 if char else .68, .04)):
-        body = f'return lerp(lerp(lerp({value}, {soot}, Wear.x), {steel}, Wear.y), {soot}, Wear.z);'
+        for layer in ('Wear', 'Hit') if scored else ('Wear',):
+            value = (f'lerp(lerp(lerp({value}, {soot}, {layer}.x), {steel}, {layer}.y), '
+                     f'{soot}, {layer}.z)')
+        body = f'return {value};'
         output(code(label, body, -410, y, finish, TYPE.CMOT_FLOAT1), prop)
     MEL.recompile_material(mat)
     return mat

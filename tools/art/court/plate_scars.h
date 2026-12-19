@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <initializer_list>
 
 namespace CourtDoor::Paint
@@ -107,21 +108,38 @@ struct History
 {
     Marks doors[4];
 
+    // #1147 already picked the face. Supply the observed contact and
+    // travel in door-local cm, before applying any shape transition.
+    bool recordLocal(const Sheets& driving, Skin current, const Contact& contact, Vec incoming,
+                     Finish kind, double radiusCm, Slot* accepted = nullptr)
+    {
+        if (accepted) *accepted = {};
+        const Quad* q = driving.get(contact.key,contact.observed);
+        if (!q || contact.surface!=Surface::plate || current!=contact.observed || !q->valid()) return false;
+        const Slot mark = project(*q,contact.key,contact.local,incoming,kind,radiusCm);
+        if (!doors[static_cast<int>(contact.key)].add(mark)) return false;
+        if (accepted) *accepted = mark;
+        return true;
+    }
+
+    // A bounce can require a split even when all four skins are still whole.
+    bool any() const
+    {
+        for (const auto& door : doors)
+            for (Slot s : door.slots)
+                if (s.radius!=0) return true;
+        return false;
+    }
+
     // Call before change(). Pass the existing verdict, never infer it from angle.
     bool record(const Side::Kit& pose, const Sheets& driving, const Panels& panels, const Contact& contact,
                 Vec incomingHull, Finish kind, double radiusCm, Slot* accepted = nullptr)
     {
-        if (accepted) *accepted = {};
-        const Quad* q = driving.get(contact.key,contact.observed);
-        if (!q || contact.surface!=Surface::plate) return false;
-        const int i = static_cast<int>(contact.key);
-        if (panels[i]!=contact.observed) return false;
         const auto& axes = pose.axes;
         const Vec incoming{axes.x.dot(incomingHull),axes.y.dot(incomingHull),axes.z.dot(incomingHull)};
-        const Slot mark = project(*q,contact.key,contact.local,incoming,kind,radiusCm);
-        if (!doors[i].add(mark)) return false;
-        if (accepted) *accepted = mark;
-        return true;
+        const auto i = static_cast<std::size_t>(contact.key);
+        const Skin current = i<panels.size() ? panels[i] : Skin::missing;
+        return recordLocal(driving,current,contact,incoming,kind,radiusCm,accepted);
     }
 
     // Bind to the piece that actually exists. For debris the shape is
