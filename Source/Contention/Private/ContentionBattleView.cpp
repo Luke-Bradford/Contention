@@ -3329,15 +3329,28 @@ void AContentionBattleView::UpdatePlates(float Now, float DeltaSeconds)
 			Batch->SetNumCustomDataFloats(ContentionPlates::CustomFloats);
 			Batch->RegisterComponent();
 		}
+		if (!Art)
+		{
+			// Nothing sizes or cuts the batch without the kit's art, so it draws nothing. Not expected: VehicleArtFor only adds to
+			// VehicleArts and nothing removes an entry, and a tank has plates only while its art has them.
+			if (Batch->GetInstanceCount() > 0)
+			{
+				Batch->ClearInstances();
+				Batch->MarkRenderStateDirty();
+			}
+			PlateDrawnTransforms[M].Reset();
+			PlateDrawnData[M].Reset();
+			continue;
+		}
 		// The rail and the rack are close-camera detail, cut where the fittings are (the hull's last LOD, read from the art each frame
 		// so a rebuilt art is followed); the plates are the hull's skirt, part of its outline at every range (cut with them, the tank
 		// lost its skirts past 130 m in the #1187 stills).
-		if (Art && (M == static_cast<int32>(ContentionPlates::EMesh::Rail) || M == static_cast<int32>(ContentionPlates::EMesh::Rack)))
+		if (M == static_cast<int32>(ContentionPlates::EMesh::Rail) || M == static_cast<int32>(ContentionPlates::EMesh::Rack))
 		{
 			int32 Start = 0;
 			int32 End = 0;
 			Batch->GetCullDistances(Start, End);
-			const int32 Cut = FMath::CeilToInt32(Art->PlateDrawCm);
+			const int32 Cut = FMath::CeilToInt32(Art->PlateDrawCm); // > 0: bPlates needs a positive PlateDrawCm (VehicleArtFor)
 			if (Start != 0 || End != Cut)
 			{
 				Batch->SetCullDistances(0, Cut);
