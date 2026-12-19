@@ -19,6 +19,7 @@
 #include "ContentionMapMesh.h"
 #include "ContentionMapView.h"
 #include "ContentionHearth.h"
+#include "ContentionBrew.h"
 #include "ContentionHullFire.h"
 #include "ContentionRoofColumn.h"
 #include "ContentionRuinFire.h"
@@ -402,6 +403,11 @@ TAutoConsoleVariable<int32> CVarRoofColumn(TEXT("Contention.RoofColumn"), 1,
 TAutoConsoleVariable<int32> CVarHullFire(TEXT("Contention.HullFire"), 1,
 	TEXT("Burning wreck (#907 step 6): 1 Codex's hull fire volume on Wreck13 wrecks (default; other wrecks keep the flame cards); 0 "
 		 "every wreck draws the twin flame cards and the oil column base (also when M_HullFire is not built: the A/B)."));
+// #1173: a brew-up's ammunition gas on the hull fire volume. Read every frame, so an in-session A/B swaps it at once.
+TAutoConsoleVariable<int32> CVarBrew(TEXT("Contention.Brew"), 1,
+	TEXT("Brew-up ammunition fire (#1173): 1 Codex's Brew907 gas for the first 2.25 s of a brew-up the hull fire volume draws, in "
+		 "place of #1159's round fireball glows (default); 0 the round glows and sooty puffs (also when M_Brew is not built: the "
+		 "A/B). Read when a brew-up's death plays (the glows) and every frame (the gas)."));
 TAutoConsoleVariable<int32> CVarRoofColumnNearFade(TEXT("Contention.RoofColumnNearFade"), 1,
 	TEXT("Roof column near fade (#1106): 1 thins a column within 28 m of the eye to a tenth by 12 m (default); 0 draws it full (A/B)."));
 } // namespace
@@ -605,6 +611,20 @@ bool UContentionVfxComponent::Init(UContentionSimSubsystem* InSubsystem, AConten
 	{
 		UE_LOG(LogContention, Warning, TEXT("Combat effects: %s missing (run tools/unreal/setup_hull_fire.py); burning wrecks draw the "
 			"flame cards and oil column"), ContentionHullFire::MaterialPath);
+	}
+	// #1173: Codex's ammunition gas, made now beside the hull fire (a batch made after other draws reads zero per-instance values:
+	// ROOF_SMOKE.md) and kept. Only drawn with the hull fire volume, so it needs that too.
+	UMaterialInterface* BrewMat =
+		HullFire ? LoadObject<UMaterialInterface>(nullptr, ContentionBrew::MaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+	if (BrewMat)
+	{
+		Brew = MakeIsm(BrewMat, ContentionBrew::Floats, 0);
+		Brew->SetStaticMesh(Cube);
+	}
+	else if (HullFire)
+	{
+		UE_LOG(LogContention, Warning, TEXT("Combat effects: %s missing (run tools/unreal/setup_brew.py); brew-ups draw #1159's round "
+			"fireball"), ContentionBrew::MaterialPath);
 	}
 	// #1105: Codex's window fire and fallen-roof fire, one batch per material, made now and kept (a batch made after other draws reads
 	// zero per-instance values: ROOF_SMOKE.md). Under the puffs (1): window smoke passes in front of the flames. Each missing material
@@ -2450,13 +2470,17 @@ void UContentionVfxComponent::BrewUpFireball(const FBurning& B, uint32 Seed)
 	// The ammunition and fuel going up at the moment of the kill (#907 step 5), drawn as #819's blast fireball at the wreck's fire
 	// point: a flash, rolling orange balls that swell and rise, and a sooty shell born round them as they burn out. Effect 0, as the
 	// fire after it (never dropped). Every draw in a fixed order from the wreck's own seed (#1059).
+	// #1173: on a wreck the Brew907 gas draws, the gas is the fireball (BREW.md: "This replaces the round glow lobes and their
+	// follow-on puffs"); the first flash and the light stay on the timeline. The stream is this call's own, so skipping its draws
+	// moves no other random number.
+	const bool bGas = BrewOn(B);
 	FRandomStream R(static_cast<int32>(Seed));
 	const float BallCm = FMath::Max(BrewUpFireballM * CmPerMetre, PxToCm(B.At, Config.BlastFlashMinPx));
 	FParticle& Flash = Add(EKind::Glow, B.At + FVector(0.f, 0.f, BallCm * 0.15f), B.Start, 0.15f, BallCm * 0.4f, BallCm * 0.7f,
 		FLinearColor(1.f, 0.7f, 0.4f) * FireballGlow, 0);
 	Flash.MinPx = Config.BlastFlashMinPx;
 	Flash.Read = Config.ReadBlast;
-	for (int32 K = 0; K < BrewUpBalls; ++K)
+	for (int32 K = 0; K < (bGas ? 0 : BrewUpBalls); ++K)
 	{
 		const float X = R.FRandRange(-0.25f, 0.25f);
 		const float Y = R.FRandRange(-0.25f, 0.25f);
@@ -2473,7 +2497,7 @@ void UContentionVfxComponent::BrewUpFireball(const FBurning& B, uint32 Seed)
 		P.Read = Config.ReadBlast;
 		P.MinPx = Config.FlashMinPx;
 	}
-	for (int32 K = 0; K < BrewUpBalls; ++K)
+	for (int32 K = 0; K < (bGas ? 0 : BrewUpBalls); ++K)
 	{
 		const float X = R.FRandRange(-0.35f, 0.35f);
 		const float Y = R.FRandRange(-0.35f, 0.35f);
@@ -2493,8 +2517,18 @@ void UContentionVfxComponent::BrewUpFireball(const FBurning& B, uint32 Seed)
 		P.Spin = Spin;
 	}
 	LightRequests.Add({B.At + FVector(0.f, 0.f, BallCm * 0.3f), B.Start, BrewUpFireballS, 3.f * BallCm, BlastLightCandela * 2.f, true});
+	if (bGas)
+	{
+		++NumBrewGlowsLeft;
+		return;
+	}
 	++NumFireballs;
 	++NumBrewUpFireballs;
+}
+
+bool UContentionVfxComponent::BrewOn(const FBurning& B) const
+{
+	return B.bBrewUp && Brew && HullFireOn(B) && CVarBrew.GetValueOnGameThread() != 0;
 }
 
 bool UContentionVfxComponent::HullFireOn(const FBurning& B) const
@@ -2509,6 +2543,8 @@ void UContentionVfxComponent::EmitHullFires(float Now)
 	// dims the sun); the wind and the rise are the wreck smoke's own (WindCmps, SmokeRiseMps).
 	HullXf.Reset();
 	HullData.Reset();
+	BrewXf.Reset();
+	BrewData.Reset();
 	HullLamps.Reset();
 	if (!HullFire || CVarHullFire.GetValueOnGameThread() == 0)
 	{
@@ -2546,8 +2582,25 @@ void UContentionVfxComponent::EmitHullFires(float Now)
 		{
 			continue;
 		}
-		HullXf.Add(ContentionHullFire::CubeTransform(Gas));
-		ContentionHullFire::Pack(Gas, HullData);
+		// #1173: the first EndS of a brew-up the same cube with M_Brew and the gas's three floats (BREW.md: the same cube, socket,
+		// shear, heat and age), then back in the hull fire batch at the same age. Age is from the wreck's Start, so a seek or a
+		// wreck drawn again mid-burst resumes the burst where it is, and it never loops.
+		ContentionBrew::FBurst Burst;
+		if (BrewOn(B) && ContentionBrew::Event(Age, B.Phase, true, Burst) && Burst.IsOn())
+		{
+			BrewXf.Add(ContentionHullFire::CubeTransform(Gas));
+			ContentionBrew::Pack(Gas, Burst, BrewData);
+			if (!B.bBrewDrawn)
+			{
+				B.bBrewDrawn = true;
+				++NumBrewGas;
+			}
+		}
+		else
+		{
+			HullXf.Add(ContentionHullFire::CubeTransform(Gas));
+			ContentionHullFire::Pack(Gas, HullData);
+		}
 		HullLamps.Add({Gas.LampCm, Gas.Power});
 		if (!B.bHullDrawn)
 		{
@@ -2555,7 +2608,8 @@ void UContentionVfxComponent::EmitHullFires(float Now)
 			++NumHullFires;
 		}
 	}
-	PeakHullFires = FMath::Max(PeakHullFires, HullXf.Num());
+	PeakHullFires = FMath::Max(PeakHullFires, HullXf.Num() + BrewXf.Num());
+	PeakBrewGas = FMath::Max(PeakBrewGas, BrewXf.Num());
 }
 
 void UContentionVfxComponent::Anchor(FBurning& B, const ContentionUnitArt::FWreckAnchors& A) const
@@ -3460,6 +3514,10 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	{
 		Isms.Add(HullFire);
 	}
+	if (Brew)
+	{
+		Isms.Add(Brew);
+	}
 	for (UInstancedStaticMeshComponent* Ism : {HearthHoles.Get(), HearthPanes.Get(), Gables.Get()})
 	{
 		if (Ism)
@@ -3535,6 +3593,11 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	{
 		FlushInstances(HullFire, HullXf, HullData, ContentionHullFire::Floats); // EmitHullFires' cubes; the rest parked
 	}
+	if (Brew)
+	{
+		// #1173: all fourteen floats of every slot written each frame; a parked slot gets zeros (no heat, no oil, scale 0: no burst).
+		FlushInstances(Brew, BrewXf, BrewData, ContentionBrew::Floats);
+	}
 	// #1105: EmitBuildingFires filled this frame's window fire and gable bays (none with Contention.Hearth 0: every slot parked).
 	PeakHoles = FMath::Max(PeakHoles, HoleXf.Num());
 	PeakPanes = FMath::Max(PeakPanes, PaneXf.Num());
@@ -3586,10 +3649,11 @@ FString UContentionVfxComponent::Summary() const
 	return FString::Printf(TEXT("Combat effects: %d tracers, %d muzzle flashes, %d impacts, %d blasts, %d dropped (caps), "
 								"peak %d particles, up to %d smoke clouds; armour: %d bounces, %d penetrations, %d brewed up, %d knocked out "
 								"(#907: %d hits on the contact's hull face, %d hole vents letting out %d puffs, %d cut short, %d brew-up "
-								"fireballs); "
+								"fireballs with round glows, %d left to the Brew907 gas); "
 								"missiles: %d launched, %d struck, %d lost, %d missed; %d fireballs, peak %d lingering smoke puffs "
 								"(up to %d trail segments on the wake strip); "
 								"hull fire volumes: drawn on %d wrecks (battle deaths and Contention.FxWreck), up to %d at once; "
+								"Brew907 ammunition gas: drawn on %d brew-ups (battle deaths and Contention.FxWreck), up to %d at once; "
 								"buildings: up to %d burning at once, %d roofs fell in, up to %d volume columns (%d on a measured root), "
 								"up to %d opening fires, %d window panes and %d gable bays, up to %d kit groups sooted on one building; "
 								"MG burst: %d rounds (%d on a crew gun's muzzle), %d tracers; "
@@ -3597,8 +3661,8 @@ FString UContentionVfxComponent::Summary() const
 								"water), up to %d at once; surface bursts: %d road, %d verge (%d of them past a refused plane fit, look-dev), "
 								"%d retired (ground changed), up to %d at once; kept the Niagara dirt: %s"),
 		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds, NumBounces, NumPenetrations,
-		NumBrewUps, NumKnockouts, NumHullContacts, NumVents, NumVentPuffs, NumVentsStopped, NumBrewUpFireballs, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger, PeakWake,
-		NumHullFires, PeakHullFires, PeakBuildingFires, NumRoofFalls, PeakColumns, PeakColumnsMeasured, PeakHoles, PeakPanes, PeakGables, PeakStreakGroups, NumMgPulses, NumMgAnchored, NumMgTracers, NumBore, NumBoreBarrel,
+		NumBrewUps, NumKnockouts, NumHullContacts, NumVents, NumVentPuffs, NumVentsStopped, NumBrewUpFireballs, NumBrewGlowsLeft, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger, PeakWake,
+		NumHullFires, PeakHullFires, NumBrewGas, PeakBrewGas, PeakBuildingFires, NumRoofFalls, PeakColumns, PeakColumnsMeasured, PeakHoles, PeakPanes, PeakGables, PeakStreakGroups, NumMgPulses, NumMgAnchored, NumMgTracers, NumBore, NumBoreBarrel,
 		NumBoreProfiles, NumBoreNoSlot, NumBoreWater, PeakBoreLive, NumEject[0], NumEject[1], NumEjectPastPlane, NumEjectRetired, PeakEjectLive,
 		*EjectKept);
 }

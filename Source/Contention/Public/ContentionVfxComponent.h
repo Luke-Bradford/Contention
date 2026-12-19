@@ -219,6 +219,7 @@ private:
 		bool bBrewUp = false;  // the ammunition cooks off (jets from the hatches) for the first CookoffS
 		bool bHullFire = false; // a Wreck13 body (FWreckAnchors::bWreck13): Codex's hull fire volume draws its flame and column base
 		bool bHullDrawn = false; // its volume has been drawn (NumHullFires counts each wreck once)
+		bool bBrewDrawn = false; // #1173: its ammunition gas has been drawn (NumBrewGas counts each wreck once)
 		FRandomStream Random;
 	};
 
@@ -298,6 +299,7 @@ private:
 	TArray<FVent> Vents;
 	void EmitVents(float Now);
 	// #907 step 5: a brewed-up vehicle's fireball (ContentionVfx::BrewUpFireballM) at its fire point when its death plays, B.Start.
+	// #1173: on a wreck the Brew907 gas draws (BrewOn), only the first flash and the light: the gas replaces the round glows and puffs.
 	void BrewUpFireball(const FBurning& B, uint32 Seed);
 	// This frame's flames and smoke for every burning vehicle; burnt-out ones are dropped.
 	void EmitBurning(float Now);
@@ -432,8 +434,9 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInterface> RoofSmokeMaterial;
 	TArray<FTransform> ColumnXf;
 	TArray<float> ColumnData;
-	// #907 step 6: Codex's hull fire (ContentionHullFire): one 100 cm cube per burning Wreck13 wreck with eleven floats, made at Init
-	// and its slots reused. Null when M_HullFire is not built: every wreck then draws the flame cards and oil column as before.
+	// #907 step 6: Codex's hull fire (ContentionHullFire): one 100 cm cube per burning Wreck13 wreck with eleven floats (a brew-up's
+	// first ContentionBrew::EndS go in Brew below instead), made at Init and its slots reused. Null when M_HullFire is not built:
+	// every wreck then draws the flame cards and oil column as before.
 	// HullXf / HullData: this frame's instances; HullLamps: their light track's centroid (world cm) and power, for UpdateLights.
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> HullFire;
 	TArray<FTransform> HullXf;
@@ -441,7 +444,15 @@ private:
 	TArray<TPair<FVector, float>> HullLamps;
 	// Whether wreck B is drawn by the hull fire volume this frame (bound, built, Contention.HullFire on).
 	bool HullFireOn(const FBurning& B) const;
-	// Fills HullXf, HullData and HullLamps from the burning wrecks.
+	// #1173: Codex's ammunition fire gas (ContentionBrew): for the first ContentionBrew::EndS of a brew-up drawn by the hull fire
+	// volume, its cube goes into this batch (M_Brew, fourteen floats) instead of HullFire's, then back at the same age. Made at Init
+	// beside HullFire; null when M_Brew is not built, and a brew-up then keeps #1159's round fireball. BrewXf / BrewData: this frame's.
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Brew;
+	TArray<FTransform> BrewXf;
+	TArray<float> BrewData;
+	// Whether brewed-up wreck B gets the ammunition gas (a brew-up the hull fire volume draws, M_Brew built, Contention.Brew on).
+	bool BrewOn(const FBurning& B) const;
+	// Fills HullXf, HullData, BrewXf, BrewData and HullLamps from the burning wrecks.
 	void EmitHullFires(float Now);
 	// #1105: Codex's window fire and fallen-roof fire (ContentionHearth), each a batch of 100 cm cubes made at Init: M_Hearth in kit
 	// openings, M_HearthPane over procedural windows, M_Gable in fallen roof bays. Null when its material is not built (that part
@@ -548,8 +559,9 @@ private:
 	// Vehicle damage (#151): armour hits drawn by the sim's own verdict, and vehicles set burning.
 	int32 NumBounces = 0, NumPenetrations = 0, NumBrewUps = 0, NumKnockouts = 0;
 	// #907 step 5: armour hits drawn on the hull face the sim's contact names; penetration vents and their puffs let out on a vehicle
-	// (vents cut short by fog or the vehicle going); brew-up fireballs.
-	int32 NumHullContacts = 0, NumVents = 0, NumVentPuffs = 0, NumVentsStopped = 0, NumBrewUpFireballs = 0;
+	// (vents cut short by fog or the vehicle going); brew-up fireballs drawn with #1159's round glows, and (#1173) brew-ups whose
+	// glows were left to the Brew907 gas.
+	int32 NumHullContacts = 0, NumVents = 0, NumVentPuffs = 0, NumVentsStopped = 0, NumBrewUpFireballs = 0, NumBrewGlowsLeft = 0;
 	// Missiles (#388): launched, struck (Hit or CoverHit), lost (MissileLost) and missed (vanished with no event).
 	int32 NumMissilesLaunched = 0, NumMissilesStruck = 0, NumMissilesLost = 0, NumMissilesMissed = 0;
 	// #819: lingering smoke puffs live (counted each frame) and their peak; fireballs drawn.
@@ -561,6 +573,8 @@ private:
 	int32 PeakColumns = 0, PeakColumnsMeasured = 0;
 	// #907 step 6: wrecks bound to the hull fire volume when their death played, and the most cubes drawn in one frame.
 	int32 NumHullFires = 0, PeakHullFires = 0;
+	// #1173: brewed-up wrecks whose ammunition gas was drawn (counted at its first drawn frame), and the most drawn in one frame.
+	int32 NumBrewGas = 0, PeakBrewGas = 0;
 	// #1105: most window fire volumes (kit openings, panes) and gable bays drawn in one frame; kit groups put on M_Streak.
 	int32 PeakHoles = 0, PeakPanes = 0, PeakGables = 0, PeakStreakGroups = 0;
 	// #1075: MG rounds drawn from the burst atlas, and of them those anchored to a crew weapon's muzzle; MG tracers drawn with it.
