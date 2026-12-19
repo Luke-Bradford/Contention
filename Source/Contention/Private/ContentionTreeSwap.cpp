@@ -1,5 +1,7 @@
 #include "ContentionTreeSwap.h"
 
+#include "ContentionCoords.h"
+
 namespace ContentionTrees
 {
 namespace
@@ -70,6 +72,15 @@ FName MeshFor(EPiece Kind, FName TreeMesh, int32 Variant)
 FQuat StandingRotation(float YawDeg)
 {
 	return FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(-YawDeg));
+}
+
+FTransform LyingTransform(const FVector& Foot, float YawDeg, float HeightM, float MeshHeightCm, float LengthM, const FQuat& Tilt)
+{
+	using ContentionCoords::CmPerMetre;
+	const float Across = HeightM * CmPerMetre / FMath::Max(MeshHeightCm, 1.f);
+	const float Along = LengthM * CmPerMetre / FMath::Max(MeshHeightCm, 1.f);
+	const FVector Lifted = Foot + Tilt.RotateVector(FVector::UpVector) * (HeightM * LyingLiftPerHeight * CmPerMetre);
+	return FTransform(Tilt * LyingRotation(YawDeg), Lifted, FVector(Across, Across, Along));
 }
 
 FQuat LyingRotation(float YawDeg)

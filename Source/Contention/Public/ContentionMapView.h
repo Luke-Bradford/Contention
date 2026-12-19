@@ -382,11 +382,21 @@ private:
 	TMap<FIntPoint, TArray<FCellInstance>> CellInstances;
 	// Draws a tree (a lone one or one of a wood) in a sim state: hides its last pieces, then either stands it or lays the state's
 	// pieces (snag, stump, lying) on its foot. One instance of the standing mesh is the tree; it is hidden while pieces show.
+	// LogTree >= 0: a lone tree's sim index, whose lying piece's ground contact is logged at Display (else Verbose, kit pieces only).
 	void DrawTreeState(UInstancedStaticMeshComponent* Standing, int32 StandingIndex, const FVector2f& AtM, float GroundCm, float HeightM,
 		float MeshHeightCm, float YawDeg, int32 Variant, FName TreeMesh, int32 State, int32 Dir, int32 Cells, bool bCleared,
-		TArray<FCellInstance>& PiecesDrawn, const FVector2f& LeanDeg = FVector2f::ZeroVector);
-	// A tree mesh by name: the dressing set's, or one of the street's winter trees (#692, ContentionStreetTrees), cached.
+		TArray<FCellInstance>& PiecesDrawn, const FVector2f& LeanDeg = FVector2f::ZeroVector, int32 LogTree = -1);
+	// The tilt of a tree lying from AtM along sim yaw YawDeg for LengthM onto the drawn ground under its crown (#1176).
+	FQuat LyingTilt(const FVector2f& AtM, float YawDeg, float LengthM) const;
+	// A tree mesh by name: the dressing set's, one of the street's winter trees (#692, ContentionStreetTrees) or one of Vale's
+	// Bough kit (#1176, ContentionValeBough), cached.
 	UStaticMesh* LoadTreeMesh(FName Name);
+	// Brodek Vale draws Codex's Bough kit in place of the dressing set's birch, alder, oak, pine, shrubs and grass (#1176): decided
+	// once per map (Vale, the kit imported, no -ContentionOldBough), before the dressing is built.
+	bool bValeBough = false;
+	void DecideValeBough();
+	// The name to draw dressing mesh `Name` with: its kit name on Vale when the kit has it, else `Name`.
+	FName ValeBoughName(FName Name) const;
 	// A new instanced component for a tree mesh: no collision, and a street model gets its bark override and no distance-field shadow.
 	UInstancedStaticMeshComponent* NewTreeIsm(UStaticMesh* Mesh, FName Name);
 	// One lone tree of the map's `trees` (#641): its standing instance, and what is drawn for its sim state now.

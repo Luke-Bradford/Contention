@@ -2,10 +2,13 @@
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Contention.h"
+#include "ContentionBuildingModel.h"
 #include "ContentionCoords.h"
+#include "ContentionMapMesh.h"
 #include "ContentionSimSubsystem.h"
 #include "ContentionStreetTrees.h"
 #include "ContentionTreeSwap.h"
+#include "ContentionValeBough.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
@@ -13,7 +16,8 @@
 // Lone trees as sim objects (#641, destruction.md 10 and 16): the dressing draws the map's trees where the sim has them,
 // and this swaps each to the picture of its sim state the frame the state changes (a rule swap: never queued).
 // ContentionTrees::PiecesFor says what to draw; nothing here reads a mesh, a collision or a physics body, and the fall
-// direction is the sim's treeFallDir (rule 3). Cosmetic foliage shake is not drawn yet.
+// direction is the sim's treeFallDir (rule 3). Cosmetic foliage shake is not drawn yet. On Brodek Vale the kit trees of Codex's
+// Bough916Kit lie as their folded `_down` pieces, and every lying piece follows the slope under it (#1176).
 
 namespace
 {
@@ -25,16 +29,48 @@ const TCHAR* const DressingDir = TEXT("/Game/Environment/Dressing");
 constexpr float StumpPerHeight = 0.05f;
 constexpr float StumpMinM = 0.45f;
 constexpr float StumpMaxM = 1.1f;
-// A tree lying on the ground rests on its crown: its axis is this share of its height above the ground, so the branches
-// are not half buried. (The trunk's cells are the sim's; this is only how high the picture floats.)
-constexpr float LyingLiftPerHeight = 0.05f;
 // Hidden pieces are scaled to nothing, not removed: instance indices stay what the tree recorded.
 const FVector HiddenScale(KINDA_SMALL_NUMBER);
+// Where the slope under a lying tree is read (#1176), as shares of the length it lies: along it, and across its crown.
+constexpr float TiltAlongShare = 0.7f;
+constexpr float TiltMidShare = 0.55f;
+constexpr float TiltAcrossShare = 0.3f;
 } // namespace
+
+void AContentionMapView::DecideValeBough()
+{
+	bValeBough = false;
+	const UContentionSimSubsystem* Sim = GetWorld() ? GetWorld()->GetSubsystem<UContentionSimSubsystem>() : nullptr;
+	if (!Sim || !Sim->GetMap() || Sim->GetMap()->id != TCHAR_TO_UTF8(ContentionBuildingModel::ValeMapId))
+	{
+		return;
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("ContentionOldBough")))
+	{
+		UE_LOG(LogContention, Display, TEXT("Map view: Vale Bough off (-ContentionOldBough): the dressing set's plants"));
+		return;
+	}
+	// One mesh stands for the import (tools/unreal/import_vale_bough.py makes all 24 or fails): without it the dressing set draws.
+	bValeBough = LoadTreeMesh(ContentionValeBough::KitName(TEXT("tree_oak_0"))) != nullptr;
+	UE_LOG(LogContention, Display, TEXT("Map view: Vale Bough %s"),
+		bValeBough ? TEXT("on: Codex's field margin kit draws the birch, alder, oak, pine, shrubs and grass")
+				   : TEXT("off: the kit is not imported (run tools/unreal/import_vale_bough.py)"));
+}
+
+FName AContentionMapView::ValeBoughName(FName Name) const
+{
+	if (!bValeBough)
+	{
+		return Name;
+	}
+	const FName Kit = ContentionValeBough::KitName(Name);
+	return Kit.IsNone() ? Name : Kit;
+}
 
 UStaticMesh* AContentionMapView::LoadTreeMesh(FName Name)
 {
-	const FString Path = ContentionStreetTrees::IsStreetModel(Name)
+	const FString Path = ContentionValeBough::IsKit(Name) ? ContentionValeBough::MeshPath(Name)
+		: ContentionStreetTrees::IsStreetModel(Name)
 		? ContentionStreetTrees::MeshPath(Name)
 		: FString::Printf(TEXT("%s/Meshes/SM_%s.SM_%s"), DressingDir, *Name.ToString(), *Name.ToString());
 	return LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
@@ -142,18 +178,18 @@ void AContentionMapView::ApplyTree(int32 Index, int32 State, int32 Dir, int32 Ce
 	Tree.DrawnDir = Dir;
 	Tree.bDrawnCleared = bCleared;
 	DrawTreeState(Tree.Ism.Get(), Tree.Index, Tree.AtM, Tree.GroundCm, Tree.HeightM, Tree.MeshHeightCm, Tree.YawDeg, Tree.Variant,
-		Tree.Mesh, State, Dir, Cells, bCleared, Tree.Pieces, Tree.LeanDeg);
+		Tree.Mesh, State, Dir, Cells, bCleared, Tree.Pieces, Tree.LeanDeg, Index);
 }
 
 void AContentionMapView::DrawTreeState(UInstancedStaticMeshComponent* Standing, int32 StandingIndex, const FVector2f& AtM, float GroundCm,
 	float HeightM, float MeshHeightCm, float YawDeg, int32 Variant, FName TreeMesh, int32 State, int32 Dir, int32 Cells, bool bCleared,
-	TArray<FCellInstance>& PiecesDrawn, const FVector2f& LeanDeg)
+	TArray<FCellInstance>& PiecesDrawn, const FVector2f& LeanDeg, int32 LogTree)
 {
 	if (!Standing)
 	{
 		return;
 	}
-	const FVector Foot = ContentionCoords::ToWorld(AtM, GroundCm - 5.f);
+	const FVector Foot = ContentionCoords::ToWorld(AtM, GroundCm - ContentionTrees::FootSinkCm);
 	const TArray<ContentionTrees::FPiece> Pieces = ContentionTrees::PiecesFor(State, Dir, Cells, bCleared, HeightM);
 	// Sim state is the only input: the pieces of the previous state are hidden, the standing tree too once it is not drawn.
 	for (const FCellInstance& Old : PiecesDrawn)
@@ -174,7 +210,9 @@ void AContentionMapView::DrawTreeState(UInstancedStaticMeshComponent* Standing, 
 	Standing->UpdateInstanceTransform(StandingIndex, FTransform(FQuat::Identity, Foot, HiddenScale), true, true, true);
 	for (const ContentionTrees::FPiece& P : Pieces)
 	{
-		const FName Name = ContentionTrees::MeshFor(P.Kind, TreeMesh, Variant);
+		// A kit tree lies as its folded piece (its crown spread on the ground side); every other tree as its own mesh (#1176).
+		const FName Name = P.Kind == ContentionTrees::EPiece::Lying ? ContentionValeBough::LyingMesh(TreeMesh)
+																   : ContentionTrees::MeshFor(P.Kind, TreeMesh, Variant);
 		float MeshCm = 0.f;
 		if (!TreePieceMesh(Name, MeshCm) || MeshCm < 1.f)
 		{
@@ -202,12 +240,29 @@ void AContentionMapView::DrawTreeState(UInstancedStaticMeshComponent* Standing, 
 		}
 		case ContentionTrees::EPiece::Lying:
 		{
-			// The tree's own mesh, its top turned to the sim's fall direction; across the trunk it keeps the tree's scale,
-			// along it the sim's length.
-			const float Across = HeightM * CmPerMetre / FMath::Max(MeshHeightCm, 1.f);
-			const float Along = P.LengthM * CmPerMetre / FMath::Max(MeshHeightCm, 1.f);
-			const FVector Lifted = Foot + FVector(0.0, 0.0, HeightM * LyingLiftPerHeight * CmPerMetre);
-			At = FTransform(ContentionTrees::LyingRotation(P.YawDeg), Lifted, FVector(Across, Across, Along));
+			// The tree's own mesh (or its folded piece, the same height), its top turned to the sim's fall direction; across the
+			// trunk it keeps the standing tree's scale, along it the sim's length. On a slope it is tilted about its foot onto the
+			// ground plane under its crown (#1176): the lift is along that plane's normal.
+			At = ContentionTrees::LyingTransform(Foot, P.YawDeg, HeightM, MeshHeightCm, P.LengthM, LyingTilt(AtM, P.YawDeg, P.LengthM));
+			if (const UStaticMesh* Lying = TreePieceMesh(Name, MeshCm); Lying && (LogTree >= 0 || ContentionValeBough::IsKit(Name)))
+			{
+				float MinCm = 0.f, MaxCm = 0.f;
+				ContentionValeBough::LyingContactCm(Lying->GetBoundingBox(), At, [this](double X, double Y) {
+					const FVector2f M = ContentionCoords::ToSim(FVector(X, Y, 0.0));
+					return DrawnGroundM(M.X, M.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+				}, MinCm, MaxCm);
+				// Lone trees at Display (few, and each fall is a sim event), the trees of a felled wood cell at Verbose.
+				if (LogTree >= 0)
+				{
+					UE_LOG(LogContention, Display, TEXT("Map view: tree %d lies as %s toward %.0f deg, %.1f m: ground side %.0f..%.0f cm off the ground"),
+						LogTree, *Name.ToString(), P.YawDeg, P.LengthM, MinCm, MaxCm);
+				}
+				else
+				{
+					UE_LOG(LogContention, Verbose, TEXT("Map view: a wood tree at (%.1f, %.1f) lies as %s toward %.0f deg, %.1f m: ground side %.0f..%.0f cm off the ground"),
+						AtM.X, AtM.Y, *Name.ToString(), P.YawDeg, P.LengthM, MinCm, MaxCm);
+				}
+			}
 			break;
 		}
 		default:
@@ -218,4 +273,19 @@ void AContentionMapView::DrawTreeState(UInstancedStaticMeshComponent* Standing, 
 		Ref.Index = Ism->AddInstance(At, true);
 		PiecesDrawn.Add(Ref);
 	}
+}
+
+FQuat AContentionMapView::LyingTilt(const FVector2f& AtM, float YawDeg, float LengthM) const
+{
+	// The ground the trees stand on (the drawn ground: relief and craters), read where the crown lies.
+	const float Yaw = FMath::DegreesToRadians(YawDeg);
+	const FVector2f Dir(FMath::Cos(Yaw), FMath::Sin(Yaw));
+	const FVector2f Left(-Dir.Y, Dir.X);
+	const FVector2f Far = AtM + Dir * (LengthM * TiltAlongShare);
+	const FVector2f Mid = AtM + Dir * (LengthM * TiltMidShare);
+	const float AcrossM = LengthM * TiltAcrossShare;
+	const FVector2f L = Mid + Left * AcrossM, R = Mid - Left * AcrossM;
+	const float Foot = DrawnGroundM(AtM.X, AtM.Y);
+	return ContentionValeBough::GroundTilt(YawDeg, DrawnGroundM(Far.X, Far.Y) - Foot, LengthM * TiltAlongShare,
+		DrawnGroundM(L.X, L.Y) - DrawnGroundM(R.X, R.Y), 2.f * AcrossM);
 }

@@ -73,7 +73,8 @@ void AContentionMapView::BuildValePlants()
 			++Missing;
 			continue;
 		}
-		const FName Name = Meshes[(ContentionValePlants::PlaceHash(P) >> 8) % Meshes.Num()];
+		// Grass, scrub and alder are the Bough kit's (#1176) when it is drawn; a plant is as tall as plants.json says either way.
+		const FName Name = ValeBoughName(Meshes[(ContentionValePlants::PlaceHash(P) >> 8) % Meshes.Num()]);
 		FBatch* B = Batches.Find(Name);
 		if (!B)
 		{
@@ -98,6 +99,7 @@ void AContentionMapView::BuildValePlants()
 		++Kept;
 	}
 	Batches.KeySort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
+	FString ByMesh; // the meshes drawn and how many of each: the record of what the planting selects (#1176)
 	for (TPair<FName, FBatch>& M : Batches)
 	{
 		FBatch& B = M.Value;
@@ -105,6 +107,7 @@ void AContentionMapView::BuildValePlants()
 		{
 			continue;
 		}
+		ByMesh += FString::Printf(TEXT(" %s %d"), *M.Key.ToString(), B.At.Num());
 		// Cosmetic (rule 3): no collision, so a click goes through to the ground; shadows only from the trees, as the cover
 		// clumps cast none. The cull distances remove whole clusters; the dressing meshes' materials (the cover's fade) may
 		// dither between the two, the trees' may not, so a far plant can pop at its end distance.
@@ -122,4 +125,5 @@ void AContentionMapView::BuildValePlants()
 	}
 	UE_LOG(LogContention, Display, TEXT("Map view: Vale planting %d of %d plants (budget %.2f) in %d meshes, %d lacked a mesh, %.0f ms"), Kept, Plants.Num(),
 		Budget, Batches.Num(), Missing, (FPlatformTime::Seconds() - Start) * 1000.0);
+	UE_LOG(LogContention, Display, TEXT("Map view: Vale planting meshes:%s"), *ByMesh);
 }

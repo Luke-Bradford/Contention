@@ -20,6 +20,7 @@
 #include "ContentionSimSubsystem.h"
 #include "ContentionStartZones.h"
 #include "ContentionStreetTrees.h"
+#include "ContentionValeBough.h"
 #include "ContentionTerrainMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
@@ -103,6 +104,7 @@ void AContentionMapView::BeginPlay()
 		: LoadObject<UMaterialInterface>(nullptr, TerrainMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	const double Start = FPlatformTime::Seconds();
 	bDressed = TerrainMaterial && LoadDressing();
+	DecideValeBough();
 	BuildGround();
 	BuildFeatures();
 	BuildProps();
@@ -1434,7 +1436,9 @@ bool AContentionMapView::LoadDressing()
 
 UStaticMesh* AContentionMapView::DressingMesh(FName Name) const
 {
-	const FString Path = FString::Printf(TEXT("%s/Meshes/SM_%s.SM_%s"), DressingDir, *Name.ToString(), *Name.ToString());
+	const FString Path = ContentionValeBough::IsKit(Name)
+		? ContentionValeBough::MeshPath(Name)
+		: FString::Printf(TEXT("%s/Meshes/SM_%s.SM_%s"), DressingDir, *Name.ToString(), *Name.ToString());
 	return LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
 }
 
@@ -1445,11 +1449,33 @@ void AContentionMapView::BuildCover()
 	const ContentionDressing::FScatter Cover = ContentionDressing::ScatterCover(Plan, Layout, Grid, Paint,
 		!FParse::Param(FCommandLine::Get(), TEXT("ContentionGroundCells")));
 	TMap<FName, TArray<FTransform>> ByMesh;
+	// Vale's kit grass (#1176) is drawn as tall as the dressing clump it replaces at the scatter's scale: one factor per mesh.
+	TMap<FName, float> KeepByMesh;
+	TMap<FName, FName> SourceOf; // kit name -> the dressing clump it replaces (its cull distances)
+	int32 KitClumps = 0;
 	for (const ContentionDressing::FInstance& I : Cover.Instances)
 	{
 		const float GroundCm = GroundM(Grid, I.AtM.X, I.AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
-		ByMesh.FindOrAdd(I.Mesh).Emplace(FRotator(0.f, -I.YawDeg, 0.f), ContentionCoords::ToWorld(I.AtM, GroundCm - 2.f),
-			FVector(I.Scale));
+		const FName Kit = ValeBoughName(I.Mesh);
+		float Keep = 1.f;
+		if (Kit != I.Mesh)
+		{
+			if (const float* Found = KeepByMesh.Find(I.Mesh))
+			{
+				Keep = *Found;
+			}
+			else
+			{
+				const UStaticMesh* Old = DressingMesh(I.Mesh);
+				const UStaticMesh* New = DressingMesh(Kit);
+				Keep = Old && New ? ContentionValeBough::KeepHeight(Old->GetBoundingBox().Max.Z, New->GetBoundingBox().Max.Z) : 1.f;
+				KeepByMesh.Add(I.Mesh, Keep);
+				SourceOf.Add(Kit, I.Mesh);
+			}
+			++KitClumps;
+		}
+		ByMesh.FindOrAdd(Kit).Emplace(FRotator(0.f, -I.YawDeg, 0.f), ContentionCoords::ToWorld(I.AtM, GroundCm - 2.f),
+			FVector(I.Scale * Keep));
 	}
 	ByMesh.KeySort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
 	int32 Drawn = 0;
@@ -1468,7 +1494,8 @@ void AContentionMapView::BuildCover()
 		Hism->SetStaticMesh(Mesh);
 		Hism->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Hism->SetCastShadow(false);
-		const FVector2f* Cull = Cover.CullM.Find(M.Key);
+		const FName* Source = SourceOf.Find(M.Key);
+		const FVector2f* Cull = Cover.CullM.Find(Source ? *Source : M.Key);
 		const FVector2f CullM = Cull ? *Cull : FVector2f(120.f, 180.f);
 		Hism->SetCullDistances(static_cast<int32>(CullM.X * CmPerMetre), static_cast<int32>(CullM.Y * CmPerMetre));
 		Hism->SetupAttachment(RootComponent);
@@ -1485,6 +1512,10 @@ void AContentionMapView::BuildCover()
 		Counts += FString::Printf(TEXT(" %s %d"), *K, Cover.Placed[K]);
 	}
 	UE_LOG(LogContention, Display, TEXT("Map view: ground cover %d clumps:%s"), Drawn, *Counts);
+	if (bValeBough)
+	{
+		UE_LOG(LogContention, Display, TEXT("Map view: Vale Bough: %d ground cover clumps drawn as the kit's grass"), KitClumps);
+	}
 }
 
 UMaterialInterface* AContentionMapView::SurfaceMaterial(FName SurfaceName)
@@ -1760,6 +1791,7 @@ void AContentionMapView::BuildScatter()
 		return false;
 	};
 	int32 StreetTreesDrawn = 0;
+	TMap<FString, int32> BoughSelection; // "<edge> <asset> -> <mesh drawn>" -> count, Vale only (#1176)
 	const bool bOldTrees = FParse::Param(FCommandLine::Get(), TEXT("ContentionOldTrees")); // A/B: the dressing's own tree meshes
 	for (const ContentionDressing::FInstance& I : Scatter.Instances)
 	{
@@ -1800,6 +1832,30 @@ void AContentionMapView::BuildScatter()
 				}
 			}
 		}
+		// Vale's Bough kit (#1176): a dressing tree or shrub the street models did not take is drawn as the kit's, as tall as the
+		// dressing mesh would have been at the scatter's scale (a sim tree is sized from the map's height below either way).
+		if (bValeBough && !ContentionStreetTrees::IsStreetModel(UseMesh))
+		{
+			const FName Kit = ValeBoughName(UseMesh);
+			if (Kit != UseMesh)
+			{
+				UseScale *= ContentionValeBough::KeepHeight(HeightOfMeshM(UseMesh) * CmPerMetre, HeightOfMeshM(Kit) * CmPerMetre);
+				UseMesh = Kit;
+			}
+		}
+		if (bValeBough && (I.Asset.StartsWith(TEXT("tree_")) || I.Asset == TEXT("hedge_standard") || I.Asset == TEXT("shrub_understorey")))
+		{
+			// The record of what Vale draws where (BOUGH.md: report the mesh actually selected), logged below.
+			using ContentionValeBough::EEdge;
+			const simcore::CellXY C = simcore::cellOf(simcore::Vec2{I.AtM.X, I.AtM.Y});
+			const bool bForest = Grid.inBounds(C.x, C.y)
+				&& Grid.terrainAt(static_cast<uint32>(C.x), static_cast<uint32>(C.y)) == simcore::TerrainClass::Forest;
+			const EEdge Edge = I.SimTree >= 0 || I.HeightM > 0.f ? EEdge::Lone
+				: I.Asset == TEXT("hedge_standard")             ? EEdge::Hedge
+				: bForest                                       ? (OnWoodEdge(C.x, C.y) ? EEdge::WoodEdge : EEdge::Wood)
+																: EEdge::Open;
+			++BoughSelection.FindOrAdd(FString::Printf(TEXT("%s %s -> %s"), ContentionValeBough::EdgeName(Edge), *I.Asset, *UseMesh.ToString()));
+		}
 		if (I.Asset == TEXT("gravestone"))
 		{
 			// Stones stand; years of frost give them a small lean, stable per place (#697).
@@ -1823,6 +1879,8 @@ void AContentionMapView::BuildScatter()
 				T.MeshHeightCm = DrawnM * CmPerMetre;
 			}
 			T.LeanDeg = LeanDeg;
+			UE_LOG(LogContention, Verbose, TEXT("Map view: lone tree %d (%s) at (%.1f, %.1f), %.1f m, draws %s"), I.SimTree, *I.Asset, I.AtM.X,
+				I.AtM.Y, I.HeightM, *UseMesh.ToString());
 		}
 		SimTreeByMesh.FindOrAdd(UseMesh).Add(I.SimTree);
 		// Sim yaw turns from +x toward +y (north); Unreal's y points south, so the world yaw is its negative. Sunk 5 cm
@@ -1863,6 +1921,12 @@ void AContentionMapView::BuildScatter()
 		{
 			Missing.Add(M.Key);
 			continue;
+		}
+		if (ContentionValeBough::IsKit(M.Key))
+		{
+			// Preload a kit tree's folded piece once: never request an asset on the frame a tree falls (#1176).
+			float Unused = 0.f;
+			TreePieceMesh(ContentionValeBough::LyingMesh(M.Key), Unused);
 		}
 		// A sim tree is drawn as tall as the map says (its mesh's top, pivot at the foot): the dressing's own random scale
 		// is not used for it.
@@ -1927,6 +1991,14 @@ void AContentionMapView::BuildScatter()
 	}
 	UE_LOG(LogContention, Display, TEXT("Map view: lone trees %d of the sim's %d drawn (#641)"), SimTreesDrawn, SimTrees.Num());
 	UE_LOG(LogContention, Display, TEXT("Map view: %d trees drawn as the street's winter trees (#692)"), StreetTreesDrawn);
+	if (bValeBough)
+	{
+		BoughSelection.KeySort([](const FString& A, const FString& B) { return A < B; });
+		for (const TPair<FString, int32>& Row : BoughSelection)
+		{
+			UE_LOG(LogContention, Display, TEXT("Map view: Vale Bough selection: %s: %d"), *Row.Key, Row.Value);
+		}
+	}
 	UE_LOG(LogContention, Display, TEXT("Map view: dressing %d objects:%s"), Drawn, *Counts);
 	UE_LOG(LogContention, Display, TEXT("Map view: dressing not drawn yet: %s"), *FString::Join(Scatter.NotDrawn, TEXT(", ")));
 	UE_LOG(LogContention, Display, TEXT("Map view: wire clearance (2.6.1): %d trees moved, %d dropped"), Scatter.WireMoved,
