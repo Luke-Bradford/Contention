@@ -23,7 +23,8 @@ def data(age, seed, amount=1., bed=1., light=1., sun=(.6, -.8), drift=(0., 0.), 
 
 # A back-face ray through an instanced unit cube. Clamp the march to the opaque surface.
 # Cover the receiver only within a thin slice of the contact tangent plane.
-DUST = """
+def dust(gain=""):
+    return """
 if (Side>0. || RearDepth<=0. || AgeS<=0.) return float4(0,0,0,0);
 float3 p = LocalCm*.01+.5;
 float3 r = (LocalEyeCm-LocalCm)*.01;
@@ -127,12 +128,19 @@ float remain=1., lit=0.;
     }
 }
 float alpha=1.-remain*(1.-cover);
-return float4((pigment*lit+remain*deposit*cover)*Light/max(alpha,1e-6),alpha);
+return float4((pigment*lit+remain*deposit*cover)*Light""" + gain + """/max(alpha,1e-6),alpha);
 """
 PIGMENT = {'road': 'float3(.183,.164,.14)', 'verge': 'float3(.059,.033,.018)'}
 CEILING = {'road': .49, 'verge': .94}
-CODE = {cue: f'const bool earth = {str(cue == "verge").lower()};\n'
-             f'float3 pigment = {tone}; float ceiling = {CEILING[cue]};\n'+DUST for cue, tone in PIGMENT.items()}
+DUST = dust()
+
+
+def shaders(body):
+    return {cue: f'const bool earth = {str(cue == "verge").lower()};\n'
+                 f'float3 pigment = {tone}; float ceiling = {CEILING[cue]};\n'+body for cue, tone in PIGMENT.items()}
+
+
+CODE = shaders(DUST)
 
 # The resting vertices are the actual mesh. A displacement of zero is the terminal state.
 FLIGHT = """

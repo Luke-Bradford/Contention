@@ -70,7 +70,9 @@ INTERSECT = """    float3 a = (p0-float3(-.5*bounds,floorZ))*invRay;
 SAMPLES = """    float samples = low ? lerp(8.,4.5,lod) : lerp(2.5,1.65,lod);
 """
 
-GAS = """    float strideM = 1./(samples*max(.8,length(ray)));
+def gas(foot="", roll="", scatter=""):
+    """Optional changes to sampling and lighting shared across the handover."""
+    return """    float strideM = 1./(samples*max(.8,length(ray)));
     // Keep the sampling lattice attached to the sheet when an opaque
     // obstacle clips the back of the ray. Only trim the two end steps.
     float centreM = dot(p0-float3(0.,0.,low ? .5*cap : .5*height),ray)/max(.01,dot(ray,ray));
@@ -86,7 +88,7 @@ GAS = """    float strideM = 1./(samples*max(.8,length(ray)));
         if (low) {
             float up = pos.z/extent.z;
             float aperture = lerp(.44,1.,smoothstep(.015,.33,up))*lerp(.72,1.,load);
-            float3 uv = float3(pos.xy/(extent.xy*aperture)+.5,up);
+""" + foot + """            float3 uv = float3(pos.xy/(extent.xy*aperture)+.5,up);
             if (all(uv>0.) && all(uv<1.)) {
                 uv = clamp(uv,.5/grid,1.-.5/grid);
                 float4 f = Field.SampleLevel(FieldSampler,(frameA+uv)*.25,0);
@@ -101,7 +103,7 @@ GAS = """    float strideM = 1./(samples*max(.8,length(ray)));
         }
         if (Oil>0. && pos.z>limit && pos.z<Top) {
             float3 uv = float3(pos.xy/width+.5,pos.z/height);
-            float3 pad = .5/float3(48.,48.,64.);
+""" + roll + """            float3 pad = .5/float3(48.,48.,64.);
             uv = clamp(uv,pad,1.-pad);
             float4 f = Fallout.SampleLevel(FalloutSampler,(frameC+uv)*.25,0);
             float4 g = Fallout.SampleLevel(FalloutSampler,(frameD+uv)*.25,0);
@@ -111,19 +113,23 @@ GAS = """    float strideM = 1./(samples*max(.8,length(ray)));
             float lit = saturate(soot.r+.46*dot(sun,2.*soot.gb-1.));
             float3 haze = float3(.076,.069,.063)*(.12+1.3*lit)*sky;
             float3 warm = float3(.39,.062,.007)*load*exp2(-pos.z*1.35)*(1.25-lit);
-            emission += density*(haze+warm);
+""" + scatter + """            emission += density*(haze+warm);
             sigma += density;
         }
 """
 
-COMPOSE = """        float opacity = 1.-exp2(-sigma*ds);
+def compose(gain=""):
+    return """        float opacity = 1.-exp2(-sigma*ds);
         light += through*opacity*emission/max(.0001,sigma);
         through *= 1.-opacity;
         if (through < .005) break;
     }
 }
-return float4(light/max(.0001,1.-through),1.-through);
+return float4(light""" + gain + """/max(.0001,1.-through),1.-through);
 """
 
+
+GAS = gas()
+COMPOSE = compose()
 MARCH = PREPARE+BOUNDS+INTERSECT+SAMPLES+GAS+COMPOSE
 SHADERS = {NAME: START+MARCH}

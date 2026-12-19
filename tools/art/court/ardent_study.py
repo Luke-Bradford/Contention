@@ -46,7 +46,7 @@ class Sides:
             earth(x*.01, y*.01, 1.8*dt, .24, min(.49, impulse*.0014), .725, lift=.48)
 
 
-def record(root, dest, folder, samples=range(180), views=(40, 150, 18)):
+def record(root, dest, folder, samples=range(180), views=(40, 150, 18), *, comparison=None):
     edges = list(fringe())
 
     def place(load, component, vertices):
@@ -54,4 +54,4 @@ def record(root, dest, folder, samples=range(180), views=(40, 150, 18)):
 
     brew_study.record(root, root.parent / "Hull907", dest, views=views, samples=samples,
                       woodland=place, margin=Landing(fringe=edges),
-                      equipment=Sides(folder))
+                      equipment=Sides(folder), comparison=comparison)
