@@ -1455,7 +1455,7 @@ void AContentionMapView::BuildCover()
 	int32 KitClumps = 0;
 	for (const ContentionDressing::FInstance& I : Cover.Instances)
 	{
-		const float GroundCm = GroundM(Grid, I.AtM.X, I.AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+		float GroundCm = GroundM(Grid, I.AtM.X, I.AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
 		const FName Kit = ValeBoughName(I.Mesh);
 		float Keep = 1.f;
 		if (Kit != I.Mesh)
@@ -1473,6 +1473,8 @@ void AContentionMapView::BuildCover()
 				SourceOf.Add(Kit, I.Mesh);
 			}
 			++KitClumps;
+			// Seated on the lowest ground under its base: on a slope the kit's wider clump would hang over the downhill side.
+			GroundCm = FMath::Min(GroundCm, BaseGroundCm(I.AtM, ContentionValeBough::BaseRadiusCm(Kit) * I.Scale * Keep));
 		}
 		ByMesh.FindOrAdd(Kit).Emplace(FRotator(0.f, -I.YawDeg, 0.f), ContentionCoords::ToWorld(I.AtM, GroundCm - 2.f),
 			FVector(I.Scale * Keep));

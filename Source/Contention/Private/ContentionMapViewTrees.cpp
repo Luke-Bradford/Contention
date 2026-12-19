@@ -69,6 +69,12 @@ FName AContentionMapView::ValeBoughName(FName Name) const
 	return Kit.IsNone() ? Name : Kit;
 }
 
+float AContentionMapView::BaseGroundCm(const FVector2f& AtM, float RadiusCm) const
+{
+	const float LowestM = ContentionValeBough::LowestOnRingM(AtM, RadiusCm / CmPerMetre, [this](float X, float Y) { return DrawnGroundM(X, Y); });
+	return LowestM * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+}
+
 void AContentionMapView::NoteBoughContact(FBoughContact& Contact, const FTransform& At, float BaseRadiusCm, float MeshBottomCm) const
 {
 	if (BaseRadiusCm <= 0.f)
@@ -76,13 +82,7 @@ void AContentionMapView::NoteBoughContact(FBoughContact& Contact, const FTransfo
 		return;
 	}
 	const FVector Foot = At.GetLocation() + FVector(0.0, 0.0, MeshBottomCm * At.GetScale3D().Z);
-	const float R = BaseRadiusCm * static_cast<float>(At.GetScale3D().X);
-	float LowestCm = TNumericLimits<float>::Max();
-	for (const FVector2D& D : {FVector2D(R, 0.0), FVector2D(-R, 0.0), FVector2D(0.0, R), FVector2D(0.0, -R)})
-	{
-		const FVector2f M = ContentionCoords::ToSim(FVector(Foot.X + D.X, Foot.Y + D.Y, 0.0));
-		LowestCm = FMath::Min(LowestCm, DrawnGroundM(M.X, M.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm);
-	}
+	const float LowestCm = BaseGroundCm(ContentionCoords::ToSim(Foot), BaseRadiusCm * static_cast<float>(At.GetScale3D().X));
 	const float Gap = static_cast<float>(Foot.Z) - LowestCm; // the mesh's lowest point above the ground on the base's downhill side
 	++Contact.Plants;
 	Contact.Over5 += Gap > 5.f ? 1 : 0;

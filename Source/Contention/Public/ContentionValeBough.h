@@ -43,6 +43,10 @@ float KeepHeight(float OldHeightCm, float KitHeightCm);
 // where a trunk, a shrub's stems or a clump's blades meet the ground. Trees 50, shrubs 30, grass 20; 0 for anything else.
 float BaseRadiusCm(FName KitName);
 
+// The lowest ground (metres, `GroundMAt(x, y)` in sim metres) at `AtM` and at four points on a ring of `RadiusM` round it: the
+// height a standing kit plant is seated at, so on a slope its base meets the ground on the downhill side too.
+float LowestOnRingM(const FVector2f& AtM, float RadiusM, TFunctionRef<float(float, float)> GroundMAt);
+
 // A lying tree on a slope: the world rotation (applied after ContentionTrees::LyingRotation, about the tree's foot) that takes the
 // flat ground plane onto the ground plane under the crown, so the crown neither hangs over a downhill fall nor sinks into an uphill
 // one. `YawDeg` is the sim yaw the tree lies along; the ground rises `AlongRiseM` over `AlongM` along it and `AcrossRiseM` over

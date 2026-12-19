@@ -405,6 +405,9 @@ private:
 		int32 Over5 = 0;
 		float WorstCm = -1000.f;
 	};
+	// The lowest drawn ground (world cm, GroundLiftCm included) at AtM and on a ring of RadiusCm round it (four points): where a
+	// kit clump or shrub on a slope is seated, so its downhill side does not hang in the air (#1176).
+	float BaseGroundCm(const FVector2f& AtM, float RadiusCm) const;
 	void NoteBoughContact(FBoughContact& Contact, const FTransform& At, float BaseRadiusCm, float MeshBottomCm) const;
 	bool bBoughContact = false;
 	void LogBoughContact(const TCHAR* Where, const FBoughContact& Contact) const;

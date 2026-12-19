@@ -60,6 +60,14 @@ bool FContentionValeBoughNamesTest::RunTest(const FString&)
 	TestEqual(TEXT("grass base"), BaseRadiusCm(TEXT("bough_grass_0")), 20.f);
 	TestEqual(TEXT("folded piece: not standing"), BaseRadiusCm(TEXT("bough_tree_oak_0_down")), 0.f);
 	TestEqual(TEXT("not the kit"), BaseRadiusCm(TEXT("tree_oak_0")), 0.f);
+
+	// Seating on a slope: the ground falls 0.25 m per metre toward -x, so a 0.4 m ring's lowest point is 0.1 m below its centre.
+	const auto Slope = [](float X, float) { return 10.f + 0.25f * X; };
+	TestEqual(TEXT("slope: seated on the downhill side"), LowestOnRingM(FVector2f(4.f, 2.f), 0.4f, Slope), 10.9f, 1e-4f);
+	TestEqual(TEXT("flat: seated at the centre"), LowestOnRingM(FVector2f(4.f, 2.f), 0.4f, [](float, float) { return 3.f; }), 3.f);
+	TestEqual(TEXT("no radius: the centre"), LowestOnRingM(FVector2f(4.f, 2.f), 0.f, Slope), 11.f, 1e-4f);
+	const auto Pit = [](float X, float Y) { return FMath::Abs(X) < 0.01f && FMath::Abs(Y - 2.4f) < 0.01f ? -1.f : 0.f; };
+	TestEqual(TEXT("a dip on the ring's +y point"), LowestOnRingM(FVector2f(0.f, 2.f), 0.4f, Pit), -1.f);
 	return true;
 }
 

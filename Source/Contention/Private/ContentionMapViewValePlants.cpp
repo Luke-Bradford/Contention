@@ -94,7 +94,10 @@ void AContentionMapView::BuildValePlants()
 		}
 		// Map metres to world: Y is reflected, and so is the yaw (plants.json: radians from east towards north).
 		const float Scale = FMath::Clamp(P.HeightM * CmPerMetre / B->HeightCm, MinScale, MaxScale);
-		const float GroundCm = DrawnGroundM(P.X, P.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+		// A kit plant is seated on the lowest ground under its base, so its downhill side does not hang on a slope (#1176).
+		const float BaseCm = ContentionValeBough::BaseRadiusCm(Name) * Scale;
+		const float GroundCm = BaseCm > 0.f ? BaseGroundCm(FVector2f(P.X, P.Y), BaseCm)
+											: DrawnGroundM(P.X, P.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
 		B->At.Emplace(FRotator(0.f, -FMath::RadiansToDegrees(P.YawRad), 0.f), ContentionCoords::ToWorld(FVector2f(P.X, P.Y), GroundCm - 2.f),
 			FVector(Scale));
 		++Kept;

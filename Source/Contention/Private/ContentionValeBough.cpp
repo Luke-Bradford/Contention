@@ -82,6 +82,17 @@ float BaseRadiusCm(FName KitName)
 	return N.StartsWith(TEXT("tree_")) ? 50.f : N.StartsWith(TEXT("shrub_")) ? 30.f : N.StartsWith(TEXT("grass_")) ? 20.f : 0.f;
 }
 
+float LowestOnRingM(const FVector2f& AtM, float RadiusM, TFunctionRef<float(float, float)> GroundMAt)
+{
+	const float R = FMath::Max(RadiusM, 0.f);
+	float Lowest = GroundMAt(AtM.X, AtM.Y);
+	for (const FVector2f& D : {FVector2f(R, 0.f), FVector2f(-R, 0.f), FVector2f(0.f, R), FVector2f(0.f, -R)})
+	{
+		Lowest = FMath::Min(Lowest, GroundMAt(AtM.X + D.X, AtM.Y + D.Y));
+	}
+	return Lowest;
+}
+
 FQuat GroundTilt(float YawDeg, float AlongRiseM, float AlongM, float AcrossRiseM, float AcrossM)
 {
 	const float Along = AlongM > KINDA_SMALL_NUMBER ? AlongRiseM / AlongM : 0.f;
