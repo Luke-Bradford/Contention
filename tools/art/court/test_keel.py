@@ -1,0 +1,69 @@
+"""The throw and its pressure, soil, camera and sound cues share one time base."""
+
+from types import SimpleNamespace
+import unittest
+
+import numpy as np
+
+from bough_field import Surface
+import brew_sound
+from keel_clearance import gaps
+from keel_field import Edge
+from keel_table import supports
+from keel_take import Landing
+
+
+def trace(bad_tick=None):
+    rows = []
+    for i in range(1201):
+        contact = {524: 500, 526: 40, 582: 93}.get(i, 0)
+        rows.append(" ".join(map(str, (i, 1., 2., float(i == bad_tick),
+                                        0, 1, 0, -1, 0, 0, 0, 0, 1,
+                                        contact, -975, 36, 0, 80, -40, -300))))
+    return SimpleNamespace(read_text=lambda: "\n".join(rows))
+
+
+class TurretContact(unittest.TestCase):
+    def test_tables(self):
+        box = np.asarray([(x, y, z) for x in (-98, 98) for y in (-120, 120) for z in (-1, 130)])
+        cloud = np.vstack((box, [1, 585, 38]))
+        np.testing.assert_equal(cloud, supports(cloud))
+        with self.assertRaises(ValueError):
+            supports(np.zeros((3, 3)))
+
+    def test_contacts(self):
+        flight = Landing(trace())
+        p, angles = flight.pose(1.)
+        self.assertEqual(p, [1., 2., 0.])
+        self.assertEqual(angles, (90., 0., 0.))
+        self.assertEqual([r[0] for r in flight.impacts], [524, 582])
+        shader = Edge(woody=([], []), landing=flight).soil()
+        self.assertNotIn("8.851", shader)
+        self.assertIn("Slide-2.18333333", shader)
+        self.assertIn("Slide-2.42500000", shader)
+        with self.assertRaises(ValueError):
+            Landing(trace(1198))
+
+    def test_skew_strip(self):
+        strip = Surface([(0, 0, 2), (20, 3, 1), (0, 30, 6), (20, 33, -9)])
+        rows = Landing(trace()).rows
+        for x, y in ((3, 4), (12, 29)):
+            point = [[y-2, 1-x, 7]]
+            gap, = gaps(strip, np.asarray(point), rows[:1])
+            self.assertAlmostEqual(gap, 70. - 1000*strip.height(.01*x, .01*y))
+
+    def test_audio(self):
+        flight = Landing(trace())
+        # Silence both ground contacts while preserving motor, strike, air and fire.
+        cuts = {name: np.asarray([.03, .4, .3]) for name in
+                (brew_sound.WEIGHT, brew_sound.DEBRIS, "802/wav/impact_metal/metal_a_2",
+                 "802/wav/impact_metal/metal_b_2", "802/wav/hit_pen/pen_1",
+                 "802/wav/blast_small/mid/single/small_0")}
+        for name in (brew_sound.BEDS["air"], brew_sound.MOTOR):
+            cuts[name] = np.zeros(brew_sound.N)
+        quiet = brew_sound.mix(cuts, 40, None, turret=SimpleNamespace(impacts=[]))
+        mix = brew_sound.mix(cuts, 40, None, turret=flight)
+        for tick in (524, 582):
+            start = round((1 + tick/240) * brew_sound.RATE)
+            self.assertTrue(np.any(mix[start] != quiet[start]))
+            np.testing.assert_equal(mix[start-3], quiet[start-3])

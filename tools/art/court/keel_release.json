@@ -1,0 +1,9 @@
+{
+  "path": "Saved/Court/Keel916Kit/ring.txt",
+  "sha256": "d48c5926aef92433601ca419aa911988c99310ac2a69316ea2947bd4b0926532",
+  "content": {
+    "Units/Vehicles/Combat/Wreck13/SM_adc_mbt_turret_off.uasset": "5d3a07d1fcecb1c2d20fc8ed572a34ba71510005744b1caa75b240d1d469d0cf",
+    "Units/Vehicles/Combat/Wreck13/SM_adc_mbt_detached.uasset": "952b7bd88e2f1190c8b623d0449c59cd33dbc5da7661c38a85031b4496e5515c",
+    "Bench/Court/Ardent/SM_Ardent_Rack.uasset": "3da600b517b4e3d0400afba163b6a41da713507134b503e04b727c37df96523a"
+  }
+}

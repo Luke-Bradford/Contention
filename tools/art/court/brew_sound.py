@@ -13,8 +13,8 @@ from vale_break_film import add_clip
 N = 6 * RATE
 
 
-def mix(cuts, height, landing, plate=None):
-    if height not in (18, 40, 150) or not 90 <= landing < 115:
+def mix(cuts, height, landing, plate=None, turret=None):
+    if height not in (18, 40, 150) or (not turret and not 90 <= landing < 115):
         raise ValueError("Expected camera and first ground contact frame")
     t = np.arange(N) / RATE
     pan = 40 / height
@@ -30,9 +30,20 @@ def mix(cuts, height, landing, plate=None):
     hit("802/wav/impact_metal/metal_a_2", 26, 0.37, -0.038)
     hit(WEIGHT, 30, 1.31, 0.075)
     hit(DEBRIS, 37, 0.75, 0.015)
-    hit("802/wav/impact_metal/metal_b_2", landing, 0.57, -0.31)
-    hit("802/wav/blast_small/mid/single/small_0", landing, 0.46, -0.31)
-    hit("802/wav/impact_metal/metal_a_0", landing + 3, 0.2, -0.31)
+    if turret:
+        from keel_take import RATE as ticks
+        for tick, impulse, x, *_ in turret.impacts:
+            gain = min(1., (impulse / 600.)**.5)
+            side = max(-.78, min(.78, x*.00036*pan))
+            for name, scale in (("802/wav/impact_metal/metal_b_2", .57),
+                                ("802/wav/blast_small/mid/single/small_0", .46*gain)):
+                raw = cuts[name]
+                at = round((1. + tick / ticks)*RATE) - cue_start(raw, name)
+                add_clip(out, at, stereo(raw * (scale*gain), side))
+    else:
+        hit("802/wav/impact_metal/metal_b_2", landing, 0.57, -0.31)
+        hit("802/wav/blast_small/mid/single/small_0", landing, 0.46, -0.31)
+        hit("802/wav/impact_metal/metal_a_0", landing + 3, 0.2, -0.31)
     if plate:
         for j, (tick, impulse, x, _, _) in enumerate(plate.impacts):
             name = "802/wav/impact_metal/" + ("metal_b_2", "metal_a_0", "metal_a_2")[j % 3]
@@ -65,12 +76,16 @@ if __name__ == "__main__":
     from ardent_take import Take
 
     work, dest, contact, *trace = sys.argv[1:]
-    if len(trace) > 1:
-        raise ValueError("Expected at most one panel trace")
+    if len(trace) > 2 or (contact == 'solved') != (len(trace) == 2):
+        raise ValueError("Expected panel trace directory and optional turret trace")
+    turret = None
+    if len(trace) == 2:
+        from keel_take import Landing
+        turret = Landing(Path(trace[1]))
     plate = Take(Path(trace[0])) if trace else None
     sources = bank(Path(work))
     Path(dest).mkdir(parents=True, exist_ok=True)
     for h in (18, 40, 150):
         with wave.open(str(Path(dest) / f"Brew{h}.wav"), "wb") as f:
             f.setparams((2, 2, RATE, 0, "NONE", ""))
-            f.writeframes(mix(sources, h, int(contact), plate).tobytes())
+            f.writeframes(mix(sources, h, None if turret else int(contact), plate, turret).tobytes())
