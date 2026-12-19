@@ -65,6 +65,8 @@ param(
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\ContentionCapture.ps1"
 
+# $f formats a time or coordinate for a -ContentionAt key or a console argument (invariant culture: a comma decimal would
+# split the argument); every set below, the crease ones included, uses it.
 $f = { param($t) $t.ToString("0.0#", [cultureinfo]::InvariantCulture) }
 $stateA = "Contention.LtvDoors bent whole missing broken"
 $stateB = "Contention.LtvDoors bent missing whole broken"
