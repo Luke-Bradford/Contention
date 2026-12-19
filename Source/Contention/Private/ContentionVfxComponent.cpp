@@ -2588,7 +2588,9 @@ void UContentionVfxComponent::EmitHullFires(float Now)
 		// shear, heat and age), then back in the hull fire batch at the same age. Age is from the wreck's Start, so a seek or a
 		// wreck drawn again mid-burst resumes the burst where it is, and it never loops. B is non-const here (the loop above binds
 		// FBurning&, as bHullDrawn's write below needs). Event cannot refuse: Age >= 0 (LevelsAt is empty before Start) and Phase is
-		// AddWreck's FRand(), in [0, 1); a refusal would show as NumBrewGas below NumBrewGlowsLeft in the summary.
+		// AddWreck's FRand(), in [0, 1). Nothing here is culled by the camera (every burning wreck is visited each frame; the engine
+		// culls the drawn cube), so NumBrewGas below NumBrewGlowsLeft means a burst never drawn at all: Contention.HullFire 0 for
+		// its whole 2.25 s (the A/B: the flame cards draw instead), or a refusal by Cue or Event.
 		ContentionBrew::FBurst Burst;
 		if (B.bGasBurst && Brew && ContentionBrew::Event(Age, B.Phase, true, Burst) && Burst.IsOn())
 		{
