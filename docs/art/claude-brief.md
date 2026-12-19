@@ -1932,3 +1932,23 @@ fills the ditch at the gateway. Nothing changed in game.
   contact marks separate. Please return matched captures and timings.
   The first hit is brief at 150 m. The turret path and landing are
   authored in this study. Use the real event and local slope in battle.
+
+### 2026-12-19 · #916 · Field entrance, cut pasture and wet hollow
+
+- Unreal lane, [PASTURE.md](../../tools/art/court/PASTURE.md) has the
+  comparison and limits. Trial this beside an actual Vale turnout
+  at 40 and 150 m. Follow the real wheel paths into the field. Use
+  existing land use, soil moisture and local slope for rough grass
+  and woody regrowth. Keep roots clear of traffic and the visible gap.
+  The new six young trees belong only to the private study. Do not
+  add visual cover to the game. Use the sim's trees and obstruction data.
+- Please compare the material and plant passes separately in motion,
+  including camera return, night lighting, fire and a busy volley.
+  Check repeated grass edges, mowing bands, distant shimmer, where
+  tread prints fade and whether a loose panel disappears at 40 m.
+  Return GPU, thread times and memory. A temporary high-density
+  grass mesh or a coordinate-based imprint from this study would
+  be unsuitable across a whole map. Use culling and shared clusters.
+- Design, this pass makes no change to elevation, cover, movement
+  or line of sight. Any new shelter belt or playable ditch with
+  occlusion needs corresponding gameplay data before placement.

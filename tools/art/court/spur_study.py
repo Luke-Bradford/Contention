@@ -2,6 +2,7 @@
 
 import ardent_probe
 import ardent_study
+import marl_field
 import marl_study
 import spur_skin
 from bough_field import Surface
@@ -34,10 +35,11 @@ class Sides(ardent_study.Sides):
             scuff.set_visibility(elapsed >= tick, False)
 
 
-def record(root, kit, dest, trace, samples=range(180), views=(18, 40, 150), *, fallen=False):
+def record(root, kit, dest, trace, samples=range(180), views=(18, 40, 150), *,
+           fallen=False, field=marl_field):
     check(kit)
     marl_study.record(root, dest, trace, views=views, samples=samples, fittings=Sides,
-                      weather=spur_skin, fallen=fallen)
+                      weather=spur_skin, fallen=fallen, field=field)
 
 
 def profile(root, kit, trace):

@@ -10,7 +10,7 @@ import bough_study
 import brew_study
 import coal_import
 import coal_study
-import marl_field as field
+import marl_field
 from muzzle_gpu import R
 
 
@@ -43,7 +43,7 @@ class Lens(coal_study.Comparison):
 
 
 def record(root, dest, trace, *, before=False, fallen=False, samples=(0, 41, 97, 160),
-           views=(150, 40), fittings=ardent_study.Sides, weather=None):
+           views=(150, 40), fittings=ardent_study.Sides, weather=None, field=marl_field):
     if before and fallen:
         raise ValueError("Choose a single study")
     coal_import.build(root, verify=True)
