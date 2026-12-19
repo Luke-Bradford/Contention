@@ -545,8 +545,8 @@ FString UContentionDestructionFxComponent::Summary() const
 	const AContentionMapView* View = Subsystem ? Subsystem->GetMapView() : nullptr;
 	return FString::Printf(
 		TEXT("Destruction fx: %d jobs run (max %d in a frame, %d queued at most), dust %d, debris %d bodies (peak %d live, %d pieces over the cap: dust only), chips %d, "
-			 "section marks %d, face holes %d, fires %d, shakes %d (peak %d plants); sections: %d building hits, %d section/roof events, %d pieces drawn, %d rebuilds"),
+			 "section marks %d, face holes %d, fires %d, shakes %d (peak %d plants); sections: %d building hits, %d section/roof events, %d pieces drawn, %d rebuilds, %d skipped off the model"),
 		NumJobsRun, MaxJobsInFrame, PeakQueued, NumDust, NumDebrisSpawned, PeakLiveBodies, NumDebrisSprites, NumChips, NumSectionMarks,
 		NumFaceHoles, NumFires, NumShakes, PeakShaken, NumBuildingHits, NumSectionEvents, View ? View->GetSectionPiecesDrawn() : 0,
-		View ? View->GetSectionRebuilds() : 0);
+		View ? View->GetSectionRebuilds() : 0, View ? View->GetSectionPiecesOffModel() : 0);
 }

@@ -1032,6 +1032,40 @@ bool ParsePlan(const FString& Json, FPlan& Out, FString& Error)
 					Plan.Entrances.Add(En);
 				}
 			}
+			// The massing (#1199): the front and the parts the run-20 model was built from, for the model's roof.
+			FString Front;
+			if (B->TryGetStringField(TEXT("front"), Front) && !ContentionBuildingMesh::ParseSide(Front, Plan.Massing.Front))
+			{
+				Error = FString::Printf(TEXT("building %s: bad front"), *Id);
+				return false;
+			}
+			const TArray<TSharedPtr<FJsonValue>>* Parts = nullptr;
+			if (B->TryGetArrayField(TEXT("parts"), Parts))
+			{
+				for (const TSharedPtr<FJsonValue>& PV : *Parts)
+				{
+					const TSharedPtr<FJsonObject> P = ObjectOf(PV);
+					ContentionBuildingParts::FPart Part;
+					FString Roof;
+					double Eaves = 0, Ridge = 0;
+					std::vector<simcore::MapPoint> Poly;
+					if (!P.IsValid() || !Points(P, TEXT("polygon"), Poly) || Poly.size() < 3 || !P->TryGetNumberField(TEXT("eaves_m"), Eaves)
+						|| !P->TryGetNumberField(TEXT("ridge_m"), Ridge) || !FMath::IsFinite(Eaves) || !FMath::IsFinite(Ridge) || Eaves <= 0.0
+						|| Ridge < Eaves || Ridge > 1000.0
+						|| !P->TryGetStringField(TEXT("roof"), Roof) || !ContentionBuildingParts::ParseRoof(Roof, Part.Roof))
+					{
+						Error = FString::Printf(TEXT("building %s: bad part"), *Id);
+						return false;
+					}
+					for (const simcore::MapPoint& Q : Poly)
+					{
+						Part.Polygon.Emplace(static_cast<float>(Q.x), static_cast<float>(Q.y));
+					}
+					Part.EavesM = static_cast<float>(Eaves);
+					Part.RidgeM = static_cast<float>(Ridge);
+					Plan.Massing.Parts.Add(MoveTemp(Part));
+				}
+			}
 			Out.Buildings.Add(Id, MoveTemp(Plan));
 		}
 	}

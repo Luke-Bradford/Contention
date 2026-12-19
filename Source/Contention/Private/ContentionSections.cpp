@@ -308,7 +308,7 @@ bool RoofStanding(int32 DrawnState, bool bFireRoofGone)
 
 float RoofMarkerM(const FRoofDraw& Draw)
 {
-	return Draw.bRoofGone ? 0.f : RoofOpeningM(Draw.State);
+	return Draw.bRoofGone || Draw.bOffRoof ? 0.f : RoofOpeningM(Draw.State);
 }
 
 uint32 CosmeticSeed(const FString& MapId, const FString& BuildingId, const FString& PieceId)

@@ -123,10 +123,13 @@ public:
 	// (this actor is the grey-box one until Codex's section kit fills ContentionSections::IPresenter).
 	bool AcceptSectionEvent(const simcore::CombatEvent& E) { return SectionLedger.Accept(E); }
 	// Where a hit lands, for the cosmetic marks: the point on the building's wall (at the storey's aim height) or roof, in world cm.
+	// On a building drawn by its model (#1199) the roof is the model's (its dressing parts): false off the model, and a wall point
+	// stays under the model's wall top there.
 	bool BuildingSurfacePoint(uint32 Building, bool bRoof, FVector2f AtM, int32 Storey, FVector& OutWorld) const;
 	// What the grey box has drawn: sections, roof cells (the tests and the -ContentionSeconds line read these).
 	int32 GetSectionPiecesDrawn() const { return SectionPiecesDrawn; }
 	int32 GetSectionRebuilds() const { return SectionRebuilds; }
+	int32 GetSectionPiecesOffModel() const { return SectionPiecesOffModel; }
 	// ContentionSections::IPresenter, the grey box: a dark opening box per holed or breached section, a dark square per holed
 	// or open roof cell; a fallen section is hidden; state 4 keeps the ruin.
 	virtual void DrawSection(const ContentionSections::FSectionDraw& Draw) override;
@@ -262,6 +265,7 @@ private:
 		FString Kind;                               // the map's building kind, for the grey box's colour
 		int32 Drawn = -1;                           // the state the mesh shows
 		TWeakObjectPtr<UStaticMeshComponent> Model; // the run-20 model drawn instead of the procedural mesh at state 0 (#683)
+		ContentionBuildingParts::FMassing Massing;  // the dressing plan's parts the model was built from: its roof (#1199)
 		TArray<TWeakObjectPtr<UActorComponent>> KitParts; // the ruin kit's instanced pieces and decals (DrawRuinKit)
 		// Destruction B (#616): the sections the war has marked, and what is drawn for them in the drawn state.
 		ContentionDestructionFx::FSectionMarks Marks;
@@ -291,7 +295,17 @@ private:
 	const void* SectionsSimPtr = nullptr;                                              // identity of the sim the ledger follows
 	uint64 SectionsLastTick = 0;
 	int32 SectionPiecesDrawn = 0, SectionRebuilds = 0;
-	UStaticMeshComponent* AddSectionBox(uint32 Building, uint64 Key, const FVector& CentreWorld, float YawDeg, const FVector& SizeM);
+	int32 SectionPiecesOffModel = 0; // #1199: openings and roof cells not drawn because the model has no wall or roof there
+	UStaticMeshComponent* AddSectionBox(uint32 Building, uint64 Key, const FVector& CentreWorld, const FRotator& Rotation, const FVector& SizeM);
+	// Whether a building's marks follow its model (#1199): it is drawn by a model now. Its roof is then the model's, from the dressing
+	// plan's parts (FBuildingDraw::Massing), never the procedural shell's.
+	bool DrawnByModel(uint32 Building) const;
+	// The model's roof over a sim point, above the building's ground (Spec.BaseM), and its slope (rise per metre along sim x, y). False
+	// when the building is not drawn by a model, has no massing, or no part holds the point to within SlackM (off the model).
+	bool ModelRoofAt(uint32 Building, FVector2f AtM, float SlackM, float& OutHeightM, FVector2f& OutSlope) const;
+	// The top of a model's wall at a point on its wall line (above Spec.BaseM): its part's eaves, or the gable's slope on an end wall,
+	// read a little in from the line on whichever side of AcrossM the model is (the lower if both are). False off the model.
+	bool ModelWallTopAt(uint32 Building, FVector2f OnWallM, FVector2f AcrossM, float& OutTopM) const;
 	void DrawSections(int32 Index); // (re)draws the marked sections of a building that are still standing in its drawn state
 	void ClearSections(int32 Index);
 	// A tilted plant: its instance, the transform it had, and the one this view last wrote (so a swap by anyone else is seen).
