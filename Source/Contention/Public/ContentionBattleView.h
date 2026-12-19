@@ -5,6 +5,7 @@
 #include "ContentionAppearance.h"
 #include "ContentionCrewKit.h"
 #include "ContentionLtvDoors.h"
+#include "ContentionLtvPaint.h"
 #include "ContentionMortar.h"
 #include "ContentionRagdoll.h"
 #include "ContentionUnitArt.h"
@@ -130,6 +131,14 @@ public:
 	// Look-dev (Contention.LtvDoors): every split-door vehicle of the look-dev lineup, alive and wrecked, takes these doors (not
 	// sim state). Returns how many did.
 	int32 SetLookDevDoors(const ContentionLtvDoors::FDoors& Doors);
+	// Look-dev (Contention.LtvDoorHit, #1174): a confirmed hit on Key's plate at U, V (0..1 on its sheet) of every split-door
+	// vehicle of the lineup, alive and wrecked, run through the battle's own door path (Resolve, the marks, Respond) at once.
+	// The line comes from outside that side, travelling along the door by AlongPerInward cm per cm inward. Returns how many
+	// vehicles' doors or marks changed.
+	int32 LookDevDoorHit(ContentionLtvDoors::EKey Key, bool bPenetration, bool bHeavy, double U, double V, double AlongPerInward);
+	// Look-dev (Contention.LtvSplit): every living split-door vehicle of the lineup drawn on its carrier with its door panels even
+	// when all are whole and unmarked (the swap a first scrape makes, CLOSED_HULLS.md), or back on its single hull. Returns how many.
+	int32 SetLookDevSplit(bool bSplit);
 	// #907 step 5: vehicle Soldier as drawn now: its frame (world: on the ground, +X its heading) and its hull's box in that frame
 	// (cm; the hull model drawn now, or the placeholder's hull block). False when it is not a vehicle or not drawn yet.
 	bool GetVehicleHull(uint32 Soldier, FTransform& OutFrame, FBox& OutHull) const;
@@ -190,6 +199,17 @@ private:
 		UStaticMesh* DoorCarrier[static_cast<int32>(ContentionLtvDoors::EPose::Count)] = {};
 		UStaticMesh* DoorPanel[ContentionLtvDoors::KeyCount][ContentionLtvDoors::ShapeCount] = {};
 		bool bDoors = false;
+		// Codex's one-piece driving hulls with the four whole doors (#1174, Closed907, CLOSED_HULLS.md; EPose order), drawn in
+		// place of Hull and HullImmobilised while the doors are whole and unmarked; bClosed: both loaded (with the Turret socket
+		// when there is a turret) and the driving kit complete.
+		UStaticMesh* ClosedHull[static_cast<int32>(ContentionLtvDoors::EPose::Count)] = {};
+		bool bClosed = false;
+		// Lasting marks on the doors (#1174, ContentionLtvPaint): the marked whole or broken door's material ([0] the faction's
+		// driving, [1] the wreck char, Plate13) and the marked bent door's instance (Dent; [EBody][EKey]); bMarks: all of them for
+		// the driving kit and every complete wreck body. Without them a hit leaves no mark and splits nothing new.
+		UMaterialInterface* PlateMaterial[2] = {};
+		UMaterialInterface* DentInstance[static_cast<int32>(ContentionLtvPaint::EBody::Count)][ContentionLtvDoors::KeyCount] = {};
+		bool bMarks = false;
 		UStaticMesh* WreckDoorCarrier[3] = {};
 		UStaticMesh* WreckDoorPanel[3][ContentionLtvDoors::KeyCount][ContentionLtvDoors::ShapeCount] = {};
 		uint8 WreckDoorBodies = 0;
@@ -259,6 +279,9 @@ private:
 			bool bHeavy = false;
 		};
 		TArray<FDoorHit> DoorHits;
+		// The doors' marks (#1174), kept like Doors for the vehicle's whole life (the door components are not where they live).
+		ContentionLtvPaint::FHistory DoorPaint;
+		bool bLookDevSplit = false; // look-dev: drawn split although its doors are whole and unmarked (Contention.LtvSplit)
 		UMaterialInstanceDynamic* SideTint = nullptr; // model soldiers: the side-tint overlay while alive (#380)
 		FString LookId;                         // model soldiers: the look he wears (#862, FSoldierLook::Id); empty: none
 		UStaticMeshComponent* Kit = nullptr;    // model soldiers: his carried kit model (#862), if it has one
@@ -377,6 +400,16 @@ private:
 	void PlaceDoorPanels(FSoldierView& V);
 	// The door hits due by Now, applied in arrival order (ContentionLtvDoors::Resolve, Respond).
 	void UpdateDoorHits(FSoldierView& V, uint32 Soldier, float Now);
+	// One door hit applied: the door it meets in the pose it was struck in, the mark it leaves on a plate (before the shape
+	// changes), the new shape. True if the door's shape or its marks changed (the vehicle is drawn again).
+	bool ApplyDoorHit(FSoldierView& V, const FSoldierView::FDoorHit& Hit, uint32 Soldier, float Now);
+	// The single hull a vehicle draws for a look that is not a wreck: Codex's closed hull where there is one (#1174).
+	UStaticMesh* SingleHull(const FVehicleArt& Art, ContentionUnitArt::EVehicleLook Look) const;
+	// A drawn door panel's material and custom primitive data from its marks (#1174): unmarked, the mesh's own material and no
+	// data; marked, Plate13 (whole or broken) or the mesh's Dent instance (bent) on slot 0 and the packed marks. Body: the wreck
+	// body (WreckDoorBody), INDEX_NONE on the driving carrier.
+	void BindDoorPaint(UStaticMeshComponent* Panel, const FSoldierView& V, const FVehicleArt& Art, ContentionLtvDoors::EKey Key,
+		ContentionLtvDoors::ESkin Shape, int32 Body) const;
 	void UpdateSoldier(int32 Index, float Now, float DeltaSeconds);
 	// Puts V at the window of Slot (see FSoldierView::bInWindow).
 	void SetWindow(FSoldierView& V, const simcore::SoldierSlot& Slot) const;

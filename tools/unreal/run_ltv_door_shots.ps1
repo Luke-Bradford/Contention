@@ -45,9 +45,39 @@
 # -Set creasetime (look-dev level, uncapped): every door bent on the lineup's LTVs (2 driving, 2 knocked-out wrecks: 16 bent
 #   panels), both wrecks alight (Contention.FxWreck ko); Contention.FrameWindow 8 s at 40 m and at 150 m, -Repeats runs; prints
 #   the median window mean, p95 and GPU mean of each. Alternate stock / assign between batches for the A/B.
+# Codex's closed hulls and the door marks (#1174, tools/unreal/setup_ltv_marks.py; CLOSED_HULLS.md, DENTS.md). -Before draws the
+# "before" side in the same build: Contention.ClosedHulls 0 (the run-13 singles) for -Set closed, Contention.DoorMarks 0 for the
+# marks sets. The door LOD screen sizes are assets: run `CONTENTION_MARKS_PART=lods_stock` before a closed -Before run and `lods`
+# after it.
+# -Set closed (look-dev level): the swap a first scrape makes, single hull -> carrier with four whole, unmarked doors
+#   (Contention.LtvSplit), on both living LTVs, intact then immobilised (Contention.LookDevImmobilised), broadside from each side
+#   at 40, 80 and 150 m (the zoom). Each view is two stills, single then split: <pose>_<side>_<h>_single / _split; plus one
+#   noise pair (intact_neg_40_single taken twice), at a locked exposure (-Exposure EV100, default -5: the look-dev level's light
+#   is dim, and auto exposure drifts between the two stills of a pair). tools/unreal/shot_diff.py counts the pixels each pair
+#   changes. #1174 counted each living LTV's box at --threshold 0.05 (ADC; EDP): 40 m 600 430 850 610; 1090 430 1340 610, 80 m
+#   740 470 900 580; 1020 470 1180 580, 150 m 830 495 935 565; 985 495 1095 565 (both sides frame them there).
+# -Set marks (look-dev level, wrecks knocked out: Contention.LookDevWreck 1): Contention.LtvDoorHit through the battle's door
+#   path on every LTV of the lineup, alive and wrecked: a bounce on the whole neg_front (a scrape; the first split), a light
+#   penetration elsewhere on it (a pit, then the door bends), a bounce on the bent metal at a third point (the dent instance), and
+#   a bounce on the whole pos_rear. Views: scrape_neg_40, bent_neg_40, bent_neg_150, wreck_neg_40 (the knocked-out ADC's same
+#   door), pos_40 (the scrape on a whole door, other side), return_neg_40 / wreckret_neg_40 (after the camera went 300 m away).
+# -Set marktime (look-dev level, uncapped): every LTV whole, a 4 s window (base), then the four door hits of -Set marks on every
+#   LTV at once inside a 2 s window (first: the first split and the first use of the materials), then 8 s steady windows at 40
+#   and 150 m; -Repeats runs. Alternate -Before runs for the A/B.
+# -Set valevolley (Brodek Vale, scenario valley, fixed 1/60 s step, uncapped): -Pairs ADC and EDP LTVs -Gap m apart on Vale
+#   ground at (ValeX, ValeY) firing at each other's sides (the ADC guns strike the EDP LTVs' left, pos, doors); the camera on
+#   the EDP line from 40 m, west of it looking east; Contention.FrameWindow from 49.5 s for 3 s (fight: the door hits, the first
+#   splits and marks) and from 55 s for 5 s (after: the split, marked carriers standing), then one still at 63 s (ko_40: the
+#   EDP line, knocked out by then, with the marks the fight left; outside the windows, a still hitches its frame). A window
+#   counts wall seconds and only one is open at a time: on this uncapped fixed step the game clock runs ahead of the wall
+#   (about 4:3 at 80 fps), so each window closes before the next game-time start. The log's door lines count the hits and marks.
+#   -Repeats runs, alternate -Before for the A/B.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
-    [ValidateSet("lookdev", "battle", "frametime", "crease", "creasevale", "creasebattle", "creasetime")][string]$Set = "lookdev",
+    [ValidateSet("lookdev", "battle", "frametime", "crease", "creasevale", "creasebattle", "creasetime", "closed", "marks", "marktime",
+        "valevolley")][string]$Set = "lookdev",
+    [switch]$Before,
+    [ValidateRange(-10, 20)][double]$Exposure = -5,
     [ValidateRange(0, 1000)][int]$ValeX = 600,
     [ValidateRange(0, 1000)][int]$ValeY = 160,
     [ValidateRange(0, 1000)][double]$KoX = 390,
@@ -162,6 +192,116 @@ elseif ($Set -eq "creasetime") {
         Write-Output ("{0}: median mean {1:N2} ms, p95 {2:N2} ms, GPU {3:N2} ms over {4} windows (GPU: {5})" -f $k,
             (& $pick ($results[$k] | ForEach-Object { $_.Mean })), (& $pick ($results[$k] | ForEach-Object { $_.P95 })),
             (& $pick ($results[$k] | ForEach-Object { $_.Gpu })), $results[$k].Count,
+            (($results[$k] | ForEach-Object { $_.Gpu.ToString("0.00", [cultureinfo]::InvariantCulture) }) -join " "))
+    }
+}
+elseif ($Set -eq "closed") {
+    $at = @("9=showhud")
+    if ($Before) { $at += "9.2=Contention.ClosedHulls 0" }
+    $views = @()
+    $t = 10.0
+    foreach ($pose in @("intact", "immob")) {
+        $at += "$(& $f ($t - 0.6))=Contention.LookDevImmobilised $(if ($pose -eq 'immob') { 1 } else { 0 })"
+        $at += "$(& $f $t)=Contention.LookDev 0 0"
+        $t += 2.0
+        foreach ($h in @(40, 80, 150)) {
+            foreach ($side in @(@("neg", 0), @("pos", 180))) {
+                $at += "$(& $f $t)=Contention.CameraLook 0 17 $($side[1])"
+                $at += "$(& $f ($t + 0.3))=Contention.CameraGame $h"
+                $at += "$(& $f ($t + 2.5))=Shot"
+                $views += "$($pose)_$($side[0])_$($h)_single"
+                if ($views.Count -eq 1) {   # the noise pair: the same single view again
+                    $at += "$(& $f ($t + 3.5))=Shot"
+                    $views += "noise_intact_neg_40_single"
+                    $t += 1.0
+                }
+                $at += "$(& $f ($t + 3.0))=Contention.LtvSplit 1"
+                $at += "$(& $f ($t + 4.5))=Shot"
+                $views += "$($pose)_$($side[0])_$($h)_split"
+                $at += "$(& $f ($t + 5.0))=Contention.LtvSplit 0"
+                $t += 6.0
+            }
+        }
+    }
+    # The exposure is locked (-Exposure): auto exposure still drifts seconds after a camera move, and a pair two seconds apart
+    # would count every pixel of the frame as changed.
+    $run = Invoke-ContentionCapture -Out $Out -Name "closed" -Schedule $at -ShotNames $views -Seconds ([int]$t + 2) -LookDev -ExposureEv $Exposure `
+        -LogPattern "Battle view: vehicle|look-dev lineup|LtvSplit|ClosedHulls|LogMaterial|Error:" -Engine $Engine
+    Write-Output "stills: $($run.Stills.Count) ($($views -join ', '))"
+}
+elseif ($Set -eq "marks") {
+    $hits = @("Contention.LtvDoorHit neg_front bounce 0.30 0.35", "Contention.LtvDoorHit neg_front pen 0.62 0.55",
+        "Contention.LtvDoorHit neg_front bounce 0.80 0.30", "Contention.LtvDoorHit pos_rear bounce 0.45 0.40")
+    $at = @("9=showhud", "9.2=Contention.DoorMarks $(if ($Before) { 0 } else { 1 })", "9.5=Contention.LookDevWreck 1",
+        "10=Contention.LookDev 0 0", "11=Contention.LtvDoors whole whole whole whole",
+        "12=$($hits[0])", "13=Contention.CameraLook 0 17 0", "13.3=Contention.CameraGame 40", "16=Shot",
+        "17=$($hits[1])", "18=$($hits[2])", "19=Contention.CameraLook 0 17 0", "19.3=Contention.CameraGame 40", "22=Shot",
+        "23=Contention.CameraLook 0 17 0", "23.3=Contention.CameraGame 150", "26=Shot",
+        "27=Contention.CameraLook 0 38 0", "27.3=Contention.CameraGame 40", "30=Shot",
+        "31=$($hits[3])", "32=Contention.CameraLook 0 17 180", "32.3=Contention.CameraGame 40", "35=Shot",
+        "36=Contention.CameraLook 300 300 0", "36.3=Contention.CameraGame 150", "39=Contention.CameraLook 0 17 0",
+        "39.3=Contention.CameraGame 40", "42=Shot", "43=Contention.CameraLook 0 38 0", "43.3=Contention.CameraGame 40", "46=Shot")
+    $views = @("scrape_neg_40", "bent_neg_40", "bent_neg_150", "wreck_neg_40", "pos_40", "return_neg_40", "wreckret_neg_40")
+    $run = Invoke-ContentionCapture -Out $Out -Name "marks" -Schedule $at -ShotNames $views -Seconds 48 -LookDev `
+        -LogPattern "Battle view: vehicle|LtvDoor|LTV door|DoorMarks|LogMaterial|Error:" -Engine $Engine
+    Write-Output "stills: $($run.Stills.Count) ($($views -join ', '))"
+    Get-Content $run.Log | Select-String "LTV door:|Contention.LtvDoorHit" | ForEach-Object { $_.Line }
+}
+elseif ($Set -eq "marktime") {
+    $results = @{}
+    foreach ($r in 1..$Repeats) {
+        $at = @("9=showhud", "9.2=Contention.DoorMarks $(if ($Before) { 0 } else { 1 })", "9.5=Contention.LookDevWreck 1",
+            "10=Contention.LookDev 0 0", "11=Contention.LtvDoors whole whole whole whole", "12=Contention.CameraLook 0 24 0",
+            "12.3=Contention.CameraGame 40", "16=Contention.FrameWindow 4 base", "21=Contention.FrameWindow 2 first",
+            "21.5=Contention.LtvDoorHit neg_front bounce 0.30 0.35", "21.5=Contention.LtvDoorHit neg_front pen 0.62 0.55",
+            "21.5=Contention.LtvDoorHit neg_front bounce 0.80 0.30", "21.5=Contention.LtvDoorHit pos_rear bounce 0.45 0.40",
+            "25=Contention.FrameWindow 8 h40", "34=Contention.CameraGame 150", "36=Contention.FrameWindow 8 h150")
+        $run = Invoke-ContentionCapture -Out (Join-Path $Out "run$r") -Name "markt" -Schedule $at -Seconds 46 -LookDev -MaxFps 0 `
+            -LogPattern "Frame window|LtvDoor|DoorMarks|Error:" -Engine $Engine
+        foreach ($line in (Get-Content $run.Log | Select-String "Frame window (\w+): .* mean ([0-9.]+) ms .* p95 ([0-9.]+) ms, worst ([0-9.]+) ms; GPU mean ([0-9.]+) ms")) {
+            $m = $line.Matches[0]
+            $results[$m.Groups[1].Value] += @([pscustomobject]@{ Mean = [double]$m.Groups[2].Value; P95 = [double]$m.Groups[3].Value;
+                    Worst = [double]$m.Groups[4].Value; Gpu = [double]$m.Groups[5].Value })
+        }
+    }
+    $pick = { param($xs) $s = @($xs | Sort-Object); $s[[math]::Floor($s.Count / 2)] }
+    foreach ($k in @("base", "first", "h40", "h150")) {
+        if (-not $results[$k]) { throw "no frame window '$k' in the logs" }
+        Write-Output ("{0}: median mean {1:N2} ms, p95 {2:N2} ms, worst {3:N2} ms, GPU {4:N2} ms over {5} windows (worst: {6})" -f $k,
+            (& $pick ($results[$k] | ForEach-Object { $_.Mean })), (& $pick ($results[$k] | ForEach-Object { $_.P95 })),
+            (& $pick ($results[$k] | ForEach-Object { $_.Worst })), (& $pick ($results[$k] | ForEach-Object { $_.Gpu })), $results[$k].Count,
+            (($results[$k] | ForEach-Object { $_.Worst.ToString("0.0", [cultureinfo]::InvariantCulture) }) -join " "))
+    }
+}
+elseif ($Set -eq "valevolley") {
+    $results = @{}
+    foreach ($r in 1..$Repeats) {
+        $at = @("2=Contention.DoorMarks $(if ($Before) { 0 } else { 1 })", "46=showhud")
+        for ($i = 0; $i -lt $Pairs; $i++) {
+            $y = $ValeY + 20 * $i
+            $at += "$(& $f (48 + $i * 0.1))=Contention.Order spawn adc_ltv 0 $ValeX $y"
+            $at += "$(& $f (48.5 + $i * 0.1))=Contention.Order spawn edp_ltv 1 $($ValeX + $Gap) $y"
+        }
+        $at += @("49=Contention.CameraLook $($ValeX + $Gap) $($ValeY + 10) 0", "49.2=Contention.CameraGame 40",
+            "49.5=Contention.FrameWindow 3 fight", "55=Contention.FrameWindow 5 after", "63=Shot")
+        $run = Invoke-ContentionCapture -Out (Join-Path $Out "run$r") -Name "valev" -Schedule $at -ShotNames @("ko_40") -Seconds 90 -MaxFps 0 `
+            -GameArgs @("-ContentionMap=brodek_vale", "-ContentionScenario=valley", "-UseFixedTimeStep", "-FPS=60") `
+            -LogPattern "Frame window|LTV door|Vehicle damage|DoorMarks|Error:" -Engine $Engine
+        $doors = @(Get-Content $run.Log | Select-String "LTV door:")
+        $marks = @($doors | Where-Object { $_.Line -match ", (scrape|pit) " })
+        Write-Output "run $($r): $($doors.Count) door hits, $($marks.Count) marks"
+        foreach ($line in (Get-Content $run.Log | Select-String "Frame window (fight|after): .* mean ([0-9.]+) ms .* p95 ([0-9.]+) ms, worst ([0-9.]+) ms; GPU mean ([0-9.]+) ms")) {
+            $m = $line.Matches[0]
+            $results[$m.Groups[1].Value] += @([pscustomobject]@{ Mean = [double]$m.Groups[2].Value; P95 = [double]$m.Groups[3].Value;
+                    Worst = [double]$m.Groups[4].Value; Gpu = [double]$m.Groups[5].Value })
+        }
+    }
+    $pick = { param($xs) $s = @($xs | Sort-Object); $s[[math]::Floor($s.Count / 2)] }
+    foreach ($k in @("fight", "after")) {
+        if (-not $results[$k]) { throw "no frame window '$k' in the logs" }
+        Write-Output ("{0}: median mean {1:N2} ms, p95 {2:N2} ms, worst {3:N2} ms, GPU {4:N2} ms over {5} windows (GPU: {6})" -f $k,
+            (& $pick ($results[$k] | ForEach-Object { $_.Mean })), (& $pick ($results[$k] | ForEach-Object { $_.P95 })),
+            (& $pick ($results[$k] | ForEach-Object { $_.Worst })), (& $pick ($results[$k] | ForEach-Object { $_.Gpu })), $results[$k].Count,
             (($results[$k] | ForEach-Object { $_.Gpu.ToString("0.00", [cultureinfo]::InvariantCulture) }) -join " "))
     }
 }
