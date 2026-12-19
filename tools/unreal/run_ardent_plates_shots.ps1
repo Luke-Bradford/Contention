@@ -3,7 +3,8 @@
 #   & tools/unreal/run_ardent_plates_shots.ps1 -Out D:\Contention\work\1187\vale_v1 -Set vale -Version 1
 #   & tools/unreal/run_ardent_plates_shots.ps1 -Out D:\Contention\work\1187\vale_v2 -Set vale -Version 2
 #   & tools/unreal/run_ardent_plates_shots.ps1 -Out D:\Contention\work\1187\time -Set frametime
-# -Version picks the set (Contention.Plates): 1 the original ArdentDamage916 plates, 2 the shorter Spur set, 0 #1175's fixed fittings.
+# -Version picks the set (Contention.Plates): 2 the shorter Spur set (the game's default since #1187), 1 the original ArdentDamage916
+# plates, 0 #1175's fixed fittings.
 #
 # -Set vale (Brodek Vale, scenario valley, fixed 1/60 s step): one ADC tank spawned at (-X, -Y), on the mill terrace's south flank
 # (the ground there tilts 7 to 9 degrees under a landing plate), as squad 28 (the scenario has squads 0..27). Contention.PlateHitSquad
@@ -35,7 +36,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [ValidateSet("vale", "frametime")][string]$Set = "vale",
-    [ValidateSet(0, 1, 2)][int]$Version = 1,
+    [ValidateSet(0, 1, 2)][int]$Version = 2,
     [ValidateRange(0, 1023)][double]$X = 262,
     [ValidateRange(0, 1023)][double]$Y = 472,
     [ValidateRange(0, 1023)][double]$MoveX = 222,

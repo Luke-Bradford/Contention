@@ -412,15 +412,16 @@ bool GFittings = true;
 FAutoConsoleVariableRef FittingsVar(TEXT("Contention.Fittings"), GFittings,
 	TEXT("1 (default): vehicles with Codex's close-camera fittings draw them (#1175); 0: without. Read when a vehicle is made."));
 #endif
-// Codex's moving plates (#1187, ContentionPlates): the set an ADC tank is made with. 1 the original ArdentDamage916 plates, 2 Codex's
-// shorter Spur plates, 0 #1175's fixed fittings instead. One set per vehicle (ARDENT.md: "Choose one set of fittings per vehicle"),
-// read when a vehicle is made: vehicles already drawn keep theirs, so a battle is run once per set for the same hit stream.
-int32 GPlates = 1;
+// Codex's moving plates (#1187, ContentionPlates): the set an ADC tank is made with. 2 (the default, the lead's pick in #1187: the
+// running gear shows under them at 40 m) Codex's shorter Spur plates, 1 the original ArdentDamage916 plates (kept for comparison),
+// 0 #1175's fixed fittings instead. One set per vehicle (ARDENT.md: "Choose one set of fittings per vehicle"), read when a vehicle
+// is made: vehicles already drawn keep theirs, so a battle is run once per set for the same hit stream.
+int32 GPlates = 2;
 #if !UE_BUILD_SHIPPING
 FAutoConsoleVariableRef PlatesVar(TEXT("Contention.Plates"), GPlates,
-	TEXT("Codex's moving side plates on the ADC tank (#1187): 1 (default) the original ArdentDamage916 plates, 2 the shorter Spur "
+	TEXT("Codex's moving side plates on the ADC tank (#1187): 2 (default) the shorter Spur plates, 1 the original ArdentDamage916 "
 		 "plates, 0 #1175's fixed fittings instead. Read when a vehicle is made."));
-// Contention.PlateHit's queue, applied by the next Tick (look-dev only).
+// Contention.PlateHit's queue, applied by the next Tick (developer builds only).
 struct FLookDevPlateHit
 {
 	int32 Side = 0;
