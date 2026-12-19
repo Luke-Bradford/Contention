@@ -37,8 +37,9 @@
 # -Set creasebattle (the battle map, fixed 1/60 s step): -Set battle's staging with -Atgm and 2 pairs, moved to open ground
 #   (-West, -North; greybox_01's woods cover x 440..494, y 122..172, where -Set battle puts the EDP line): ADC LTVs at (West,
 #   North) and (West, North + 20) facing north, EDP's -Gap m east. Views: hit_40 at 59 s (the ADC line, its right side, where
-#   the sim's hits bent doors), drive_40a / drive_40b at 62.5 / 65 s from one fixed camera north of them (squads 14 and 15, the
-#   spawned ADC LTVs, sent north at 60 s: the same doors on the move), ko_40 / ko_150 at 69 / 72 s on (-KoX, -KoY) from its
+#   the sim's hits bent doors), drive_40a / drive_40b at 62.5 / 65 s (squads 14 and 15, the spawned ADC LTVs - soldiers 82 and
+#   83 - sent north at 60 s; the camera follows -DriveSquad, default 15, from its right side: the same doors on the move; the
+#   wheels and ground say it moves), ko_40 / ko_150 at 69 / 72 s on (-KoX, -KoY) from its
 #   west (a north-facing vehicle's left, pos, side), return_40 at 79 s after the camera went away. Read the log's "LTV door"
 #   and "Vehicle damage" lines for which doors bent and which LTV died where, then pass that wreck as -KoX -KoY.
 # -Set creasetime (look-dev level, uncapped): every door bent on the lineup's LTVs (2 driving, 2 knocked-out wrecks: 16 bent
@@ -53,6 +54,7 @@ param(
     [ValidateRange(0, 1000)][double]$KoY = 200,
     [ValidateRange(100, 800)][int]$West = 300,
     [ValidateRange(100, 800)][int]$North = 200,
+    [ValidateRange(14, 99)][int]$DriveSquad = 15,
     [ValidateRange(1, 10)][int]$Repeats = 3,
     [ValidateRange(1, 4)][int]$Pairs = 2,
     [ValidateRange(30, 400)][int]$Gap = 90,
@@ -120,7 +122,8 @@ elseif ($Set -eq "creasebattle") {
         "51=Contention.Order spawn edp_at_team 1 $($West + 60) $($North - 60)",
         "57.6=Contention.CameraLook $West $($North + 10) 180", "57.9=Contention.CameraGame 40", "59=Shot",
         "60=Contention.Select 14 15", "60.1=Contention.Move $West $($North + 120) fast",
-        "60.5=Contention.CameraLook $West $($North + 50) 180", "60.8=Contention.CameraGame 40", "62.5=Shot", "65=Shot",
+        "60.5=Contention.CameraLook $West $($North + 20) 180", "60.8=Contention.CameraGame 40", "61=Contention.CameraTrack $DriveSquad",
+        "62.5=Shot", "65=Shot", "65.5=Contention.CameraTrack off",
         "66=Contention.CameraLook $ko 0", "66.3=Contention.CameraGame 40", "69=Shot",
         "69.5=Contention.CameraLook $ko 0", "69.8=Contention.CameraGame 150", "72=Shot",
         "73=Contention.CameraLook 700 700 0", "73.3=Contention.CameraGame 150", "76=Contention.CameraLook $ko 0",
