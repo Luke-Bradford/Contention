@@ -272,7 +272,9 @@ void AContentionMapView::DrawTreeState(UInstancedStaticMeshComponent* Standing, 
 			// trunk it keeps the standing tree's scale, along it the sim's length. On a slope it is tilted about its foot onto the
 			// ground plane under its crown (#1176): the lift is along that plane's normal.
 			At = ContentionTrees::LyingTransform(Foot, P.YawDeg, HeightM, MeshHeightCm, P.LengthM, LyingTilt(AtM, P.YawDeg, P.LengthM));
-			if (const UStaticMesh* Lying = TreePieceMesh(Name, MeshCm); Lying && (LogTree >= 0 || ContentionValeBough::IsKit(Name)))
+			// Sampled only when a line will be written: a lone tree's (Display), or a kit wood tree's with LogContention at Verbose.
+			const bool bLogContact = LogTree >= 0 || (ContentionValeBough::IsKit(Name) && UE_LOG_ACTIVE(LogContention, Verbose));
+			if (const UStaticMesh* Lying = TreePieceMesh(Name, MeshCm); Lying && bLogContact)
 			{
 				float MinCm = 0.f, MaxCm = 0.f;
 				ContentionValeBough::LyingContactCm(Lying->GetBoundingBox(), At, [this](double X, double Y) {
