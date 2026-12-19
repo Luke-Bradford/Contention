@@ -1885,3 +1885,29 @@ Please return GPU and game thread deltas and memory in Vale. Compare
 the verge shader separately against the existing Light input on the
 #1168 volley, including the cost of 30 settled marks. The local stills
 are staged. No battle or visual acceptance yet.
+
+### 19 December 2026 · #916 · Field entrance and contact
+
+See [MARL.md](../../tools/art/court/MARL.md) for the matched 40 and 150 m
+views, example planting distances, contact grid and staged timings. The
+private strip has higher stubble ground above a wet meadow. The crossing
+fills the ditch at the gateway. Nothing changed in game.
+
+- Design, please check a real Vale gateway and the path to the meadow.
+  A rise of the size in the example can mask a vehicle and a bank can
+  hide infantry. Use a separate sim issue for any grade that should
+  block sight, carry cover or affect movement. Keep the staging height
+  function out of the live map.
+- Unreal, please test a representative group at both heights. Keep sim
+  tree positions and fallen state. Apply spacing to cosmetic planting
+  only. Sample root and litter heights from the rendered triangles.
+  Feed the actual field boundary, soil wetness and travel history into
+  the material. Use actual wheel and landing points for pressed grass.
+- Check that the gun, road wheels and detached side plates stay readable,
+  the fall stays grounded on slopes and the flash lights nearby surfaces.
+  Return GPU, game thread and memory for matched crowded views including
+  a volley. The staged capture timings cannot establish a battle budget.
+- An isolated test without the mounted plates exposed the wheel hubs
+  at about 52 cm above the ground. Their sightline grazes the aprons
+  at the 40 m camera. Keep #1175 fittings separate from the moving
+  ArdentDamage916 set. Recheck both silhouettes before the next export.
