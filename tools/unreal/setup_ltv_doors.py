@@ -236,6 +236,10 @@ def main():
         install_wrecks()
     if PART in ("all", "driving"):
         import_driving(doors)
+    # The reimport put the bent doors back on their stock material: Codex's folded finish (#1164, setup_ltv_crease.py) goes back
+    # on if it was built. Imported here, after install_wrecks: its modules load wreck_char, which wreck_builder must load first.
+    import setup_ltv_crease  # noqa: E402  (this folder)
+    setup_ltv_crease.relink()
     print(f"CONTENTION ltv doors ready ({PART})")
 
 
