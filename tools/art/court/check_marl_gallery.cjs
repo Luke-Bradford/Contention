@@ -39,6 +39,52 @@ async function check(browser, omit, query, expected) {
   }
 }
 
+async function film(browser, width) {
+  const page = await browser.newPage({viewport: {width, height: 840}})
+  try {
+    page.setDefaultTimeout(8000)
+    const errors = []
+    page.on('pageerror', err => errors.push(err.message))
+    const click = (id, name) => page.locator('#' + id).getByRole('button', {name, exact: true}).click()
+    const frame = (height, n) => page.waitForFunction(([h, number]) => {
+      const v = document.querySelector('#gamePlayback')
+      return v.paused && !v.seeking && v.readyState >= 2 && v.videoWidth === 1920 &&
+        v.currentSrc.endsWith('/Brew' + h + '.mp4') && Math.abs(v.currentTime - number / 30) < .025
+    }, [height, n])
+    await page.goto(home + '?armour')
+    await click('switches', 'Plate down')
+    await frame(40, 45)
+    for (const h of [18, 150, 40]) {
+      await click('heights', h + ' m')
+      await frame(h, 45)
+    }
+    await click('switches', 'Rest')
+    await frame(40, 84)
+    await page.locator('#resumeSquad').click()
+    await page.waitForFunction(() => {
+      const v = document.querySelector('#gamePlayback')
+      return !v.paused && v.currentTime > 2.86
+    })
+    await click('gameClips', 'Field edge')
+    for (const h of [150, 40]) {
+      await click('heights', h + ' m')
+      for (const key of ['Before', 'Now', 'Hit', 'Wreck', 'Fallen']) {
+        await click('treeState', key)
+        await page.waitForFunction(name => {
+          const image = document.querySelector('#gamePhoto img')
+          return image.currentSrc.endsWith(name) && image.complete && image.naturalWidth === 1920
+        }, '/Marl' + key + h + '.webp')
+      }
+    }
+    await click('gameClips', 'Tank film')
+    await click('switches', 'Hit')
+    await frame(40, 25)
+    assert.deepEqual(errors, [])
+  } finally {
+    await page.close()
+  }
+}
+
 async function run() {
   const browser = await chromium.launch({channel: process.env.COURT_BROWSER || undefined})
   try {
@@ -48,12 +94,13 @@ async function run() {
     await check(browser, 'MarlFallen150.webp', '', smoke)
     await check(browser, 'Marl', '', smoke)
     await check(browser, 'Coal', '', field)
+    for (const width of [375, 1440]) await film(browser, width)
   } finally {
     await browser.close()
   }
 }
 
-run().then(() => console.log('Field and smoke gallery routes OK')).catch(error => {
+run().then(() => console.log('Field, smoke and tank film routes OK')).catch(error => {
   console.error(error)
   process.exitCode = 1
 })

@@ -1,7 +1,8 @@
 # Ardent side armour · #916 · 19 December 2026
 
-This is a presentation kit and a private Unreal 5.8 test. See **Tank film** on
-the local Art page. **Battle tank** remains separate. No sim or live game change.
+This is the original moving armour kit and a private Unreal 5.8 test.
+**Tank film** now uses the [shorter plates](SPUR.md) at the field
+entrance. **Battle tank** remains separate. No sim or live game change.
 
 ## What is tied to contact
 

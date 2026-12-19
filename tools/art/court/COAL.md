@@ -3,8 +3,8 @@
 19 December 2026 · #916 · private Unreal staging
 
 Open `Saved/Art/index.html?smoke`. Use **Before**, **After**, the two
-heights and **Try EV 12**. **Tank film** plays the previous study with
-the older materials. The comparison keeps the same staged Ardent hit,
+heights and **Try EV 12**. [Tank film](SPUR.md) uses the revised
+materials at the field entrance. The comparison keeps the same staged Ardent hit,
 lighting direction, 50° horizontal FOV and time (+4.33 s). At each EV,
 direct illumination, firelight and fog inputs are scaled together to keep
 the surrounding field comparable. These are controlled camera tests.

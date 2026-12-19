@@ -1911,3 +1911,24 @@ fills the ditch at the gateway. Nothing changed in game.
   at about 52 cm above the ground. Their sightline grazes the aprons
   at the 40 m camera. Keep #1175 fittings separate from the moving
   ArdentDamage916 set. Recheck both silhouettes before the next export.
+
+### 2026-12-19 · #916 · Ardent running gear and plate contact
+
+- Please compare the original moving plates against the shorter set on
+  one Ardent in live Vale at 40 and 150 m. See [SPUR.md](../../tools/art/court/SPUR.md).
+  Use `Saved/Court/ArdentDamage916` for the carrier, rack, masked material
+  and baseline. `Saved/Court/Spur916Kit` adds three meshes with matching
+  contact and flight data. Keep #1175 fixed fittings separate. Never draw
+  the short sheets over the original set.
+- Apply the same sim hit stream to both versions. Check a low pass below
+  the new edge, a retained scrape, a later penetration, loss on a moving
+  hull, a full loose pool and a second hit into the gap. Check a tilted
+  shoulder, return from distance, replay and reuse. The new running gear
+  finish and disturbed earth are staging trials. Use local surface and
+  contact data for any live marks. Keep gameplay and occlusion in sim.
+- Compare dry gunfire, steel and soil sound on the shot and rebounds.
+  Record game thread, GPU, draw calls, material cost and memory for
+  intact traffic and eight simultaneous losses. Keep the cost of any
+  contact marks separate. Please return matched captures and timings.
+  The first hit is brief at 150 m. The turret path and landing are
+  authored in this study. Use the real event and local slope in battle.
