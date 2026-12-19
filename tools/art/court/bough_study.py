@@ -46,7 +46,7 @@ def woodland(load, component, vertices, *, fallen=False, fringe=(), plants=None)
         for name, x, y, s, angle in group:
             tree = name.startswith("tree_")
             z = ground.height(x, y) - (0.05 if tree else 0.012)
-            if fallen and tree and x == -19:
+            if fallen and bough_field.is_fall_oak(name, x, y):
                 # One fixed test of the existing #641 transform. Six cardinal
                 # cells towards +Y in the view. No simulation outcome implied.
                 top = heights["SM_" + name]

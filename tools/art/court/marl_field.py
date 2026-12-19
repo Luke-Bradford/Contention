@@ -297,11 +297,11 @@ class Edge(ardent_verge.Landing):
 
 
 def spaced(rows, gap):
-    """Keep one centre per exclusion radius. Reserve the fall test first."""
+    """Keep one centre per exclusion radius in input order."""
     from math import floor
 
     cells = {}
-    for row in sorted(rows, key=lambda item: item[1] != -19):
+    for row in rows:
         _, x, y, _, _ = row
         i, j = floor(x / gap), floor(y / gap)
         if any(
@@ -318,6 +318,8 @@ def spaced(rows, gap):
 def planting():
     woods = list(swale())
     trees = [p for p in woods if p[0].startswith("tree_")]
+    # Give just the fixed fall-test oak priority in its own layer.
+    trees.sort(key=lambda p: not bough_field.is_fall_oak(*p[:3]))
     brush = list(shrubs()) + [p for p in woods if p[0].startswith("shrub_")]
     return list(spaced(trees, 4.1)), list(spaced(brush, 1.15)), list(spaced(grasses(), 0.235))
 

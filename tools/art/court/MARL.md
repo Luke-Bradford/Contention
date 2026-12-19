@@ -19,6 +19,13 @@ surface. The light pool, projectile outcome, dynamic tree fall, navigation
 and cover in Vale belong to the game. Read [ARDENT.md](ARDENT.md) for
 the contact inputs and [COAL.md](COAL.md) for the three volume materials.
 
+The gallery is local. The ten WebPs live in `Saved/Art/playback`.
+Only sources and hashes go in git. The publisher omits missing or
+changed files. With Playwright and its Chromium browser installed,
+run `node tools/art/court/check_marl_gallery.cjs Saved/Art/index.html`
+to test the page, the explicit smoke link and fallback when part or all
+of the field set is missing from the published list.
+
 ## What carries over
 
 - Give each land use its own direction. The harvest turns into the

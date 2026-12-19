@@ -47,7 +47,8 @@ class Headland(unittest.TestCase):
         self.assertLessEqual(weeds, sum(name.startswith("weeds_") for name, *_ in earlier))
         for plants, gap in zip(plots, (4.1, 1.15, 0.235)):
             self.assertEqual(list(field.spaced(plants, gap)), plants)
-        self.assertEqual(sum(x == -19 for _, x, *_ in trees), 1)
+        self.assertTrue(bough_field.is_fall_oak(*trees[0][:3]))
+        self.assertEqual(sum(bough_field.is_fall_oak(*p[:3]) for p in trees), 1)
         for rows, clear, gate in ((trees, 6.0, 3.0), (scrub, 4.5, 3.0), (grass, 0.0, 1.7)):
             self.assertTrue(rows)
             for _, x, y, size, _ in rows:
@@ -63,6 +64,10 @@ class Headland(unittest.TestCase):
     def test_neighbours_across_cell_edges(self):
         points = [("o", x, y, 1.0, 0.0) for x, y in [(0.0, 0.0), (-0.01, -0.01), (-1.01, 0.01), (0.1, 0.999)]]
         self.assertEqual(list(field.spaced(points, 1.0)), [points[0], points[2], points[3]])
+        u = bough_field.FALL_OAK[0]
+        plants = [("shrub_0", u + 0.1, 0., 1., 0.), ("shrub_1", u, 0., 1., 0.)]
+        self.assertEqual(list(field.spaced(plants, 1.0)), plants[:1])
+        self.assertFalse(bough_field.is_fall_oak("tree_oak_0", u, 0.))
 
     def test_grade_and_contacts(self):
         ground = bough_field.Surface(field.surface()[0])

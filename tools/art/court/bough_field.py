@@ -7,6 +7,14 @@ from random import Random
 from brew_track import axis, bank_edge as bank, bed, far_edge as margin, ramp
 
 
+FALL_OAK = (-19, 0.7, "oak_0", 0.82)
+
+
+def is_fall_oak(name, x, y):
+    u, depth, species, _ = FALL_OAK
+    return name == "tree_" + species and x == u and y == bank(u) + depth
+
+
 def margin_trees():
     """Small trees on a ditch, older oak and evergreen cover on drier shoulders."""
     rng = Random(725)
@@ -23,7 +31,7 @@ def margin_trees():
         (-48, -1.0, "birch_2", 0.73),
         (-31, 0.1, "birch_1", 0.86),
         (-25, -0.9, "birch_0", 0.78),
-        (-19, 0.7, "oak_0", 0.82),
+        FALL_OAK,
         (-13, -0.7, "birch_1", 0.64),
         (8, 0.4, "alder_0", 0.91),
         (13, -1.2, "alder_0", 0.67),
