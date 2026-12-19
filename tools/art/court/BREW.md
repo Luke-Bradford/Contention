@@ -105,7 +105,9 @@ kills and the return to steady burning at both heights before sign-off.
    The pose, soil strikes, seed heads and [paint loss](brew_finish.py)
    are visual studies. The initial hit follows the measured plate.
    The hull swap approximates the surviving livery. The fixed turret
-   landing was checked against this ground profile only.
+   landing was checked against this ground profile only. The tip of the
+   barrel briefly leaves the 18 m frame during the throw. Check the arc
+   at 40 m. The close view is for the intact fittings and the impact.
 3. `python brew_sound.py <work> <output> 98` uses the existing pinned
    game cuts in the work directory for a separate stereo mix. The
    final argument is the landing frame. Downsample the 2880 × 1620

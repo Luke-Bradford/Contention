@@ -49,10 +49,11 @@ def check_viewer(page):
 
 
 # Keep the dated diagnostic discoverable on every build of this collection.
-# 17 Dec 14:39 UTC, Plant40 frame 392, private Unreal Battle stage.
-SNAPSHOT = 'battle-f1fa9218d6bd6e59.png'
-SNAPSHOT_SHA256 = 'f1fa9218d6bd6e59633a7b516d9d1748f2c4650e528aff67dadf6d48ea8b0419'
-RETIRED = {'battle-ab2415083c88e1db.png', 'battle-df88fac6e3106050.png', 'playback/ClimbSide2.mp4',
+# 19 Dec 00:00 UTC, #1159 battle capture. Keep the art stage separate.
+SNAPSHOT = 'battle-8a4086aa51aaf996.png'
+SNAPSHOT_SHA256 = '8a4086aa51aaf9967aafdde2ea9f82ad9a43e0d328044b6022a4a355e8931129'
+RETIRED = {'battle-f1fa9218d6bd6e59.png',
+           'battle-ab2415083c88e1db.png', 'battle-df88fac6e3106050.png', 'playback/ClimbSide2.mp4',
            'battle-e879ba572a560fa9.png', 'playback/Crossing40.mp4', 'playback/Crossing150.mp4',
            'battle-ff966945e54d417f.png', 'playback/Pace40.mp4', 'playback/Pace150.mp4',
            'playback/After.mp4', 'playback/Clear.mp4',
@@ -65,6 +66,14 @@ RETIRED = {'battle-ab2415083c88e1db.png', 'battle-df88fac6e3106050.png', 'playba
            'playback/04_bounding.mp4', 'playback/04_hedge.mp4', 'playback/03_contact.mp4',
            'playback/06_casualty.mp4', 'playback/09_armour.mp4', 'playback/12_destruction.mp4'}
 PLAYBACK = (
+    ('playback/Brew150.mp4', '06b6ff7d6be7240322fdbae988e4db80dea0a257ce542ad50806ef2f3d6356b9'),
+    ('playback/Brew18.mp4', '2ed7bf0d3bd61e9216c11ea4e5835692d8a2950c2b65bb0ab22276377d4da7b9'),
+    ('playback/Brew40.mp4', '3629d3dcebb9586f4c3fc6f22dd571fe9174226354e9c6f20afbf966bb4c1262'),
+    ('battle-34f89560a5949f4b.png', '34f89560a5949f4b622c984cd58d8c123f3eec595cc133b782f0cbf0af06d613'),
+    ('battle-7ee4aec2324c566f.png', '7ee4aec2324c566f49ae810d02bde20a02646556a6a0ab41d33c406b13303fdc'),
+    ('battle-293fa0737f6c9666.png', '293fa0737f6c9666c58a1db4fb2e377c7c311977cb78cc2d14331197b3d93c49'),
+    ('battle-6de708bf9ce75518.png', '6de708bf9ce755180c3ad61ed3c9cb414687584c524191b7ed1dfdd72e46a610'),
+    ('battle-34332769d8875fa3.png', '34332769d8875fa3dc2cb883623fe03142cce116c15483f205b3e65ccd7e8978'),
     ('playback/Plant40.mp4', 'cf9f2910621c82f6670d231a19a189ce3aaf5c415341863d98709b3b5cb1b0e4'),
     ('playback/Plant150.mp4', 'cfc631f14b51fcabc36093d2df31c87b165950bd5d6de74619554db259d4e65c'),
     ('playback/PlantRight.mp4', '48bccf307b4becd37fc5202d6396c249f4fc228e11b5dfae05e805f7e521723a'),
