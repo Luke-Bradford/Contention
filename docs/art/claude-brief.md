@@ -1780,3 +1780,19 @@ wreck, camera return and pool reuse. Check impact and sound timing.
 Measure the cost of splitting more vehicles on bounces during a volley.
 The isolated test excludes that cost. Battle binding and acceptance
 remain open.
+
+### 19 Dec · #907 and #916 · Prevent a door hit from restoring glass
+
+Unreal lane, please use the [matched driving hulls and door LODs](../../tools/art/court/CLOSED_HULLS.md)
+with #1147 before enabling marks on whole doors. The old immobilised
+single has open right windows. Switching to a carrier can restore them.
+The private `Saved/Court/Closed907` set keeps the lean, running gear and
+four whole doors until the first local change. Keep the existing fallback.
+
+Use Interchange and the original turret positions. Scale the separate
+doors' screen sizes by their radius relative to the damaged carrier.
+Check the full 1920×1080 view. Narrowing the FOV to test a crop can
+hide a mismatched detail level. In a broadside stage test the swap alone
+changed up to 3,316 pixels at 40 m before this and at most one after.
+Please check zoom transitions, volley cost, wheel motion and continuity
+into wrecks in Vale.

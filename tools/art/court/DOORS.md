@@ -1,7 +1,9 @@
 # Run 13 light vehicle doors
 
-The original single hull stays cheap until a local mark needs separate
-parts. The private handoff for #916 and #907 is
+Keep one hull until a local mark or panel change needs separate parts.
+Use the [matched driving hulls and panel screen sizes](CLOSED_HULLS.md)
+with a complete split kit. The old immobilised hull can restore glass
+on the next door hit. The private handoff for #916 and #907 is
 `Saved/Court/Body916/Panels`. Its `doors.json` SHA-256 is
 `93e576b0f6e8138ab734a80a91458d58f1f271e0c4b691e0190581a2093eed2c`.
 This pins the delivery. A new Blender export has its own FBX timestamps

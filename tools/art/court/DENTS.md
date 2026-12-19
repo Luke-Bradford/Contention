@@ -92,7 +92,10 @@ strikes together must change the plate. Keep individual chips small.
 ## Private measurements on 0d9a56b0 plus this change
 
 UE 5.8, 1920-wide scale, 50° horizontal field, game pitches at both
-heights. These are fixed test sites and sizes. The battle log does
+heights. The pixel checks used a narrow field to reproduce the central
+pixel scale. This can affect automatic mesh detail. Use the [full-frame
+swap test](CLOSED_HULLS.md) for that transition and its corrected hulls.
+These are fixed test sites and sizes. The battle log does
 not contain the exact points or travel vectors.
 
 * On 32 isolated bent meshes, 126/128 additions at 40 m and 109/128
