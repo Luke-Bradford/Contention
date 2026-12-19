@@ -101,6 +101,8 @@ inline constexpr float HeavyDamage = 7.f;
 CONTENTION_API const TCHAR* KeyName(EKey Key);
 CONTENTION_API FString DrivingCarrierPath(const FString& UnitId, EPose Pose);
 CONTENTION_API FString DrivingPanelPath(const FString& UnitId, EKey Key, ESkin Shape);
+// Codex's one-piece driving hull with the four whole doors (#1174, Closed907; tools/unreal/setup_ltv_marks.py).
+CONTENTION_API FString ClosedHullPath(const FString& UnitId, EPose Pose);
 // The wreck kit: Body is the Wreck13 body's label ("burnt", "disabled", "turret_off").
 CONTENTION_API FString WreckCarrierPath(const FString& UnitId, const TCHAR* Body);
 CONTENTION_API FString WreckPanelPath(const FString& UnitId, const TCHAR* Body, EKey Key, ESkin Shape);
