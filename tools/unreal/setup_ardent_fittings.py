@@ -128,7 +128,9 @@ def check_pack(folder):
         # The name becomes a file name and an asset name: an identifier only, never a path.
         if not isinstance(row["name"], str) or not re.fullmatch(r"[A-Za-z0-9_]+", row["name"]):
             raise SystemExit(f"fittings.json name {row['name']!r} is not an identifier")
-        if not isinstance(row["triangles"], int) or row["triangles"] <= 0:
+        if not isinstance(row["attach"], str):
+            raise SystemExit(f"{row['name']}: attach {row['attach']!r} is not a part name")
+        if not isinstance(row["triangles"], int) or isinstance(row["triangles"], bool) or row["triangles"] <= 0:
             raise SystemExit(f"{row['name']}: triangles {row['triangles']!r} is not a positive integer")
     if sorted(r.get("attach") for r in rows) != sorted(ATTACH):
         raise SystemExit(f"fittings.json attaches {[r.get('attach') for r in rows]}, expected one each of {list(ATTACH)}")

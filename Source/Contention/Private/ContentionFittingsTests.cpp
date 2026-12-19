@@ -113,7 +113,7 @@ bool FContentionFittingsTest::RunTest(const FString&)
 	}
 	// The battle view draws fittings only to a worked-out distance: the hull has a last LOD to stop them at.
 	const FStaticMeshRenderData* Render = LiveHull->GetRenderData();
-	const int32 Lods = Render ? Render->LODResources.Num() : 0;
+	const int32 Lods = Render ? FMath::Min(Render->LODResources.Num(), MAX_STATIC_MESH_LODS) : 0;
 	if (TestTrue(TEXT("hull has LODs"), Lods > 1))
 	{
 		TestTrue(TEXT("a draw distance for the fittings"), MaxDrawCm(static_cast<float>(LiveHull->GetBounds().SphereRadius),
