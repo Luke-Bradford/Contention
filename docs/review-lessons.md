@@ -334,3 +334,9 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      set by the capture loop (#916, PR #1178).
 143. Test a shader gain against the complete colour and alpha expression, including
      grouping and placement relative to normalisation (#916, PR #1178).
+144. After changing when a console variable is read, re-read the comment above its declaration as well as its help
+     text; both describe the timing (#1173, PR #1177).
+145. A test that pins a generated table checks every order tuple the generator emits against the C++ enums, not
+     just one; a comment is not a check (#1174, PR #1181).
+146. `Contention.FrameWindow` counts real seconds, one window at a time; an uncapped fixed-step run runs game time
+     ahead, so windows set in game time can overlap. After a run, check every window label is in the log (#1174).
