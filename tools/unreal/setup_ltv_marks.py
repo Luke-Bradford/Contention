@@ -46,13 +46,19 @@ import ltv_doors_table  # noqa: E402  (this folder: the pinned doors.json)
 import ltv_marks_rules as rules  # noqa: E402  (this folder: the pure rules)
 import setup_ltv_crease as crease_setup  # noqa: E402  (this folder: Codex's crease modules pointed at our Crease folder)
 
-PART = os.environ.get("CONTENTION_MARKS_PART", "")
 FBX_FLAG = "Interchange.FeatureFlags.Import.FBX"
 TURRET_AGREE_CM = 1.0       # the run-13 hull's Turret socket against doors.json's turret_cm (as setup_ltv_doors.py)
 
-eal = unreal.EditorAssetLibrary
-assets = unreal.AssetToolsHelpers.get_asset_tools()
-mesh_tools = unreal.new_object(unreal.StaticMeshEditorSubsystem)  # get_editor_subsystem gives None in a commandlet
+eal = unreal.EditorAssetLibrary  # a class: no editor state is made by importing this module (setup_ltv_doors.py imports it)
+_mesh_tools = None
+
+
+def mesh_tools():
+    """The static mesh editor subsystem, made on first use (get_editor_subsystem gives None in a commandlet)."""
+    global _mesh_tools
+    if _mesh_tools is None:
+        _mesh_tools = unreal.new_object(unreal.StaticMeshEditorSubsystem)
+    return _mesh_tools
 
 
 def log(text):
@@ -114,7 +120,7 @@ def import_one(path, folder, name):
     task = unreal.AssetImportTask()
     level_rig.setp(task, filename=str(path), destination_path=folder, destination_name=name, automated=True,
                    replace_existing=True, save=False)
-    assets.import_asset_tasks([task])
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
     made = [unreal.load_asset(str(p).split(".")[0]) for p in task.get_editor_property("imported_object_paths")]
     found = [a for a in made if isinstance(a, unreal.StaticMesh)]
     if len(found) != 1:
@@ -152,18 +158,18 @@ def import_closed():
                 for lod in (1, 2):
                     # Each LOD file through Interchange as its own mesh, then copied into the hull's LOD slot.
                     part = import_one(folder / rules.closed_fbx(unit, pose, lod), staging, f"{name}_part{lod}")
-                    if not mesh_tools.set_lod_from_static_mesh(mesh, lod, part, 0, True):
+                    if not mesh_tools().set_lod_from_static_mesh(mesh, lod, part, 0, True):
                         raise SystemExit(f"{name}: LOD {lod} was not set from {part.get_name()}")
                 nanite = mesh.get_editor_property("nanite_settings")
                 nanite.set_editor_property("enabled", False)
                 mesh.set_editor_property("nanite_settings", nanite)
-                mesh_tools.remove_collisions(mesh)
-                for lod in range(mesh_tools.get_lod_count(mesh)):
-                    b = mesh_tools.get_lod_build_settings(mesh, lod)
+                mesh_tools().remove_collisions(mesh)
+                for lod in range(mesh_tools().get_lod_count(mesh)):
+                    b = mesh_tools().get_lod_build_settings(mesh, lod)
                     b.set_editor_property("generate_lightmap_u_vs", False)
                     b.set_editor_property("use_full_precision_u_vs", True)   # the run-13 wheel channels ride in UV1/UV2 (#634)
-                    mesh_tools.set_lod_build_settings(mesh, lod, b)
-                mesh_tools.set_lod_screen_sizes(mesh, list(rules.LOD_SCREEN_SIZES))
+                    mesh_tools().set_lod_build_settings(mesh, lod, b)
+                mesh_tools().set_lod_screen_sizes(mesh, list(rules.LOD_SCREEN_SIZES))
                 slots = [str(s.get_editor_property("material_slot_name")) for s in mesh.get_editor_property("static_materials")]
                 if not slots or any(s.rstrip("0123456789_.") != "ltv_vehicle" for s in slots):
                     raise SystemExit(f"{name}: material slots {slots}, expected ltv_vehicle only")
@@ -181,8 +187,8 @@ def import_closed():
                 new.set_editor_property("socket_name", "Turret")
                 new.set_editor_property("relative_location", at)
                 mesh.add_socket(new)
-                if mesh_tools.get_lod_count(mesh) != 3:
-                    raise SystemExit(f"{name}: {mesh_tools.get_lod_count(mesh)} LODs, expected 3")
+                if mesh_tools().get_lod_count(mesh) != 3:
+                    raise SystemExit(f"{name}: {mesh_tools().get_lod_count(mesh)} LODs, expected 3")
                 for lod in range(3):
                     got, rec = triangles(mesh, lod), files[rules.closed_fbx(unit, pose, lod)]
                     if got != rec["triangles"]:
@@ -216,7 +222,7 @@ def import_closed():
 def set_sizes(mesh, sizes):
     """LOD screen sizes of mesh to sizes, saved."""
     mesh.modify(True)
-    mesh_tools.set_lod_screen_sizes(mesh, list(sizes))
+    mesh_tools().set_lod_screen_sizes(mesh, list(sizes))
     if not eal.save_loaded_asset(mesh, False):
         raise RuntimeError(f"cannot save {mesh.get_path_name()}")
 
@@ -313,6 +319,7 @@ def verify():
 
 
 def main():
+    PART = os.environ.get("CONTENTION_MARKS_PART", "")
     if PART == "closed":
         import_closed()
         apply_lods()
