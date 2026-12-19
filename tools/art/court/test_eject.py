@@ -12,7 +12,8 @@ from eject import AGES, CUES, DIMS, SECONDS, data
 from eject_bake import CHUNKS, SHAPE, layout, light, paths, read_atlas
 from eject_mesh import mesh
 from grit_field import pack
-from grit_layout import TILE
+from grit_ground import EDGE, deposit
+from grit_layout import SPAN, TILE
 from grit_spray import spray
 
 
@@ -33,8 +34,11 @@ class SurfaceBursts(unittest.TestCase):
             np.testing.assert_allclose((1-np.array(times)[:, 1])*2.5, rows[:, 4].repeat(11))
             # Encoded pivot, spin extremes and extra hop stay within the enlarged UE bounds.
             radius = np.linalg.norm(xyz-np.column_stack((rows[:, :2], np.zeros(CHUNKS)))[:, None], axis=2)
-            self.assertLess(radius.max(), .2)
-            self.assertLess(9.81/8*(1.04*rows[:, 4].max())**2+radius.max(), 6.5)
+            # A damp clod can be up to 1.9 times as wide in flight.
+            # Even a full roll must fit inside the mesh bounds extension.
+            extent = radius.max()*(1.9 if cue == 'verge' else 1.)
+            self.assertLess(extent, .2)
+            self.assertLess(9.81/8*(1.04*rows[:, 4].max())**2+extent, 6.5)
             self.assertLess((rows[:, 3]+rows[:, 4]*1.04+.175).max(), SECONDS)
 
     def test_source_heights_and_deposits(self):
@@ -51,6 +55,16 @@ class SurfaceBursts(unittest.TestCase):
             np.testing.assert_allclose(motion[:, :2], rows[last, ids, :2])
             peaks[cue] = z.max()
         self.assertGreater(peaks['verge'], 1.6*peaks['road'])
+
+    def test_settled_earth_can_skip_empty_corners(self):
+        # The sampled fallout and an extra block plus one texel for filtering
+        # must both be empty before the fragment shader stops at 6.8 m.
+        fallout = deposit('verge', spray('verge'))
+        y, x = np.nonzero(fallout.max(axis=-1))
+        occupied = np.hypot(y+.5-EDGE/2, x+.5-EDGE/2).max()
+        self.assertLess((occupied+5*math.sqrt(2))*SPAN/EDGE, 6.8)
+        # Outside 4.4 m, neither lip nor spatter can need the second fetch.
+        self.assertGreater(4.4-.70*(1.-.45)-.29*.5, 3.75)
 
     def test_data_axes_and_illumination(self):
         field = np.zeros(SHAPE[::-1], dtype='f')

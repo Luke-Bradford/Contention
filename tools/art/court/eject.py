@@ -40,13 +40,31 @@ float3 hit = p+r*surfaceT;
 float gap = abs(hit.z*7.6-.2);
 [branch] if (BedAmount>0. && surfaceT>=0. && gap<.16) {
     float2 groundUV = float2(hit.x,1.-hit.y);
+    float2 xy = groundUV-.5;
+    float radius = length(xy)*16.;
+    // All fallout channels vanish beyond 6.6 m. Allow for filtering.
+    if (earth && frame>=63. && radius>6.8) return float4(0,0,0,0);
     float3 a = Texture2DSampleLevel(Fallout,FalloutSampler,groundUV,0).rgb;
     float scuff = a.r*smoothstep(0.,8.,frame);
     float pits = a.b*smoothstep(2.,30.,frame);
     float settle = a.g*smoothstep(0.,20.,frame);
     float raw = saturate(.53*scuff+.56*pits+.23*settle);
-    cover = raw*BedAmount*(1.-smoothstep(.06,.16,gap));
     deposit = pigment*(.24+.58*settle)*(1.-.63*pits);
+    if (earth) {
+        // Leave a torn lip close to the cut. Farther out, only isolated
+        // strikes and narrow spits of soil should cover the grass.
+        float2 patchUV = .5+.43*xy+float2(.13-.26*Seed,.11);
+        float2 fleck = .5;
+        [branch] if (radius<4.4) fleck = Texture2DSampleLevel(Fallout,FalloutSampler,patchUV,0).rg;
+        float ragged = radius+.70*(.45-fleck.x)+.29*(.5-a.r);
+        float lip = 1.-smoothstep(1.10,1.78,ragged);
+        float spit = smoothstep(.58,.98,fleck.y*a.r)*(1.-smoothstep(2.2,3.75,ragged));
+        raw = saturate((.86*scuff+.48*settle)*max(lip,.18*spit)+.53*pits);
+        // The unlit volume writes scene colour. Wet clods on the ground
+        // receive much less light than suspended dust.
+        deposit = float3(.017,.0084,.0049)*(.46+.69*settle)*(.64+.66*a.r)*(1.-.72*pits);
+    }
+    cover = raw*BedAmount*(1.-smoothstep(.06,.16,gap));
 }
 float remain=1., lit=0.;
 [branch] if (frame<63. && Amount>0.) {
@@ -72,11 +90,18 @@ float remain=1., lit=0.;
     float3 pad = .5/float3(128.,128.,16.);
     float2 wind = float2(DriftX,DriftY)*smoothstep(.08,2.6,AgeS)/16.;
     float2 sun = float2(SunX,SunY);
+    float toss = 1.-smoothstep(.26,1.23,AgeS);
     [loop] for (int i=0;i<count;i++) {
         float3 uvw = q;
         q -= delta;
         uvw.z=(uvw.z*7.6-.2)/7.2;
         float2 offset = uvw.xy-.5;
+        if (earth) {
+            // Narrow the initial spray, lifting the middle of the field
+            // while keeping the foot, ceiling and late drift fixed.
+            uvw.xy += offset*(.29*toss);
+            uvw.z -= .44*toss*uvw.z*(1.-uvw.z);
+        }
         uvw.xy -= wind*smoothstep(0.,.31,uvw.z);
         // Bend the fan with height, keeping its base fixed.
         uvw.xy += float2(-offset.y,offset.x)*(.48*Seed-.24)*uvw.z;
@@ -85,10 +110,18 @@ float remain=1., lit=0.;
         float4 m=Field.SampleLevel(FieldSampler,(A+uvw)/float3(4.,4.,3.),0);
         float4 n=Field.SampleLevel(FieldSampler,(B+uvw)/float3(4.,4.,3.),0);
         float extinction=lerp(m.a*m.a,n.a*n.a,frac(key));
+        // Preserve the dense thrown fingers and thin their surrounding haze.
+        if (earth) extinction *= 1.-.57*toss*(1.-smoothstep(.04,.37,extinction));
         float opacity=1.-exp(-8.888889*extinction*ds*Amount);
         float3 v=lerp(m.rgb,n.rgb,frac(key));
         float shade=saturate(v.r+.44*dot(sun,v.gb*2.-1.));
-        lit+=remain*opacity*(.21+1.06*shade);
+        float light = .21+1.06*shade;
+        if (earth) {
+            float loft = smoothstep(.025,.58,uvw.z);
+            float wet = (.09+1.11*shade*shade)*(.35+.65*loft);
+            light = lerp(light,wet,toss);
+        }
+        lit+=remain*opacity*light;
         remain*=1.-opacity;
         if(remain<.006) break;
     }
@@ -96,12 +129,13 @@ float remain=1., lit=0.;
 float alpha=1.-remain*(1.-cover);
 return float4((pigment*lit+remain*deposit*cover)*Light/max(alpha,1e-6),alpha);
 """
-PIGMENT = {'road': 'float3(.183,.164,.14)', 'verge': 'float3(.156,.093,.048)'}
-CEILING = {'road': .49, 'verge': .72}
-CODE = {cue: f'float3 pigment = {tone}; float ceiling = {CEILING[cue]};\n'+DUST for cue, tone in PIGMENT.items()}
+PIGMENT = {'road': 'float3(.183,.164,.14)', 'verge': 'float3(.059,.033,.018)'}
+CEILING = {'road': .49, 'verge': .94}
+CODE = {cue: f'const bool earth = {str(cue == "verge").lower()};\n'
+             f'float3 pigment = {tone}; float ceiling = {CEILING[cue]};\n'+DUST for cue, tone in PIGMENT.items()}
 
 # The resting vertices are the actual mesh. A displacement of zero is the terminal state.
-MOVE = """
+FLIGHT = """
 float2 land = (Landing-.5)*1600.;
 float3 pivot = float3(land,0.);
 float3 v = LocalCm-pivot;
@@ -126,5 +160,12 @@ float drift = (1.-exp(-3.71*t))/(1.-exp(-3.71));
 float2 centre = lerp(axis*32.,land*.954,drift)+land*.046*(2.-u)*u;
 centre += across*(spin-.5)*82.*t*(1.-t);
 float3 rotated = float3(axis*(forward*cs-v.z*sn)+across*dot(v.xy,across),forward*sn+v.z*cs);
-return float3(centre,lift)+rotated*saturate(dt*90.)-LocalCm;
 """
+DISPLACE = "return float3(centre,lift)+rotated*saturate(dt*90.)-LocalCm;\n"
+MOVE = FLIGHT+DISPLACE
+# Let the looser soil break away from the clod as it comes down.
+# No scale change on the skip, in the landing mesh or on asphalt.
+EARTH_MOVE = FLIGHT+"""
+float shell = smoothstep(.24,.72,travel)*(1.-smoothstep(.66,.985,t));
+rotated *= 1.+shell*(.48+.42*spin);
+"""+DISPLACE

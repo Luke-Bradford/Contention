@@ -27,7 +27,7 @@ def blank_stage():
     return world, actors
 
 
-def run(timing=False):
+def run(timing=False, *, soil=False):
     width, height = (1920, 1080) if timing else (448, 320)
     world, actors = blank_stage()
     cube = asset('/Engine/BasicShapes/Cube')
@@ -151,6 +151,68 @@ def run(timing=False):
 
         def difference(a, b):
             return sum(abs(u-v) for u, v in zip(a, b))
+
+        if soil:
+            # Reproduce the four accepted positions in the Vale field pattern.
+            # Suppress fragments, then set Light to zero. Dividing the result
+            # by the bare ground isolates opacity even on mottled grass.
+            pts = ((0., 0.), (-6.6, -6.2), (2.72, 3.04), (-2.9, -2.8))
+            cue = 'verge'
+            ground.static_mesh_component.set_material(0, beds[cue])
+            bits[cue][0].set_actor_hidden_in_game(True)
+            air[cue][0].set_actor_hidden_in_game(True)
+            view(150, -90.)
+            take()
+            grass = take()
+            pitch = radians(52.78174)
+            scale = tan(radians(25.))/960.
+            forward = 149./tan(pitch)
+
+            def disk(dx, dy, radius, inner=0.):
+                indices = []
+                for row in range(height):
+                    v = scale*(height*.5-row-.5)
+                    depth = 150./(sin(pitch)-cos(pitch)*v)
+                    ry = forward-(cos(pitch)+sin(pitch)*v)*depth-dy
+                    if abs(ry) > radius:
+                        continue
+                    for col in range(width):
+                        rx = scale*(col+.5-width*.5)*depth-dx
+                        if inner**2 <= rx*rx+ry*ry <= radius**2:
+                            indices.append(row*width+col)
+                if not indices or min(grass[i] for i in indices) < .001:
+                    raise ValueError('Check the receiver and camera')
+                return indices
+
+            def bed_pass(n, seed, light):
+                for i in range(n):
+                    set_data(air[cue][1], i, data(SECONDS, (seed+.3191*i)%1., light=light))
+                return take()
+
+            place(cue, 0., 0., .892)
+            air[cue][0].set_actor_hidden_in_game(False)
+            black = bed_pass(1, .341036, 0.)
+            lit = bed_pass(1, .341036, 1.)
+            lip = disk(0., 0., 1.55, 1.18)
+            weight = sum(1.-black[i]/grass[i] for i in lip)
+            tone = sum(lit[i]-black[i] for i in lip)/max(.001, weight)
+            if weight < .5*len(lip) or not .003 < tone < .045:
+                raise ValueError(f'Check soil around the crater lip {weight/len(lip)} {tone}')
+
+            for i, (dx, dy) in enumerate(pts[1:], 1):
+                place(cue, dx, dy, .892+.723*i)
+            gaps = [disk((pts[a][0]+pts[b][0])*.5, (pts[a][1]+pts[b][1])*.5, .45)
+                    for a, b in ((1, 3), (3, 0), (0, 2))]
+            samples = []
+            for j in range(6):
+                black = bed_pass(4, j*.117, 0.)
+                for region in gaps:
+                    samples.append(sum(1.-black[i]/grass[i] for i in region)/len(region))
+            cover = sum(samples)/len(samples)
+            ue.log(f'EJECT soil lip {weight/len(lip):.3f} tone {tone:.4f} gap cover {cover:.3f}')
+            if not 0. < cover < .50 or max(samples) > .75:
+                raise ValueError('Check for missing marks or joined beds')
+            return
 
         profile = {}
         for cue in CUES:

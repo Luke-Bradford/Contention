@@ -5,7 +5,7 @@ from pathlib import Path
 
 import unreal as ue
 
-from eject import CODE, CUES, DIMS, MOVE, PARAMS
+from eject import CODE, CUES, DIMS, EARTH_MOVE, MOVE, PARAMS
 from muzzle_import import make, upload, volume
 from ruin_fire_import import LIB, MEL, PROP, TOOLS, asset, save
 
@@ -104,7 +104,7 @@ def _build(folder, world):
             field = volume(upload(folder, 'T_'+cue, root=ROOT), cue, root=ROOT, dims=DIMS)
             bed = upload(folder, 'T_'+cue+'Bed', root=ROOT)
             make(cue, field, root=ROOT, slots=SLOTS, shaders=CODE, fallout=bed)
-            import_chips(folder/('SM_'+cue+'.fbx'), solid(cue))
+            import_chips(folder/('SM_'+cue+'.fbx'), solid(cue, move_code=EARTH_MOVE if cue == 'verge' else MOVE))
     finally:
         if previous:
             ue.SystemLibrary.execute_console_command(world, f'{key} {previous}')

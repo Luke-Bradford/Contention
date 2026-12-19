@@ -1,10 +1,10 @@
 # Asphalt and earth thrown by the same blast · #904 and #916
 
-The current battle passes a subsoil colour to the same open-ground
-Niagara system. This optional pair replaces its dirt, grit and low
-dust on confirmed ground hits. The original [Grit](GRIT.md) samples
-give the asphalt a shallow grey fan and the earth a taller broken
-brown one. The largest 160 fragments on each surface are solid chips.
+The battle uses the pair introduced in #1154 for qualifying HE
+hits. It keeps the original Niagara dirt, grit and low dust as a
+fallback. The new soil graphs below need a rebuild in the Unreal lane.
+The original [Grit](GRIT.md) samples give asphalt a shallow grey
+fan and earth a taller broken brown one. The largest 160 fragments on each surface are solid chips.
 Each skips or turns according to its flight time, bounces once and
 comes to rest. The dust changes with view and light direction. The
 surface keeps a broken ring of deposited material around the crater.
@@ -12,9 +12,9 @@ surface keeps a broken ring of deposited material around the crater.
 ## Binding for Unreal
 
 The local handoff is `Saved/Court/Eject904`. Check [the pins](eject_release.json)
-under `Bake` and from the delivery root for `sha256`. Overlay
-`Install/Content` on the Unreal lane's copy of `Content`. Packages
-stay under `/Game/Bench/Court/Eject`.
+under `Bake` and from the delivery root for `sha256`. Reuse the
+`Bake` inputs. `Install/Content` contains the original private
+`/Game/Bench/Court/Eject` packages and predates the soil changes.
 
 1. Start from the admitted blast's contact, surface, seed and arrival
    time. Trial `road` on asphalt and `verge` on dry open soil or field.
@@ -49,7 +49,7 @@ stay under `/Game/Bench/Court/Eject`.
 | Index | Name | Input |
 | --- | --- | --- |
 | 0 | AgeS | Elapsed presentation seconds since impact |
-| 1 | Seed | Stable variation in [0,1) for flight times, spin, bounce and plume shear |
+| 1 | Seed | Stable variation in [0,1) for flight times, spin, bounce, plume shear and soil lip |
 | 2 | Amount | Airborne density 0–1, default 1 |
 | 3 | BedAmount | Surface deposit 0–1, default 1 |
 | 4 | Light | Nonnegative ambient and exposure gain, 1 for the private daylight test, 0 in darkness |
@@ -58,9 +58,9 @@ stay under `/Game/Bench/Court/Eject`.
 | 9 | Busy | 0 standard, 1 reduced step count for a crowded view, fixed per shot |
 
 The field and landing positions are authored for each surface.
-Vary the yaw as well as the seed. Changing the seed alone retains
-the footprint while changing individual trajectories. There is no
-rigid-body simulation, gameplay effect, sound source or new crater
+Vary the yaw as well as the seed. The seed changes the soil lip,
+individual flights and plume shear. It leaves the landing pivots fixed.
+There is no rigid-body simulation, gameplay effect, sound source or new crater
 in these assets. Varying weapon yields, weather, events on moving
 objects and battle-scale performance need live checks.
 
@@ -122,7 +122,101 @@ and restart in a fresh blank project with the same inputs and an
 empty destination. The importer refuses to overwrite the Eject
 directory. Only use verification mode on a complete set.
 
-## Private measurement · 18 December 2026
+## Soil after #1154 · 18 December 2026
+
+The original battle pass left a single pale strip between adjacent
+craters. The field dust and the settled soil used one bright pigment.
+The grass also received most of the broad scuff mask between hits.
+This revision separates the two lighting responses and leaves space
+between the heavy deposits. Use the unchanged eight files from
+`Saved/Court/Eject904/Bake`. The old `Install` packages remain a
+reference for the original look.
+
+Unreal lane, rebuild via the existing `tools/unreal/setup_eject.py`
+and check the log, the two volumes and the landing pivots. Both
+`M_verge` and `M_Chip_verge` need the revised graphs. No per-shot
+gain adjustment is needed. Do not darken asphalt or change Light,
+Amount or BedAmount to compensate. Preserve the current seed, yaw and
+event time. The original captures came from the fixed impact pattern
+in `tools/unreal/run_eject_shots.ps1`. Follow that with a real sim
+volley. Check the first half-second, the gaps between impacts and the
+view on camera return at both heights. Keep #1152 and the separate
+[landing](LANDING.md) work open.
+
+* Dense soil rises in a narrower column. Lift the interior of the
+  sampled dust field, keeping its top and bottom fixed. Thin the
+  haze around the early jets. The change in proportions fades out
+  by 1.23 s. Lighten the upper edges relative to the wet core.
+* The darker linear pigment for the airborne dust is (0.059, 0.033,
+  0.018). The material for the deposit uses (0.017, 0.0084, 0.0049)
+  modulated by the bake. Keep scattered pits outside the broken rim.
+* In flight the larger clumps can be up to 1.9 times their original
+  linear size. They shed this extra volume on descent. This is a
+  scale change around each moving pivot. No additional pieces spawn.
+  The skip, rest shape and position stay the same.
+
+### Verification on the private stage
+
+Run `eject_gpu.run(soil=True)` in the clean reload described above,
+separately from timing. At 150 m this checks lip coverage and tone,
+then places the four qualifying #1154 field hits at their relative
+coordinates on level Vale ground. At 2.625 s, hide the fragments
+and divide the readback at zero Light by the bare ground. Subtract
+from one to get the opacity of the deposit. Average three disks of
+radius 0.45 m halfway between successive craters, over six seed
+sets. The test requires mean coverage below 50%, no disk above 75%
+and a dark, substantial rim. On the fresh import, the single rim
+covered 79% at 1.18–1.55 m from contact. Gaps averaged 34%.
+
+A separate paired test on an RTX 2080 Ti used the original private
+packages from #1154's bake and the revised materials. Use a level
+plane, 1920-wide game pixel density, 50° horizontal FOV and pitch
+42.18° or 52.78°. Aim at 2.2 m. Disable streaming, keep the sun
+at −48° pitch and 142° yaw, intensity 5, no shadows. Compare linear
+R + 0.6 G + 0.25 B. Seed 0.341036 and yaw 0.892 radians for one hit.
+
+| Check | 40 m original → new | 150 m original → new |
+|---|---:|---:|
+| Sum of absolute change from switching on fragments at 0.5 s, with dust and deposit | 107 → 427 | 6.67 → 27.24 |
+| Same, under the private [shell smoke](BILLOW.md) approximation | 107 → 426 | 6.66 → 27.18 |
+| Median colour of deposits above 60% opacity at 2.625 s, background removed | 0.154 → 0.019 | 0.152 → 0.019 |
+| Mean opacity 2.4–4.2 m from one hit | 39% → 5% | 39% → 5% |
+
+In that comparison the four-hit gaps at 150 m went from 85.5%
+to 34.7%. The mean across all four rims went from 75% to 79%.
+Removing the second fallout sample reduced the spread of the gap
+readings and left a similar cost. Keep the extra sample within
+4.4 m. Asphalt readbacks matched exactly at 0.1, 0.5, 1.2 and
+2.625 s. The settled soil fragments on their own matched at 2.625 s.
+The clean reload passed the solid cover, hiding and 18 s retention
+checks. In a repeat of the side test below the centre of the dirt response
+now sits 53.81 pixels above the asphalt response. This measures
+the distribution of light, independent of any claim about physical
+flight height.
+
+### Thirty overlapping soil impacts
+
+In the paired test, fill a 6 × 5 grid spaced 4.2 by 4 m, all at
+the same age, at 1920 × 1080. Rotate hidden, original and new.
+After a settling draw, time three scene captures with a synchronous
+single-pixel read each and divide by three. Discard nine triplets.
+Each value is the median of 30 paired differences, new minus
+original in milliseconds, with two runs per height.
+
+| Age and setting | 40 m | 150 m |
+|---|---:|---:|
+| 0.5 s | −0.402, −0.467 | +0.006, −0.025 |
+| 0.5 s busy | −0.168, −0.175 | +0.016, +0.057 |
+| Settled | +0.572, +0.516 | +0.084, +0.011 |
+
+These are wall times on the isolated stage. The extra near cost
+persists after the dust clears. Measure the settled window as well
+as the burst in the live build. Check for excess darkness in open
+sun, chip silhouettes in shadow, the reduced step count in busy
+views and any gap between the surface and the new crater. The
+existing admission and placement limitations remain.
+
+## Original private measurement · 18 December 2026
 
 Verified in a fresh project. The readback at game pixel scale used
 448 × 320 crops, matching 1920-wide 50° horizontal FOV. At 40 m
