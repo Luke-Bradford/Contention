@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "ContentionBuildingMesh.h"
 #include "ContentionBuildingModel.h"
+#include "ContentionConstruction.h"
 #include "ContentionDestructionFx.h"
 #include "ContentionDressing.h"
 #include "ContentionSections.h"
@@ -79,6 +80,11 @@ public:
 	// Building damage (#297): the state building `Index` (sim index) is drawn in, -1 if it is not drawn; and its spec.
 	int32 GetBuildingStateDrawn(int32 Index) const;
 	const ContentionBuildingMesh::FBuildingSpec* GetBuildingSpec(int32 Index) const;
+	// #713 (construction.md 7.3): the colours of building `Index`'s collapse dust, in order (its skin's, then its structure's), as
+	// vfx.json surface colours (linear); empty when it has no construction record (the plaster dust as before).
+	void GetCollapseDust(int32 Index, TArray<FLinearColor>& Out) const;
+	// #713: the map's construction records (empty without data/constructions.json or a dressed map).
+	const ContentionConstruction::FTable& GetConstructions() const { return Constructions; }
 	// Building fire (#1073): bumped every time building `Index` is drawn anew (DrawBuilding), so the fire's window anchors are
 	// remade when the drawn kit changes, even at the same state and storeys; -1 if it is not drawn.
 	int32 GetBuildingDrawSerial(int32 Index) const;
@@ -213,6 +219,31 @@ private:
 	void LogFaces(int32 Index, int32 State) const;
 	bool DrawRuinKit(int32 Index, const TArray<ContentionBuildingMesh::FRoofHole>& RoofHoles);
 	void ClearRuinKit(int32 Index);
+	// #713: building `Index`'s record look (its heaps' mix and whether its timbers burnt: a timber roof or floor, and the sim's fire at
+	// stage 3 or past); false when it has no construction record (the kit as before #713).
+	bool RecordLookFor(int32 Index, ContentionRuinKit::FRecordLook& Out) const;
+	// #713: M_RuinRubble (tools/unreal/setup_construction_rubble.py) with Family's kit textures and construction material Material's
+	// tint, one instance per pair shared by every building; null when it is not built or Material has no look (the kit's own then).
+	UMaterialInterface* RubbleMaterial(ContentionRuinKit::EFamily Family, FName Material);
+	// #713: the colours rubble of the map's walls and fences takes from their assets' constructions (structure material), by cell.
+	void BuildLineRubbleColours();
+	FLinearColor LineRubbleColour(FIntPoint Cell, simcore::DestructionClass Class) const;
+	// #713: a shed prop's construction steps (construction.md 9.2): holed lays a few chips of its walls, flattened a heap of its
+	// mix (walls, roof covering, frame) round the squashed mesh, in the materials' colours.
+	void LayPropRubble(int32 Index, const FString& StateId);
+	ContentionConstruction::FTable Constructions;
+	UPROPERTY() TMap<FString, TObjectPtr<UMaterialInstanceDynamic>> RubbleMaterials; // "<family>/<material>"
+	// Each rubble instance and the kit material it stands for (CharBuilding puts Codex's burnt one of the original on it).
+	UPROPERTY() TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<UMaterialInterface>> RubbleOriginals;
+	int32 RubbleMaterialState = -1; // -1 not looked for, 0 M_RuinRubble missing, 1 built
+	TSet<FString> RubbleMissing;    // "<family>/<material>" whose textures or kit material did not load (not tried again)
+	UPROPERTY() TObjectPtr<UMaterialInterface> RubbleParent; // M_RuinRubble, once loaded
+	TSet<int32> ConstructionLogged; // buildings whose construction the log named when they first changed state
+	TMap<FIntPoint, FLinearColor> WallRubbleColour, FenceRubbleColour; // line cells -> their asset's structure colour
+	int32 LineCellsByRecord = 0; // wall and fence cells (cell states and breaches) whose rubble took their record's colour
+	// Rubble blocks by colour (walls, fences, props): one instanced component per colour.
+	UPROPERTY() TMap<uint32, TObjectPtr<UInstancedStaticMeshComponent>> RubbleByColour;
+	UInstancedStaticMeshComponent* RubbleBlocksIn(const FLinearColor& Colour);
 	UStaticMesh* RuinMesh(const FString& Id);       // SM_<Id> of the kit, loaded once (a missing one is not tried again)
 	UMaterialInterface* RuinDecalMaterial(FName Id); // M_RuinDecal_<Id>, once
 	void SyncBuildings();                        // redraws every building whose sim state differs from the drawn one
@@ -272,6 +303,7 @@ private:
 		TMap<uint32, ContentionDestructionFx::FSection> MarkedAt; // FSection::Key -> where
 		TArray<TWeakObjectPtr<UActorComponent>> SectionParts;
 		bool bCharred = false; // CharBuilding ran on what is drawn now (DrawBuilding draws it fresh, uncharred)
+		bool bKitCharred = false; // #713: the drawn kit's roof bays are burnt timber (FRecordLook::bCharred)
 		bool bFireSoot = false; // #1105: the building burns with Codex's soot (FBuildingSpec::bNoSoot on what is drawn, but a model's)
 		bool bStreak = false;   // #1105: SetKitStreak put M_Streak on the kit drawn now
 		TArray<ContentionBuildingMesh::FWindowFrame> Frames; // #1105: the procedural mesh's windows (none while a model is drawn)
@@ -497,6 +529,10 @@ private:
 		FScenePiece Piece;
 		float StandHeightM = 1.f; // the state 0 row's height
 		int32 Drawn = 0;
+		FString Asset;            // #713: the dressing asset it draws (garden_shed, garage, ...): its construction
+		FVector2f CentreM = FVector2f::ZeroVector; // #713: where its rubble goes
+		float RadiusM = 1.f;
+		TSet<FString> Laid;       // #713: the steps whose rubble is laid already (holed, flattened)
 	};
 	TArray<FPropDraw> PropDraws;
 	struct FFencePanel

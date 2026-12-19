@@ -52,7 +52,10 @@ public:
 	float GetShake(float Now) const;
 	// A building reaching damage state 1..4 (#297): dust and smoke over its footprint (centre At, cm; RadiusM its half
 	// diagonal), falling plaster from state 2. The battle view calls it for each BuildingDamaged event.
-	void BuildingDamaged(const FVector& At, float RadiusM, int32 State, float Time, uint32 Seed);
+	// #713 (construction.md 7.3): DustColours, when given, are the building's materials' surface colours in order (its skin's, then
+	// its structure's): the first half of the dust is the first colour, the rest, half a second later, the last, and what falls is
+	// the last. Empty: vfx.json's building plaster, as before.
+	void BuildingDamaged(const FVector& At, float RadiusM, int32 State, float Time, uint32 Seed, TConstArrayView<FLinearColor> DustColours = {});
 	// Destruction B (#616): flames and a smoke column over a burning prop at At (cm) from Now for the vehicle fire's duration
 	// (vfx.json brew_up burn_s), and a small puff of dust where a swap happened (Radius m across). Cosmetic, from sim events.
 	void AddFire(const FVector& At, float Now, uint32 Seed);

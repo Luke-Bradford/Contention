@@ -1673,7 +1673,8 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 	}
 }
 
-void UContentionVfxComponent::BuildingDamaged(const FVector& At, float RadiusM, int32 State, float Time, uint32 Seed)
+void UContentionVfxComponent::BuildingDamaged(const FVector& At, float RadiusM, int32 State, float Time, uint32 Seed,
+	TConstArrayView<FLinearColor> DustColours)
 {
 	// A building reaching damage state `State` (1..4, #297): dust and smoke thrown up over its footprint, more of it, bigger and
 	// longer for each state, with falling plaster and brick from state 2. Cosmetic; the sim's state change is the cause.
@@ -1687,15 +1688,20 @@ void UContentionVfxComponent::BuildingDamaged(const FVector& At, float RadiusM, 
 	FRandomStream R(static_cast<int32>(Seed));
 	const FVector Base = At + FVector(0, 0, 100.f);
 	const float RadiusCm = RadiusM * Reach[State] * CmPerMetre;
-	const FLinearColor Dust = ImpactDust(Config.SurfaceOf(TEXT("building")).Colour, Config);
+	// #713: the skin's dust first, then the structure's (one colour: all of it); vfx.json's building plaster without a record.
+	const FLinearColor First = ImpactDust(DustColours.IsEmpty() ? Config.SurfaceOf(TEXT("building")).Colour : DustColours[0], Config);
+	const FLinearColor Then = DustColours.IsEmpty() ? First : ImpactDust(DustColours.Last(), Config);
+	const FLinearColor Dust = Then; // what falls
+	const int32 FirstPuffs = DustColours.Num() > 1 ? PuffCount[State] / 2 : PuffCount[State];
 	const float Grow = FMath::Max(1.f, PxToCm(At, Config.BlastColumnMinPx) / FMath::Max(1.f, RadiusCm * 0.5f));
 	for (int32 K = 0; K < PuffCount[State]; ++K)
 	{
 		const float A = R.FRandRange(0.f, UE_TWO_PI);
 		const float D = RadiusCm * FMath::Sqrt(R.FRand());
 		const float Size = RadiusCm * R.FRandRange(0.35f, 0.7f) * Grow;
-		FParticle& P = Add(EKind::Puff, Base + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * D, Time + R.FRandRange(0.f, 0.4f),
-			LifeS[State] * R.FRandRange(0.7f, 1.3f), Size * 0.4f, Size, Dust * R.FRandRange(0.85f, 1.1f), Id);
+		const bool bFirst = K < FirstPuffs;
+		FParticle& P = Add(EKind::Puff, Base + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * D, Time + R.FRandRange(0.f, 0.4f) + (bFirst ? 0.f : 0.5f),
+			LifeS[State] * R.FRandRange(0.7f, 1.3f), Size * 0.4f, Size, (bFirst ? First : Then) * R.FRandRange(0.85f, 1.1f), Id);
 		P.Vel = FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * RadiusCm * 0.25f + FVector(0, 0, R.FRandRange(150.f, 450.f) * (0.5f + 0.25f * State));
 		P.Drag = 0.9f;
 		P.Gravity = 0.f;

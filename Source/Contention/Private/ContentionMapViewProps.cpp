@@ -224,6 +224,9 @@ void AContentionMapView::BuildProps()
 				Draw.SimProp = SimProp;
 				Draw.Class = simcore::destructionClassOf(Prop.type);
 				Draw.StandHeightM = HeightM;
+				Draw.Asset = UTF8_TO_TCHAR(Prop.asset.c_str());
+				Draw.CentreM = P.CentreM;
+				Draw.RadiusM = FMath::Max(0.5f, 0.5f * Box.GetSize().GetMax());
 			}
 			Refs.FindOrAdd(Mesh).Add(Ref);
 			++Dressed;
