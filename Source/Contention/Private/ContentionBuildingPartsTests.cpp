@@ -177,6 +177,87 @@ bool FContentionBuildingPartsMapsTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionBuildingPartsValeTest, "Contention.BuildingParts.Vale",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionBuildingPartsValeTest::RunTest(const FString&)
+{
+	// A Vale plot is drawn with a map 01 model (ContentionBuildingModel::ModelId) but its marks read the Vale plan's parts: those must be
+	// the model's own parts (map 01's), the same about each polygon's centroid, where PlacementFor puts the model's pivot.
+	const FString DataDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("data")));
+	const simcore::DataLoadResult Data = simcore::loadDataDirectory(TCHAR_TO_UTF8(*DataDir));
+	struct FLoaded
+	{
+		simcore::MapLoadResult Map;
+		ContentionDressing::FPlan Plan;
+		TMap<FString, TArray<FVector2f>> Polygons;
+	};
+	auto Load = [&](const TCHAR* MapId, FLoaded& Out) {
+		const FString MapDir = FPaths::Combine(DataDir, TEXT("maps"), MapId);
+		Out.Map = simcore::loadMapFile(TCHAR_TO_UTF8(*FPaths::Combine(MapDir, TEXT("map.json"))), Data.tables.terrain);
+		FString Text, Error;
+		if (!Out.Map.ok() || !FFileHelper::LoadFileToString(Text, *FPaths::Combine(MapDir, TEXT("dressing.json"))) || !ContentionDressing::ParsePlan(Text, Out.Plan, Error))
+		{
+			return false;
+		}
+		for (const simcore::MapBuilding& B : Out.Map.map->buildings)
+		{
+			TArray<FVector2f>& Poly = Out.Polygons.Add(UTF8_TO_TCHAR(B.id.c_str()));
+			for (const simcore::MapPoint& Q : B.polygon)
+			{
+				Poly.Emplace(static_cast<float>(Q.x), static_cast<float>(Q.y));
+			}
+		}
+		return true;
+	};
+	FLoaded Map01, Vale;
+	if (!TestTrue(TEXT("data and both maps load"), Data.ok() && Load(TEXT("greybox_01"), Map01) && Load(ContentionBuildingModel::ValeMapId, Vale)))
+	{
+		return false;
+	}
+	// A part as text about a centre: its heights and roof, then its corners sorted, so point order does not matter.
+	auto Describe = [](const FPart& P, FVector2f Centre) {
+		TArray<FString> Corners;
+		for (const FVector2f& Q : P.Polygon)
+		{
+			Corners.Add(FString::Printf(TEXT("(%.2f,%.2f)"), Q.X - Centre.X, Q.Y - Centre.Y));
+		}
+		Corners.Sort();
+		return FString::Printf(TEXT("%.2f/%.2f/%d %s"), P.EavesM, P.RidgeM, static_cast<int32>(P.Roof), *FString::Join(Corners, TEXT("")));
+	};
+	int32 Compared = 0;
+	for (const TPair<FString, TArray<FVector2f>>& Plot : Vale.Polygons)
+	{
+		const FString Model = ContentionBuildingModel::ModelId(ContentionBuildingModel::ValeMapId, Plot.Key);
+		if (Model == Plot.Key)
+		{
+			continue; // the church: a model of its own, built from Vale's own plan
+		}
+		const ContentionDressing::FBuildingPlan* Mine = Vale.Plan.Buildings.Find(Plot.Key);
+		const ContentionDressing::FBuildingPlan* Theirs = Map01.Plan.Buildings.Find(Model);
+		const TArray<FVector2f>* ModelPoly = Map01.Polygons.Find(Model);
+		if (!TestTrue(*FString::Printf(TEXT("%s and its model %s have plans and a polygon"), *Plot.Key, *Model), Mine && Theirs && ModelPoly))
+		{
+			continue;
+		}
+		TArray<FString> A, B;
+		for (const FPart& P : Mine->Massing.Parts)
+		{
+			A.Add(Describe(P, ContentionBuildingModel::PolygonCentroid(Plot.Value)));
+		}
+		for (const FPart& P : Theirs->Massing.Parts)
+		{
+			B.Add(Describe(P, ContentionBuildingModel::PolygonCentroid(*ModelPoly)));
+		}
+		A.Sort();
+		B.Sort();
+		TestEqual(*FString::Printf(TEXT("%s has the parts of its model %s"), *Plot.Key, *Model), FString::Join(A, TEXT(" | ")), FString::Join(B, TEXT(" | ")));
+		++Compared;
+	}
+	TestEqual(TEXT("every aliased Vale plot compared"), Compared, ContentionBuildingModel::ValeModelCount());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionBuildingPartsModelsTest, "Contention.BuildingParts.Models",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
