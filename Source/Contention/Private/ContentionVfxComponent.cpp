@@ -2541,14 +2541,14 @@ void UContentionVfxComponent::EmitHullFires(float Now)
 			Sun = FVector2f(static_cast<float>(ToSun.X), static_cast<float>(ToSun.Y));
 			bSun = true;
 		}
-		ContentionHullFire::FCue Cue;
-		if (!ContentionHullFire::Cue(B.At, Age, B.Phase, L, FVector2f(Wind.X, Wind.Y), Look.SmokeRiseMps, Sun, Cue))
+		ContentionHullFire::FCue Gas;
+		if (!ContentionHullFire::Cue(B.At, Age, B.Phase, L, FVector2f(Wind.X, Wind.Y), Look.SmokeRiseMps, Sun, Gas))
 		{
 			continue;
 		}
-		HullXf.Add(ContentionHullFire::CubeTransform(Cue));
-		ContentionHullFire::Pack(Cue, HullData);
-		HullLamps.Add({Cue.LampCm, Cue.Power});
+		HullXf.Add(ContentionHullFire::CubeTransform(Gas));
+		ContentionHullFire::Pack(Gas, HullData);
+		HullLamps.Add({Gas.LampCm, Gas.Power});
 		if (!B.bHullDrawn)
 		{
 			B.bHullDrawn = true;
@@ -3589,7 +3589,7 @@ FString UContentionVfxComponent::Summary() const
 								"fireballs); "
 								"missiles: %d launched, %d struck, %d lost, %d missed; %d fireballs, peak %d lingering smoke puffs "
 								"(up to %d trail segments on the wake strip); "
-								"hull fire volumes: %d wrecks, up to %d at once; "
+								"hull fire volumes: drawn on %d wrecks (battle deaths and Contention.FxWreck), up to %d at once; "
 								"buildings: up to %d burning at once, %d roofs fell in, up to %d volume columns (%d on a measured root), "
 								"up to %d opening fires, %d window panes and %d gable bays, up to %d kit groups sooted on one building; "
 								"MG burst: %d rounds (%d on a crew gun's muzzle), %d tracers; "

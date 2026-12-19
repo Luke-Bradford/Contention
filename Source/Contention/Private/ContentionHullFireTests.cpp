@@ -23,10 +23,12 @@ bool FContentionHullFireTest::RunTest(const FString&)
 	const float Rise = 6.f;
 
 	// The light track (hull_light.json, generated table).
-	TestEqual(TEXT("light: 64 frames"), LightTrack().Num(), 64);
 	TestEqual(TEXT("light: the json's sha256"), LightSha256().Len(), 64);
-	TestEqual(TEXT("light: frame 0 gain"), LightTrack()[0].Gain, 0.994742f);
-	TestEqual(TEXT("light: frame 0 rise"), LightTrack()[0].Rise, 0.281721f);
+	if (TestEqual(TEXT("light: 64 frames"), LightTrack().Num(), 64))
+	{
+		TestEqual(TEXT("light: frame 0 gain"), LightTrack()[0].Gain, 0.994742f);
+		TestEqual(TEXT("light: frame 0 rise"), LightTrack()[0].Rise, 0.281721f);
+	}
 
 	// Levels: a brew-up burns at once, its smoke top rising at the rise speed to the box's height.
 	{

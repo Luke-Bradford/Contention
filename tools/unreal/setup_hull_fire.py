@@ -20,11 +20,14 @@ Nothing else references them, so deleting them nulls nothing (the editor's delet
 The graph is Codex's own builder (tools/art/court/hull_import.py, loaded as a private module, its ROOT pointed at /Game/Fx/HullFire
 and its COLUMN at the roof column's volume, never edited), so the material is the one Codex verified. Nothing under /Game/Bench is
 touched: the pack's Install/Content/Bench copies are not installed. hull_import.run checks T_HullFire.png and hull_light.json against
-tools/art/court/hull_fire_release.json and the column volume's settings before it builds; it refuses a destination folder that
+tools/art/court/hull_fire_release.json (this script checks them first too, before deleting anything) and the column volume's
+settings before it builds; it refuses a destination folder that
 exists, so the old folder is deleted first. Per HULL_FIRE.md the check is a separate run after a restart (CONTENTION_HULL_CHECK=1),
 a full 60 s after the build's editor has gone.
 """
+import hashlib
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -54,6 +57,8 @@ COLUMN = "/Game/Fx/RoofSmoke/V_RoofSmoke"          # setup_roof_column.py's shar
 CODEX_ROOT = "/Game/Bench/Court/HullFire"
 CODEX_COLUMN = "/Game/Bench/Court/RoofSmoke/V_RoofSmoke"
 NAMES = ["M_HullFire", "V_HullFire", "T_HullFire"]  # delete order: the material, then what it reads
+SOURCES = ["T_HullFire.png", "hull_light.json"]     # what hull_import.run reads from the pack
+RELEASE = os.path.join(COURT, "hull_fire_release.json")
 
 eal = unreal.EditorAssetLibrary
 
@@ -97,11 +102,23 @@ def clear():
         raise RuntimeError(f"{OUT} could not be deleted")
 
 
-def main():
-    for name in ("T_HullFire.png", "hull_light.json"):
-        if not (SOURCE / name).is_file():
+def check():
+    """The pack's sources against the release pins, before anything is deleted (hull_import.run checks them again)."""
+    with open(RELEASE, encoding="utf-8") as f:
+        pins = json.load(f)["sha256"]
+    for name in SOURCES:
+        path = SOURCE / name
+        if not path.is_file():
             # The pack is Codex's private delivery (not in git): set CONTENTION_HULL to where it is on this machine.
-            raise SystemExit(f"{SOURCE / name} not found: set CONTENTION_HULL to the folder holding Codex's Hull907 pack")
+            raise SystemExit(f"{path} not found: set CONTENTION_HULL to the folder holding Codex's Hull907 pack")
+        with open(path, "rb") as f:
+            got = hashlib.sha256(f.read()).hexdigest()
+        if got != pins[name]:
+            raise SystemExit(f"{path}: sha256 {got} is not hull_fire_release.json's {pins[name]}")
+
+
+def main():
+    check()
     if not eal.does_asset_exist(COLUMN):
         raise SystemExit(f"{COLUMN} missing: run tools/unreal/setup_roof_column.py first")
     hull = builder()

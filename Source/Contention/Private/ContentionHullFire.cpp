@@ -2,6 +2,8 @@
 
 #include "ContentionVfx.h"
 
+#include <initializer_list>
+
 namespace
 {
 #include "ContentionHullFireLight.inl"
