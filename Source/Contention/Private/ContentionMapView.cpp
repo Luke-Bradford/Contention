@@ -120,8 +120,12 @@ void AContentionMapView::BeginPlay()
 	BuildBuildings();
 	BuildValeStreet();
 	BuildValePlants();
+	// #1188: the plant pass's inputs and spacing grids are only needed while the cover and the planting are built. BuildValeTraffic
+	// (from BuildTerrain, from BuildGround above) makes them; BuildCover runs only when dressed, which needs TerrainMaterial, which
+	// BuildTerrain needs too. Without them (no terrain material, not Vale) ShapePasturePlant keeps every plant unchanged.
 	LogPasture();
-	Pasture.Reset(); // the plant pass's inputs and spacing grids are only needed while the cover and the planting are built (#1188)
+	Pasture.Reset();
+	bPasture = false;
 	BuildStartZones();
 	UE_LOG(LogContention, Display, TEXT("Map view: %hs drawn in %.0f ms"), Sim->GetMap()->id.c_str(),
 		(FPlatformTime::Seconds() - Start) * 1000.0);

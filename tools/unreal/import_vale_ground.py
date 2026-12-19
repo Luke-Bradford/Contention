@@ -192,15 +192,21 @@ class G:
 def traffic_default():
     """T_ValeTraffic_Default: 4 x 4 linear texels "far from any wheel path" (R 255), uncompressed, imported over itself."""
     tmp = Path(unreal.Paths.project_saved_dir()) / "vale_traffic_default.png"
-    tmp.write_bytes(vale_ground_rules.tiny_png(4, 4, (255, 0, 0, 255)))
-    task = unreal.AssetImportTask()
-    task.filename = str(tmp)
-    task.destination_path = FOLDER
-    task.destination_name = "T_ValeTraffic_Default"
-    task.automated = True
-    task.replace_existing = True
-    task.save = False
-    tools.import_asset_tasks([task])
+    try:
+        tmp.write_bytes(vale_ground_rules.tiny_png(4, 4, (255, 0, 0, 255)))
+        task = unreal.AssetImportTask()
+        task.filename = str(tmp)
+        task.destination_path = FOLDER
+        task.destination_name = "T_ValeTraffic_Default"
+        task.automated = True
+        task.replace_existing = True
+        task.save = False
+        tools.import_asset_tasks([task])
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)  # the import has read it; never left behind, also on failure
+        except OSError:
+            pass
     tex = unreal.load_asset(f"{FOLDER}/T_ValeTraffic_Default")
     if not isinstance(tex, unreal.Texture2D):
         raise ValueError(f"import of {tmp} failed")

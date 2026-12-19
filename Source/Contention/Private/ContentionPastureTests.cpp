@@ -1,3 +1,4 @@
+#include "Algo/Reverse.h"
 #include "ContentionCoords.h"
 #include "ContentionDressing.h"
 #include "ContentionGroundMask.h"
@@ -90,6 +91,27 @@ bool FContentionPastureTurnoutsTest::RunTest(const FString&)
 	{
 		const TArray<TArray<FVector2f>> Bed = {Square(0.f, 0.f, 50.f, 50.f)}; // 2500 m2
 		TestEqual(TEXT("a garden bed"), FindTurnouts(Bed, {Line({{-10.f, -3.f}, {60.f, -3.f}}, 1.f)}, {}).Num(), 0);
+	}
+	// A concave field whose gateway is on a 0.3 m sliver (a tongue joined to the field by a neck at its west end): a point 0.5 m
+	// inside the edge is outside the field, so the inward direction must come from the ring's winding. Either winding.
+	for (const bool bReversed : {false, true})
+	{
+		TArray<FVector2f> Tongue = {{40.f, 0.f}, {60.f, 0.f}, {60.f, 0.3f}, {41.f, 0.3f}, {41.f, 10.f}, {100.f, 10.f}, {100.f, 100.f},
+			{0.f, 100.f}, {0.f, 10.f}, {40.f, 10.f}};
+		if (bReversed)
+		{
+			Algo::Reverse(Tongue);
+		}
+		const TArray<TArray<FVector2f>> Fields = {Tongue};
+		const TArray<FTurnout> T = FindTurnouts(Fields, {Line({{-30.f, -3.f}, {130.f, -3.f}}, 1.f)}, {});
+		if (!TestTrue(TEXT("the sliver's edge is a gateway"), T.Num() >= 1))
+		{
+			continue;
+		}
+		const bool bOnSliver = T[0].At.Y < 0.31f && T[0].At.X > 41.5f;
+		TestTrue(TEXT("the gateway is on the sliver, east of the neck"), bOnSliver);
+		TestTrue(*FString::Printf(TEXT("its inward direction is into the field (%s ring)"), bReversed ? TEXT("clockwise") : TEXT("anticlockwise")),
+			ContentionGroundMask::PointInRing(Tongue, T[0].At + T[0].In * 0.1f));
 	}
 	// No hedge at all: the lane reaches the whole south edge, one run, one gateway MouthMaxM wide; no way near the other sides.
 	{
@@ -371,7 +393,8 @@ bool FContentionPastureMaterialTableTest::RunTest(const FString&)
 	{
 		Value = Rest;
 	}
-	TestEqual(TEXT("TRAFFIC_REACH_M == MaskReachM"), FCString::Atof(*Value.TrimStartAndEnd()), MaskReachM);
+	// Compared as text, so no locale's decimal mark can change the reading: the script writes it as SanitizeFloat does ("2.0").
+	TestEqual(TEXT("TRAFFIC_REACH_M == MaskReachM"), Value.TrimStartAndEnd(), FString::SanitizeFloat(MaskReachM));
 	return true;
 }
 

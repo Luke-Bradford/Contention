@@ -10,7 +10,8 @@ namespace
 {
 uint8 ToByte(float V01) { return static_cast<uint8>(FMath::Clamp(FMath::RoundToInt32(V01 * 255.f), 0, 255)); }
 
-float RingArea(const TArray<FVector2f>& Ring)
+// Positive when the ring runs anticlockwise (x east, y north): its inside is then to the left of every edge, concave or not.
+float RingSignedArea(const TArray<FVector2f>& Ring)
 {
 	double Twice = 0.0;
 	for (int32 I = 0; I < Ring.Num(); ++I)
@@ -19,7 +20,7 @@ float RingArea(const TArray<FVector2f>& Ring)
 		const FVector2f& B = Ring[(I + 1) % Ring.Num()];
 		Twice += static_cast<double>(A.X) * B.Y - static_cast<double>(B.X) * A.Y;
 	}
-	return static_cast<float>(FMath::Abs(Twice) * 0.5);
+	return static_cast<float>(Twice * 0.5);
 }
 
 FVector2f Bezier(FVector2f P0, FVector2f P1, FVector2f P2, FVector2f P3, float T)
@@ -136,10 +137,12 @@ TArray<FTurnout> FindTurnouts(const TArray<TArray<FVector2f>>& Fields, const TAr
 	for (int32 F = 0; F < Fields.Num(); ++F)
 	{
 		const TArray<FVector2f>& Ring = Fields[F];
-		if (Ring.Num() < 3 || RingArea(Ring) < MinFieldAreaM2)
+		const float SignedArea = Ring.Num() < 3 ? 0.f : RingSignedArea(Ring);
+		if (FMath::Abs(SignedArea) < MinFieldAreaM2)
 		{
 			continue;
 		}
+		const float InSide = SignedArea > 0.f ? 1.f : -1.f; // the edge's left (anticlockwise ring) or right is the inside
 		// Samples at the middle of each EdgeStepM piece of every edge (so a corner is never sampled twice).
 		struct FSample
 		{
@@ -209,8 +212,8 @@ TArray<FTurnout> FindTurnouts(const TArray<TArray<FVector2f>>& Fields, const TAr
 			T.At = M.P;
 			T.Field = F;
 			T.WidthM = FMath::Min(RunM, MouthMaxM);
-			const FVector2f Normal = Left(M.EdgeDir);
-			T.In = ContentionGroundMask::PointInRing(Ring, M.P + Normal * 0.5f) ? Normal : -Normal;
+			// Into the field by the ring's winding, not by probing a point beside the edge: a probe can land outside a sliver.
+			T.In = Left(M.EdgeDir) * InSide;
 			// The way that reaches it: the nearest point of any way, and the way's direction there.
 			float Best = MAX_flt;
 			for (int32 W = 0; W < Ways.Num(); ++W)
