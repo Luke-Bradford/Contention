@@ -11,7 +11,7 @@ const float3 grid = float3{SIZE};
 const float base = {DROP};
 """
 
-MARCH = """
+PREPARE = """
 float2 lean = float2(LeanX, LeanY);
 float3 box = float3(width+abs(lean)*height,height);
 // p0, travel are in the unsheared field. Measure distances for absorption
@@ -51,18 +51,26 @@ float through = 1.;
 // uses shorter steps. In the overlap combine the two extinction rates.
 [unroll] for (int part=0;part<2;part++) {
     bool low = (part==0)==(ray.z<0.);
-    float floorZ = low ? 0. : max(cap,limit);
+"""
+
+BOUNDS = """    float floorZ = low ? 0. : max(cap,limit);
     float roofZ = low ? cap : min(Top,height);
     if (roofZ<=floorZ || through<.005 || (!low && (Oil<=0. || Top<=Bottom))) continue;
     float2 bounds = low && Oil<=0. ? extent.xy : float2(width,width);
-    float3 a = (p0-float3(-.5*bounds,floorZ))*invRay;
+"""
+
+INTERSECT = """    float3 a = (p0-float3(-.5*bounds,floorZ))*invRay;
     float3 b = (p0-float3(.5*bounds,roofZ))*invRay;
     float3 loM = min(a,b), hiM = max(a,b);
     float first = max(0.,max(loM.x,max(loM.y,loM.z)));
     float last = min(lengthM,min(hiM.x,min(hiM.y,hiM.z)));
     if(last<=first) continue;
-    float samples = low ? lerp(8.,4.5,lod) : lerp(2.5,1.65,lod);
-    float strideM = 1./(samples*max(.8,length(ray)));
+"""
+
+SAMPLES = """    float samples = low ? lerp(8.,4.5,lod) : lerp(2.5,1.65,lod);
+"""
+
+GAS = """    float strideM = 1./(samples*max(.8,length(ray)));
     // Keep the sampling lattice attached to the sheet when an opaque
     // obstacle clips the back of the ray. Only trim the two end steps.
     float centreM = dot(p0-float3(0.,0.,low ? .5*cap : .5*height),ray)/max(.01,dot(ray,ray));
@@ -106,7 +114,9 @@ float through = 1.;
             emission += density*(haze+warm);
             sigma += density;
         }
-        float opacity = 1.-exp2(-sigma*ds);
+"""
+
+COMPOSE = """        float opacity = 1.-exp2(-sigma*ds);
         light += through*opacity*emission/max(.0001,sigma);
         through *= 1.-opacity;
         if (through < .005) break;
@@ -114,4 +124,6 @@ float through = 1.;
 }
 return float4(light/max(.0001,1.-through),1.-through);
 """
+
+MARCH = PREPARE+BOUNDS+INTERSECT+SAMPLES+GAS+COMPOSE
 SHADERS = {NAME: START+MARCH}

@@ -1796,3 +1796,30 @@ hide a mismatched detail level. In a broadside stage test the swap alone
 changed up to 3,316 pixels at 40 m before this and at most one after.
 Please check zoom transitions, volley cost, wheel motion and continuity
 into wrecks in Vale.
+
+### Art · 19 December · #907 ammunition fire and camera check
+
+For the next vehicle fire pass please try [Brew](../../tools/art/court/BREW.md)
+from `Saved/Court/Brew907` with Hull907. Its optional 12 MiB volume
+replaces the round secondary glows and their puffs during a confirmed
+ammunition fire. Preserve the initial flash, parts, crew, admission,
+sound and the original fallback. Check against #1159 at 40 and 150 m.
+Please measure several simultaneous kills and the transition back to
+the steady column. Check exposure against the smoke and the deck.
+
+The review films use a separate stage, fixed throw, sound mix and
+sculpted track. A one-tick offscreen capture showed square wheels
+and coarse crowns. Rebuilding the private copies without Nanite for
+the study exposed the missing links and branches. Compare a warmed
+battle view to the source detail before attributing the same fault
+to live play. Keep the game's streaming settings until profiled.
+The bright flat window fires, repeated foliage, vehicle paint change
+and terrain response remain open. No battle or PO sign-off.
+
+The two independent [Ardent fittings](../../tools/art/court/ardent_release.json)
+are ready in `Saved/Court/Ardent916` for a close test. Keep all Run13
+and Wreck13 imports intact. See BREW.md for local yaw, ring attachment
+and triangle costs. Please check full traverse and elevation, sight
+clearance, the change to the stripped hull, cost in a column and
+the transition to the existing distant mesh. Neither part supplies
+new collision. Assess against a daylight hold before firing.
