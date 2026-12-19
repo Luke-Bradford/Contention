@@ -5,6 +5,7 @@
 #include "ContentionAppearance.h"
 #include "ContentionCrewKit.h"
 #include "ContentionFittings.h"
+#include "ContentionPlates.h"
 #include "ContentionLtvDoors.h"
 #include "ContentionLtvPaint.h"
 #include "ContentionMortar.h"
@@ -21,6 +22,7 @@ class USceneComponent;
 class USkeletalMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UInstancedStaticMeshComponent;
 class USkeletalMesh;
 class UContentionSimSubsystem;
 class UContentionDestructionFxComponent;
@@ -143,6 +145,19 @@ public:
 	// #907 step 5: vehicle Soldier as drawn now: its frame (world: on the ground, +X its heading) and its hull's box in that frame
 	// (cm; the hull model drawn now, or the placeholder's hull block). False when it is not a vehicle or not drawn yet.
 	bool GetVehicleHull(uint32 Soldier, FTransform& OutFrame, FBox& OutHull) const;
+	// #1187: a confirmed armour hit on an ADC tank drawn with Codex's moving plates (ContentionPlates): the shooter From, the drawn
+	// hull contact Wear and its face's outward normal (world cm, UContentionVfxComponent::HullHit), the sim's verdict, whether the
+	// sim also damaged the vehicle with it (bLoss: the plate may come off), and when the round arrives (game seconds). Kept on the
+	// vehicle in its hull frame and applied on arrival, in arrival order, against the plates as they are then. Returns where the
+	// line meets a plate now (world cm), for the tracer's end and the impact; unset when it meets none (the hull contact stands),
+	// or the vehicle has no plates or is not drawn.
+	TOptional<FVector> QueuePlateHit(uint32 Target, const FVector& From, const FVector& Wear, const FVector& WearNormal, bool bPenetration,
+		bool bLoss, float At);
+	// Look-dev (Contention.PlateHit): a hit through QueuePlateHit on every living, drawn vehicle with plates (the battle's and the
+	// lineup's): on its hull box's left (Side +1) or right (-1) face at X cm along the hull and Z cm above its foot, the line from
+	// outside that side, travelling AlongPerInward cm along the hull per cm inward. OnlySquad >= 0: that battle squad's vehicles
+	// only (the lineup's none). Returns how many vehicles took it.
+	int32 LookDevPlateHit(int32 Side, double X, double Z, bool bPenetration, bool bLoss, double AlongPerInward, int32 OnlySquad = -1);
 
 private:
 	enum class EPose : uint8 { None, Alive, Dead };
@@ -218,6 +233,12 @@ private:
 		// turret while the hull is nearer than FittingDrawCm (its last LOD's distance; set wherever a fitting is).
 		UStaticMesh* Fitting[ContentionFittings::PartCount] = {};
 		float FittingDrawCm = 0.f;
+		// Codex's moving plates (#1187, ContentionPlates::EMesh order): bPlates when the unit has the kit, every mesh loaded, the
+		// compiled-in contact tables loaded, the hull and turret models drawn, and a last-LOD distance (PlateDrawCm) to draw the rail
+		// and the rack to (the plates themselves are drawn at every range: the hull's skirt).
+		UStaticMesh* PlateMesh[ContentionPlates::MeshCount] = {};
+		float PlateDrawCm = 0.f;
+		bool bPlates = false;
 		// What a wreck of this vehicle draws for a fate (ContentionUnitArt::ChooseWreck).
 		ContentionUnitArt::EWreckSet WreckSet(bool bBrewedUp, bool bImmobilised) const;
 		// The kit body a set draws; null: none (HullWreck is drawn).
@@ -263,6 +284,21 @@ private:
 		UStaticMeshComponent* Seated = nullptr;
 		// Vehicles with fittings (#1175): one component per part, on the part they fit (PlaceFittings); hidden where none fits.
 		UStaticMeshComponent* Fitting[ContentionFittings::PartCount] = {};
+		// Vehicles with Codex's moving plates (#1187): their history (kept for the vehicle's whole life; the set chosen when it was
+		// made), the hits still in flight by arrival (in the hull frame then: ContentionPlates::HullFromRail), and when it was
+		// wrecked (its char's start; < 0: alive).
+		TSharedPtr<ContentionPlates::FTank> Plates;
+		struct FPlateHit
+		{
+			float At = 0.f;
+			FVector From = FVector::ZeroVector;
+			FVector Wear = FVector::ZeroVector;
+			FVector Normal = FVector::ZeroVector;
+			bool bPenetration = false;
+			bool bLoss = false;
+		};
+		TArray<FPlateHit> PlateHits;
+		float WreckedAt = -1.f;
 		FQuat ThrownStart = FQuat::Identity;
 		UStaticMeshComponent* Thrown = nullptr;
 		ContentionUnitArt::FTurretThrow Throw;
@@ -410,6 +446,19 @@ private:
 	// the older wreck hull). ParkFittings takes them off the turret before it is destroyed.
 	void PlaceFittings(FSoldierView& V) const;
 	void ParkFittings(FSoldierView& V) const;
+	// The component a fitting of Part sits on now and its transform relative to it (PlaceFittings' rule). bMoving: for the moving
+	// plates' rail and rack (#1187), which also ride the brewed-up Wreck13 body (ARDENT.md: "The carrier stays with the hull").
+	UStaticMeshComponent* FittingParent(const FSoldierView& V, ContentionFittings::EPart Part, bool bMoving, FTransform& OutRelative) const;
+	// The physical hull pose of a vehicle with plates (ContentionPlates::HullFromRail of its rail as it would be drawn); unset where
+	// the rail has no parent (an older wreck model).
+	TOptional<FTransform> PlateHull(const FSoldierView& V) const;
+	// #1187, each frame: the loose plates fall, every vehicle's plate hits due by Now are applied (in arrival order), its hinges
+	// swing, and the instanced batches are drawn again (rail, rack and plates of every shown vehicle, the loose plates).
+	void UpdatePlates(float Now, float DeltaSeconds);
+	void UpdateVehiclePlates(FSoldierView& V, uint32 Soldier, float Now, float DeltaSeconds, TArray<ContentionPlates::FInstance>& Out);
+	// QueuePlateHit on one view (a battle vehicle or a look-dev one).
+	TOptional<FVector> QueuePlateHitOn(FSoldierView& V, const FVector& From, const FVector& Wear, const FVector& WearNormal, bool bPenetration,
+		bool bLoss, float At) const;
 	// The door hits due by Now, applied in arrival order (ContentionLtvDoors::Resolve, Respond).
 	void UpdateDoorHits(FSoldierView& V, uint32 Soldier, float Now);
 	// One door hit applied: the door it meets in the pose it was struck in, the mark it leaves on a plate (before the shape
@@ -515,6 +564,15 @@ private:
 	UPROPERTY() TObjectPtr<UContentionBreachComponent> Breach; // own placed charges as props (#450)
 	UPROPERTY() TObjectPtr<UContentionWeatherComponent> WeatherFx; // the sim's weather as fog, sun and rain (#940)
 	UPROPERTY() TArray<TObjectPtr<UObject>> Loaded; // keeps the assets below alive
+	// #1187: one instanced batch per moving-plate mesh (ContentionPlates::EMesh), made on first use, refilled every frame.
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> PlateBatches[ContentionPlates::MeshCount];
+	ContentionPlates::FLoose LoosePlates;
+	// What each batch drew last (world transforms, custom floats): an unchanged batch is not touched, a same-count one updated in place.
+	TArray<FTransform> PlateDrawnTransforms[ContentionPlates::MeshCount];
+	TArray<float> PlateDrawnData[ContentionPlates::MeshCount];
+	TArray<ContentionPlates::FInstance> PlateInstances; // kept, so no allocation each frame
+	int32 PlateHitsApplied = 0, PlateContacts = 0, PlatesReleased = 0; // for the summary line
+	int32 PeakLoosePlates = 0;
 
 	TArray<FSoldierArt> Placeholders; // Manny and Quinn, tinted by side
 	TMap<FString, TArray<FSoldierArt>> SoldierArts; // by faction id

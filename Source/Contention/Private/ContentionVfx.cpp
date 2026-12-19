@@ -691,6 +691,36 @@ TOptional<FVector> HullContactLocal(const FBox& Hull, simcore::ArmourFacing Faci
 	return P;
 }
 
+FVector HullFaceNormalLocal(simcore::ArmourFacing Facing, int32 Side)
+{
+	switch (Facing)
+	{
+	case simcore::ArmourFront: return FVector(1.0, 0.0, 0.0);
+	case simcore::ArmourRear: return FVector(-1.0, 0.0, 0.0);
+	case simcore::ArmourSide: return Side == 0 ? FVector::ZeroVector : FVector(0.0, Side > 0 ? -1.0 : 1.0, 0.0); // +1: the left, -Y
+	case simcore::ArmourTop: return FVector(0.0, 0.0, 1.0);
+	default: return FVector::ZeroVector;
+	}
+}
+
+bool PlateLossAdmitted(TConstArrayView<simcore::CombatEvent> Events, int32 ArmourIndex)
+{
+	if (!Events.IsValidIndex(ArmourIndex) || Events[ArmourIndex].type != simcore::CombatEventType::Penetration
+		|| !Events[ArmourIndex].contact.hit)
+	{
+		return false;
+	}
+	const simcore::CombatEvent& Pen = Events[ArmourIndex];
+	for (const simcore::CombatEvent& E : Events)
+	{
+		if (E.type == simcore::CombatEventType::VehicleDamaged && E.target == Pen.target && E.contact == Pen.contact)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 float VentPuffDueS(int32 K, float SmokeS)
 {
 	return FMath::Max(0.f, SmokeS) * static_cast<float>(FMath::Max(0, K)) / VentSpacing;
