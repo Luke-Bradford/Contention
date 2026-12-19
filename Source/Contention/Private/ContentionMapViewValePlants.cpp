@@ -5,6 +5,7 @@
 #include "ContentionMapMesh.h"
 #include "ContentionMapView.h"
 #include "ContentionSimSubsystem.h"
+#include "ContentionValeBough.h"
 #include "ContentionValePlants.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -73,7 +74,8 @@ void AContentionMapView::BuildValePlants()
 			++Missing;
 			continue;
 		}
-		const FName Name = Meshes[(ContentionValePlants::PlaceHash(P) >> 8) % Meshes.Num()];
+		// Grass, scrub and alder are the Bough kit's (#1176) when it is drawn; a plant is as tall as plants.json says either way.
+		const FName Name = ValeBoughName(Meshes[(ContentionValePlants::PlaceHash(P) >> 8) % Meshes.Num()]);
 		FBatch* B = Batches.Find(Name);
 		if (!B)
 		{
@@ -92,12 +94,17 @@ void AContentionMapView::BuildValePlants()
 		}
 		// Map metres to world: Y is reflected, and so is the yaw (plants.json: radians from east towards north).
 		const float Scale = FMath::Clamp(P.HeightM * CmPerMetre / B->HeightCm, MinScale, MaxScale);
-		const float GroundCm = DrawnGroundM(P.X, P.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+		// A kit plant is seated on the lowest ground under its base, so its downhill side does not hang on a slope (#1176).
+		const float BaseCm = ContentionValeBough::BaseRadiusCm(Name) * Scale;
+		const float GroundCm = BaseCm > 0.f ? BaseGroundCm(FVector2f(P.X, P.Y), BaseCm)
+											: DrawnGroundM(P.X, P.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
 		B->At.Emplace(FRotator(0.f, -FMath::RadiansToDegrees(P.YawRad), 0.f), ContentionCoords::ToWorld(FVector2f(P.X, P.Y), GroundCm - 2.f),
 			FVector(Scale));
 		++Kept;
 	}
 	Batches.KeySort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
+	FBoughContact PlantContact; // -ContentionBoughContact (#1176)
+	FString ByMesh; // the meshes drawn and how many of each: the record of what the planting selects (#1176)
 	for (TPair<FName, FBatch>& M : Batches)
 	{
 		FBatch& B = M.Value;
@@ -105,6 +112,7 @@ void AContentionMapView::BuildValePlants()
 		{
 			continue;
 		}
+		ByMesh += FString::Printf(TEXT(" %s %d"), *M.Key.ToString(), B.At.Num());
 		// Cosmetic (rule 3): no collision, so a click goes through to the ground; shadows only from the trees, as the cover
 		// clumps cast none. The cull distances remove whole clusters; the dressing meshes' materials (the cover's fade) may
 		// dither between the two, the trees' may not, so a far plant can pop at its end distance.
@@ -119,7 +127,19 @@ void AContentionMapView::BuildValePlants()
 		Hism->SetupAttachment(RootComponent);
 		Hism->RegisterComponent();
 		Hism->AddInstances(B.At, false);
+		if (bBoughContact)
+		{
+			for (const FTransform& Placed : B.At)
+			{
+				NoteBoughContact(PlantContact, Placed, ContentionValeBough::BaseRadiusCm(M.Key), B.Mesh->GetBoundingBox().Min.Z);
+			}
+		}
+	}
+	if (bBoughContact)
+	{
+		LogBoughContact(TEXT("planting"), PlantContact);
 	}
 	UE_LOG(LogContention, Display, TEXT("Map view: Vale planting %d of %d plants (budget %.2f) in %d meshes, %d lacked a mesh, %.0f ms"), Kept, Plants.Num(),
 		Budget, Batches.Num(), Missing, (FPlatformTime::Seconds() - Start) * 1000.0);
+	UE_LOG(LogContention, Display, TEXT("Map view: Vale planting meshes:%s"), *ByMesh);
 }

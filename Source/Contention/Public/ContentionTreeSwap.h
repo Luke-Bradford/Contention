@@ -55,4 +55,17 @@ FQuat LyingRotation(float YawDeg);
 
 // The rotation of a standing mesh turned to sim yaw `YawDeg` (the view's convention: world yaw is the negative).
 FQuat StandingRotation(float YawDeg);
+
+// A tree's foot is drawn this far (cm) below the ground, so trunks never float on a slope.
+inline constexpr float FootSinkCm = 5.f;
+// A tree lying on the ground rests on its crown: its axis is this share of its height above the foot, so the branches are not
+// half buried. (The trunk's cells are the sim's; this is only how high the picture floats.) Codex's folded crowns (#1169,
+// bough_export.down) flatten their ground side to this share less FootSinkCm, so they rest on the ground at this lift.
+inline constexpr float LyingLiftPerHeight = 0.05f;
+
+// The instance transform of a lying piece: its mesh (MeshHeightCm tall standing) laid from `Foot` (the ground less FootSinkCm)
+// along sim yaw `YawDeg`, LengthM long, its cross-section at the tree's own scale (HeightM / mesh height), its axis lifted
+// LyingLiftPerHeight of HeightM along the ground's normal; `Tilt` (identity on flat ground) turns it onto the ground plane about
+// the foot (ContentionValeBough::GroundTilt).
+FTransform LyingTransform(const FVector& Foot, float YawDeg, float HeightM, float MeshHeightCm, float LengthM, const FQuat& Tilt);
 } // namespace ContentionTrees
