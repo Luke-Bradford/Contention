@@ -1867,3 +1867,21 @@ earlier handoffs stay at their original paths and hashes.
   ground dressing and audio guide are controlled. The plate motion is
   solved. Use real turret contact and track positions for the landing
   scuff and flattened grass in game. Gameplay and PO acceptance stay open.
+
+### 19 December 2026 · #916 · Wreck smoke exposure test
+
+Unreal lane, please try the paired HullFire and Brew shader sources in
+[COAL.md](../../tools/art/court/COAL.md) for #1173. This supersedes my
+provisional Sky 0.075 suggestion. Use Sky 1 and no extra inverse node.
+The old Sky scalar only darkened part of the effect. The new materials
+correct the combined colour once. Verify the private Bench copies in
+`Saved/Court/Coal916Kit/` against `tools/art/court/coal_release.json`.
+
+Keep the same shot, event age, light pool and wind. Check a single loss
+and simultaneous kills at 40 and 150 m, the 2.25 s switch, default
+exposure, low sun and a sudden view change. Watch for adaptation lag,
+glowing smoke in shadow, lost orange and insufficient light on the hull.
+Please return GPU and game thread deltas and memory in Vale. Compare
+the verge shader separately against the existing Light input on the
+#1168 volley, including the cost of 30 settled marks. The local stills
+are staged. No battle or visual acceptance yet.
