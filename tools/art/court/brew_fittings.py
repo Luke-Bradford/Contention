@@ -299,7 +299,7 @@ def turret():
     return m
 
 
-def hull():
+def hull(*, skirts=True):
     m = Metal()
     for s in (-1, 1):
         # Tow cables draped along the side deck and held off the running gear.
@@ -315,7 +315,7 @@ def hull():
                 0.024,
                 IRON if d else RIM,
             )
-        for j in range(7):
+        for j in range(7 if skirts else 0):
             x = -2.993 + j * 0.92
             m.box((x, s * 1.726, 1.412), (0.852, 0.122, 0.38), mul(PAINT, 0.63 + 0.18 * (j % 3)), edge=0.025)
             for k in (-0.29, 0.29):
@@ -367,7 +367,7 @@ def hull():
         for u in (1.6, 2.0, 2.4):
             m.box((u, side * 1.344, 1.635), (0.359, 0.221, 0.066), IRON, pitch=-0.04)
             m.box((u, side * 1.344, 1.687), (0.246, 0.177, 0.058), WEB, pitch=-0.04)
-        for j in range(7):
+        for j in range(7 if skirts else 0):
             u = -2.93 + j * 0.913
             m.box((u, side * 1.771, 1.136), (0.873, 0.084, 0.195), mul(RUBBER, 1.7), edge=0.015)
     for j in range(14):
