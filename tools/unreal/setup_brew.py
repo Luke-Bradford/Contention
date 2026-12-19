@@ -52,8 +52,6 @@ def main_checkout():
     return common.parent if common.name == ".git" else Path(REPO)
 
 
-SOURCE = Path(os.environ.get("CONTENTION_BREW") or main_checkout() / "Saved" / "Court" / "Brew907")
-CHECK_ONLY = os.environ.get("CONTENTION_BREW_CHECK") == "1"
 OUT = "/Game/Fx/Brew"                              # ContentionBrew::MaterialPath
 HULL = "/Game/Fx/HullFire"                         # setup_hull_fire.py's folder (V_HullFire)
 COLUMN = "/Game/Fx/RoofSmoke/V_RoofSmoke"          # setup_roof_column.py's shared volume
@@ -65,6 +63,12 @@ SHEET = "T_Brew.png"                               # what brew_import.run reads 
 RELEASE = os.path.join(COURT, "brew_release.json")
 
 eal = unreal.EditorAssetLibrary
+
+
+def source():
+    """Codex's Brew907 pack: CONTENTION_BREW, else Saved/Court/Brew907 in the main checkout. Read when run, not at import (no git
+    call or environment read when another script imports this one)."""
+    return Path(os.environ.get("CONTENTION_BREW") or main_checkout() / "Saved" / "Court" / "Brew907")
 
 
 def log(text):
@@ -110,11 +114,11 @@ def clear():
         raise RuntimeError(f"{OUT} could not be deleted")
 
 
-def check():
+def check(folder):
     """The pack's sheet against the release pin, before anything is deleted (brew_import.run checks it again)."""
     with open(RELEASE, encoding="utf-8") as f:
         pin = json.load(f)["sha256"][SHEET]
-    path = SOURCE / SHEET
+    path = folder / SHEET
     if not path.is_file():
         # The pack is Codex's private delivery (not in git): set CONTENTION_BREW to where it is on this machine.
         raise SystemExit(f"{path} not found: set CONTENTION_BREW to the folder holding Codex's Brew907 pack")
@@ -125,21 +129,22 @@ def check():
 
 
 def main():
-    check()
+    folder = source()
+    check(folder)
     for path, script in ((f"{HULL}/V_HullFire", "setup_hull_fire.py"), (COLUMN, "setup_roof_column.py")):
         if not eal.does_asset_exist(path):
             raise SystemExit(f"{path} missing: run tools/unreal/{script} first")
     brew = builder()
-    if CHECK_ONLY:
-        brew.run(SOURCE, verify=True)  # Codex's verify pass: the volume, the material's settings, slots and textures
+    if os.environ.get("CONTENTION_BREW_CHECK") == "1":
+        brew.run(folder, verify=True)  # Codex's verify pass: the volume, the material's settings, slots and textures
         log(f"{OUT}: {', '.join(NAMES)} checked")
     else:
         clear()
-        brew.run(SOURCE)  # pin checked, made and checked (settings); the slots and textures are checked by the restart run
+        brew.run(folder)  # pin checked, made and checked (settings); the slots and textures are checked by the restart run
         for name in NAMES:
             if not eal.does_asset_exist(f"{OUT}/{name}"):
                 raise RuntimeError(f"{OUT}/{name} was not built")
-        log(f"{OUT}: {', '.join(NAMES)} built from {SOURCE}; run again with CONTENTION_BREW_CHECK=1 after a restart")
+        log(f"{OUT}: {', '.join(NAMES)} built from {folder}; run again with CONTENTION_BREW_CHECK=1 after a restart")
     log("done")
 
 
