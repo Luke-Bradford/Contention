@@ -40,6 +40,7 @@ constexpr float TiltAcrossShare = 0.3f;
 void AContentionMapView::DecideValeBough()
 {
 	bValeBough = false;
+	bBoughContact = false;
 	const UContentionSimSubsystem* Sim = GetWorld() ? GetWorld()->GetSubsystem<UContentionSimSubsystem>() : nullptr;
 	if (!Sim || !Sim->GetMap() || Sim->GetMap()->id != TCHAR_TO_UTF8(ContentionBuildingModel::ValeMapId))
 	{
@@ -52,6 +53,7 @@ void AContentionMapView::DecideValeBough()
 	}
 	// One mesh stands for the import (tools/unreal/import_vale_bough.py makes all 24 or fails): without it the dressing set draws.
 	bValeBough = LoadTreeMesh(ContentionValeBough::KitName(TEXT("tree_oak_0"))) != nullptr;
+	bBoughContact = bValeBough && FParse::Param(FCommandLine::Get(), TEXT("ContentionBoughContact"));
 	UE_LOG(LogContention, Display, TEXT("Map view: Vale Bough %s"),
 		bValeBough ? TEXT("on: Codex's field margin kit draws the birch, alder, oak, pine, shrubs and grass")
 				   : TEXT("off: the kit is not imported (run tools/unreal/import_vale_bough.py)"));
@@ -65,6 +67,32 @@ FName AContentionMapView::ValeBoughName(FName Name) const
 	}
 	const FName Kit = ContentionValeBough::KitName(Name);
 	return Kit.IsNone() ? Name : Kit;
+}
+
+void AContentionMapView::NoteBoughContact(FBoughContact& Contact, const FTransform& At, float BaseRadiusCm, float MeshBottomCm) const
+{
+	if (BaseRadiusCm <= 0.f)
+	{
+		return;
+	}
+	const FVector Foot = At.GetLocation() + FVector(0.0, 0.0, MeshBottomCm * At.GetScale3D().Z);
+	const float R = BaseRadiusCm * static_cast<float>(At.GetScale3D().X);
+	float LowestCm = TNumericLimits<float>::Max();
+	for (const FVector2D& D : {FVector2D(R, 0.0), FVector2D(-R, 0.0), FVector2D(0.0, R), FVector2D(0.0, -R)})
+	{
+		const FVector2f M = ContentionCoords::ToSim(FVector(Foot.X + D.X, Foot.Y + D.Y, 0.0));
+		LowestCm = FMath::Min(LowestCm, DrawnGroundM(M.X, M.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm);
+	}
+	const float Gap = static_cast<float>(Foot.Z) - LowestCm; // the mesh's lowest point above the ground on the base's downhill side
+	++Contact.Plants;
+	Contact.Over5 += Gap > 5.f ? 1 : 0;
+	Contact.WorstCm = FMath::Max(Contact.WorstCm, Gap);
+}
+
+void AContentionMapView::LogBoughContact(const TCHAR* Where, const FBoughContact& Contact) const
+{
+	UE_LOG(LogContention, Display, TEXT("Map view: Vale Bough contact (%s): %d standing kit plants, base %.1f cm above the ground at worst, %d over 5 cm"),
+		Where, Contact.Plants, Contact.Plants > 0 ? Contact.WorstCm : 0.f, Contact.Over5);
 }
 
 UStaticMesh* AContentionMapView::LoadTreeMesh(FName Name)

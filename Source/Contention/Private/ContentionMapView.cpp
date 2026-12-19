@@ -1479,6 +1479,7 @@ void AContentionMapView::BuildCover()
 	}
 	ByMesh.KeySort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
 	int32 Drawn = 0;
+	FBoughContact CoverContact;
 	for (TPair<FName, TArray<FTransform>>& M : ByMesh)
 	{
 		UStaticMesh* Mesh = DressingMesh(M.Key);
@@ -1502,6 +1503,17 @@ void AContentionMapView::BuildCover()
 		Hism->RegisterComponent();
 		Hism->AddInstances(M.Value, false);
 		Drawn += M.Value.Num();
+		if (bBoughContact)
+		{
+			for (const FTransform& Placed : M.Value)
+			{
+				NoteBoughContact(CoverContact, Placed, ContentionValeBough::BaseRadiusCm(M.Key), Mesh->GetBoundingBox().Min.Z);
+			}
+		}
+	}
+	if (bBoughContact)
+	{
+		LogBoughContact(TEXT("ground cover"), CoverContact);
 	}
 	TArray<FString> Keys;
 	Cover.Placed.GetKeys(Keys);
@@ -1791,6 +1803,7 @@ void AContentionMapView::BuildScatter()
 		return false;
 	};
 	int32 StreetTreesDrawn = 0;
+	FBoughContact ScatterContact; // -ContentionBoughContact (#1176)
 	TMap<FString, int32> BoughSelection; // "<edge> <asset> -> <mesh drawn>" -> count, Vale only (#1176)
 	const bool bOldTrees = FParse::Param(FCommandLine::Get(), TEXT("ContentionOldTrees")); // A/B: the dressing's own tree meshes
 	for (const ContentionDressing::FInstance& I : Scatter.Instances)
@@ -1945,6 +1958,13 @@ void AContentionMapView::BuildScatter()
 		}
 		UInstancedStaticMeshComponent* Ism = NewTreeIsm(Mesh, M.Key);
 		Ism->AddInstances(M.Value, false);
+		if (bBoughContact)
+		{
+			for (const FTransform& Placed : M.Value)
+			{
+				NoteBoughContact(ScatterContact, Placed, ContentionValeBough::BaseRadiusCm(M.Key), Mesh->GetBoundingBox().Min.Z);
+			}
+		}
 		for (int32 I = 0; I < TreeIds.Num(); ++I)
 		{
 			if (TreeIds[I] >= 0 && SimTrees.IsValidIndex(TreeIds[I]))
@@ -1997,6 +2017,10 @@ void AContentionMapView::BuildScatter()
 		for (const TPair<FString, int32>& Row : BoughSelection)
 		{
 			UE_LOG(LogContention, Display, TEXT("Map view: Vale Bough selection: %s: %d"), *Row.Key, Row.Value);
+		}
+		if (bBoughContact)
+		{
+			LogBoughContact(TEXT("scatter"), ScatterContact);
 		}
 	}
 	UE_LOG(LogContention, Display, TEXT("Map view: dressing %d objects:%s"), Drawn, *Counts);

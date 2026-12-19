@@ -5,6 +5,7 @@
 #include "ContentionMapMesh.h"
 #include "ContentionMapView.h"
 #include "ContentionSimSubsystem.h"
+#include "ContentionValeBough.h"
 #include "ContentionValePlants.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -99,6 +100,7 @@ void AContentionMapView::BuildValePlants()
 		++Kept;
 	}
 	Batches.KeySort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
+	FBoughContact PlantContact; // -ContentionBoughContact (#1176)
 	FString ByMesh; // the meshes drawn and how many of each: the record of what the planting selects (#1176)
 	for (TPair<FName, FBatch>& M : Batches)
 	{
@@ -122,6 +124,17 @@ void AContentionMapView::BuildValePlants()
 		Hism->SetupAttachment(RootComponent);
 		Hism->RegisterComponent();
 		Hism->AddInstances(B.At, false);
+		if (bBoughContact)
+		{
+			for (const FTransform& Placed : B.At)
+			{
+				NoteBoughContact(PlantContact, Placed, ContentionValeBough::BaseRadiusCm(M.Key), B.Mesh->GetBoundingBox().Min.Z);
+			}
+		}
+	}
+	if (bBoughContact)
+	{
+		LogBoughContact(TEXT("planting"), PlantContact);
 	}
 	UE_LOG(LogContention, Display, TEXT("Map view: Vale planting %d of %d plants (budget %.2f) in %d meshes, %d lacked a mesh, %.0f ms"), Kept, Plants.Num(),
 		Budget, Batches.Num(), Missing, (FPlatformTime::Seconds() - Start) * 1000.0);

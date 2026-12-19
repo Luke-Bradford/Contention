@@ -68,6 +68,20 @@ float KeepHeight(float OldHeightCm, float KitHeightCm)
 	return OldHeightCm > 1.f && KitHeightCm > 1.f ? OldHeightCm / KitHeightCm : 1.f;
 }
 
+float BaseRadiusCm(FName KitName)
+{
+	if (!IsKit(KitName))
+	{
+		return 0.f;
+	}
+	const FString N = KitName.ToString().RightChop(FCString::Strlen(Prefix));
+	if (N.EndsWith(DownSuffix))
+	{
+		return 0.f; // a folded piece lies; LyingContactCm measures it
+	}
+	return N.StartsWith(TEXT("tree_")) ? 50.f : N.StartsWith(TEXT("shrub_")) ? 30.f : N.StartsWith(TEXT("grass_")) ? 20.f : 0.f;
+}
+
 FQuat GroundTilt(float YawDeg, float AlongRiseM, float AlongM, float AcrossRiseM, float AcrossM)
 {
 	const float Along = AlongM > KINDA_SMALL_NUMBER ? AlongRiseM / AlongM : 0.f;

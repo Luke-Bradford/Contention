@@ -397,6 +397,17 @@ private:
 	void DecideValeBough();
 	// The name to draw dressing mesh `Name` with: its kit name on Vale when the kit has it, else `Name`.
 	FName ValeBoughName(FName Name) const;
+	// -ContentionBoughContact: how far the base of each standing kit plant (a ring of BaseRadiusCm times its scale round its foot)
+	// stands above the drawn ground on its downhill side, logged per builder (#1176: no floating meshes on slopes).
+	struct FBoughContact
+	{
+		int32 Plants = 0;
+		int32 Over5 = 0;
+		float WorstCm = -1000.f;
+	};
+	void NoteBoughContact(FBoughContact& Contact, const FTransform& At, float BaseRadiusCm, float MeshBottomCm) const;
+	bool bBoughContact = false;
+	void LogBoughContact(const TCHAR* Where, const FBoughContact& Contact) const;
 	// A new instanced component for a tree mesh: no collision, and a street model gets its bark override and no distance-field shadow.
 	UInstancedStaticMeshComponent* NewTreeIsm(UStaticMesh* Mesh, FName Name);
 	// One lone tree of the map's `trees` (#641): its standing instance, and what is drawn for its sim state now.

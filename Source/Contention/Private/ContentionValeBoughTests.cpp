@@ -54,6 +54,12 @@ bool FContentionValeBoughNamesTest::RunTest(const FString&)
 	TestEqual(TEXT("keep height"), KeepHeight(1300.f, 1540.f), 1300.f / 1540.f);
 	TestEqual(TEXT("unknown height: unchanged"), KeepHeight(0.f, 1540.f), 1.f);
 	TestEqual(TEXT("unknown kit height: unchanged"), KeepHeight(1300.f, 0.f), 1.f);
+
+	TestEqual(TEXT("tree base"), BaseRadiusCm(TEXT("bough_tree_pine_2")), 50.f);
+	TestEqual(TEXT("shrub base"), BaseRadiusCm(TEXT("bough_shrub_1")), 30.f);
+	TestEqual(TEXT("grass base"), BaseRadiusCm(TEXT("bough_grass_0")), 20.f);
+	TestEqual(TEXT("folded piece: not standing"), BaseRadiusCm(TEXT("bough_tree_oak_0_down")), 0.f);
+	TestEqual(TEXT("not the kit"), BaseRadiusCm(TEXT("tree_oak_0")), 0.f);
 	return true;
 }
 

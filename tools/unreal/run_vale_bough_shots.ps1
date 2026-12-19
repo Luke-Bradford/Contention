@@ -9,6 +9,7 @@
 #   edge_40_nofade      the same with Contention.CrownFade 0: the crowns the fade made see-through for the squad, drawn solid
 #   oak_40              lone tree 5 (669, 310), looked at from (669, 314), 22.7 m, drawn as bough_tree_oak_1 (a hedge-line oak too tall for the street models)
 #   oakdown_40/150      the same oak felled south (Contention.TreeState 5 3 6: the view's own swap path, as a sim fall draws it)
+#   "after" runs with -ContentionBoughContact: the log gives each builder's worst standing-plant base above the ground (no floating meshes).
 # -Set frametime: uncapped, real time step, before and after alternated -Rounds times (shared machine: compare medians, not runs).
 #   Windows of 5 wall seconds: edge_quiet, edge_impacts (six 81 mm blasts at once round the edge, every 0.5 s for 4 s) and
 #   wood_quiet (150 m over wood_1's pines). Lines "<way> <window>: <mean ms> ms, p95 <ms>, GPU <ms>" go to frametime.txt.
@@ -38,7 +39,7 @@ if ($Set -eq "shots") {
         (View 66 669 300 40) + @("67=Contention.TreeState 5 3 6", "72=Shot") +
         (View 73 669 300 150) + @("79=Shot")
     $names = @("edge_150", "edge_40", "edge_40_nofade", "oak_40", "oakdown_40", "oakdown_150")
-    foreach ($way in @(@{ Name = "after"; Extra = @() }, @{ Name = "before"; Extra = @("-ContentionOldBough") })) {
+    foreach ($way in @(@{ Name = "after"; Extra = @("-ContentionBoughContact") }, @{ Name = "before"; Extra = @("-ContentionOldBough") })) {
         $null = Invoke-ContentionCapture -Out (Join-Path $Out $way.Name) -Name $way.Name -Schedule $s -ShotNames $names -Seconds 82 `
             -GameArgs ($vale + @("-UseFixedTimeStep", "-FPS=60") + $way.Extra) -LogPattern $pattern -Engine $Engine
     }

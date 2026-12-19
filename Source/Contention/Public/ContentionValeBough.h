@@ -39,6 +39,10 @@ FName LyingMesh(FName TreeMesh);
 // chose that scale for the old mesh): OldHeightCm / KitHeightCm, 1 when either height is unknown (<= 1 cm).
 float KeepHeight(float OldHeightCm, float KitHeightCm);
 
+// The radius (mesh cm) of the base of a standing kit plant, for the ground-contact record: a ring this wide round the foot is
+// where a trunk, a shrub's stems or a clump's blades meet the ground. Trees 50, shrubs 30, grass 20; 0 for anything else.
+float BaseRadiusCm(FName KitName);
+
 // A lying tree on a slope: the world rotation (applied after ContentionTrees::LyingRotation, about the tree's foot) that takes the
 // flat ground plane onto the ground plane under the crown, so the crown neither hangs over a downhill fall nor sinks into an uphill
 // one. `YawDeg` is the sim yaw the tree lies along; the ground rises `AlongRiseM` over `AlongM` along it and `AcrossRiseM` over
