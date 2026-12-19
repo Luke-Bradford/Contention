@@ -69,6 +69,8 @@ def custom_code(material):
 
 def check(material, name):
     """The built material carries Coal's shader for name; returns its sha256."""
+    if not isinstance(material, unreal.Material):
+        raise RuntimeError(f"M_{name} did not load as a Material ({type(material).__name__}): run the build first")
     want = shaders()[name]
     got = custom_code(material)
     if got != want:

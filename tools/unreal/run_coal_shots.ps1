@@ -19,10 +19,13 @@
 #   or, -LightPreset lowsun (its exposure is fixed at EV100 12): the exposure response, one stop each way:
 #     ev11         EV100 11 from 18 s, at 19.5 s (one stop brighter)
 #     ev13         EV100 13 from 20 s, at 21.5 s (one stop darker)
-# -Set cost (Brodek Vale, scenario valley, the battle running; uncapped, wall clock): the camera 40 m over the village street
-#   (sim 510, 500). Contention.FrameWindow windows (frame, GPU and game thread time, memory in use): nofire_40 (6 s), five brew-ups
-#   at once on the street and burst_40 over their gas (2 s), then the five steady fires with the hull fire volume on (on_40, 6 s)
-#   and off (off_40: Contention.HullFire 0, the flame cards and oil column instead), the same from 150 m (on_150, off_150).
+# -Set cost (Brodek Vale, scenario valley, the battle running; uncapped, wall clock): the look-dev lineup stood in the village
+#   (Contention.LookDev 470 462: soldiers, both factions' vehicles and the destroyed row at sim y 500, x 470..554). The hull fire
+#   volume and the brew-up gas draw only on a drawn wreck (BattleView->WreckAnchorsNear), so the fires go on that row's wrecks:
+#   brew-ups on both MBTs (506, 554) and the EDP LTV (518), the ADC IFV (494) and EDP IFV (542) knocked out and catching 2 s later.
+#   The camera 40 m over x 524. Contention.FrameWindow windows (frame, GPU and game thread time, memory in use): nofire_40 (6 s),
+#   burst_40 over the three bursts (2 s), then the five steady fires with the hull fire volume on (on_40, 6 s) and off (off_40:
+#   Contention.HullFire 0, the flame cards and oil column instead), the same from 150 m (on_150, off_150).
 #   -Repeats runs; prints each window's medians over the runs.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
@@ -65,15 +68,16 @@ if ($Set -eq "shots") {
     return
 }
 
-# The village street (run_vale_shots.ps1's village_40 view); the five wrecks 5 m apart along it, all in the 40 m frame.
-$wrecks = @("505 495", "510 500", "515 505", "520 495", "525 500")
+# The lineup's destroyed row at y 500 (LookDev y + 38), the village street of run_vale_shots.ps1's village_40 view.
+$fires = @("brew 506 500", "brew 554 500", "brew 518 500", "ko 494 500 2", "ko 542 500 2")
 $keys = @("nofire_40", "burst_40", "on_40", "off_40", "on_150", "off_150")
 $rx = "Frame window (\w+): .* mean ([0-9.]+) ms .* p95 ([0-9.]+) ms, .*GPU mean ([0-9.]+) ms.*game thread mean ([0-9.]+) ms.* peak ([0-9]+) MiB"
 $results = @{}
 foreach ($i in 1..$Repeats) {
     # The map's shaders are ready by 45 s (run_eject_shots.ps1); every window opens 1 s after its switch, 2 s after the last closed.
-    $at = @("2=showhud", "48=Contention.CameraLook 510 500 -90", "48.5=Contention.CameraGame 40", "52=Contention.FrameWindow 6 nofire_40")
-    foreach ($w in $wrecks) { $at += "60=Contention.FxWreck brew $w" }
+    $at = @("2=showhud", "46=Contention.LookDev 470 462", "48=Contention.CameraLook 524 500 -90", "48.5=Contention.CameraGame 40",
+        "52=Contention.FrameWindow 6 nofire_40")
+    foreach ($f in $fires) { $at += "60=Contention.FxWreck $f" }
     $at += @("60.1=Contention.FrameWindow 2 burst_40",
         "64=Contention.HullFire 1", "65=Contention.FrameWindow 6 on_40", "72=Contention.HullFire 0", "73=Contention.FrameWindow 6 off_40",
         "80=Contention.CameraGame 150", "82=Contention.HullFire 1", "83=Contention.FrameWindow 6 on_150",
@@ -89,9 +93,16 @@ foreach ($i in 1..$Repeats) {
     }
     # A window that never reported (one still open when it was asked for) is a broken run, not a missing row.
     foreach ($k in $keys) { if ($seen -notcontains $k) { throw "run ${i}: no 'Frame window $k' line in $($run.Log)" } }
-    Get-Content $run.Log | Select-String "Combat effects:" | Select-Object -Last 1 | ForEach-Object {
-        if ($_.Line -match "hull fire volumes: [^;]*") { Write-Output "run ${i}: $($Matches[0])" }
+    # Five hull fire volumes and three brew-up gases drawn, or the windows measured something else.
+    $summary = (Get-Content $run.Log | Select-String "Combat effects:" | Select-Object -Last 1).Line
+    if ($summary -notmatch "hull fire volumes: drawn on (\d+) wrecks" -or [int]$Matches[1] -lt $fires.Count) {
+        throw "run ${i}: the hull fire volume was not drawn on all $($fires.Count) wrecks: $summary"
     }
+    $hulls = $Matches[0]
+    if ($summary -notmatch "Brew907 ammunition gas: drawn on (\d+) brew-ups" -or [int]$Matches[1] -lt 3) {
+        throw "run ${i}: the brew-up gas was not drawn on the 3 brew-ups: $summary"
+    }
+    Write-Output "run ${i}: $hulls; $($Matches[0])"
 }
 function Median([double[]]$v) { $s = @($v | Sort-Object); $s[[math]::Floor($s.Count / 2)] }
 foreach ($k in $keys) {

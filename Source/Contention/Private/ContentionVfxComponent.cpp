@@ -218,11 +218,14 @@ bool TickFrameWindow(float)
 	constexpr double MiB = 1024.0 * 1024.0;
 	// No GPU timing (-nullrhi, or an RHI without timestamps): every sample is 0, logged as n/a rather than a 0 ms mean.
 	const FString Gpu = GpuWorst > 0.f ? FString::Printf(TEXT("GPU mean %.2f ms, p95 %.2f ms"), GpuMean, GpuP95) : FString(TEXT("GPU n/a"));
+	// The same for the game thread: GGameThreadTime is set where a viewport draws, so a run that draws none logs n/a.
+	const FString Game = GameWorst > 0.f ? FString::Printf(TEXT("game thread mean %.2f ms, p95 %.2f ms"), GameMean, GameP95)
+										 : FString(TEXT("game thread n/a"));
 	// #1186: the game thread and memory go last, so every runner's pattern over the earlier fields still matches.
 	UE_LOG(LogContention, Display, TEXT("Frame window %s: %d frames, mean %.2f ms (%.1f fps), p95 %.2f ms, worst %.2f ms; %s; peak %d effect "
-		"particles, %d tank gun blasts, %d surface bursts; game thread mean %.2f ms, p95 %.2f ms; memory %.0f MiB at the start, peak %.0f MiB"),
-		*W.Label, W.Ms.Num(), Mean, Mean > 0.f ? 1000.f / Mean : 0.f, P95, Worst, *Gpu, W.PeakParticles, W.PeakBore, W.PeakEject, GameMean,
-		GameP95, W.FirstUsedBytes / MiB, W.PeakUsedBytes / MiB);
+		"particles, %d tank gun blasts, %d surface bursts; %s; memory %.0f MiB at the start, peak %.0f MiB"),
+		*W.Label, W.Ms.Num(), Mean, Mean > 0.f ? 1000.f / Mean : 0.f, P95, Worst, *Gpu, W.PeakParticles, W.PeakBore, W.PeakEject, *Game,
+		W.FirstUsedBytes / MiB, W.PeakUsedBytes / MiB);
 	W.bActive = false;
 	return false;
 }
