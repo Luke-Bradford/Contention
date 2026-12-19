@@ -217,6 +217,8 @@ private:
 		float FireFromS = 0.f; // ContentionVfx::WreckLevels: 0 brewed up, later a knocked-out vehicle that catches, < 0 never
 		float Phase = 0.f;     // where its looping clips start, 0..1
 		bool bBrewUp = false;  // the ammunition cooks off (jets from the hatches) for the first CookoffS
+		bool bHullFire = false; // a Wreck13 body (FWreckAnchors::bWreck13): Codex's hull fire volume draws its flame and column base
+		bool bHullDrawn = false; // its volume has been drawn (NumHullFires counts each wreck once)
 		FRandomStream Random;
 	};
 
@@ -430,6 +432,17 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInterface> RoofSmokeMaterial;
 	TArray<FTransform> ColumnXf;
 	TArray<float> ColumnData;
+	// #907 step 6: Codex's hull fire (ContentionHullFire): one 100 cm cube per burning Wreck13 wreck with eleven floats, made at Init
+	// and its slots reused. Null when M_HullFire is not built: every wreck then draws the flame cards and oil column as before.
+	// HullXf / HullData: this frame's instances; HullLamps: their light track's centroid (world cm) and power, for UpdateLights.
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> HullFire;
+	TArray<FTransform> HullXf;
+	TArray<float> HullData;
+	TArray<TPair<FVector, float>> HullLamps;
+	// Whether wreck B is drawn by the hull fire volume this frame (bound, built, Contention.HullFire on).
+	bool HullFireOn(const FBurning& B) const;
+	// Fills HullXf, HullData and HullLamps from the burning wrecks.
+	void EmitHullFires(float Now);
 	// #1105: Codex's window fire and fallen-roof fire (ContentionHearth), each a batch of 100 cm cubes made at Init: M_Hearth in kit
 	// openings, M_HearthPane over procedural windows, M_Gable in fallen roof bays. Null when its material is not built (that part
 	// then draws as #1073 did). This frame's instances beside each.
@@ -546,6 +559,8 @@ private:
 	int32 PeakBuildingFires = 0, NumRoofFalls = 0;
 	// #1106: most volume columns drawn in one frame, and of them on a measured root.
 	int32 PeakColumns = 0, PeakColumnsMeasured = 0;
+	// #907 step 6: wrecks bound to the hull fire volume when their death played, and the most cubes drawn in one frame.
+	int32 NumHullFires = 0, PeakHullFires = 0;
 	// #1105: most window fire volumes (kit openings, panes) and gable bays drawn in one frame; kit groups put on M_Streak.
 	int32 PeakHoles = 0, PeakPanes = 0, PeakGables = 0, PeakStreakGroups = 0;
 	// #1075: MG rounds drawn from the burst atlas, and of them those anchored to a crew weapon's muzzle; MG tracers drawn with it.

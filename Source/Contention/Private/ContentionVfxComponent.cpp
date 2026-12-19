@@ -19,6 +19,7 @@
 #include "ContentionMapMesh.h"
 #include "ContentionMapView.h"
 #include "ContentionHearth.h"
+#include "ContentionHullFire.h"
 #include "ContentionRoofColumn.h"
 #include "ContentionRuinFire.h"
 #include "ContentionSimSubsystem.h"
@@ -397,6 +398,10 @@ TAutoConsoleVariable<int32> CVarRoofColumn(TEXT("Contention.RoofColumn"), 1,
 	TEXT("Burning building column (#1106): 1 Codex's volume with M_RoofPlume (default), 2 the same volume with M_RoofSmoke (PLUME.md's "
 		 "comparison), 0 the #1035 column puffs (also drawn when the chosen material is not built), -1 no column at all (the cost "
 		 "baseline of an A/B)."));
+// #907 step 6: a burning Wreck13 wreck's flame and black column base. Read every frame, so an in-session A/B swaps it at once.
+TAutoConsoleVariable<int32> CVarHullFire(TEXT("Contention.HullFire"), 1,
+	TEXT("Burning wreck (#907 step 6): 1 Codex's hull fire volume on Wreck13 wrecks (default; other wrecks keep the flame cards); 0 "
+		 "every wreck draws the twin flame cards and the oil column base (also when M_HullFire is not built: the A/B)."));
 TAutoConsoleVariable<int32> CVarRoofColumnNearFade(TEXT("Contention.RoofColumnNearFade"), 1,
 	TEXT("Roof column near fade (#1106): 1 thins a column within 28 m of the eye to a tenth by 12 m (default); 0 draws it full (A/B)."));
 } // namespace
@@ -587,6 +592,19 @@ bool UContentionVfxComponent::Init(UContentionSimSubsystem* InSubsystem, AConten
 	{
 		UE_LOG(LogContention, Warning, TEXT("Combat effects: %s missing (run tools/unreal/setup_roof_column.py); burning buildings' "
 			"columns draw as #1035's puffs"), ContentionRoofColumn::PlumeMaterialPath);
+	}
+	// #907 step 6: Codex's hull fire, made now (before any view) and kept. Sort priority 0, under the puffs (1+): the black puffs
+	// released over it stay in front.
+	UMaterialInterface* HullMat = LoadObject<UMaterialInterface>(nullptr, ContentionHullFire::MaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (HullMat && bUnitCube)
+	{
+		HullFire = MakeIsm(HullMat, ContentionHullFire::Floats, 0);
+		HullFire->SetStaticMesh(Cube);
+	}
+	else
+	{
+		UE_LOG(LogContention, Warning, TEXT("Combat effects: %s missing (run tools/unreal/setup_hull_fire.py); burning wrecks draw the "
+			"flame cards and oil column"), ContentionHullFire::MaterialPath);
 	}
 	// #1105: Codex's window fire and fallen-roof fire, one batch per material, made now and kept (a batch made after other draws reads
 	// zero per-instance values: ROOF_SMOKE.md). Under the puffs (1): window smoke passes in front of the flames. Each missing material
@@ -2479,11 +2497,73 @@ void UContentionVfxComponent::BrewUpFireball(const FBurning& B, uint32 Seed)
 	++NumBrewUpFireballs;
 }
 
+bool UContentionVfxComponent::HullFireOn(const FBurning& B) const
+{
+	return B.bHullFire && HullFire && CVarHullFire.GetValueOnGameThread() != 0;
+}
+
+void UContentionVfxComponent::EmitHullFires(float Now)
+{
+	// One cube per burning Wreck13 wreck (HULL_FIRE.md "Presenter contract"): its age and phase are the wreck's own (FBurning keeps
+	// them through culling), so a redraw picks up where it was. Toward the sun as the roof column (dimmed to nothing as the weather
+	// dims the sun); the wind and the rise are the wreck smoke's own (WindCmps, SmokeRiseMps).
+	HullXf.Reset();
+	HullData.Reset();
+	HullLamps.Reset();
+	if (!HullFire || CVarHullFire.GetValueOnGameThread() == 0)
+	{
+		return;
+	}
+	const FBrewUp& Look = Config.BrewUp;
+	const FVector Wind = WindCmps() / CmPerMetre;
+	const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
+	const simcore::WeatherConfig* Schedule = Subsystem ? Subsystem->GetWeather() : nullptr;
+	const float SunDim = Schedule && Sim
+		? FMath::Clamp(ContentionWeather::LookAt(*Schedule, Sim->tick(), Config.Weather, Config.WeatherDefault).SunDim, 0.f, 1.f)
+		: 0.f;
+	bool bSun = false;
+	FVector2f Sun = FVector2f::ZeroVector;
+	for (FBurning& B : Burning)
+	{
+		if (!HullFireOn(B))
+		{
+			continue;
+		}
+		const float Age = Now - B.Start;
+		const ContentionHullFire::FLevels L = ContentionHullFire::LevelsAt(Age, B.FireFromS, Look.SmokeRiseMps, Look);
+		if (L.IsEmpty())
+		{
+			continue;
+		}
+		if (!bSun)
+		{
+			const FVector ToSun = BoreSunDir() * (1.f - SunDim);
+			Sun = FVector2f(static_cast<float>(ToSun.X), static_cast<float>(ToSun.Y));
+			bSun = true;
+		}
+		ContentionHullFire::FCue Cue;
+		if (!ContentionHullFire::Cue(B.At, Age, B.Phase, L, FVector2f(Wind.X, Wind.Y), Look.SmokeRiseMps, Sun, Cue))
+		{
+			continue;
+		}
+		HullXf.Add(ContentionHullFire::CubeTransform(Cue));
+		ContentionHullFire::Pack(Cue, HullData);
+		HullLamps.Add({Cue.LampCm, Cue.Power});
+		if (!B.bHullDrawn)
+		{
+			B.bHullDrawn = true;
+			++NumHullFires;
+		}
+	}
+	PeakHullFires = FMath::Max(PeakHullFires, HullXf.Num());
+}
+
 void UContentionVfxComponent::Anchor(FBurning& B, const ContentionUnitArt::FWreckAnchors& A) const
 {
 	B.At = A.Fire;
 	B.SmokeAt = A.Smoke;
 	B.Hatches = A.Hatches;
+	B.bHullFire = A.bWreck13;
 }
 
 FVector UContentionVfxComponent::WindCmps() const
@@ -2530,7 +2610,9 @@ void UContentionVfxComponent::EmitBurning(float Now)
 		}
 		// Flames: without the flipbooks, short-lived glows low on the hull, licking upward (Render draws the clip otherwise).
 		// Effect 0: the fire is outside the impact budget (it is one long effect, capped by the rates), and never dropped.
-		for (int32 K = bFlips ? 0 : BrewUpDue(B.EmittedTo, Age, Look.FlamesPerS, Level.Fire); K > 0; --K)
+		// #907 step 6: none on a wreck the hull fire volume draws (its flame is the volume's).
+		const bool bVolume = HullFireOn(B);
+		for (int32 K = bFlips || bVolume ? 0 : BrewUpDue(B.EmittedTo, Age, Look.FlamesPerS, Level.Fire); K > 0; --K)
 		{
 			const FVector Off(R.FRandRange(-90.f, 90.f), R.FRandRange(-90.f, 90.f), R.FRandRange(-60.f, 30.f));
 			const float Size = Look.FlameM * CmPerMetre * R.FRandRange(0.6f, 1.f) * FMath::Lerp(0.5f, 1.f, Level.Fire);
@@ -2542,15 +2624,30 @@ void UContentionVfxComponent::EmitBurning(float Now)
 		}
 		// Smoke: dark puffs that rise, spread and thin into a column over the fire, drifting with the breeze; grey ones,
 		// fewer and paler, over a smoking deck or a smoulder. The clip (Render) is the column's dense base; these carry it up.
+		// #907 step 6: over a hull fire volume the black ones are let out at the volume's leaning top, once its smoke has reached
+		// it (HULL_FIRE.md: no fresh black puffs inside the volume). Puffs already let out finish as they were.
 		const float Rate = Look.SmokePerS * Level.Fire + Look.SmokePerS * 0.5f * Level.Grey;
+		const ContentionHullFire::FLevels Gas = bVolume
+			? ContentionHullFire::LevelsAt(Age, B.FireFromS, Look.SmokeRiseMps, Look)
+			: ContentionHullFire::FLevels();
+		const FVector2f Lean = ContentionHullFire::LeanFor(FVector2f(Wind.X, Wind.Y) / CmPerMetre, Look.SmokeRiseMps);
+		const float VolumeTopCm = (ContentionHullFire::HeightM - ContentionHullFire::DropM) * CmPerMetre;
+		const FVector VolumeTop = B.At + FVector(Lean.X * VolumeTopCm, Lean.Y * VolumeTopCm, VolumeTopCm);
 		for (int32 K = BrewUpDue(B.EmittedTo, Age, Rate, 1.f); K > 0; --K)
 		{
 			const bool bBlack = R.FRand() * (Level.Fire + 0.5f * Level.Grey) < Level.Fire;
+			const bool bAtTop = bBlack && bVolume;
+			if (bAtTop && Gas.TopM < ContentionHullFire::HeightM)
+			{
+				continue; // the volume's own smoke has not reached its top yet: nothing is let out over it
+			}
 			const float Size = Look.SmokeM * CmPerMetre * R.FRandRange(0.8f, 1.2f) * (bBlack ? 1.f : 0.7f);
 			const float Lift = bBlack && bFlips ? Look.OilClipM * CmPerMetre * 0.6f : 40.f; // from the top of the clip's column
 			const FLinearColor Colour = bBlack ? Look.SmokeColour : Look.GreySmokeColour;
-			FParticle& P = Add(EKind::Puff, (bBlack ? B.At : B.SmokeAt) + FVector(R.FRandRange(-60.f, 60.f), R.FRandRange(-60.f, 60.f), Lift), Now,
-				Look.SmokeLifeS * R.FRandRange(0.8f, 1.2f), Size, Size * Look.SmokeGrow, Colour, 0);
+			const FVector Jitter(R.FRandRange(-60.f, 60.f), R.FRandRange(-60.f, 60.f), 0.f);
+			const float Life = Look.SmokeLifeS * R.FRandRange(0.8f, 1.2f);
+			FParticle& P = Add(EKind::Puff, (bAtTop ? VolumeTop : (bBlack ? B.At : B.SmokeAt) + FVector(0.f, 0.f, Lift)) + Jitter, Now,
+				Life, Size, Size * Look.SmokeGrow, Colour, 0);
 			P.Vel = Wind + FVector(R.FRandRange(-60.f, 60.f), R.FRandRange(-60.f, 60.f), Look.SmokeRiseMps * CmPerMetre * (bBlack ? 1.f : 0.5f));
 			P.Alpha0 = bBlack ? 0.55f : 0.45f; // 0.8 over near-black made one flat black blob (w1)
 			P.FadeIn = 0.08f;
@@ -2888,35 +2985,52 @@ void UContentionVfxComponent::UpdateLights(float Now)
 	}
 	// #907: the burning wrecks nearest the focus light the hull and the ground round it, flickering (at dusk and night most).
 	// #1035: burning buildings share the pool, their light over the fire cloud's centre, stronger as the fire grows.
-	TArray<TPair<FVector, float>> Fires;
+	// #907 step 6: a wreck the hull fire volume draws lights from the volume's own light track (HullLamps: the luminous centroid and
+	// its power, Heat included), with no +150 cm offset and no random flicker: the track is the flicker.
+	struct FFireLight
+	{
+		FVector At;
+		float Level;
+		bool bTrack;
+	};
+	TArray<FFireLight> Fires;
 	if (CVarVfx.GetValueOnGameThread() != 0)
 	{
 		for (const FBurning& W : Burning)
 		{
 			const float Fire = WreckLevels(Now - W.Start, W.FireFromS, Config.BrewUp).Fire;
-			if (Fire > 0.f)
+			if (Fire > 0.f && !HullFireOn(W))
 			{
-				Fires.Add({W.At, Fire});
+				Fires.Add({W.At, Fire, false});
+			}
+		}
+		for (const TPair<FVector, float>& Lamp : HullLamps)
+		{
+			if (Lamp.Value > 0.f)
+			{
+				Fires.Add({Lamp.Key, Lamp.Value, true});
 			}
 		}
 		for (const FBuildingFireFx& F : BuildingFires)
 		{
 			if (F.Light > 0.f)
 			{
-				Fires.Add({F.Column, F.Light * FireLook.LightScale});
+				Fires.Add({F.Column, F.Light * FireLook.LightScale, false});
 			}
 		}
 	}
-	Fires.Sort([&Focus](const TPair<FVector, float>& A, const TPair<FVector, float>& B) {
-		return FVector::DistSquared(A.Key, Focus) < FVector::DistSquared(B.Key, Focus);
+	Fires.Sort([&Focus](const FFireLight& A, const FFireLight& B) {
+		return FVector::DistSquared(A.At, Focus) < FVector::DistSquared(B.At, Focus);
 	});
 	const int32 UseFire = FMath::Min(Fires.Num(), FireLightPool);
 	for (int32 I = 0; I < UseFire; ++I)
 	{
+		// Every field set on every reuse: a light last used by another fire keeps nothing of it.
 		UPointLightComponent* C = Lights[MuzzleLightPool + BlastLightPool + I];
-		C->SetWorldLocation(Fires[I].Key + FVector(0, 0, 150.f));
+		const FFireLight& F = Fires[I];
+		C->SetWorldLocation(F.bTrack ? F.At : F.At + FVector(0, 0, 150.f));
 		C->SetAttenuationRadius(FireLightRadiusCm);
-		C->SetIntensity(FireLightCandela * Fires[I].Value * CVarGlowScale.GetValueOnGameThread() * FMath::FRandRange(0.75f, 1.f));
+		C->SetIntensity(FireLightCandela * F.Level * CVarGlowScale.GetValueOnGameThread() * (F.bTrack ? 1.f : FMath::FRandRange(0.75f, 1.f)));
 		C->SetVisibility(true);
 	}
 	for (int32 I = 0; I < Lights.Num(); ++I)
@@ -2996,6 +3110,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	}
 	UpdateView();
 	EmitBurning(Now);
+	EmitHullFires(Now);
 	EmitVents(Now);
 	EmitBuildingFires(Now);
 	SpawnPendingFx(Now);
@@ -3153,7 +3268,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 			const float Age = Now - W.Start;
 			const FWreckLevels L = WreckLevels(Age, W.FireFromS, Look);
 			const float Read = ReadScaleAt(W.At);
-			if (L.Fire > 0.f)
+			if (L.Fire > 0.f && !HullFireOn(W)) // #907 step 6: the hull fire volume replaces both flames and the column base together
 			{
 				const float Fire = Look.FireClipM * CmPerMetre * FMath::Lerp(0.5f, 1.f, L.Fire);
 				// Codex's fire atlas is already flame-coloured and bright: 0.6 burnt it white (w1); a little warmer than the atlas.
@@ -3341,6 +3456,10 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	{
 		Isms.Add(RoofColumn);
 	}
+	if (HullFire)
+	{
+		Isms.Add(HullFire);
+	}
 	for (UInstancedStaticMeshComponent* Ism : {HearthHoles.Get(), HearthPanes.Get(), Gables.Get()})
 	{
 		if (Ism)
@@ -3412,6 +3531,10 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		}
 		FlushInstances(RoofColumn, ColumnXf, ColumnData, ContentionRoofColumn::Floats);
 	}
+	if (HullFire)
+	{
+		FlushInstances(HullFire, HullXf, HullData, ContentionHullFire::Floats); // EmitHullFires' cubes; the rest parked
+	}
 	// #1105: EmitBuildingFires filled this frame's window fire and gable bays (none with Contention.Hearth 0: every slot parked).
 	PeakHoles = FMath::Max(PeakHoles, HoleXf.Num());
 	PeakPanes = FMath::Max(PeakPanes, PaneXf.Num());
@@ -3466,6 +3589,7 @@ FString UContentionVfxComponent::Summary() const
 								"fireballs); "
 								"missiles: %d launched, %d struck, %d lost, %d missed; %d fireballs, peak %d lingering smoke puffs "
 								"(up to %d trail segments on the wake strip); "
+								"hull fire volumes: %d wrecks, up to %d at once; "
 								"buildings: up to %d burning at once, %d roofs fell in, up to %d volume columns (%d on a measured root), "
 								"up to %d opening fires, %d window panes and %d gable bays, up to %d kit groups sooted on one building; "
 								"MG burst: %d rounds (%d on a crew gun's muzzle), %d tracers; "
@@ -3474,7 +3598,7 @@ FString UContentionVfxComponent::Summary() const
 								"%d retired (ground changed), up to %d at once; kept the Niagara dirt: %s"),
 		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds, NumBounces, NumPenetrations,
 		NumBrewUps, NumKnockouts, NumHullContacts, NumVents, NumVentPuffs, NumVentsStopped, NumBrewUpFireballs, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger, PeakWake,
-		PeakBuildingFires, NumRoofFalls, PeakColumns, PeakColumnsMeasured, PeakHoles, PeakPanes, PeakGables, PeakStreakGroups, NumMgPulses, NumMgAnchored, NumMgTracers, NumBore, NumBoreBarrel,
+		NumHullFires, PeakHullFires, PeakBuildingFires, NumRoofFalls, PeakColumns, PeakColumnsMeasured, PeakHoles, PeakPanes, PeakGables, PeakStreakGroups, NumMgPulses, NumMgAnchored, NumMgTracers, NumBore, NumBoreBarrel,
 		NumBoreProfiles, NumBoreNoSlot, NumBoreWater, PeakBoreLive, NumEject[0], NumEject[1], NumEjectPastPlane, NumEjectRetired, PeakEjectLive,
 		*EjectKept);
 }
