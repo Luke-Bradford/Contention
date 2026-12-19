@@ -15,6 +15,7 @@
 #include "ContentionFactions.h"
 #include "ContentionGroundMask.h"
 #include "ContentionMapMesh.h"
+#include "ContentionPasture.h"
 #include "ContentionRelief.h"
 #include "ContentionProps.h"
 #include "ContentionSimSubsystem.h"
@@ -119,6 +120,8 @@ void AContentionMapView::BeginPlay()
 	BuildBuildings();
 	BuildValeStreet();
 	BuildValePlants();
+	LogPasture();
+	Pasture.Reset(); // the plant pass's inputs and spacing grids are only needed while the cover and the planting are built (#1188)
 	BuildStartZones();
 	UE_LOG(LogContention, Display, TEXT("Map view: %hs drawn in %.0f ms"), Sim->GetMap()->id.c_str(),
 		(FPlatformTime::Seconds() - Start) * 1000.0);
@@ -284,6 +287,7 @@ void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
 	const ContentionTerrain::FPaint* PaintPtr = bDressed ? &Paint : nullptr;
 	// The baked ground mask (#665): wear, field rows and edges, hedge feet, at 0.5 m, read by M_Terrain.
 	TerrainDrawMaterial = TerrainMaterial;
+	BuildValeTraffic(Grid); // #1188: the turnouts and the plant pass's inputs, Vale only, before the ground takes its material
 	GroundMaskTexture = nullptr;
 	GroundDetailTexture = nullptr;
 	GroundMoistureTexture = nullptr;
@@ -293,7 +297,8 @@ void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
 	{
 		if (UMaterialInterface* Vale = LoadObject<UMaterialInterface>(nullptr, ValeGroundPath, nullptr, LOAD_NoWarn | LOAD_Quiet))
 		{
-			TerrainDrawMaterial = Vale; // its own world-space maps: no baked mask, nothing from the mesh paint
+			// Its own world-space maps: no baked mask, nothing from the mesh paint; #1188's traffic mask when it has the reader.
+			TerrainDrawMaterial = ValeGroundWithTraffic(Vale);
 			UE_LOG(LogContention, Display, TEXT("Map view: Vale ground %s"), ValeGroundPath);
 		}
 		else
@@ -1453,8 +1458,19 @@ void AContentionMapView::BuildCover()
 	TMap<FName, float> KeepByMesh;
 	TMap<FName, FName> SourceOf; // kit name -> the dressing clump it replaces (its cull distances)
 	int32 KitClumps = 0;
-	for (const ContentionDressing::FInstance& I : Cover.Instances)
+	for (int32 Index = 0; Index < Cover.Instances.Num(); ++Index)
 	{
+		const ContentionDressing::FInstance& I = Cover.Instances[Index];
+		// #1188 (Vale): the plant pass keeps roots off the turnouts' wheel paths, the ways and the sim's trees, and crops, leans and
+		// spaces the grass from its place.
+		FQuat Rotation = FRotator(0.f, -I.YawDeg, 0.f).Quaternion();
+		FVector Shaped(1.f);
+		if (const ContentionPasture::ERole PlantRole = ContentionPasture::CoverRole(I.Asset); bPasture && PlantRole != ContentionPasture::ERole::Untouched
+			&& !ShapePasturePlant(static_cast<uint8>(ContentionPasture::ELayer::Grass), PlantRole == ContentionPasture::ERole::Shape, I.AtM,
+				ContentionPasture::PlaceHash(I.AtM, static_cast<uint32>(Index)), Rotation, Shaped))
+		{
+			continue;
+		}
 		float GroundCm = GroundM(Grid, I.AtM.X, I.AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
 		const FName Kit = ValeBoughName(I.Mesh);
 		float Keep = 1.f;
@@ -1476,8 +1492,7 @@ void AContentionMapView::BuildCover()
 			// Seated on the lowest ground under its base: on a slope the kit's wider clump would hang over the downhill side.
 			GroundCm = FMath::Min(GroundCm, BaseGroundCm(I.AtM, ContentionValeBough::BaseRadiusCm(Kit) * I.Scale * Keep));
 		}
-		ByMesh.FindOrAdd(Kit).Emplace(FRotator(0.f, -I.YawDeg, 0.f), ContentionCoords::ToWorld(I.AtM, GroundCm - 2.f),
-			FVector(I.Scale * Keep));
+		ByMesh.FindOrAdd(Kit).Emplace(Rotation, ContentionCoords::ToWorld(I.AtM, GroundCm - 2.f), FVector(I.Scale * Keep) * Shaped);
 	}
 	ByMesh.KeySort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
 	int32 Drawn = 0;
