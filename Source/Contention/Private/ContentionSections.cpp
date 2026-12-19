@@ -1,6 +1,7 @@
 #include "ContentionSections.h"
 
 #include "ContentionBuildingFire.h"
+#include "ContentionBuildingMesh.h"
 #include "Misc/Crc.h"
 #include "simcore/building.h"
 
@@ -298,6 +299,11 @@ FOpening OpeningFor(ESectionState State, int32 Storey, uint8 U)
 float RoofOpeningM(ERoofState State)
 {
 	return State == ERoofState::Open ? 2.f : (State == ERoofState::Holed ? 1.f : 0.f);
+}
+
+bool RoofStanding(int32 DrawnState, bool bFireRoofGone)
+{
+	return !bFireRoofGone && DrawnState < ContentionBuildingMesh::StateStructural;
 }
 
 float RoofMarkerM(const FRoofDraw& Draw)

@@ -55,6 +55,28 @@ bool FContentionBuildingModelRulesTest::RunTest(const FString&)
 	TestEqual(TEXT("state 0 path"), MeshPath(TEXT("court12")), FString(TEXT("/Game/Environment/Buildings/Meshes/SM_court12.SM_court12")));
 	TestEqual(TEXT("state 0 explicit"), MeshPath(TEXT("court12"), 0), MeshPath(TEXT("court12")));
 	TestEqual(TEXT("state 2 path"), MeshPath(TEXT("court12"), 2), FString(TEXT("/Game/Environment/Buildings/Meshes/SM_court12_s2.SM_court12_s2")));
+	// The half that fell (#616, destruction.md 8.3): SM_<id>_s3_low / _high; no half, an unknown half or state 0 is the plain path.
+	TestEqual(TEXT("low half down"), MeshPath(TEXT("village_house_1"), 3, HalfLow),
+		FString(TEXT("/Game/Environment/Buildings/Meshes/SM_village_house_1_s3_low.SM_village_house_1_s3_low")));
+	TestEqual(TEXT("high half down"), MeshPath(TEXT("village_house_1"), 3, HalfHigh),
+		FString(TEXT("/Game/Environment/Buildings/Meshes/SM_village_house_1_s3_high.SM_village_house_1_s3_high")));
+	TestEqual(TEXT("no half"), MeshPath(TEXT("village_house_1"), 3, HalfNone), MeshPath(TEXT("village_house_1"), 3));
+	TestEqual(TEXT("unknown half"), MeshPath(TEXT("village_house_1"), 3, 7), MeshPath(TEXT("village_house_1"), 3));
+	TestEqual(TEXT("state 0 has no half"), MeshPath(TEXT("village_house_1"), 0, HalfLow), MeshPath(TEXT("village_house_1")));
+
+	// The intact model with face damage (#616): a holed face (drawn at holed_state 2) keeps the model; a face torn down (3, 4) needs
+	// the shell; state 1 needs the ruin kit; states 2 and up are never the intact model.
+	const TArray<uint8> NoFaces;
+	const TArray<uint8> Holed = {1, 1, 2, 1, 1, 1}; // the calibration run's village_house_1 at state 1, one face holed
+	const TArray<uint8> Fallen = {3, 4, 4, 3};
+	TestTrue(TEXT("intact"), IntactModelDraws(0, false, NoFaces));
+	TestTrue(TEXT("light with the kit"), IntactModelDraws(1, true, NoFaces));
+	TestFalse(TEXT("light without the kit"), IntactModelDraws(1, false, NoFaces));
+	TestTrue(TEXT("a holed face keeps the model"), IntactModelDraws(1, true, Holed));
+	TestTrue(TEXT("a holed face at state 0"), IntactModelDraws(0, false, TArray<uint8>{2, 0, 0, 0}));
+	TestFalse(TEXT("a torn-down face needs the shell"), IntactModelDraws(1, true, TArray<uint8>{1, 3, 1, 1}));
+	TestFalse(TEXT("fallen half"), IntactModelDraws(3, true, Fallen));
+	TestFalse(TEXT("structural"), IntactModelDraws(2, true, NoFaces));
 
 	// Court 12 R2: a 21 x 12 m footprint, a mesh 16.9 m deep (2.45 m past each long side, steps and canopies). The fixed 2 m margin
 	// refuses it; its Footprint_Min/Max sockets (the wall line, 0.25 m either way) accept it, and still refuse a wrong footprint.

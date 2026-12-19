@@ -164,7 +164,7 @@ bool AContentionMapView::KeepPiece(uint32 Building, uint64 Key, uint32 Sig)
 void AContentionMapView::DrawRoofCell(const FRoofDraw& Draw)
 {
 	const uint64 Key = RoofPieceKey(Draw.CellX, Draw.CellY);
-	const float Side = RoofMarkerM(Draw); // none once the fire has fallen: the roof is gone whole
+	const float Side = RoofMarkerM(Draw); // none once the roof is gone whole (the fire has fallen, or the building stands in state 2+)
 	const uint32 Sig = static_cast<uint32>(Draw.State);
 	if (Side > 0.f && KeepPiece(Draw.Building, Key, Sig))
 	{
@@ -253,7 +253,8 @@ bool AContentionMapView::FillRoofDraw(uint32 Building, const FRoofRec& R, FRoofD
 	D.CellY = R.CellY;
 	D.CellMinM = FVector2f(R.CellX * 2.f, R.CellY * 2.f);
 	D.State = R.State;
-	D.bRoofGone = Subsystem && Subsystem->GetSim() && ContentionBuildingFire::RoofGone(Subsystem->GetSim()->buildingFireStage(Building));
+	const bool bFireRoofGone = Subsystem && Subsystem->GetSim() && ContentionBuildingFire::RoofGone(Subsystem->GetSim()->buildingFireStage(Building));
+	D.bRoofGone = !RoofStanding(B.Drawn, bFireRoofGone); // no marker over a roof that is not drawn (#616: state 2+, the fallen half)
 	D.CosmeticSeed = CosmeticSeed(MapId, D.BuildingId, RoofIdString(D.BuildingId, R.CellX, R.CellY));
 	FVector Top;
 	if (!BuildingSurfacePoint(Building, true, D.CellMinM + FVector2f(1.f, 1.f), 0, Top))
