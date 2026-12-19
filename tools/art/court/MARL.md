@@ -2,9 +2,9 @@
 
 19 December 2026 · #916 · Unreal staging
 
-The field is now held fixed for the [short plate comparison](SPUR.md)
-at `Saved/Art/index.html?trees`. The original terrain comparison below
-is reproducible from the source.
+The [pasture comparison](PASTURE.md) at `Saved/Art/index.html?trees`
+also shows the [short plates](SPUR.md). The original terrain comparison
+below is reproducible from the source.
 
 | Choice | What it tests |
 | --- | --- |
