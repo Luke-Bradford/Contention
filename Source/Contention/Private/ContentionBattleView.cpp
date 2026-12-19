@@ -4109,8 +4109,105 @@ bool AContentionBattleView::GetSideCentre(int32 Side, FVector& Out) const
 	return true;
 }
 
+const AContentionBattleView::FModelWindows* AContentionBattleView::ModelWindowsFor(uint32 Building) const
+{
+	const AContentionMapView* Map = Subsystem->GetMapView();
+	const simcore::World* Sim = Subsystem->GetSim();
+	const UStaticMeshComponent* Model = Map ? Map->GetBuildingModel(static_cast<int32>(Building)) : nullptr;
+	const UStaticMesh* Mesh = Model ? Model->GetStaticMesh().Get() : nullptr;
+	if (!Mesh || !Sim || Building >= Sim->buildingCount())
+	{
+		return nullptr;
+	}
+	FModelWindows* Found = ModelWindows.Find(Building);
+	if (Found && Found->Model.Get() == Model)
+	{
+		return Found->Places.IsEmpty() ? nullptr : Found;
+	}
+	// Kept for this component even when it has no panes: its mesh's sockets do not change while it is drawn, so it is not read again.
+	FModelWindows& Table = ModelWindows.Add(Building);
+	Table.Model = Model;
+	// The model's panes, from its Window_00.. sockets (tools/unreal/setup_building_windows.py), in world space.
+	TArray<ContentionGarrisonWindows::FPane> Panes;
+	for (int32 I = 0; I < ContentionGarrisonWindows::MaxSockets; ++I)
+	{
+		const FName Name(*FString::Printf(TEXT("%s%02d"), ContentionGarrisonWindows::SocketPrefix, I));
+		if (!Mesh->FindSocket(Name))
+		{
+			break;
+		}
+		Panes.Add(ContentionGarrisonWindows::PaneFromSocket(Model->GetSocketTransform(Name, RTS_World)));
+	}
+	if (Panes.IsEmpty())
+	{
+		return nullptr;
+	}
+	// Every slot of the building (buildings.md 1: facade cell x floor), in facade order then floor.
+	const simcore::BuildingInfo& Info = Sim->buildingInfo(Building);
+	Table.Floors = FMath::Max(1, Info.floors);
+	TArray<ContentionGarrisonWindows::FSlot> Slots;
+	for (int32 F = 0; F < static_cast<int32>(Info.facade.size()); ++F)
+	{
+		const simcore::CellXY Cell = Info.facade[F];
+		Table.FacadeIndex.Add(FIntPoint(Cell.x, Cell.y), F);
+		const simcore::Vec2 Centre = simcore::GameplayGrid::cellCentre(static_cast<uint32>(Cell.x), static_cast<uint32>(Cell.y));
+		ContentionGarrisonWindows::FSlot Slot;
+		Slot.CellM = FVector2f(static_cast<float>(Centre.x), static_cast<float>(Centre.y));
+		const uint32 Face = F < static_cast<int32>(Info.facadeFace.size()) ? Info.facadeFace[F] : simcore::kNoFace;
+		if (Face != simcore::kNoFace && Face < Info.faces.size() && Face < Info.faceNormal.size())
+		{
+			Slot.OutM = FVector2f(static_cast<float>(Info.faceNormal[Face].x), static_cast<float>(Info.faceNormal[Face].y));
+			Slot.FaceFromM = FVector2f(static_cast<float>(Info.faces[Face].a.x), static_cast<float>(Info.faces[Face].a.y));
+			Slot.FaceToM = FVector2f(static_cast<float>(Info.faces[Face].b.x), static_cast<float>(Info.faces[Face].b.y));
+		}
+		else
+		{
+			const auto Outside = [&](int32 Dx, int32 Dy) {
+				const std::optional<std::uint32_t> B = Sim->buildingAt({Cell.x + Dx, Cell.y + Dy});
+				return !B || *B != Building;
+			};
+			Slot.OutM = ContentionBuildingHud::WindowOffset(Outside(1, 0), Outside(0, 1), Outside(-1, 0), Outside(0, -1)).GetSafeNormal();
+		}
+		for (int32 Floor = 0; Floor < Table.Floors; ++Floor)
+		{
+			Slot.Floor = Floor;
+			Slots.Add(Slot);
+		}
+	}
+	Table.Places = ContentionGarrisonWindows::Assign(Panes, Slots);
+	int32 Tiers[6] = {};
+	for (const ContentionGarrisonWindows::FPlace& Place : Table.Places)
+	{
+		Table.LiftCm.Add(Place.FeetCm - GroundAt(Place.AtM));
+		++Tiers[FMath::Clamp(Place.Tier, 0, 5)];
+	}
+	TSet<int32> Used;
+	for (const ContentionGarrisonWindows::FPlace& Place : Table.Places)
+	{
+		Used.Add(Place.Pane);
+	}
+	// Evidence for a capture run: the slot count is the sim's (facade x floors), unchanged; the tiers say how many slots found a pane
+	// on their own wall at their own storey (1) and how many had to look further (2-5).
+	UE_LOG(LogContention, Display, TEXT("Garrison windows: building %u drawn by %s: %d panes (%d used), %d slots (%d facade cells x %d floors); by preference 1-5: %d %d %d %d %d"),
+		Building, *Mesh->GetName(), Panes.Num(), Used.Num(), Table.Places.Num(), static_cast<int32>(Info.facade.size()), Table.Floors,
+		Tiers[1], Tiers[2], Tiers[3], Tiers[4], Tiers[5]);
+	return &Table;
+}
+
 void AContentionBattleView::SetWindow(FSoldierView& V, const simcore::SoldierSlot& Slot) const
 {
+	if (const FModelWindows* Table = ModelWindowsFor(Slot.building))
+	{
+		const int32* Facade = Table->FacadeIndex.Find(FIntPoint(Slot.cell.x, Slot.cell.y));
+		const int32 Index = Facade ? *Facade * Table->Floors + FMath::Clamp(Slot.floor, 0, Table->Floors - 1) : INDEX_NONE;
+		if (Table->Places.IsValidIndex(Index))
+		{
+			V.bInWindow = true;
+			V.WindowAt = Table->Places[Index].AtM;
+			V.LiftCm = Table->LiftCm[Index];
+			return;
+		}
+	}
 	const simcore::World* Sim = Subsystem->GetSim();
 	// The slot cell's centre moved onto the wall face: toward its first 4-neighbour outside the building, E, N, W, S.
 	const auto Outside = [&](int32 Dx, int32 Dy) {

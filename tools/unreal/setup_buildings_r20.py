@@ -9,7 +9,8 @@ would kill the editor, review-lessons 21):
 Writes under /Game/Environment/Buildings/ (Content/ lives in Perforce, never git). A re-run keeps the meshes and textures
 that exist (FORCE re-imports them in place) and rebuilds the master material and the instances, so nothing is duplicated:
   Meshes/SM_<id>          LOD0 of the run (Nanite on) with its lod1 and lod2 files as LOD 1 and 2 (the conventional fallback
-                          chain). The pivot is the footprint's area centroid at ground level, the yaw is baked.
+                          chain). The pivot is the footprint's area centroid at ground level, the yaw is baked. Window_NN
+                          sockets, one per pane of glass (#708, building_sockets.py), on kept meshes too.
   Textures/T_B_<set>_<BC|N|ORM>   the eight shared sets (BC sRGB, N normal map with green flipped, ORM linear masks)
   Textures/T_B_<id>_Ageing        the building's ageing mask: linear, clamp, UV1 (R dirt and runoff, G moss, B repairs)
   Materials/M_Building    the opaque master (UNREAL.md "Master material": shared base x vertex tint, dirt, moss, repairs,
@@ -27,6 +28,7 @@ import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import building_r20  # noqa: E402  (this folder: pure rules and tests)
+import building_sockets  # noqa: E402  (this folder: the Window_ sockets, #708)
 import level_rig  # noqa: E402  (this folder)
 import ruin_kit  # noqa: E402  (this folder: strip_glb)
 
@@ -406,12 +408,19 @@ def set_slots(mesh, bid, instances):
         mesh.set_material(slot, instances[name])
 
 
+def set_windows(mesh, b):
+    """The Window_ sockets garrisoned men stand at (#708), from the run's LOD0 file."""
+    with open(os.path.join(SOURCE, b["lods"]["lod0"]["glb"]), "rb") as f:
+        log(f"{b['id']}: {building_sockets.set_window_sockets(mesh, f.read())} window sockets")
+
+
 def import_building(b, instances):
     bid = b["id"]
     path = mesh_path(bid)
     if eal.does_asset_exist(path) and not FORCE:
         mesh = unreal.load_asset(path)
         set_slots(mesh, bid, instances)
+        set_windows(mesh, b)
         mesh.modify(True)
         eal.save_loaded_asset(mesh, False)
         return False
@@ -422,6 +431,7 @@ def import_building(b, instances):
         if mesh_tools.import_lod(mesh, lod, stripped(b["lods"][f"lod{lod}"]["glb"])) != lod:
             raise SystemExit(f"{bid}: LOD {lod} was not imported")
     set_slots(mesh, bid, instances)
+    set_windows(mesh, b)
     mesh_tools.remove_collisions(mesh)
     nanite = mesh.get_editor_property("nanite_settings")
     nanite.set_editor_property("enabled", True)
