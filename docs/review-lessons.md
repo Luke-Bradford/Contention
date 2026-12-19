@@ -340,3 +340,9 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      just one; a comment is not a check (#1174, PR #1181).
 146. `Contention.FrameWindow` counts real seconds, one window at a time; an uncapped fixed-step run runs game time
      ahead, so windows set in game time can overlap. After a run, check every window label is in the log (#1174).
+147. An instanced-mesh batch is updated in place each frame, writing transforms or custom data only when they
+     changed; rebuilding it every frame cost +1.4 ms GPU and doubled draw calls (#1187, PR #1192).
+148. Shared art is picked by an explicit key, never by `TMap` iteration order (#1187, PR #1192).
+149. A cull distance that comes from the art is read every frame, not set once at creation (#1187, PR #1192).
+150. A command queue fed from the console has a cap (#1187, PR #1192).
+151. A batch guards on every asset it draws with (the mesh as well as the art entry) (#1187, PR #1192).
