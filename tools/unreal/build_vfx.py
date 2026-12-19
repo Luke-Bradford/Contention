@@ -10,6 +10,9 @@ This file is the whole definition of the look's engine side; the art is Codex's 
 Assets (Content/ is Perforce, never git), all under /Game/Fx:
   Textures/T_Fx*            Codex's six flipbooks: fireball, dirt column, heavy and light smoke, dust burst, fire loop (8 x 8 tiles,
                             the whole clip grows inside each tile, ground pivot). Linear for the emissive pair, sRGB for the rest.
+                            Since #1163 T_FxSmokeHeavy holds Codex's Billow904 smoke_heavy.png (tools/art/court/BILLOW.md), put
+                            in by tools/unreal/setup_smoke_heavy.py: after a rebuild from the Combat textures, run that again, or
+                            pass a --tex-dir staged by tools/art/court/billow_kit.py.
   M_FxDirtColumn, M_FxSmokeHeavy, M_FxSmokeLight, M_FxDustBurst
                             lit translucent sprites: base colour = particle colour x atlas, opacity = atlas alpha x particle alpha,
                             soft where they meet the ground (depth fade), frames blended. (Six-way light from _rlt/_bbf: next.)
