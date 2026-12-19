@@ -294,11 +294,13 @@ FAutoConsoleVariableRef RagdollVar(TEXT("Contention.Ragdoll"), GRagdoll,
 // The look-dev wreck row's fates (#1164): 0 (default) mixed by lineup order (every other one brewed up, every fourth knocked out
 // after immobilisation); 1 all knocked out (Wreck13's burnt body); 2 all knocked out after immobilisation (the disabled body);
 // 3 all brewed up (turret off). Read when Contention.LookDev builds the lineup: lets a still show one body on every vehicle,
-// e.g. the LTVs' disabled carrier, which the mixed order never gives an LTV.
+// e.g. the LTVs' disabled carrier, which the mixed order never gives an LTV. Look-dev only: not registered in shipping builds.
 int32 GLookDevWreck = 0;
+#if !UE_BUILD_SHIPPING
 FAutoConsoleVariableRef LookDevWreckVar(TEXT("Contention.LookDevWreck"), GLookDevWreck,
 	TEXT("0 (default, and any value outside 1..3): the look-dev wreck row mixed by order; 1: all knocked out (burnt body); 2: all "
 		 "knocked out after immobilisation (disabled body); 3: all brewed up. Read when Contention.LookDev builds the lineup."));
+#endif
 
 // Wrecks draw Codex's Wreck13 pairs (#907 step 3) where complete, else the step-2 kit; Contention.WreckKit 1 draws the step-2
 // kit only and 0 the older Hull_Wreck, for before/after shots and frame time in one run. Read when a vehicle is wrecked: wrecks

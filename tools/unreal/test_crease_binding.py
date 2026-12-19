@@ -4,6 +4,7 @@ needs no engine); the other files are read as text.
 
   python -m unittest discover -s tools/unreal -v
 """
+import ast
 import copy
 import importlib.util
 import json
@@ -117,12 +118,24 @@ class CreaseBinding(unittest.TestCase):
         # setup_ltv_crease must not run its own main() when setup_ltv_doors imports it.
         self.assertIn('if __name__ == "__main__":', SETUP)
 
+    def test_import_has_no_side_effects_and_relink_cannot_abort_the_reimport(self):
+        # PR #1170 review: importing setup_ltv_crease runs no git (sources() is called by the parts that read the packs), and a
+        # relink failure after the doors are saved is logged, not raised.
+        top = [n for n in ast.parse(SETUP).body if isinstance(n, (ast.Assign, ast.Expr))]
+        called = {c.func.id for n in top for c in ast.walk(n) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)}
+        self.assertFalse(called & {"main_checkout", "sources", "main"}, called)
+        main = next(n for n in ast.parse(DOORS).body if isinstance(n, ast.FunctionDef) and n.name == "main")
+        guarded = [t for t in main.body if isinstance(t, ast.Try)
+                   and any("relink" in ast.unparse(s) for s in t.body)]
+        self.assertEqual(len(guarded), 1)
+        self.assertNotIn("raise", ast.unparse(guarded[0].handlers[0]))
+
     def test_codex_globals_are_put_back(self):
         # review lesson 43: a module attribute we point elsewhere is restored in a finally.
         self.assertIn("crease_import.ROOT = rules.OUT\n    try:\n        yield crease, crease_import\n    finally:\n"
                       "        crease_import.ROOT = rules.CODEX_ROOT", SETUP)
         self.assertIn("crease_probe.blank_stage = blank_stage\n    try:", SETUP)
-        self.assertIn("finally:\n        crease_probe.blank_stage = theirs", SETUP)
+        self.assertIn("finally:\n        crease_probe.blank_stage = theirs\n        for mesh, material in was:", SETUP)
 
 
 if __name__ == "__main__":

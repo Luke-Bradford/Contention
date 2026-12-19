@@ -69,9 +69,11 @@ def main_checkout():
     return Path(common).parent
 
 
-COURT = Path(os.environ.get("CONTENTION_COURT") or main_checkout() / "Saved" / "Court")
-PLATES = COURT / "Metal907" / "plates.json"   # Codex's Metal907 sheet corners, read only
-FOLDS = COURT / "Crease907"                   # the fold sheets and crease.json, read only
+def sources():
+    """(plates, folds): Codex's Metal907 sheet corners and the Crease907 folder (sheets and crease.json), both read only. Found
+    when a part runs, not at import: setup_ltv_doors.py imports this module for relink(), which reads neither."""
+    court = Path(os.environ.get("CONTENTION_COURT") or main_checkout() / "Saved" / "Court")
+    return court / "Metal907" / "plates.json", court / "Crease907"
 
 
 def sha256(path):
@@ -100,23 +102,23 @@ def codex():
         crease_import.ROOT = rules.CODEX_ROOT
 
 
-def check_sources(crease):
+def check_sources(crease, plates, folds):
     """Every file the build reads, before anything changes: plates.json against crease.PIN, crease.json and the eight sheets against
     crease_release.json, then crease.checked() (crease.json against its pin and each sheet against crease.json)."""
-    for path in (PLATES, FOLDS / "crease.json"):
+    for path in (plates, folds / "crease.json"):
         if not path.is_file():
             raise SystemExit(f"{path} not found: set CONTENTION_COURT to the folder holding Codex's Court packs")
     with open(RELEASE, encoding="utf-8") as f:
         pins = rules.release_files(json.load(f), crease.PIN, sorted({p for _, _, p in crease.bindings()}))
-    got = sha256(PLATES)
+    got = sha256(plates)
     if got != crease.PIN:
-        raise SystemExit(f"{PLATES}: sha256 {got} is not crease.PIN {crease.PIN}")
+        raise SystemExit(f"{plates}: sha256 {got} is not crease.PIN {crease.PIN}")
     for name, want in sorted(pins.items()):
-        path = FOLDS / name
+        path = folds / name
         if not path.is_file() or sha256(path) != want:
             raise SystemExit(f"{path}: missing or not crease_release.json's {want}")
-    crease.checked(FOLDS)
-    log(f"{PLATES} and {FOLDS}: every file matches its pin")
+    crease.checked(folds)
+    log(f"{plates} and {folds}: every file matches its pin")
 
 
 def load(path, kind):
@@ -169,8 +171,11 @@ def set_slot0(rows, pick):
 
 
 def build():
+    """A failure after the deletes (in kit.run or the count) leaves the bent meshes on their stock material, already saved by the
+    set_slot0 above them, and a partial folder that nothing draws: run build again (it accepts stock and empties the folder)."""
+    plates, folds = sources()
     with codex() as (crease, kit):
-        check_sources(crease)
+        check_sources(crease, plates, folds)
         rows = resolve(crease, instances=False)
         back = set_slot0(rows, lambda stock, mi: stock)
         if back:
@@ -181,7 +186,7 @@ def build():
                     raise RuntimeError(f"cannot delete {path}")
             if not eal.delete_directory(rules.OUT) or eal.does_directory_exist(rules.OUT):
                 raise RuntimeError(f"{rules.OUT} could not be removed")
-        kit.run(PLATES, FOLDS)   # Codex's build into the empty folder (it refuses one that exists)
+        kit.run(plates, folds)   # Codex's build into the empty folder (it refuses one that exists)
         made = eal.list_assets(rules.OUT, recursive=True, include_folder=False)
         if len(made) != rules.BINDINGS + 3 + 8:
             raise RuntimeError(f"{rules.OUT} holds {len(made)} assets, expected {rules.BINDINGS} instances, 3 parents, 8 sheets")
@@ -205,9 +210,10 @@ def blank_stage():
     return world, unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 
 
-def probe(rows):
-    """Codex's crease_probe on the stock meshes (in memory: nothing saved here), with our blank_stage in place of eject_gpu's for
-    the call, put back after it."""
+def probe(rows, plates, folds):
+    """Codex's crease_probe on the stock meshes, with our blank_stage in place of eject_gpu's for the call. Slot 0 is set to stock
+    in memory only (nothing is saved here); each mesh's slot 0 and crease_probe.blank_stage are put back after it, also on failure."""
+    was = [(mesh, mesh.get_material(0)) for mesh, _, _ in rows]
     for mesh, stock, _ in rows:
         if mesh.get_material(0) != stock:
             mesh.set_material(0, stock)
@@ -215,9 +221,12 @@ def probe(rows):
     theirs = crease_probe.blank_stage
     crease_probe.blank_stage = blank_stage
     try:
-        crease_probe.run(PLATES, FOLDS)   # logs CREASE (wreck, height) count/min/median/max of pixels changed
+        crease_probe.run(plates, folds)   # logs CREASE (wreck, height) count/min/median/max of pixels changed
     finally:
         crease_probe.blank_stage = theirs
+        for mesh, material in was:
+            if mesh.get_material(0) != material:
+                mesh.set_material(0, material)
 
 
 def shader_stats():
@@ -237,11 +246,12 @@ def shader_stats():
 
 
 def assign():
+    plates, folds = sources()
     with codex() as (crease, kit):
-        check_sources(crease)
-        kit.run(PLATES, FOLDS, verify=True)   # Codex's verify: sheets, parents, instances, corners
+        check_sources(crease, plates, folds)
+        kit.run(plates, folds, verify=True)   # Codex's verify: sheets, parents, instances, corners
         rows = resolve(crease, instances=True)
-        probe(rows)
+        probe(rows, plates, folds)
         changed = set_slot0(rows, lambda stock, mi: mi)
     log(f"slot 0 of {len(rows)} bent meshes wears its fold ({changed} saved)")
     shader_stats()

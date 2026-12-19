@@ -238,8 +238,14 @@ def main():
         import_driving(doors)
     # The reimport put the bent doors back on their stock material: Codex's folded finish (#1164, setup_ltv_crease.py) goes back
     # on if it was built. Imported here, after install_wrecks: its modules load wreck_char, which wreck_builder must load first.
-    import setup_ltv_crease  # noqa: E402  (this folder)
-    setup_ltv_crease.relink()
+    # The doors are imported and saved by now, and stock is a whole state, so a relink failure is logged, not raised: the bent
+    # doors keep their stock material, and Contention.Units.LtvDoors.Crease fails until setup_ltv_crease.py assign runs.
+    try:
+        import setup_ltv_crease  # noqa: E402  (this folder)
+        setup_ltv_crease.relink()
+    except (Exception, SystemExit) as e:
+        unreal.log_error(f"CONTENTION ltv doors: folds not put back ({e}): the bent doors keep their stock material; "
+                         "run setup_ltv_crease.py with CONTENTION_CREASE_PART=assign")
     print(f"CONTENTION ltv doors ready ({PART})")
 
 
