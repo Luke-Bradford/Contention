@@ -1,0 +1,113 @@
+"""Geometry, fall space, release and planting checks without Blender or Unreal."""
+
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+import bough
+import bough_checks
+import bough_field
+from bough_export import down
+from brew_track import axis
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / 'unreal'))
+from asset_import_rules import check_record
+sys.path.pop(0)
+
+
+class Bough(unittest.TestCase):
+    def test_release(self):
+        rows = json.loads((HERE / "bough_release.json").read_bytes())
+        by_name = {row["name"]: row for row in rows}
+        self.assertEqual(len(rows), 24)
+        self.assertEqual(len({row["sha256"] for row in rows}), 24)
+        checked = set()
+
+        def check(name, mesh):
+            points, tri, paint = mesh
+            row = by_name[name]
+            check_record(row)
+            checked.add(name)
+            self.assertEqual(row["slots"], ["Bough"])
+            self.assertEqual(row["triangles"], len(tri))
+            self.assertTrue(np.isfinite(points).all())
+            self.assertEqual(points.shape, paint.shape)
+            self.assertTrue(((paint >= 0.) & (paint <= 1.)).all())
+            self.assertTrue(((tri >= 0) & (tri < len(points))).all())
+            a, b, c = points[tri].transpose(1, 0, 2)
+            self.assertGreater(np.linalg.norm(np.cross(b - a, c - a), axis=1).min(), 1e-8)
+            np.testing.assert_allclose([points.min(0), points.max(0)], row["bounds"], atol=1e-5)
+
+        for name, kind, index in bough.keys():
+            with self.subTest(name=name):
+                model = bough.Plant(kind, index).build()
+                check(name, model)
+                v, f, c = model
+                self.assertLess(v[:, 2].min(), 0.)
+                self.assertAlmostEqual(v[:, 2].max(), bough.HEIGHTS[kind][index])
+                if kind in ("grass", "shrub"):
+                    self.assertLessEqual(len(f), 90 if kind == "grass" else 1100)
+                    continue
+                self.assertLessEqual(len(f), 32000)
+                fallen = down(model)
+                check(name + "_down", fallen)
+                # Game-axis turn about +Y, before the horizontal yaw. Cover
+                # both a full fall and a snapped length limited by the cells.
+                height = v[:, 2].max()
+                x, _, z = fallen[0].T
+                self.assertLess((height * 0.05 - 0.05 - v[:, 0]).min(), -1)
+                self.assertAlmostEqual((height * 0.05 - 0.05 - x).min(), 0., places=5)
+                for length in (height, height * 0.5, 2., 1.):
+                    self.assertAlmostEqual((z * length / height).max(), length)
+                np.testing.assert_array_equal(v[:, 2], z)
+                np.testing.assert_array_equal(fallen[1], f)
+                np.testing.assert_array_equal(fallen[2], c)
+        self.assertEqual(set(by_name), checked)
+
+    def test_field(self):
+        trees = list(bough_field.margin_trees())
+        self.assertEqual(trees, list(bough_field.margin_trees()))
+        self.assertEqual([name for name, x, *_ in trees if x == -19], ["tree_oak_0"])
+        kinds = {key.removeprefix("SM_") for key, *_ in bough.keys()}
+        for key, x, y, scale, _ in trees + list(bough_field.scrub()):
+            self.assertIn(key, kinds)
+            self.assertGreater(abs(y - axis(x)), 5.0)
+            self.assertGreater(scale, 0.)
+        for key, x, y, scale, _ in bough_field.verge():
+            self.assertIn(key, kinds | {"weeds_0", "weeds_1"})
+            self.assertGreater(scale, 0.)
+            d = abs(y - axis(x))
+            self.assertTrue((d <= 0.67 and abs(x) >= 5.5) or d >= 2.03)
+
+    def test_reject_wrong_release_before_import(self):
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            row = {"name": "SM_tree_oak_0", "sha256": sha256(b"bark").hexdigest()}
+            header = json.dumps([row])
+            pin = folder / "bough_release.json"
+            pin.write_text(header, encoding="utf-8")
+            sidecar = folder / "SM_tree_oak_0.json"
+            sidecar.write_text(json.dumps(row), encoding="utf-8")
+            fbx = sidecar.with_suffix(".fbx")
+            fbx.write_bytes(b"bark")
+            table = folder / "bough.json"
+            with patch.object(bough_checks, "__file__", str(folder / "checks.py")):
+                table.write_text("[]", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Wrong Bough"):
+                    bough_checks.checked(folder, dict)
+                table.write_text(header, encoding="utf-8")
+                self.assertEqual(bough_checks.checked(folder, dict), [(fbx, row)])
+                fbx.write_bytes(b"wrong")
+                with self.assertRaisesRegex(ValueError, "Mismatched"):
+                    bough_checks.checked(folder, dict)
+                fbx.write_bytes(b"bark")
+                sidecar.write_text("{}", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Mismatched"):
+                    bough_checks.checked(folder, dict)
