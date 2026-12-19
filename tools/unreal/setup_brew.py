@@ -5,21 +5,26 @@ V_RoofSmoke), with rendering (the builder reads the volume's built size and, on 
 are empty under -nullrhi):
   set CONTENTION_BREW=<folder>   (Codex's private Brew907 pack; default: Saved/Court/Brew907 in the main checkout, found through git's
                                   common dir so a lane worktree reads the same pack)
-  set CONTENTION_BREW_CHECK=1    (change nothing, only Codex's verify pass: the run after an editor restart, BREW.md)
+  set CONTENTION_BREW_CHECK=1    (change nothing, only Codex's verify pass: the run after an editor restart, BREW.md; also checks
+                                  that M_Brew carries Coal's shader, below)
+  set CONTENTION_BREW_MATERIAL=1 (#1186: only M_Brew again, over the existing T_ and V_Brew and Hull907's volumes: how a built
+                                  project takes a shader change)
   UnrealEditor-Cmd.exe <worktree>/Contention.uproject -run=pythonscript -unattended -AllowCommandletRendering
       -script="<worktree>/tools/unreal/setup_brew.py"
 
 Writes (Content/ lives in Perforce, never git); a build run deletes and rebuilds exactly these, in a fresh folder:
   /Game/Fx/Brew/T_Brew   the 4096 x 3072 slice sheet (48 frames of the 64^3 field, linear, masks, no mips)
   /Game/Fx/Brew/V_Brew   its 256 x 256 x 192 volume, bilinear, never streamed
-  /Game/Fx/Brew/M_Brew   the brew-up gas (ContentionBrew::MaterialPath): translucent, unlit, two-sided, no depth test, for instanced
+  /Game/Fx/Brew/M_Brew   the brew-up gas (ContentionBrew::MaterialPath): translucent, unlit, two-sided, no depth test, Codex's Coal
+                         shader (#1186, COAL.md: coal_shader.SHADERS, the exposure corrected once, the same as M_HullFire), for instanced
                          100 cm cubes with Hull907's eleven per-instance floats and Brew's three (BurstFrame, BurstAngle, BurstScale);
                          it also reads /Game/Fx/HullFire/V_HullFire and /Game/Fx/RoofSmoke/V_RoofSmoke, which are never touched here
 Nothing else references them, so deleting them nulls nothing (the editor's delete is a force delete).
 
 The graph is Codex's own builder (tools/art/court/brew_import.py, loaded as a private module, its ROOT pointed at /Game/Fx/Brew and
 the Hull907 paths it reads through hull_import pointed at the lane's /Game/Fx folders; neither of Codex's modules is edited or has an
-attribute assigned), so the material is the one Codex verified. Nothing under /Game/Bench is touched: the pack's Install/Content/Bench
+attribute assigned; the private instance's SHADERS swapped for coal_shader.SHADERS by tools/unreal/coal_material.py), so the
+material is the one Codex verified. Nothing under /Game/Bench is touched: the pack's Install/Content/Bench
 copies are not installed. brew_import.run checks T_Brew.png against tools/art/court/brew_release.json (this script checks it first too,
 before deleting anything); it refuses a destination folder that exists, so the old folder is deleted first. Per BREW.md the check is
 a separate run after a restart (CONTENTION_BREW_CHECK=1).
@@ -95,7 +100,16 @@ def builder():
         raise RuntimeError(f"brew_import.py builds {names}: update NAMES")
     module.ROOT = OUT
     module.hull_import = types.SimpleNamespace(ROOT=HULL, COLUMN=COLUMN)
+    coal().use(module, module.NAME)
     return module
+
+
+def coal():
+    """tools/unreal/coal_material.py, beside this script (the commandlet does not put the script's folder on the path)."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import coal_material
+    return coal_material
 
 
 def clear():
@@ -134,10 +148,18 @@ def main():
     for path, script in ((f"{HULL}/V_HullFire", "setup_hull_fire.py"), (COLUMN, "setup_roof_column.py")):
         if not eal.does_asset_exist(path):
             raise SystemExit(f"{path} missing: run tools/unreal/{script} first")
+    check_only = os.environ.get("CONTENTION_BREW_CHECK") == "1"
+    material_only = os.environ.get("CONTENTION_BREW_MATERIAL") == "1"
+    if check_only and material_only:
+        raise SystemExit("CONTENTION_BREW_CHECK and CONTENTION_BREW_MATERIAL: one at a time (the check is the run after a restart)")
     brew = builder()
-    if os.environ.get("CONTENTION_BREW_CHECK") == "1":
+    if check_only:
         brew.run(folder, verify=True)  # Codex's verify pass: the volume, the material's settings, slots and textures
-        log(f"{OUT}: {', '.join(NAMES)} checked")
+        digest = coal().check(eal.load_asset(f"{OUT}/M_Brew"), brew.NAME)
+        log(f"{OUT}: {', '.join(NAMES)} checked; M_Brew carries coal_shader.SHADERS['{brew.NAME}'] sha256 {digest}")
+    elif material_only:
+        coal().remake(brew, brew.NAME, OUT, f"{HULL}/V_HullFire", COLUMN, ignition=f"{OUT}/V_Brew")
+        log(f"{OUT}/M_Brew rebuilt with Coal over the existing T_ and V_Brew; run again with CONTENTION_BREW_CHECK=1 after a restart")
     else:
         clear()
         brew.run(folder)  # pin checked, made and checked (settings); the slots and textures are checked by the restart run

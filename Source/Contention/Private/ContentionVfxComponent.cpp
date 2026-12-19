@@ -37,11 +37,13 @@
 #include "Containers/Ticker.h"
 #include "DynamicRHI.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformMemory.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "RenderTimer.h"
 #include "simcore/data.h"
 #include "simcore/grid.h"
 #include "simcore/los.h"
@@ -160,6 +162,9 @@ struct FFrameWindow
 	double Last = 0.0;
 	TArray<float> Ms;
 	TArray<float> GpuMs; // #1081: the GPU's time of the latest frame it finished, each frame
+	TArray<float> GameMs; // #1186: the game thread's busy time of the latest drawn frame (GGameThreadTime, stat unit's "Game")
+	uint64 FirstUsedBytes = 0; // #1186: the process's physical memory in use at the window's first frame, and its peak over the window
+	uint64 PeakUsedBytes = 0;
 	int32 PeakParticles = 0;
 	int32 PeakBore = 0; // #1081: tank gun blasts live at once
 	int32 PeakEject = 0; // #1116: surface bursts drawn at once
@@ -192,6 +197,10 @@ bool TickFrameWindow(float)
 	}
 	W.Last = Now;
 	W.GpuMs.Add(static_cast<float>(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0))));
+	W.GameMs.Add(static_cast<float>(FPlatformTime::ToMilliseconds(GGameThreadTime)));
+	const uint64 Used = FPlatformMemory::GetStats().UsedPhysical;
+	W.FirstUsedBytes = W.FirstUsedBytes > 0 ? W.FirstUsedBytes : Used;
+	W.PeakUsedBytes = FMath::Max(W.PeakUsedBytes, Used);
 	for (TObjectIterator<UContentionVfxComponent> It; It; ++It)
 	{
 		W.PeakParticles = FMath::Max(W.PeakParticles, It->LiveParticles());
@@ -202,21 +211,25 @@ bool TickFrameWindow(float)
 	{
 		return true;
 	}
-	float Mean, P95, Worst, GpuMean, GpuP95, GpuWorst;
+	float Mean, P95, Worst, GpuMean, GpuP95, GpuWorst, GameMean, GameP95, GameWorst;
 	FrameStats(W.Ms, Mean, P95, Worst);
 	FrameStats(W.GpuMs, GpuMean, GpuP95, GpuWorst);
+	FrameStats(W.GameMs, GameMean, GameP95, GameWorst);
+	constexpr double MiB = 1024.0 * 1024.0;
 	// No GPU timing (-nullrhi, or an RHI without timestamps): every sample is 0, logged as n/a rather than a 0 ms mean.
 	const FString Gpu = GpuWorst > 0.f ? FString::Printf(TEXT("GPU mean %.2f ms, p95 %.2f ms"), GpuMean, GpuP95) : FString(TEXT("GPU n/a"));
+	// #1186: the game thread and memory go last, so every runner's pattern over the earlier fields still matches.
 	UE_LOG(LogContention, Display, TEXT("Frame window %s: %d frames, mean %.2f ms (%.1f fps), p95 %.2f ms, worst %.2f ms; %s; peak %d effect "
-		"particles, %d tank gun blasts, %d surface bursts"),
-		*W.Label, W.Ms.Num(), Mean, Mean > 0.f ? 1000.f / Mean : 0.f, P95, Worst, *Gpu, W.PeakParticles, W.PeakBore, W.PeakEject);
+		"particles, %d tank gun blasts, %d surface bursts; game thread mean %.2f ms, p95 %.2f ms; memory %.0f MiB at the start, peak %.0f MiB"),
+		*W.Label, W.Ms.Num(), Mean, Mean > 0.f ? 1000.f / Mean : 0.f, P95, Worst, *Gpu, W.PeakParticles, W.PeakBore, W.PeakEject, GameMean,
+		GameP95, W.FirstUsedBytes / MiB, W.PeakUsedBytes / MiB);
 	W.bActive = false;
 	return false;
 }
 
 FAutoConsoleCommandWithWorldAndArgs FrameWindowCommand(TEXT("Contention.FrameWindow"),
-	TEXT("Contention.FrameWindow <seconds> <label>: logs the wall-clock frame times of the next <seconds> (mean, p95, worst) and the "
-		 "peak of live combat-effect particles (#819). One window at a time."),
+	TEXT("Contention.FrameWindow <seconds> <label>: logs the wall-clock frame times of the next <seconds> (mean, p95, worst), the GPU and game "
+		 "thread times, the memory in use and the peak of live combat-effect particles (#819). One window at a time."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*) {
 		if (Args.Num() < 2 || GFrameWindow.bActive)
 		{
