@@ -1,7 +1,9 @@
 #include "ContentionFittings.h"
+#include "ContentionCameraSettings.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
 #include "Materials/MaterialInterface.h"
+#include "StaticMeshResources.h"
 #include "Misc/AutomationTest.h"
 
 #include <limits>
@@ -93,11 +95,11 @@ bool FContentionFittingsTest::RunTest(const FString&)
 	const float NaN = std::numeric_limits<float>::quiet_NaN();
 	for (const float Bad : {0.f, -1.f, NaN})
 	{
-		TestEqual(TEXT("no radius: never culled"), MaxDrawCm(Bad, 0.12f, 50.f, DrawAspect), 0.f);
-		TestEqual(TEXT("no screen size: never culled"), MaxDrawCm(443.f, Bad, 50.f, DrawAspect), 0.f);
-		TestEqual(TEXT("no view: never culled"), MaxDrawCm(443.f, 0.12f, Bad, DrawAspect), 0.f);
+		TestEqual(TEXT("no radius: no distance"), MaxDrawCm(Bad, 0.12f, 50.f, DrawAspect), 0.f);
+		TestEqual(TEXT("no screen size: no distance"), MaxDrawCm(443.f, Bad, 50.f, DrawAspect), 0.f);
+		TestEqual(TEXT("no view: no distance"), MaxDrawCm(443.f, 0.12f, Bad, DrawAspect), 0.f);
 	}
-	TestEqual(TEXT("a straight angle: never culled"), MaxDrawCm(443.f, 0.12f, 180.f, DrawAspect), 0.f);
+	TestEqual(TEXT("a straight angle: no distance"), MaxDrawCm(443.f, 0.12f, 180.f, DrawAspect), 0.f);
 
 	// The built assets, when this project has the run-13 ADC hull (shared Content/; CI has none): its Turret socket, on the intact
 	// and the damaged hull, is the ring the damaged pose turns about; and tools/unreal/setup_ardent_fittings.py has built both
@@ -108,6 +110,14 @@ bool FContentionFittingsTest::RunTest(const FString&)
 	{
 		AddInfo(TEXT("No run-13 adc_mbt hull in this project (no shared Content/): sockets and built fittings not checked."));
 		return true;
+	}
+	// The battle view draws fittings only to a worked-out distance: the hull has a last LOD to stop them at.
+	const FStaticMeshRenderData* Render = LiveHull->GetRenderData();
+	const int32 Lods = Render ? Render->LODResources.Num() : 0;
+	if (TestTrue(TEXT("hull has LODs"), Lods > 1))
+	{
+		TestTrue(TEXT("a draw distance for the fittings"), MaxDrawCm(static_cast<float>(LiveHull->GetBounds().SphereRadius),
+			Render->ScreenSize[Lods - 1].GetValue(), GetDefault<UContentionCameraSettings>()->FieldOfView, DrawAspect) > 0.f);
 	}
 	for (const TCHAR* HullPart : {TEXT("Hull"), TEXT("Hull_Damaged")})
 	{

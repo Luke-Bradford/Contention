@@ -57,7 +57,7 @@ CONTENTION_API TOptional<FTransform> OnParent(const FString& UnitId, EPose Pose,
 // leaves alone, so the fittings go with the same step the hull takes. UE's static mesh LOD rule (ComputeBoundsScreenSize: screen
 // size = 2 * max(P[0][0], P[1][1]) / 2 * radius / distance, P the projection) solved for the distance: HullRadiusCm is the hull
 // mesh's bounds sphere radius, FarScreenSize its last LOD's screen size, HorizontalFovDeg and Aspect (width / height) the
-// camera's. 0 (never culled) for a non-positive or non-finite input.
+// camera's. 0 (no distance) for a non-positive or non-finite input: the battle view then draws no fittings.
 CONTENTION_API float MaxDrawCm(float HullRadiusCm, float FarScreenSize, float HorizontalFovDeg, float Aspect);
 // The aspect the draw distance is worked out for: the captures' and a 16:9 screen's.
 inline constexpr float DrawAspect = 16.f / 9.f;

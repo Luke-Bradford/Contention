@@ -903,12 +903,22 @@ const AContentionBattleView::FVehicleArt& AContentionBattleView::VehicleArtFor(c
 	}
 	if (Art.Fitting[0] || Art.Fitting[1])
 	{
+		// Without a last-LOD distance (no render data, one LOD, a bad bound) there is nowhere to stop them: the fittings are not
+		// drawn rather than drawn at every range.
 		const FStaticMeshRenderData* Render = Art.Hull->GetRenderData();
-		const int32 Lods = Render ? Render->LODResources.Num() : 0;
+		const int32 Lods = Render ? FMath::Min(Render->LODResources.Num(), MAX_STATIC_MESH_LODS) : 0;
 		Art.FittingDrawCm = Lods > 1 ? ContentionFittings::MaxDrawCm(static_cast<float>(Art.Hull->GetBounds().SphereRadius),
 			Render->ScreenSize[Lods - 1].GetValue(), GetDefault<UContentionCameraSettings>()->FieldOfView, ContentionFittings::DrawAspect)
 									 : 0.f;
-		Fittings += FString::Printf(TEXT(" to %.0f m"), Art.FittingDrawCm / 100.f);
+		if (Art.FittingDrawCm > 0.f)
+		{
+			Fittings += FString::Printf(TEXT(" to %.0f m"), Art.FittingDrawCm / 100.f);
+		}
+		else
+		{
+			Art.Fitting[0] = Art.Fitting[1] = nullptr;
+			Fittings = FString::Printf(TEXT("none (the hull has no last-LOD distance to draw %s to)"), *Fittings);
+		}
 	}
 	for (UStaticMesh* Mesh : {Art.Hull, Art.Turret, Art.HullImmobilised, Art.TurretImmobilised, Art.HullWreck, Art.WreckBurnt,
 			 Art.WreckTurretOff, Art.WreckTurret})

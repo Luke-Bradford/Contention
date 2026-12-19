@@ -215,7 +215,7 @@ private:
 		UStaticMesh* WreckDoorPanel[3][ContentionLtvDoors::KeyCount][ContentionLtvDoors::ShapeCount] = {};
 		uint8 WreckDoorBodies = 0;
 		// Codex's close-camera fittings (#1175, ContentionFittings), each null where the unit has none: drawn on the hull and the
-		// turret while the hull is nearer than FittingDrawCm (its last LOD's distance; 0: always).
+		// turret while the hull is nearer than FittingDrawCm (its last LOD's distance; set wherever a fitting is).
 		UStaticMesh* Fitting[ContentionFittings::PartCount] = {};
 		float FittingDrawCm = 0.f;
 		// What a wreck of this vehicle draws for a fate (ContentionUnitArt::ChooseWreck).

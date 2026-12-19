@@ -31,6 +31,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -49,6 +50,7 @@ RELEASE = os.path.join(COURT, "ardent_release.json")
 PACK_PATH = "Saved/Court/Ardent916"                # ardent_release.json "path"
 KIT_YAW_DEG = -90                                  # ContentionUnitArt::WreckKitYawDeg: the pack's local_yaw_deg
 ATTACH = ("Hull", "Turret")                        # ContentionFittings::EPart, in order
+REQUIRED = ("name", "attach", "unit", "sha256", "triangles", "local_yaw_deg")  # the record keys this script reads
 SOIL = "/Game/Environment/Vale/T_Ground112_Color"
 # brew_study.py M_Equipment: grade = paint * soil; gain 3.44; roughness .89, specular .11 (the equipment branch).
 GAIN = 3.44
@@ -105,7 +107,11 @@ def check_pack(folder):
         release = json.load(f)
     if release.get("path") != PACK_PATH:
         raise SystemExit(f"{RELEASE}: path {release.get('path')!r}, expected {PACK_PATH!r}")
+    if not isinstance(release.get("sha256"), dict) or not release["sha256"]:
+        raise SystemExit(f"{RELEASE}: no sha256 table")
     for name, pin in release["sha256"].items():
+        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.\-]*", name) or ".." in name:
+            raise SystemExit(f"{RELEASE}: {name!r} is not a file name in the pack")
         path = folder / name
         if not path.is_file():
             raise SystemExit(f"{path} not found: set CONTENTION_ARDENT916 to Codex's Ardent916 pack")
@@ -113,6 +119,17 @@ def check_pack(folder):
         if got != pin:
             raise SystemExit(f"{path}: sha256 {got} is not ardent_release.json's {pin}")
     rows = json.loads((folder / "fittings.json").read_bytes())
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        raise SystemExit("fittings.json is not a list of records")
+    for row in rows:
+        missing = [k for k in REQUIRED if k not in row]
+        if missing:
+            raise SystemExit(f"fittings.json record {row.get('name')!r} lacks {missing}")
+        # The name becomes a file name and an asset name: an identifier only, never a path.
+        if not isinstance(row["name"], str) or not re.fullmatch(r"[A-Za-z0-9_]+", row["name"]):
+            raise SystemExit(f"fittings.json name {row['name']!r} is not an identifier")
+        if not isinstance(row["triangles"], int) or row["triangles"] <= 0:
+            raise SystemExit(f"{row['name']}: triangles {row['triangles']!r} is not a positive integer")
     if sorted(r.get("attach") for r in rows) != sorted(ATTACH):
         raise SystemExit(f"fittings.json attaches {[r.get('attach') for r in rows]}, expected one each of {list(ATTACH)}")
     for row in rows:
@@ -123,7 +140,7 @@ def check_pack(folder):
             raise SystemExit(f"{name}: its record's sha256 is not the released FBX's")
         if row.get("local_yaw_deg") != KIT_YAW_DEG:
             raise SystemExit(f"{name}: local_yaw_deg {row.get('local_yaw_deg')}, the presenter turns kit meshes {KIT_YAW_DEG}")
-        if not isinstance(row.get("unit"), str) or not row["unit"] or not all(c.islower() or c.isdigit() or c == "_" for c in row["unit"]):
+        if not isinstance(row["unit"], str) or not re.fullmatch(r"[a-z0-9_]+", row["unit"]):
             raise SystemExit(f"{name}: unit {row.get('unit')!r} is not an asset id (lower case, digits, underscores)")
         rules.check_record(row)
     return rows
