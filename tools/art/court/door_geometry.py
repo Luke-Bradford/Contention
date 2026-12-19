@@ -123,3 +123,22 @@ def surfaces(faces, key, glazed):
     if any(len(group) != 2 for group in parts.values()):
         raise ValueError(f'Unexpected contact triangles on {key}')
     return parts
+
+
+def check_assembly(actual, carrier, whole, motion, original):
+    """Reopened FBX in metres. Whole panels are contiguous after the cabin cut."""
+    if (len(actual) != len(carrier)+len(whole) or not len(whole) or not len(carrier)
+            or motion.shape != original.shape or not len(motion)
+            or not np.allclose(motion, original, rtol=0, atol=1.e-6)):
+        raise ValueError('Different face count or wheel channels')
+    # The importer preserves polygon order. Wheel meshes may precede
+    # or follow the cabin. Find where the four panels were inserted.
+    tol = 1.e-5
+    difference = np.max(np.abs(actual[:len(carrier)]-carrier), axis=(1, 2))
+    changed = np.flatnonzero(difference > tol)
+    start = int(changed[0]) if len(changed) else len(carrier)
+    expected = np.concatenate([carrier[:start], whole, carrier[start:]])
+    error = np.max(np.abs(actual-expected))
+    if not error <= tol:
+        raise ValueError('Door or carrier mismatch')
+    return float(error)

@@ -118,7 +118,7 @@ def resting(tris):
     return dict(centre_cm=centre.tolist(), up=(-down).tolist(), contact_cm=contact.tolist())
 
 
-def export_job(job, source, row, out, files):
+def load_body(source, row):
     if sha256(source.read_bytes()).hexdigest() != row['sha256']:
         raise ValueError(f'New topology, remap before exporting {source}')
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -135,7 +135,12 @@ def export_job(job, source, row, out, files):
         raise ValueError(mat.name)
     f = read(carrier)
     keep, doors = masks(f, row)
-    pose = np.array(carrier.matrix_world)
+    return meshes, body, mat, f, keep, doors
+
+
+def export_job(job, source, row, out, files):
+    meshes, body, mat, f, keep, doors = load_body(source, row)
+    pose = np.array(meshes['hull'].matrix_world)
     unit, lod = job['unit'], int(job['lod'])
     joined = assemble(meshes, body, f[keep], mat)
     name = f"{unit}_{job['state']}_carrier_lod{lod}.fbx"
