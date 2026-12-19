@@ -106,14 +106,39 @@ struct FBuilder
 {
 	const FBuildingSpec& Spec;
 	EFamily Family;
+	const FRecordLook* Record;
 	FPlan Out;
 	uint32 Seed;
 	float ScaleZ;
 
-	FBuilder(const FBuildingSpec& InSpec, EFamily InFamily)
-		: Spec(InSpec), Family(InFamily), Seed(InSpec.Seed * 31u + static_cast<uint32>(InSpec.State) * 7919u + 17u),
+	FBuilder(const FBuildingSpec& InSpec, EFamily InFamily, const FRecordLook* InRecord)
+		: Spec(InSpec), Family(InFamily), Record(InRecord), Seed(InSpec.Seed * 31u + static_cast<uint32>(InSpec.State) * 7919u + 17u),
 		  ScaleZ(InSpec.StoreyM / StoreyPitchM)
 	{
+	}
+
+	// A heap (rubble_<shape>): with a record, of one material of its mix by share (U, a stable hash of the heap), in that material's
+	// family (#713, construction.md 7.3); without, the wall family's as before.
+	FPiece& AddHeap(const TCHAR* Name, const FVector2f& At, float ZM, float Yaw, const FVector& Scale, float U)
+	{
+		if (!Record || Record->Mix.IsEmpty())
+		{
+			return Add(NamedId(Family, Name), At, ZM, Yaw, Scale);
+		}
+		const FMound* Pick = &Record->Mix.Last();
+		float Sum = 0.f;
+		for (const FMound& M : Record->Mix)
+		{
+			Sum += M.Share;
+			if (U < Sum)
+			{
+				Pick = &M;
+				break;
+			}
+		}
+		FPiece& P = Add(NamedId(Pick->Family, Name), At, ZM, Yaw, Scale);
+		P.Material = Pick->Material;
+		return P;
 	}
 
 	FPiece& Add(const FString& Id, const FVector2f& At, float ZM, float Yaw, FVector Scale = FVector::OneVector)
@@ -188,9 +213,9 @@ FString NamedId(EFamily Family, const TCHAR* Name)
 	return FString::Printf(TEXT("r14_%s_%s"), FamilyName(Family), Name);
 }
 
-FPlan PlanRuin(const FBuildingSpec& Spec, EFamily Family)
+FPlan PlanRuin(const FBuildingSpec& Spec, EFamily Family, const FRecordLook* Record)
 {
-	FBuilder B(Spec, Family);
+	FBuilder B(Spec, Family, Record);
 	const int32 State = FMath::Clamp(Spec.State, StateIntact, StateRuined);
 	TArray<FVector2f> Poly = Spec.Polygon;
 	if (State < StateLight || Poly.Num() < 3)
@@ -337,7 +362,7 @@ FPlan PlanRuin(const FBuildingSpec& Spec, EFamily Family)
 				const float SkirtOdds = State == StateStructural ? 0.4f : (State == StatePartial ? 0.6f : 0.8f);
 				if (Width >= 4 && Unit(B.Seed, 800 + I, Index) < SkirtOdds)
 				{
-					B.Add(NamedId(Family, TEXT("rubble_skirt")), Mid, 0.f, E.Yaw(), FVector(Sx, 1.15f, 1.f));
+					B.AddHeap(TEXT("rubble_skirt"), Mid, 0.f, E.Yaw(), FVector(Sx, 1.15f, 1.f), Unit(B.Seed, 820 + I, Index));
 					B.AddDecal(TEXT("dust_layer"), Mid + Right(E.U) * 0.65f, 0.01f, E.Yaw(), 1.1f, 0.7f, false);
 					++B.Out.Mounds;
 				}
@@ -434,8 +459,9 @@ FPlan PlanRuin(const FBuildingSpec& Spec, EFamily Family)
 			continue;
 		}
 		Placed.Add({C.P, Radius});
-		B.Add(NamedId(Family, Name), C.P, 0.01f, Unit(B.Seed, 913, Tick) * UE_TWO_PI,
-			FVector(0.85f + 0.35f * Unit(B.Seed, 914, Tick), 0.85f + 0.35f * Unit(B.Seed, 915, Tick), 0.8f + 0.4f * Unit(B.Seed, 916, Tick)));
+		B.AddHeap(Name, C.P, 0.01f, Unit(B.Seed, 913, Tick) * UE_TWO_PI,
+			FVector(0.85f + 0.35f * Unit(B.Seed, 914, Tick), 0.85f + 0.35f * Unit(B.Seed, 915, Tick), 0.8f + 0.4f * Unit(B.Seed, 916, Tick)),
+			Unit(B.Seed, 917, Tick));
 		++B.Out.Mounds;
 	}
 
@@ -462,7 +488,8 @@ FPlan PlanRuin(const FBuildingSpec& Spec, EFamily Family)
 			{
 				At = Standing;
 			}
-			const bool bBurnt = State == StateRuined;
+			// Without a record the state-4 bays are burnt, as before #713; with one, they are burnt when its timbers burnt (8.2).
+			const bool bBurnt = Record ? Record->bCharred : State == StateRuined;
 			const float Z = State == StatePartial ? Storey * 0.94f : (bBurnt ? 0.86f : 0.9f);
 			B.Add(NamedId(Family, bBurnt ? TEXT("roof_burnt") : TEXT("roof_sagged")), At, Z, Unit(B.Seed, 952, K) * UE_TWO_PI,
 				FVector(0.9f + 0.3f * Unit(B.Seed, 953, K), 0.9f + 0.3f * Unit(B.Seed, 954, K), 0.8f + 0.2f * Unit(B.Seed, 955, K)));
@@ -515,7 +542,7 @@ FPlan PlanRuin(const FBuildingSpec& Spec, EFamily Family)
 	WallDecals(TEXT("shell_pocks_blast"), Blast[State], 1.66f, 1.4f, 0.95f, 3);
 	if (State >= StateStructural)
 	{
-		const int32 Scorches = State == StateRuined ? 2 : 1;
+		const int32 Scorches = (State == StateRuined ? 2 : 1) + (Record && Record->bCharred ? 2 : 0); // a burnt ruin: soot on the ground
 		for (int32 K = 0; K < Scorches; ++K)
 		{
 			FVector2f At = Centre + FVector2f(Unit(B.Seed, 1100, K) - 0.5f, Unit(B.Seed, 1101, K) - 0.5f) * 3.f;
@@ -533,8 +560,8 @@ FPlan PlanRuin(const FBuildingSpec& Spec, EFamily Family)
 		{
 			const FEdgeP& E = Edges[(Longest + K) % N];
 			const FVector2f At = E.A + E.U * (E.Length * (0.25f + 0.5f * Unit(B.Seed, 1200, K))) + Right(E.U) * 0.9f;
-			B.Add(NamedId(Family, Unit(B.Seed, 1201, K) < 0.5f ? TEXT("rubble_spill") : TEXT("rubble_bank")), At, 0.01f,
-				Unit(B.Seed, 1202, K) * UE_TWO_PI, FVector(0.8f, 0.8f, 0.7f));
+			B.AddHeap(Unit(B.Seed, 1201, K) < 0.5f ? TEXT("rubble_spill") : TEXT("rubble_bank"), At, 0.01f,
+				Unit(B.Seed, 1202, K) * UE_TWO_PI, FVector(0.8f, 0.8f, 0.7f), Unit(B.Seed, 1203, K));
 			B.AddDecal(TEXT("dust_layer"), At + Right(E.U) * 0.4f, 0.01f, E.Yaw(), 0.8f, 0.55f, false);
 			++B.Out.Mounds;
 		}

@@ -3827,8 +3827,13 @@ void AContentionBattleView::PresentBuildingDamaged(uint32 Building, int32 State,
 	}
 	const AContentionMapView* MapView = Subsystem->GetMapView();
 	const float GroundM = MapView ? MapView->DrawnGroundM(Centre.X, Centre.Y) : 0.f;
+	TArray<FLinearColor> Dust; // #713: the skin's and the structure's dust (construction.md 7.3)
+	if (MapView)
+	{
+		MapView->GetCollapseDust(static_cast<int32>(Building), Dust);
+	}
 	Vfx->BuildingDamaged(ContentionCoords::ToWorld(Centre.X, Centre.Y, GroundM * ContentionCoords::CmPerMetre), RadiusM, State, Now,
-		HashCombine(Building, static_cast<uint32>(State)));
+		HashCombine(Building, static_cast<uint32>(State)), Dust);
 }
 
 void AContentionBattleView::DrawEvents(float Now)

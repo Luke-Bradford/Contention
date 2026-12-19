@@ -112,6 +112,7 @@ void AContentionMapView::BeginPlay()
 	if (bDressed)
 	{
 		BuildWalls();
+		BuildLineRubbleColours(); // #713: wall and fence rubble in their assets' materials
 		BuildScatter();
 		BuildCover();
 		BuildDecals();
@@ -885,7 +886,10 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 	FBuildingDraw& Draw = BuildingDraws[Index];
 	const ContentionBuildingMesh::FBuildingSpec& Spec = Draw.Spec;
 	const ContentionRuinKit::EFamily Family = ContentionRuinKit::FamilyFor(ContentionBuildingMesh::LookWallSurface(Spec));
-	ContentionRuinKit::FPlan KitPlan = ContentionRuinKit::PlanRuin(Spec, Family);
+	ContentionRuinKit::FRecordLook Record;
+	const bool bRecord = RecordLookFor(Index, Record); // #713: heaps of its own materials, charred timbers when it burnt
+	Draw.bKitCharred = bRecord && Record.bCharred;
+	ContentionRuinKit::FPlan KitPlan = ContentionRuinKit::PlanRuin(Spec, Family, bRecord ? &Record : nullptr);
 	// A burnt roof bay under each hole cut in the roof (light damage): the bay's charred timbers show through, tilted to the roof's
 	// pitch (a piece's +y runs uphill, its roll raises +y) and sunk a little below the plane; 4 m bay scaled to the hole.
 	for (const ContentionBuildingMesh::FRoofHole& H : RoofHoles)
@@ -904,8 +908,9 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 		return false;
 	}
 	const float BaseCm = Spec.BaseM * CmPerMetre + ContentionMapMesh::GroundLiftCm;
-	// One instanced component per piece id: a wall of eight 4 m segments is one draw call.
+	// One instanced component per piece id (and heap material, #713): a wall of eight 4 m segments is one draw call.
 	TMap<FString, TArray<FTransform>> ById;
+	TMap<FString, TPair<FString, FName>> GroupPiece; // group key -> piece id and heap material
 	for (const ContentionRuinKit::FPiece& P : KitPlan.Pieces)
 	{
 		// Pieces standing on the ground (wall feet, mounds) follow the drawn ground; a piece up on a wall or a roof
@@ -916,13 +921,16 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 								  : BaseCm + P.ZM * CmPerMetre - (P.ZM < 0.05f ? 8.f : 0.f);
 		// The kit's frame is the sim's (x east, y north): imported, the interior of a wall is +Y of the sim = -Y of the
 		// world, so a sim yaw is the world yaw turned the other way (ContentionCoords).
-		ById.FindOrAdd(P.Id).Emplace(FRotator(0.f, -FMath::RadiansToDegrees(P.YawRad), FMath::RadiansToDegrees(P.PitchRad)), ContentionCoords::ToWorld(P.AtM, Z), P.Scale);
+		const FString Key = P.Material.IsNone() ? P.Id : FString::Printf(TEXT("%s|%s"), *P.Id, *P.Material.ToString());
+		GroupPiece.FindOrAdd(Key, TPair<FString, FName>(P.Id, P.Material));
+		ById.FindOrAdd(Key).Emplace(FRotator(0.f, -FMath::RadiansToDegrees(P.YawRad), FMath::RadiansToDegrees(P.PitchRad)), ContentionCoords::ToWorld(P.AtM, Z), P.Scale);
 	}
 	ById.KeySort([](const FString& A, const FString& B) { return A < B; });
-	int32 Missing = 0;
+	int32 Missing = 0, Tinted = 0;
 	for (TPair<FString, TArray<FTransform>>& Group : ById)
 	{
-		UStaticMesh* Mesh = RuinMesh(Group.Key);
+		const TPair<FString, FName>& Piece = GroupPiece[Group.Key];
+		UStaticMesh* Mesh = RuinMesh(Piece.Key);
 		if (!Mesh)
 		{
 			++Missing;
@@ -930,6 +938,26 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 		}
 		UInstancedStaticMeshComponent* Ism = NewObject<UInstancedStaticMeshComponent>(this);
 		Ism->SetStaticMesh(Mesh);
+		if (!Piece.Value.IsNone())
+		{
+			// #713: the heap's solid slot in its material's tint (the dust skirt keeps the kit's).
+			ContentionConstruction::FLook Look;
+			const FString Id = Piece.Value.ToString();
+			const ContentionRuinKit::EFamily HeapFamily = ContentionConstruction::LookOf(Id, Look) ? Look.Family : Family;
+			if (UMaterialInterface* Rubble = RubbleMaterial(HeapFamily, Piece.Value))
+			{
+				const FString Solid = FString::Printf(TEXT("M_Ruin_%s"), ContentionRuinKit::FamilyName(HeapFamily));
+				for (int32 Slot = 0; Slot < Mesh->GetStaticMaterials().Num(); ++Slot)
+				{
+					const UMaterialInterface* Own = Mesh->GetMaterial(Slot);
+					if (Own && Own->GetName() == Solid)
+					{
+						Ism->SetMaterial(Slot, Rubble);
+						++Tinted;
+					}
+				}
+			}
+		}
 		Ism->SetCollisionEnabled(ECollisionEnabled::NoCollision); // presentation only: the sim decides cover and sight
 		Ism->SetupAttachment(RootComponent);
 		Ism->RegisterComponent();
@@ -997,9 +1025,9 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 		UE_LOG(LogContention, Warning, TEXT("Map view: building %s state %d: %d ruin kit pieces missing (run tools/unreal/setup_ruins.py)"),
 			*Spec.Id, Spec.State, Missing);
 	}
-	UE_LOG(LogContention, Display, TEXT("Map view: building %s ruin kit: %d pieces in %d groups, %d decals (%d off the model), %d walls, %d breaches, %d mounds, %d roofs, body %.1f m"),
+	UE_LOG(LogContention, Display, TEXT("Map view: building %s ruin kit: %d pieces in %d groups, %d decals (%d off the model), %d walls, %d breaches, %d mounds, %d roofs, body %.1f m%s"),
 		*Spec.Id, KitPlan.Pieces.Num(), ById.Num(), KitPlan.Decals.Num(), DecalsOffModel, KitPlan.Walls, KitPlan.Breaches, KitPlan.Mounds, KitPlan.Roofs,
-		KitPlan.BodyM);
+		KitPlan.BodyM, bRecord ? *FString::Printf(TEXT(", %d heap slots tinted, timbers %s"), Tinted, Record.bCharred ? TEXT("charred") : TEXT("unburnt")) : TEXT(""));
 	return true;
 }
 
@@ -1043,6 +1071,24 @@ void AContentionMapView::SyncBuildings()
 		const bool bFireSoot = SimWorld->buildingFireStage(static_cast<uint32>(I)) != ContentionBuildingFire::StageNone && HearthSootOn();
 		const bool bSootChanged = bFireSoot != BuildingDraws[I].bFireSoot;
 		BuildingDraws[I].bFireSoot = bFireSoot;
+		if (State != BuildingDraws[I].Drawn && State > ContentionBuildingMesh::StateIntact && !ConstructionLogged.Contains(I))
+		{
+			// #713: the construction a building is drawn by, named once, when it first changes state.
+			ConstructionLogged.Add(I);
+			const ContentionConstruction::FConstruction* Con = Constructions.Building(BuildingDraws[I].Spec.Id);
+			ContentionRuinKit::FRecordLook Look;
+			RecordLookFor(I, Look);
+			FString Mix;
+			for (const ContentionRuinKit::FMound& M : Look.Mix)
+			{
+				Mix += FString::Printf(TEXT("%s%s %.0f%%"), Mix.IsEmpty() ? TEXT("") : TEXT(", "), *M.Material.ToString(), M.Share * 100.f);
+			}
+			const TArray<FString> DustIds = Con ? ContentionConstruction::DustOrder(Constructions.Records, *Con) : TArray<FString>();
+			UE_LOG(LogContention, Display, TEXT("Map view: building %s construction (state %d, tick %u): %s; rubble %s; dust %s; timber roof or floor %s"),
+				*BuildingDraws[I].Spec.Id, State, SimWorld->tick(), Con ? *ContentionConstruction::Describe(*Con) : TEXT("none (drawn as before)"),
+				Mix.IsEmpty() ? TEXT("-") : *Mix, DustIds.IsEmpty() ? TEXT("-") : *FString::Join(DustIds, TEXT(" then ")),
+				Con && ContentionConstruction::TimberRoofOrFloor(Constructions.Records, *Con) ? TEXT("yes") : TEXT("no"));
+		}
 		if (State != BuildingDraws[I].Drawn || bModelsChanged || FaceScratch != BuildingDraws[I].Spec.FaceState
 			|| (bBurntChanged && BuildingDraws[I].bCharred) || bSootChanged)
 		{
@@ -1058,6 +1104,16 @@ void AContentionMapView::SyncBuildings()
 		}
 		// The burnt look from fire stage 3 (building-fire.md 8, #1035); a fire that is gone (a new battle, a load) draws it fresh.
 		const bool bBurnt = ContentionBuildingFire::RoofGone(SimWorld->buildingFireStage(static_cast<uint32>(I)));
+		if (bBurnt && !BuildingDraws[I].bCharred && !BuildingDraws[I].KitParts.IsEmpty())
+		{
+			// #713 (construction.md 8.2): the kit drawn before the fire fell in has unburnt roof bays; a timber roof or floor that burnt
+			// falls as charred timber, so the kit is planned again first.
+			ContentionRuinKit::FRecordLook Look;
+			if (RecordLookFor(I, Look) && Look.bCharred != BuildingDraws[I].bKitCharred)
+			{
+				DrawBuilding(I, State);
+			}
+		}
 		if (bBurnt && !BuildingDraws[I].bCharred)
 		{
 			int32 Burnt = 0;
@@ -1114,6 +1170,11 @@ int32 AContentionMapView::CharBuilding(int32 Index, int32& OutBurnt)
 			if (!Material)
 			{
 				continue;
+			}
+			// A tinted heap (#713) burns as the kit material it stands for.
+			if (const TObjectPtr<UMaterialInterface>* Original = RubbleOriginals.Find(Material))
+			{
+				Material = *Original;
 			}
 			// A ruin kit slot: Codex's burnt material first (#1073), before the tint and the flat fallback.
 			if (UMaterialInterface* Burnt = bBurntKit ? BurntRuinMaterial(Material, Mesh) : nullptr)
@@ -1514,6 +1575,24 @@ bool AContentionMapView::LoadDressing()
 			*Error);
 		return false;
 	}
+	// #713: what each building, part and asset is made of (construction.md 4), read once here. Without the file every building is
+	// drawn as before.
+	FString RecordsText;
+	if (FFileHelper::LoadFileToString(RecordsText, *FPaths::Combine(FPaths::ProjectDir(), TEXT("data"), TEXT("constructions.json"))))
+	{
+		TArray<FString> Problems;
+		const bool bRead = ContentionConstruction::BuildTable(RecordsText, MapText, PlanText, Constructions, Problems);
+		for (const FString& P : Problems)
+		{
+			UE_LOG(LogContention, Warning, TEXT("Map view: construction %s does not resolve"), *P);
+		}
+		UE_LOG(LogContention, Display, TEXT("Map view: constructions for %hs: %d buildings, %d with parts, %d assets%s"), Map.id.c_str(),
+			Constructions.Buildings.Num(), Constructions.Parts.Num(), Constructions.Assets.Num(), bRead ? TEXT("") : TEXT(" (unreadable)"));
+		if (!bRead)
+		{
+			Constructions = ContentionConstruction::FTable();
+		}
+	}
 	return true;
 }
 
@@ -1784,10 +1863,20 @@ void AContentionMapView::SyncBreaches()
 		};
 		if (F == simcore::Feature::Wall)
 		{
+			TArray<FTransform> WallRubble; // #713: in the wall asset's material
 			for (int32 K = 0; K < 8; ++K)
 			{
 				const FVector Size(R.FRandRange(0.25f, 0.7f), R.FRandRange(0.2f, 0.5f), R.FRandRange(0.12f, 0.38f));
-				RubbleAt.Add(OnCell(Size.Z * 0.4f, FRotator(R.FRandRange(-12.f, 12.f), R.FRandRange(0.f, 360.f), R.FRandRange(-12.f, 12.f)), Size, 0.9f));
+				WallRubble.Add(OnCell(Size.Z * 0.4f, FRotator(R.FRandRange(-12.f, 12.f), R.FRandRange(0.f, 360.f), R.FRandRange(-12.f, 12.f)), Size, 0.9f));
+			}
+			if (WallRubbleColour.Contains(C))
+			{
+				RubbleBlocksIn(WallRubbleColour[C])->AddInstances(WallRubble, false, true);
+				++LineCellsByRecord;
+			}
+			else
+			{
+				RubbleAt.Append(WallRubble);
 			}
 		}
 		else if (F == simcore::Feature::Hedge)
