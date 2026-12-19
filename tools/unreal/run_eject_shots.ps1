@@ -12,6 +12,9 @@
 #   & tools/unreal/run_eject_shots.ps1 -Out D:\Contention\work\1116\lookdev -Set shots -Plane off
 #   & tools/unreal/run_eject_shots.ps1 -Out D:\Contention\work\1116\budget150 -Set budget -Heights 150
 #   & tools/unreal/run_eject_shots.ps1 -Out D:\Contention\work\1116\budget40 -Set budget -Heights 40
+#   & tools/unreal/run_eject_shots.ps1 -Out D:\Contention\work\1163\smoke -Set smoke
+#   & tools/unreal/run_eject_shots.ps1 -Out D:\Contention\work\1163\live -Set live -Round 408.8,429.8,75.82
+#   & tools/unreal/run_eject_shots.ps1 -Out D:\Contention\work\1163\budget40 -Set budget -Heights 40 -Layout grid -Plane off -Field 422,400
 #
 # -Set probe: no stills, the log only. One mortar_81 hit every 5 m along the main road's centre line (map.json main_road) and on
 #   each open-field candidate below, 0.1 s apart from 50 s (the map's shaders are ready by 45 s): which points pass the surface,
@@ -19,8 +22,13 @@
 #   the live bursts, so the 64-burst cap never refuses a probe point.
 # -Set live: the sim's own HE through the same binding (Blast() from the sim's impact events, not Contention.FxImpact): an EDP
 #   heavy mortar section spawned at -MortarAt X,Y at 30 s (default 400,650: open ground 252 m north of the default field point;
-#   squad 28, as the valley scenario has 0..27) is ordered to fire a mission on -Field at 35 s; the 150 m camera watches it. No stills: the log's "Contention.Eject" lines for the rounds
-#   that land (where the sim scattered them, on whatever ground) and the summary.
+#   squad 28, as the valley scenario has 0..27) is ordered to fire a mission on -Field at 35 s; the 150 m camera watches it. The
+#   log's "Contention.Eject" lines for the rounds that land (where the sim scattered them, on whatever ground) and the summary.
+#   Fixed 60 fps steps (#1163), so a round lands on the same frame every run, and a marker line every second from 40 s
+#   ("-ContentionAt <s> s: Contention.FxEjectPlane 1", a no-op) times each Eject line to the frame: the frame counter in the log's
+#   brackets advances one per 1/60 s. Stills only with -Round X,Y,T (a round's landing point and game second, read that way
+#   from an earlier run): the 40 m camera on it, live_40_055, live_40_110 and live_40_165 0.55, 1.1 and 1.65 s after it lands,
+#   then live_150_settled at 112 s (every round of the mission down and settled) with the 150 m camera on -Field.
 # -Set shots: a shelling on the field (-Field X,Y) and on the road (-Road X,Y): five mortar_81 hits in a 12 m pattern around each
 #   point (road hits along the road: -RoadDir X,Y, a unit direction), 1.5 s apart at the 40 m game camera, then the same five as
 #   one salvo (0.2 s apart) at the 150 m camera. Stills, per target (field, road):
@@ -39,15 +47,24 @@
 #   budget_150 and budget_40: 1 s into one more ejecting volley after each height's windows (its bursts dropped 3 s later).
 #   -Heights 150 and/or 40 (required) and -Repeats (default 3): the schedule rides the command line, so at 3 repeats run one
 #   height per session (-Heights 150, then -Heights 40); the script refuses a schedule over 15,000 characters.
+#   -Layout grid (#1163): instead, 30 overlapping hits in a 6 x 5 grid 4.2 m by 4 m around -Field (EJECT.md "Thirty overlapping
+#   soil impacts"). -Plane applies to the budget too (off: a fit the plane checks refuse draws anyway). Centred on -Field 422,400
+#   all 30 took the burst in #1163's runs; on the default 430,400 the east column is refused (patch: the hedge within 8 m).
+# -Set smoke (#1163, BILLOW.md): the lingering smoke over a burst, when it hides the chips: one mortar_81 hit on -Field at the 40 m
+#   camera, stills smoke_40_055, smoke_40_110, smoke_40_165 0.55, 1.1 and 1.65 s after it; Contention.FxEject 0 then 1 drops
+#   that burst, then one hit 9 m back along the field pattern at the 150 m camera, stills smoke_150_055, _110, _165. Fixed 60 fps
+#   steps, so two runs (two smoke textures, tools/unreal/setup_smoke_heavy.py) picture the same instants.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
-    [ValidateSet("probe", "live", "shots", "budget")][string]$Set = "shots",
+    [ValidateSet("probe", "live", "shots", "budget", "smoke")][string]$Set = "shots",
     [ValidateRange(1, 4)][int]$Repeats = 3,
     [ValidateSet("150", "40")][string[]]$Heights = @(),
     [double[]]$Field = @(430, 400),
     [double[]]$Road = @(512.5, 230.5),
     [double[]]$RoadDir = @(0.159, 0.987),
     [double[]]$MortarAt = @(400, 650),
+    [double[]]$Round = @(),
+    [ValidateSet("mixed", "grid")][string]$Layout = "mixed",
     [ValidateSet("on", "off")][string]$Eject = "on",
     [ValidateSet("on", "off")][string]$Plane = "on",
     [string]$Engine = "D:\UE\5.8"
@@ -57,6 +74,8 @@ $ErrorActionPreference = "Stop"
 $inv = [cultureinfo]::InvariantCulture
 function F([double]$x) { $x.ToString("0.###", $inv) }
 if ($Field.Count -ne 2 -or $Road.Count -ne 2 -or $RoadDir.Count -ne 2) { throw "-Field, -Road and -RoadDir are X,Y pairs" }
+if ($Round.Count -gt 0 -and $Set -ne "live") { throw "-Round is for -Set live only" }
+if ($Layout -ne "mixed" -and $Set -ne "budget") { throw "-Layout is for -Set budget only" }
 # Brodek Vale is 1024 m square (map.json size_m); a pattern reaches 12 m from its point.
 foreach ($v in @($Field) + @($Road)) {
     if (-not ($v -ge 12 -and $v -le 1012)) { throw "-Field and -Road: sim metres, 12 to 1012 (the pattern stays on the map)" }
@@ -116,8 +135,25 @@ if ($Set -eq "live") {
     $from = $MortarAt
     $schedule = @("28=Contention.CameraLook $(F $Field[0]) $(F $Field[1]) -90", "28.2=Contention.CameraGame 150",
         "30=Contention.Order spawn edp_mortar_team 1 $(F $from[0]) $(F $from[1])", "35=Contention.Order mission 28 $(F $Field[0]) $(F $Field[1])")
-    $null = Invoke-ContentionCapture -Out $Out -Name "eject_live" -Schedule $schedule -Seconds 150 -GameArgs ($base + "-ContentionNoAI") `
-        -LogPattern "$pattern|Order|mission" -Engine $Engine
+    # The timing markers, one each second: a no-op (the plane check is already on), so one in a still's frame changes nothing.
+    foreach ($sec in 40..118) { $schedule += "$sec=Contention.FxEjectPlane 1" }
+    $names = @()
+    $name = "eject_live"
+    if ($Round.Count -gt 0) {
+        if ($Round.Count -ne 3 -or -not ($Round[0] -ge 0 -and $Round[0] -le 1024 -and $Round[1] -ge 0 -and $Round[1] -le 1024 -and
+                $Round[2] -ge 40 -and $Round[2] -le 108)) {
+            throw "-Round: X,Y on the map and the landing second, 40 to 108 (from an earlier -Set live log)"
+        }
+        $schedule += @("$(F ($Round[2] - 3))=Contention.CameraLook $(F $Round[0]) $(F $Round[1]) -90",
+            "$(F ($Round[2] - 2.8))=Contention.CameraGame 40")
+        foreach ($d in @(0.55, 1.1, 1.65)) { $schedule += "$(F ($Round[2] + $d))=Shot showui" }
+        $schedule += @("110=Contention.CameraLook $(F $Field[0]) $(F $Field[1]) -90", "110.2=Contention.CameraGame 150", "112=Shot showui")
+        $names = @("live_40_055", "live_40_110", "live_40_165", "live_150_settled")
+        $name = "eject_live_stills"
+    }
+    $schedule = @($schedule | Sort-Object { [double]($_ -split '=', 2)[0] })
+    $null = Invoke-ContentionCapture -Out $Out -Name $name -Schedule $schedule -ShotNames $names -Seconds 150 `
+        -GameArgs ($base + "-ContentionNoAI" + "-UseFixedTimeStep" + "-FPS=60") -LogPattern "$pattern|Order|mission|ContentionAt" -Engine $Engine
     return
 }
 
@@ -127,7 +163,12 @@ if ($Set -eq "budget") {
     # some take the burst and the rest keep the Niagara dirt (the log says which).
     $spread = @($fieldHits)
     foreach ($gx in -2..2) { foreach ($gy in -2..2) { $spread += , @(($Field[0] + 25 * $gx), ($Field[1] + 25 * $gy)) } }
-    $budget = @()
+    if ($Layout -eq "grid") {
+        # EJECT.md's overlap test: 6 x 5 hits 4.2 m by 4 m apart, centred on -Field.
+        $spread = @()
+        foreach ($gx in 0..5) { foreach ($gy in 0..4) { $spread += , @(($Field[0] + 4.2 * ($gx - 2.5)), ($Field[1] + 4 * ($gy - 2))) } }
+    }
+    $budget = @("1.2=Contention.FxEjectPlane $(if ($Plane -eq 'off') { 0 } else { 1 })")
     $names = @()
     $t = 50.0
     foreach ($h in $Heights) {
@@ -156,13 +197,40 @@ if ($Set -eq "budget") {
     # The schedule goes on the game's command line, which stops near 16,000 characters here: one height per run at 3 repeats.
     $chars = ($budget -join ';').Length
     if ($chars -gt 15000) { throw "budget schedule is $chars characters (cap 15000): pass one height (-Heights 150, then -Heights 40) or fewer -Repeats" }
-    $null = Invoke-ContentionCapture -Out $Out -Name "eject_budget_$($Heights -join '_')" -Schedule $budget -ShotNames $names -Seconds ([int][math]::Ceiling($t + 1)) `
+    $null = Invoke-ContentionCapture -Out $Out -Name "eject_budget_$($Heights -join '_')_$($Layout)_plane$(if ($Plane -eq 'off') { 0 } else { 1 })" -Schedule $budget -ShotNames $names -Seconds ([int][math]::Ceiling($t + 1)) `
         -MaxFps 0 -GameArgs ($base + "-ContentionNoAI") -LogPattern $pattern -Engine $Engine
     return
 }
 
 $cvar = if ($Eject -eq "off") { 0 } else { 1 }
 $planeCvar = if ($Plane -eq "off") { 0 } else { 1 }
+
+if ($Set -eq "smoke") {
+    # The same warm-up hit as -Set shots (60 m up the road, 150 m camera), then one hit per camera with stills 0.55-1.65 s after it.
+    $warm = @(($Road[0] + 60 * $RoadDir[0]), ($Road[1] + 60 * $RoadDir[1]))
+    foreach ($v in $warm) { if (-not ($v -ge 0 -and $v -le 1024)) { throw "-Road + 60 m along -RoadDir (the warm-up hit) is off the map" } }
+    $schedule = @("1=Contention.FxEject $cvar", "1.2=Contention.FxEjectPlane $planeCvar",
+        "36=Contention.CameraLook $(F $warm[0]) $(F $warm[1]) -90", "36.2=Contention.CameraGame 150", (Hit 38 $warm),
+        "44=Contention.FxEject 0", "44.5=Contention.FxEject $cvar")
+    $names = @()
+    $t0 = 50.0
+    # Both on ground that takes the burst (the field pattern's first and third points, verge in the #1154 runs).
+    foreach ($arm in @(@("40", $fieldHits[0]), @("150", $fieldHits[2]))) {
+        $h, $p = $arm
+        $schedule += @("$(F ($t0 - 2))=Contention.CameraLook $(F $Field[0]) $(F $Field[1]) -90", "$(F ($t0 - 1.8))=Contention.CameraGame $h",
+            (Hit $t0 $p))
+        foreach ($d in @(0.55, 1.1, 1.65)) { $schedule += "$(F ($t0 + $d))=Shot showui" }
+        $names += @("smoke_$($h)_055", "smoke_$($h)_110", "smoke_$($h)_165")
+        # Drop this burst and its bed before the next arm; the next hit comes 16 s later, after this hit's smoke (10-14 s) is gone.
+        $schedule += @("$(F ($t0 + 3))=Contention.FxEject 0", "$(F ($t0 + 3.5))=Contention.FxEject $cvar")
+        $t0 += 16
+    }
+    $schedule = @($schedule | Sort-Object { [double]($_ -split '=', 2)[0] })
+    $run = Invoke-ContentionCapture -Out $Out -Name "eject_smoke_$($Eject)_plane$planeCvar" -Schedule $schedule -ShotNames $names `
+        -Seconds ([int][math]::Ceiling($t0)) -GameArgs ($base + "-ContentionNoAI" + "-UseFixedTimeStep" + "-FPS=60") -LogPattern $pattern -Engine $Engine
+    Write-Output "stills: $($run.Stills.Count) ($($names -join ', '))"
+    return
+}
 $schedule = @("1=Contention.FxEject $cvar", "1.2=Contention.FxEjectPlane $planeCvar")
 $names = @()
 # Warm-up, the same in every arm: one hit 60 m up the road from -Road, in view at 150 m, so a road burst's shaders are ready before
