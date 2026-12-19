@@ -113,7 +113,8 @@ def grass():
 
 # The cultivated side has long passes, a turning strip, wheel pairs and
 # interrupted drill rows. The opposite meadow has broad arcs from mowing.
-SOIL = """
+def soil(*, shade="", passes="", mulch="", tracking=""):
+    return f"""
 float2 p=Tex/.26;
 float x=p.x, y=p.y;
 float2 uv=float2(.83*x+.56*y, .83*y-.56*x);
@@ -140,7 +141,7 @@ float head = smoothstep(-.82,1.2,away);
 float shelter=1.-smoothstep(0.,8.,min(length((p-float2(74.,-54.))*float2(.52,1.)),
                      length((p-float2(-72.,-62.))*float2(.51,.92)))-6.+warp);
 head*=1.-shelter;
-float turn = away + .34*sin(x*.21);
+{shade}float turn = away + .34*sin(x*.21);
 float plough = .949*x-.316*y+.026*warp+1.44*sin(.052*y+.044*x);
 float run = lerp(turn,plough,smoothstep(3.35,3.58,away));
 float swatch = cos(1.72*run);
@@ -149,7 +150,7 @@ float aa = max(.015,fwidth(run));
 float tram = (1.-smoothstep(.09,.22+aa,pair))*(1.-smoothstep(.25,.92,aa));
 float rows = cos(26.*run+.52*warp)*(1.-smoothstep(.045,.22,aa));
 float endPass=smoothstep(3.79,6.9,away+.54*warp);
-float stripe = 1.+.045*swatch+.091*rows-tram*endPass*(.17+.067*warp)+.047*sin(.24*run)+.066*band;
+{passes}float stripe = 1.+.045*swatch+.091*rows-tram*endPass*(.17+.067*warp)+.047*sin(.24*run)+.066*band;
 float3 harvest=lerp(float3(.147,.098,.058),float3(.32,.236,.12),saturate(.24+.89*seed+.17*warp));
 harvest*=stripe*(.58+dry.r*.56+dirt.r*.46+grain*.65)*float3(.87,.84,.79);
 field=lerp(field,harvest,head);
@@ -158,16 +159,19 @@ float meadow=smoothstep(-.7,1.1,margin);
 float swath = sin(2.06*(y+.16*x+.0023*x*x)+.21*warp);
 float3 hay=lerp(float3(.114,.113,.051),float3(.18,.183,.079),saturate(.52+.19*band+.12*swath+.2*seed));
 field=lerp(field,hay*(.71+stalk.g+grass.r+grain*.73+.08*warp),meadow);
-float exposure=saturate(Wear.r+(grain+.258*warp)*4.*Wear.r*(1.-Wear.r));
+{mulch}float exposure=saturate(Wear.r+(grain+.258*warp)*4.*Wear.r*(1.-Wear.r));
 float3 clay = (dry*.68+dirt*.32)*float3(.54,.452,.369)*(1.-.34*Wear.g);
 float lateral=y+.286745*x;
 float stepMark=cos(40.*(x-.26*y+.18*abs(abs(lateral)-1.46))) * (1.-smoothstep(.046,.135,fwidth(x)));
 clay*=1.+.23*stepMark*exp(-.024*x*x)+.14*band;
-return max(.003,lerp(field,clay,exposure));
+{tracking}return max(.003,lerp(field,clay,exposure));
 """
 
 
-def straw():
+SOIL = soil()
+
+
+def straw(*, gateway=False):
     """Seed heads, bent away from the bank in ragged patches. Metres."""
     from math import cos
     from brew_track import bed
@@ -203,6 +207,8 @@ def straw():
                 return (x + lean * t * t + s * sin(a), y + 0.11 * lean * t + s * cos(a), z + t * h)
 
             shade = mul((0.36, 0.31, 0.174), dry * rand(0.61, 1.11))
+            if gateway and abs(x + 2) < 4 and abs(y - bank(x)) < 4.1:
+                continue
             for bottom, top, span, light in (
                 (0.0, 0.54, 0.018, 0.45),
                 (0.54, 0.91, 0.012, 1.0),

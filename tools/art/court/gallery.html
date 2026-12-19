@@ -275,9 +275,9 @@ body:has(#battleFrame:not([hidden])) #categories a{display:none}
 #battleFrame .choices{margin:6px 0 10px;align-items:center;gap:4px 14px;min-height:42px}
 #battleFrame .notes{gap:0 18px;font-size:14px}
 #gameClips{min-height:42px;flex-wrap:wrap;gap:clamp(12px,2.5vw,36px)}
-#heights{gap:0;border:1px solid var(--line)}
-#heights button{padding:7px 12px;font:600 14px "Segoe UI",sans-serif;min-height:36px}
-#heights button[aria-pressed=true]{background:var(--gold);color:var(--ink)}
+#heights,#treeState{gap:0;border:1px solid var(--line)}
+#heights button,#treeState button{padding:7px 12px;font:600 14px "Segoe UI",sans-serif;min-height:36px}
+#heights button[aria-pressed=true],#treeState button[aria-pressed=true]{background:var(--gold);color:var(--ink)}
 #earlierClips{font:14px "Segoe UI",sans-serif;background:var(--ink);color:var(--soft);border:1px solid var(--line);padding:6px 8px;margin-right:auto}
 #matchView{padding:7px 14px;font:600 14px "Segoe UI",sans-serif;color:var(--gold);border:1px solid var(--gold)}
 #doorPair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));max-width:980px;margin:clamp(8px,5vh,55px) auto;gap:12px}
@@ -298,6 +298,9 @@ body:has(#battleFrame:not([hidden])) #categories a{display:none}
  #gameClips.withStudy button{font-size:clamp(11px,3.08vw,14px)}
  #battleFrame .choices{margin-bottom:8px}
  #matchView{margin-top:3px}
+ #battleFrame:has(#treeState:not([hidden])) .choices{gap:5px}
+ #battleFrame:has(#treeState:not([hidden])) #earlierClips{order:1}
+ #treeState button,#heights button{padding:6px 8px;font-size:13px}
 }
 </style>
 </head>
@@ -320,6 +323,7 @@ body:has(#battleFrame:not([hidden])) #categories a{display:none}
  <div class="choices">
   <nav id="gameClips" aria-label="Game footage"></nav>
   <select id="earlierClips" aria-label="Earlier studies" hidden><option value="">Earlier work</option></select>
+  <nav id="treeState" aria-label="Field comparison" hidden></nav>
   <nav id="heights" aria-label="Camera height" hidden></nav>
   <button type="button" id="matchView" hidden></button>
  </div>
@@ -847,6 +851,11 @@ window.artNow=({template,data,revision})=>{
   const distant='battle-293fa0737f6c9666.png';
   const ruins=['battle-6de708bf9ce75518.png','battle-34332769d8875fa3.png'];
   const doors='Door hits', doorPair=$('#doorPair'), frames=Array.from(doorPair.querySelectorAll('img'));
+  const margin='Field edge', state=$('#treeState');
+  const treeFile=(key,h)=>'playback/Bough'+key+h+'.webp';
+  const treeKeys=['Before','Standing','Down'];
+  const treeHeights=[40,150];
+  const hasTrees=treeKeys.every(key=>treeHeights.every(h=>reviews.includes(treeFile(key,h))));
   const breakup='Breakup';
   const crossing='Crossing', wall='Wall', truck='Truck hit';
   const shots={
@@ -921,7 +930,7 @@ window.artNow=({template,data,revision})=>{
    playback.play().catch(()=>{});
   };
   function stopClip(far=false,view=battle){
-   doorPair.hidden=true;$('#heights').hidden=true;
+   doorPair.hidden=true;$('#heights').hidden=true;state.hidden=true;
    playback.onloadedmetadata=null;
    restoreControls();switches.hidden=true;match.hidden=true;
    if(playback.hasAttribute('src')){
@@ -945,6 +954,28 @@ window.artNow=({template,data,revision})=>{
    }
    for(const b of clips.children)b.setAttribute('aria-pressed',String(b.textContent===view));
   }
+  function showTrees(){
+   stopClip(false,margin);
+   const heights=$('#heights');
+   let height=40, key='Standing';
+   heading.textContent='Late autumn';
+   match.hidden=true;heights.hidden=state.hidden=false;
+   const notes={
+    Before:'Earlier field study with bare trees and low scrub.',
+    Standing:'Mixed woods, dry oak leaves and a grassy bank. Switch to Before for the same light and camera.',
+    Down:'The oak on the left lies across the track. This tests a fixed fall direction and a 12 m trunk.'
+   };
+   function update(){
+    date.textContent='19 Dec 2026 · Unreal staging · '+height+' m';
+    caption.textContent=notes[key];
+    photo.href=treeFile(key,height);
+    const img=photo.querySelector('img');
+    img.alt=notes[key]+' Open the full frame.';
+    img.src=photo.href;
+   }
+   menu(state,treeKeys,value=>{key=value;update()},key);
+   menu(heights,treeHeights.map(v=>v+' m'),label=>{height=parseInt(label,10);update()});
+  }
   function showDoors(full=null){
    stopClip(false,doors);
    heading.textContent='Front door hit';
@@ -966,6 +997,8 @@ window.artNow=({template,data,revision})=>{
   let openedFilm=false;
   function showClip(name,index=name===burn?1:0,position=0,paused=false){
    doorPair.hidden=true;
+   state.hidden=true;
+   if(name===margin){showTrees();return}
    if(name===doors){showDoors();return}
    if(name===battle||name===house){stopClip(false,name);return}
    if(name==='Packs'){stopClip();showPacks(true);match.onclick=()=>stopClip()}
@@ -1029,6 +1062,7 @@ window.artNow=({template,data,revision})=>{
   if(ruins.every(file=>reviews.includes(file)))currentViews.push(house);
   if(frames.every(img=>reviews.includes(img.dataset.still)))currentViews.unshift(doors);
   if(shots[burn].length)currentViews.unshift(burn);
+  if(hasTrees)currentViews.unshift(margin);
   clips.classList.toggle('withStudy',currentViews.length>3);
   menu(clips,currentViews,showClip,battle);
   clips.hidden=clips.children.length<2;
@@ -1050,6 +1084,7 @@ window.artNow=({template,data,revision})=>{
    if(!shot.hidden){
     stop();request++;panel.hidden=true;$('main').hidden=true;
     if(location.search==='?doors'&&currentViews.includes(doors))showDoors();
+    else if(hasTrees&&['','?trees'].includes(location.search))showTrees();
     else if(shots[burn].length&&!bookmark&&!['?crossing','?wall','?breakup'].includes(location.search)){
      const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
      const field=location.search==='?field';

@@ -66,6 +66,12 @@ RETIRED = {'battle-f1fa9218d6bd6e59.png',
            'playback/04_bounding.mp4', 'playback/04_hedge.mp4', 'playback/03_contact.mp4',
            'playback/06_casualty.mp4', 'playback/09_armour.mp4', 'playback/12_destruction.mp4'}
 PLAYBACK = (
+    ('playback/BoughBefore40.webp', 'efbb144bcf37e093ac7075f81a6eefd8a92ddc31176cea8cc7211f4ac6a1167b'),
+    ('playback/BoughBefore150.webp', '2012b3f21a4498031130a6e8adcaad75c80688e02dc3a7cba2aff364994d6e0f'),
+    ('playback/BoughStanding40.webp', '523ca8fb59d40d2eef6de38213c2f7b066c69489a8d3fba5d045ea469e463aea'),
+    ('playback/BoughStanding150.webp', '855162bdf99bf0fe2d9a8949dd6199a9f0bbbf6fe5c7e0d1b92cab6c6a026100'),
+    ('playback/BoughDown40.webp', '5bcd78a5ee8198a373c616aa3720c075d6cf2176dc705f045dd6c390ff56b323'),
+    ('playback/BoughDown150.webp', 'eb8cdf5a2246a44186b4dc886d2005365fbee2e2aa6ec86b7fa2bd809a04f600'),
     ('playback/Brew150.mp4', '06b6ff7d6be7240322fdbae988e4db80dea0a257ce542ad50806ef2f3d6356b9'),
     ('playback/Brew18.mp4', '2ed7bf0d3bd61e9216c11ea4e5835692d8a2950c2b65bb0ab22276377d4da7b9'),
     ('playback/Brew40.mp4', '3629d3dcebb9586f4c3fc6f22dd571fe9174226354e9c6f20afbf966bb4c1262'),
