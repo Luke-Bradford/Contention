@@ -860,9 +860,9 @@ window.artNow=({template,data,revision})=>{
   const crossing='Crossing', wall='Wall', truck='Truck hit';
   const shots={
    [burn]:[
-    ['Brew18','',18,'','Staged tank with new armour and stowage. Use Before to check the field and hull. Unmute for the sound study.'],
-    ['Brew40','',40,'','Staged hit · Switch height or pause to compare the same instant. Unmute for the sound study.'],
-    ['Brew150','',150,'','Same staged sequence at map scale. Watch the smoke after the initial flash.']
+    ['Brew18','',18,'','The hit tears off one plate. Its neighbours swing on their pins. The turret follows a fixed path in this study.'],
+    ['Brew40','',40,'','One staged hit. Follow the loose plate into the grass. Switch height at any frame or unmute for contact sound.'],
+    ['Brew150','',150,'','Same staged hit at map scale. Look for the detached turret to the left of the hull.']
    ],
    [crossing]:[
     ['Plant40','14:39',40,'View at 150 m','All eight use the opening and climb the wall. At Halt, the last two have joined the section.'],
@@ -881,7 +881,7 @@ window.artNow=({template,data,revision})=>{
    ]
   };
   const cues={
-   [burn]:[['Before',0],['Hit',25],['Ignition',32],['Lift',42],['Apex',62],['Landing',98],['Wreck',158]],
+   [burn]:[['Before',0],['Hit',25],['Plate',29],['Ignition',32],['Plate down',43],['Turret down',98],['Wreck',158]],
    [crossing]:[['Blast',23],['House',180],['Gap',322],['Plant',368],['Top',392],['Land',414],['Halt',580]],
    [wall]:[['Plant',41],['Brace',50],['Top',65],['Land',87]],
    [truck]:[['First flash',68],['Hit',74],['Wreck',120]],
@@ -1010,7 +1010,7 @@ window.artNow=({template,data,revision})=>{
    heading.textContent='Brodek Vale';
    const medium=name===breakup?'Blender study':'Unreal staging';
    const sound=name===breakup||name===burn?'Staged sound':'Silent';
-   if(name===burn)heading.textContent='Ammunition fire';
+   if(name===burn)heading.textContent='Side armour';
    const day=name===burn?'19 Dec 2026':'17 Dec 2026 · '+row[1]+' UTC';
    date.textContent=day+' · '+medium+' · '+row[2]+' m · '+sound;
    caption.textContent=row[4];
@@ -1032,7 +1032,7 @@ window.artNow=({template,data,revision})=>{
    function pauseAt(time){
     playback.pause();
     // Hide the native overlay while looking at a precise frame on a phone.
-    playback.controls=false;resume.hidden=false;playback.currentTime=time;
+    playback.controls=false;resume.hidden=false;resume.textContent=time?'Resume':'Play';playback.currentTime=time;
    }
    switches.querySelector('span').replaceChildren(...cues[name].map(([label,frame])=>{
     const b=document.createElement('button');
@@ -1061,8 +1061,8 @@ window.artNow=({template,data,revision})=>{
   const currentViews=[battle];
   if(ruins.every(file=>reviews.includes(file)))currentViews.push(house);
   if(frames.every(img=>reviews.includes(img.dataset.still)))currentViews.unshift(doors);
-  if(shots[burn].length)currentViews.unshift(burn);
   if(hasTrees)currentViews.unshift(margin);
+  if(shots[burn].length)currentViews.unshift(burn);
   clips.classList.toggle('withStudy',currentViews.length>3);
   menu(clips,currentViews,showClip,battle);
   clips.hidden=clips.children.length<2;
@@ -1084,11 +1084,11 @@ window.artNow=({template,data,revision})=>{
    if(!shot.hidden){
     stop();request++;panel.hidden=true;$('main').hidden=true;
     if(location.search==='?doors'&&currentViews.includes(doors))showDoors();
-    else if(hasTrees&&['','?trees'].includes(location.search))showTrees();
+    else if(hasTrees&&(location.search==='?trees'||(!shots[burn].length&&!location.search)))showTrees();
     else if(shots[burn].length&&!bookmark&&!['?crossing','?wall','?breakup'].includes(location.search)){
      const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
      const field=location.search==='?field';
-     showClip(burn,field?0:1,0,field||still);
+     showClip(burn,field?0:1,0,field||still||!location.search||location.search==='?armour');
     }else stopClip();
     return;
    }

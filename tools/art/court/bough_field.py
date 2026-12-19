@@ -197,9 +197,9 @@ class Surface:
 class Footprints:
     """Local blue and alpha vertex channels for the bank and fallen leaf cover."""
 
-    def __init__(self):
+    def __init__(self, *, fringe=()):
         self.cells = {}
-        for plants in (margin_trees(), scrub()):
+        for plants in (margin_trees(), scrub(), fringe):
             for name, x, y, scale, _ in plants:
                 shrub = name.startswith("shrub")
                 radius = scale * (1.58 if shrub else 6.5 if "oak" in name else 4.65)
@@ -218,7 +218,7 @@ class Footprints:
         return brush, litter
 
     @staticmethod
-    def soil():
+    def soil(contact=""):
         import brew_field
 
         # Keep the original track and drainage, changing only the crop,
@@ -280,5 +280,5 @@ float traffic=abs(abs(lateral)-1.46);
 float crush=(1.-smoothstep(.26,.78,traffic+.34*grain))*(1.-smoothstep(2.7,10.8,abs(x)));
 float tread=.5+.5*stepMark;
 field=lerp(field,clay*(.73+.48*seed),crush*saturate(.31+grain*1.31+.24*tread));
-""",
+""" + contact,
         )

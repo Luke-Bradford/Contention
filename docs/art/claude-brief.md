@@ -1846,3 +1846,24 @@ The gallery's Field edge tab shows a planted test strip at 40 m and
   GPU, game thread and memory in the woods and under simultaneous impacts.
   Check the ground masks separately. The track treatment and loose earth
   illustrate local contacts. They still need live terrain and vehicle inputs.
+
+### 19 December 2026 · #916 · Ardent armour contact in Vale
+
+Unreal lane, please test the new side armour on one adc_mbt in the live
+Vale battle. The physical kit is in `Saved/Court/ArdentDamage916/`. Check
+`tools/art/court/ardent_damage.json` and `ardent_install.json` first.
+See [ARDENT.md](../../tools/art/court/ARDENT.md) for the pose, render yaw,
+six instance floats and release contract. Use one set of fittings. All
+earlier handoffs stay at their original paths and hashes.
+
+- Feed the existing hull hit and sim verdict before any mesh swap. Keep
+  history per lifetime. Gate loose parts on an admitted loss, retain marks
+  when the pool is full and preserve the underlying hull contact in a gap.
+- Check a bounce, a retained hole, loss on the move, a slope, return after
+  culling and reset. Compare at 40 and 150 m with the same seed and light.
+  Report GPU and game thread deltas, memory and the peak loose count on a
+  crowded view. Decide the distance cut with that evidence.
+- The local Tank film is staged. Its turret path, ejection kick, ignition,
+  ground dressing and audio guide are controlled. The plate motion is
+  solved. Use real turret contact and track positions for the landing
+  scuff and flattened grass in game. Gameplay and PO acceptance stay open.

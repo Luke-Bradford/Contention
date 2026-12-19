@@ -13,6 +13,9 @@ import numpy as np
 from ardent_export import tables
 from ardent_panel import shapes
 from ardent_take import Take
+import ardent_verge
+from bough_field import Footprints
+from brew_track import axis
 import brew_sound
 
 
@@ -34,6 +37,17 @@ class Release(unittest.TestCase):
             self.assertGreaterEqual(min(mesh.tri), 0)
             counts[name] = len(mesh.tri)//3
         self.assertEqual(counts, dict(Rail=6008, Rack=8216, Plate=664))
+
+    def test_woodland_contact(self):
+        extra = list(ardent_verge.fringe())
+        ground = ardent_verge.Landing(fringe=extra)
+        self.assertGreater(len(extra), 0)
+        for name, x, y, size, _ in extra:
+            self.assertGreater(abs(y-axis(x)), 5.)
+            self.assertGreater(size, 0.)
+            self.assertEqual(ground.cover(x, y)[int(name.startswith("tree_"))], 1.)
+        self.assertIn("Slide", ground.soil())
+        self.assertNotIn("Slide", Footprints.soil())
 
 
 class Clip(unittest.TestCase):
