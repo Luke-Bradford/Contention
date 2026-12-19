@@ -23,7 +23,7 @@ from math import sin, tan, radians
 
 V = ue.Vector
 Rot = ue.Rotator
-FOLDER13 = "/Game/Units/Vehicles/Combat/Wreck13"
+FOLDER13 = brew.FOLDER13
 VIEWS = (18, 40, 150)
 
 
@@ -559,7 +559,7 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
         capture.capture_scene()
 
     for h in views:
-        pitch = {18: 30.314102434898068, 40: 42.17779, 150: 52.78174}[h]
+        pitch = brew.PITCH[h]
         aim = V(-195.0 if h == 18 else -140.0, 0.0, 235.0)
         d = (h * 100 - aim.z) / tan(radians(pitch))
         move(camera, V(aim.x, d, h * 100), -90, -pitch)

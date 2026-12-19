@@ -26,7 +26,12 @@ class Exposure(unittest.TestCase):
         self.assertEqual(set(coal.SHADERS), {"HullFire", "Brew", "verge"})
         for name, code in coal.SHADERS.items():
             self.assertEqual(code.count("View.OneOverPreExposure"), 1)
-            self.assertIn(coal.GAIN + "/max(", code)
+            if name == "verge":
+                self.assertTrue(code.rstrip().endswith(
+                    "return float4((pigment*lit+remain*deposit*cover)*Light*View.OneOverPreExposure/max(alpha,1e-6),alpha);"))
+            else:
+                self.assertTrue(code.rstrip().endswith(
+                    "return float4(light*View.OneOverPreExposure/max(.0001,1.-through),1.-through);"))
             self.assertEqual(code.count("SampleLevel("), controls[name].count("SampleLevel("))
             original = code.replace(coal.GAIN, "")
             for hook in (coal.FOOT, coal.ROLL, coal.SCATTER):

@@ -12,6 +12,10 @@ from muzzle_gpu import R
 
 
 class Comparison:
+    def __init__(self):
+        self.factor = 1.
+        self.sky = 1.
+
     def setup(self, component, cube, fire, dust):
         self.dust = dust
         self.fire = fire

@@ -39,7 +39,10 @@ textures, sample counts and instance slots stay the same.
   physical private Reload project and the trace in `root/Trace`.
   Keep the existing Hull907, Brew907 and Eject assets in place. Use
   D3D12 SM6 with extended luminance range. Run `coal_import.build(root)`
-  in a fresh destination. In a new editor process run
+  in a fresh destination. If interrupted, close without saving and
+  start from another physical copy of the source project without
+  `Content/Bench/Court/Embers`. Never reuse a partial build.
+  In a new editor process run
   `coal_profile.run(root)`, then `coal_study.record(root, dest)`.
   Use the shared editor lock and 60 second gap.
 - Outside Unreal, run `python tools/art/court/coal_check.py <dest>` on

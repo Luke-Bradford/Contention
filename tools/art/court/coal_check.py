@@ -7,10 +7,12 @@ import sys
 import numpy as np
 from PIL import Image
 
+from brew import PITCH
+
 
 def masks(height):
     """Project sample discs through the fire socket and down the wind axis."""
-    a = radians({40: 42.17779, 150: 52.78174}[height])
+    a = radians(PITCH[height])
     eye_y = (height-2.35)/tan(a)
     v, u = np.ogrid[:1080, :1920]
 

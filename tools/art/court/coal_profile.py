@@ -14,7 +14,6 @@ from eject_gpu import blank_stage
 from hull_fire import HEIGHT, cue
 import hull_import
 from muzzle_gpu import R, set_data, transform
-from brew_study import FOLDER13
 
 
 def run(root):
@@ -68,7 +67,7 @@ def run(root):
             body = spawn()
             part = body.static_mesh_component
             part.set_mobility(ue.ComponentMobility.MOVABLE)
-            part.set_static_mesh(brew_import.asset(FOLDER13+'/SM_adc_mbt_turret_off'))
+            part.set_static_mesh(brew_import.asset(brew.FOLDER13+'/SM_adc_mbt_turret_off'))
             body.set_actor_location_and_rotation(ue.Vector((j-2)*915., 0., 0.), ue.Rotator(yaw=74.), False, True)
             v = part.get_socket_location("Fire")
             bodies.append((v.x*.01, v.y*.01, v.z*.01))
@@ -82,7 +81,7 @@ def run(root):
                 set_data(group, i, brew.instance(data, t, p, brewed=True) if name == brew.NAME else data)
             ue.SystemLibrary.execute_console_command(world, "Editor.AsyncAssetCompilationFinishAll")
             for h in (40, 150, 150, 40):
-                pitch = 42.17779 if h == 40 else 52.78174
+                pitch = brew.PITCH[h]
                 eye = ue.Vector(0., (h*100-235.)/tan(radians(pitch)), h*100.)
                 camera.set_actor_location_and_rotation(eye, ue.Rotator(yaw=-90., pitch=-pitch), False, True)
                 pairs = []

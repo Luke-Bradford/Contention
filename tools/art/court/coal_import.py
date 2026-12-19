@@ -15,6 +15,8 @@ ROOT = "/Game/Bench/Court/Embers"
 
 def build(root, verify=False):
     brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
+    if not verify and LIB.does_directory_exist(ROOT):
+        raise FileExistsError(f"{ROOT} exists. Verify or use a fresh private project per COAL.md")
     hull_import.run(root.parent / "Hull907", verify=True)
     brew_import.run(root.parent / "Brew907", verify=True)
     hot = asset(hull_import.ROOT + "/V_HullFire")
@@ -22,8 +24,16 @@ def build(root, verify=False):
     burst = asset(brew_import.ROOT + "/V_Brew")
     dirt = asset(eject_import.ROOT + "/V_verge")
     bed = asset(eject_import.ROOT + "/T_vergeBed")
-    if not verify and LIB.does_directory_exist(ROOT):
-        raise FileExistsError(ROOT)
+    try:
+        _materials(hot, column, burst, dirt, bed, verify)
+    except Exception as exc:
+        if verify:
+            raise
+        raise RuntimeError(f"Partial build at {ROOT}. Close without saving and retry in a fresh "
+                           "private project per COAL.md") from exc
+
+
+def _materials(hot, column, burst, dirt, bed, verify):
     for name, slots, field, fallout, ignition in (
         (hull_fire.NAME, hull_fire.SLOTS, hot, column, None),
         (brew.NAME, brew.SLOTS, hot, column, burst),
