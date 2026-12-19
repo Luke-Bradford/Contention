@@ -90,6 +90,29 @@ Use the ungraded comparison settings, manual exposure, warm-up of
 single commandlet tick. It cannot check streaming, temporal stability
 or the game's lighting history. The local gallery shows frame 4 at
 the two game heights. All six stills must verify before that tab appears.
+
+At 40 m inspect a 50 × 12 px patch of wheel and shadow at (939,624),
+using the top left as origin on the raw frame 4. On the art machine
+the first 8-bit sRGB target at default gamma gave 309 pure black pixels
+out of 600. In a separate capture check the plain RGBA8 target with
+target gamma 2.2 gave zero. For the same Final Color LDR capture at
+gamma 2.2 on an RGBA16F target, read the EXR values without a display
+transform and multiply by 255. The plain RGBA8 output had a mean absolute
+RGB difference of 0.39 across the frame, versus 15.29 for the original
+target. Use the plain target for all six stills. This check concerns the
+staging readback. Repeat separately in a battle capture before drawing
+any conclusion about the live camera.
+
+## Open review items
+
+A separate viewer checked the field at both heights against local
+context photos of farmland, trees and tracks. The new readback separates
+the near wheels and tread from the shadow. At 150 m the long stretches
+where hedge and ruts run in parallel and the smooth meadow still give
+the scene away. At 40 m some oak branches form shelves of leaves and the
+birch twigs break up into speckles. The photos have different angles and
+lighting. This is progress evidence, with no photorealism verdict.
+
 The blue and alpha vertex channels carry local scrub and tree cover in
 the new treatment. They change the ground around the plants, including
 the headland and the worn gateway. Loose earth and crushed grass sit

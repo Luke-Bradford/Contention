@@ -328,7 +328,13 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
     camera = spawn(ue.SceneCapture2D)
     capture = camera.capture_component2d
     width, height = (2880, 1620) if woodland is None else (1920, 1080)
-    target = R.create_render_target2d(world, width, height, ue.TextureRenderTargetFormat.RTF_RGBA8_SRGB)
+    # Final Color LDR applies display gamma during capture. In the field
+    # comparison keep those bytes in a plain target. An sRGB target with
+    # default gamma crushes the wheels into the shadow below the hull.
+    fmt = ue.TextureRenderTargetFormat
+    target = R.create_render_target2d(world, width, height, fmt.RTF_RGBA8 if woodland is not None else fmt.RTF_RGBA8_SRGB)
+    if woodland is not None:
+        target.set_editor_property("target_gamma", 2.2)
     for k, v in dict(
         capture_every_frame=False,
         capture_on_movement=False,
