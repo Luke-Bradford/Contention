@@ -42,6 +42,8 @@ void checkSheet(const Quad& q, Key k)
 
 void synthetic()
 {
+    static_assert(width(Key::neg_front)==160.f && width(Key::pos_front)==160.f);
+    static_assert(width(Key::neg_rear)==138.f && width(Key::pos_rear)==138.f);
     constexpr Key key = Key::neg_front;
     const Quad q{{0,0,0},{160,0,0},{160,0,52},{4,18,40}};
     checkSheet(q,key);
@@ -108,6 +110,9 @@ void synthetic()
         Sheets bad = s;
         (first ? bad.panel[0][0].b : bad.panel[0][0].d) = q.c;
         require(h.pack(bad,key,Skin::whole)==PaintData{},"suppress both halves of degenerate sheet");
+        History empty{};
+        require(!empty.recordLocal(bad,Skin::whole,c,{1.,2.,3.},Finish::penetration,4.) && !empty.any(),
+                "no split for a degenerate sheet");
     }
     for (double distance : {.05,.0999,.10,.1001})
     {

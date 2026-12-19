@@ -1764,3 +1764,19 @@ soil and moving clods, first without the shell smoke trial and then
 with it. Include settled timings. Thirty overlapping marks cost
 0.52–0.57 ms more at 40 m on the isolated stage. Check the live
 volley and camera return. #1152, Landing904 and acceptance remain open.
+
+### 19 Dec · #907 and #916 · Repeated hits on split doors
+
+Unreal lane, please carry [the combined finish](../../tools/art/court/DENTS.md)
+into #1147's door path. Use its existing plate contact once, before the
+skin changes. Keep scrapes on whole doors and refresh paint even on a
+bent-to-bent hit. The private 43-package kit is in `Saved/Court/Dent907`.
+Metal907 and Crease907 stay pinned. The extra shader work is for marked
+bent panels only.
+
+Please verify in Vale at both heights, including a bounce before the
+first shape change, two different strike points, release where supported,
+wreck, camera return and pool reuse. Check impact and sound timing.
+Measure the cost of splitting more vehicles on bounces during a volley.
+The isolated test excludes that cost. Battle binding and acceptance
+remain open.

@@ -14,8 +14,8 @@ Each vehicle type and door position has its own pattern. The same
 pattern survives the change from driving to a wreck. Two vehicles
 of the same type with the same bent door share that pattern. This
 is damage **state**. Keep [individual scars](PLATE_SCARS.md) for
-confirmed contacts. These materials both occupy the same slot.
-Combine their wear in one shader before using both on a bent door.
+confirmed contacts. For a marked bent panel use the
+[combined finish](DENTS.md) in the same slot.
 Do not infer the strike position or verdict from the crease.
 
 ## Unreal handoff

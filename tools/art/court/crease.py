@@ -2,6 +2,7 @@
 from hashlib import sha256
 import json
 import math
+import re
 
 PIN = 'c974e16f6beec1cdd56bf8a1f95c6daf9bbdea2c38374c404b078f2959182c91'
 MASK_PIN = 'c591240c8a688eef34d09dcf65f5c451217c4f8e67d0a1cdc17c1894d94f5134'
@@ -30,6 +31,19 @@ def records(raw):
 def width(quad):
     a, b, c, d = quad
     return .5*(math.dist(a, b)+math.dist(c, d))
+
+
+def paint_width(pattern):
+    """Undeformed width in cm, matching CourtDoor::Paint::width for Mark0..3."""
+    if pattern not in {s+'_'+k for s in SIDES for k in KEYS}:
+        raise ValueError(pattern)
+    return 160. if pattern.endswith('_front') else 138.
+
+
+def check_destination(root, static):
+    if (not re.fullmatch(r'/Game(?:/[A-Za-z0-9_]+)+', root)
+            or root.casefold() == static.rstrip('/').casefold()):
+        raise ValueError('Use a separate game folder for marked folds')
 
 
 def checked(folder):

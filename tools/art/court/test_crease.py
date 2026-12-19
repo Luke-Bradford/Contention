@@ -7,8 +7,8 @@ from unittest.mock import patch
 
 import numpy as np
 
-from crease import KEYS, MASK_PIN, PIN, POSES, SIDES, SIZE, bindings, checked, records, width
-from crease_check import camera, outside, screen
+from crease import KEYS, MASK_PIN, PIN, POSES, SIDES, SIZE, bindings, check_destination, checked, paint_width, records, width
+from crease_check import blocked, camera, outside, screen
 from crease_bake import field
 
 
@@ -23,6 +23,39 @@ class Fold(unittest.TestCase):
                 self.assertEqual({(n, s) for n, s, p in entries if p == side+'_'+key}, expected)
         with self.assertRaises(ValueError):
             records(b'{}')
+
+    def test_keep_both_deliveries_separate(self):
+        static = '/Game/Bench/Court/Crease'
+        check_destination('/Game/Bench/Court/Dent', static)
+        for path in (static, '/Game/bench/court/crease', '', '/Game', '/Game/Bad/../Crease',
+                     '/Game/Bad\n', '/Other/Folder', '/Game/Bad//Kit'):
+            with self.assertRaises(ValueError):
+                check_destination(path, static)
+
+    def test_paint_uses_the_unbent_panel_span(self):
+        for name, _, pattern in bindings():
+            self.assertEqual(paint_width(pattern), 160. if '_front_' in name else 138.)
+        for bad in ('', 'pos_rear', 'edp_pos_front_bent'):
+            with self.assertRaises(ValueError):
+                paint_width(bad)
+
+    def test_blocked_mark_requires_metal_between_surface_and_eye(self):
+        for h in (40, 150):
+            for sign in (-1, 1):
+                for wreck in (False, True):
+                    def point(x, y, z):
+                        return (-y, x, z) if wreck else (x, y, z)
+
+                    q = [point(x, 0., z) for x, z in [(-160, -26), (0, -26), (0, 26), (-160, 26)]]
+                    for u, v in ((.25, .75), (.75, .25)):
+                        x, z = -160*(1-u), 52*v-26
+                        for depth in (-2., 0., .01, 2., 50000.):
+                            tri = [point(x+a, sign*depth, z+b) for a, b in [(-9, -9), (9, -9), (0, 12)]]
+                            for ids in ([2, 0, 1], [0, 2, 1]):
+                                self.assertEqual(blocked(q, h, sign, wreck, u, v, tri, ids), depth == 2.)
+                                self.assertFalse(blocked(q, h, sign, wreck, 1-u, v, tri, ids))
+                    with self.assertRaises(ValueError):
+                        blocked(q, h, sign, wreck, .5, .5, [], [])
 
     def test_release_matches_the_loader(self):
         release = json.loads(Path(__file__).with_name('crease_release.json').read_bytes())
@@ -39,6 +72,17 @@ class Fold(unittest.TestCase):
         doc = json.dumps({'plates': PIN, 'files': masks}, indent=2)+'\n'
         self.assertEqual(files['crease.json'], MASK_PIN)
         self.assertEqual(sha256(doc.encode()).hexdigest(), MASK_PIN)
+
+    def test_scored_release(self):
+        release = json.loads(Path(__file__).with_name('dent_release.json').read_bytes())
+        self.assertEqual(release['path'], 'Saved/Court/Dent907')
+        self.assertEqual((release['plates'], release['crease']), (PIN, MASK_PIN))
+        masks = [f'T_Fold_{s}_{k}' for s in SIDES for k in KEYS]
+        slots = ['MI_'+name[3:] for name, _, _ in bindings()]
+        names = masks+slots+['M_Scored_adc', 'M_Scored_edp', 'M_Scored_char']
+        files = release['sha256']
+        self.assertEqual(set(files), {f'Install/Content/Bench/Court/Dent/{n}.uasset' for n in names})
+        self.assertTrue(all(len(bytes.fromhex(s)) == 32 for s in files.values()))
 
     def test_refuse_substitution_before_import(self):
         folder = Path('private')
