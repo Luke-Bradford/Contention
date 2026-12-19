@@ -2,8 +2,9 @@
 
 19 December 2026 · #916 · Unreal staging
 
-Open `Saved/Art/index.html?trees`. Start at 150 m for the change in
-landform, then switch to 40 m for vehicle contact.
+The field is now held fixed for the [short plate comparison](SPUR.md)
+at `Saved/Art/index.html?trees`. The original terrain comparison below
+is reproducible from the source.
 
 | Choice | What it tests |
 | --- | --- |
@@ -19,7 +20,7 @@ surface. The light pool, projectile outcome, dynamic tree fall, navigation
 and cover in Vale belong to the game. Read [ARDENT.md](ARDENT.md) for
 the contact inputs and [COAL.md](COAL.md) for the three volume materials.
 
-The gallery is local. The ten WebPs live in `Saved/Art/playback`.
+The gallery is local. The current ten WebPs live in `Saved/Art/playback`.
 Only sources and hashes go in git. The publisher omits missing or
 changed files. With Playwright and its Chromium browser installed,
 run `node tools/art/court/check_marl_gallery.cjs Saved/Art/index.html`

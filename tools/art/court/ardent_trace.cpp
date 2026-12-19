@@ -1,6 +1,9 @@
 // One real visual contact, admitted as a penetration for the art study only.
 #include "ardent_sides.h"
 #include "brew_capture.h"
+#ifdef COURT_SPUR
+#include "spur_sides.h"
+#endif
 
 #include <cmath>
 #include <filesystem>
@@ -56,7 +59,12 @@ int main(int argc, char** argv)
     if (argc!=5) return 1;
     const std::filesystem::path folder = argv[1], kit = argv[2], dest = argv[4];
     const auto hull = readPart(folder/"adc_mbt_Hull.raw"), gun = readPart(folder/"adc_mbt_Turret.raw");
-    const auto tube = readPart(folder/"adc_mbt_Gun.raw"), mesh = readPart(kit/"plate.raw");
+    const auto tube = readPart(folder/"adc_mbt_Gun.raw");
+#ifdef COURT_SPUR
+    const Spur::Set mesh{{readPart(kit/"Deep.raw"), readPart(kit/"Lift.raw"), readPart(kit/"Fold.raw")}};
+#else
+    const auto mesh = readPart(kit/"plate.raw");
+#endif
     const Strip ground(argv[3]);
     const Pose body{{},turn(164)}, head{body.axes.x*35.+Vec{0,0,187},turn(184)};
     const Tank tank{hull,body,gun,head,tube,head};

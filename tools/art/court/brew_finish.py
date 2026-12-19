@@ -68,7 +68,7 @@ finish*=1.-.64*(1.-smoothstep(.42,.91,length(r.xy)+ragged))*dry;
 """
 
 
-def finish(actor, point, vent, stripped, *, under_plate=False, retain_paint=False):
+def finish(actor, point, vent, stripped, *, under_plate=False, retain_paint=False, weather=None):
     part = actor.static_mesh_component
     m = part.get_material(0)
     lib = ue.MaterialEditingLibrary
@@ -98,13 +98,17 @@ def finish(actor, point, vent, stripped, *, under_plate=False, retain_paint=Fals
     links = dict(Rest=rest, Contact=local(point, 2250), Seconds=age, Prior=prior)
     if stripped:
         links["Vent"] = local(vent, 2480)
-    if stripped and under_plate:
+    if (stripped and under_plate) or weather is not None:
         links["Soot"] = node(ue.MaterialExpressionTextureObject, -1920, 2730,
                              texture=ue.load_asset("/Game/Environment/Vale/T_Ground112_Color"))
     # A covered hull strike leaves a soot lip behind the torn skirt.
-    stripped_finish = (LOCAL_BURN if retain_paint else FRESH) + (SPALL if under_plate else "")
+    colour = (LOCAL_BURN if retain_paint else FRESH) if stripped else ""
+    if weather is not None:
+        colour += weather.WRECK if stripped else weather.DRIVING
+    elif stripped and under_plate:
+        colour += SPALL
     rim = CHIP.replace("gate*metal", "gate*metal*stain*.35") if under_plate else CHIP
-    code = SCAR + (stripped_finish if stripped else "") + rim
+    code = SCAR + colour + rim
     layer = node(
         ue.MaterialExpressionCustom,
         -530,
