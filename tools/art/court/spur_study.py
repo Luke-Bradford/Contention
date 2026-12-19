@@ -21,7 +21,9 @@ class Sides(ardent_study.Sides):
     def __init__(self, trace):
         super().__init__(trace, plates=PARTS, stations=BANK)
 
-    def install(self, component, load, origin, fit, vertices):
+    def install(self, component, load, origin, fit=None, vertices=None):
+        if not callable(fit) or vertices is None:
+            raise ValueError("Spur needs a mesh builder and the ground vertices to place contact marks")
         super().install(component, load, origin)
         self.scuffs = [(tick, fit(mesh)) for tick, mesh in contacts(Surface(vertices), self.take)]
 

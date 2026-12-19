@@ -9,6 +9,7 @@ import unittest
 
 import numpy as np
 
+from ardent_take import batches
 import spur_export
 import spur_ground
 import spur_sheet
@@ -16,6 +17,16 @@ import spur_skin
 
 
 class SideSheets(unittest.TestCase):
+    def test_batches(self):
+        self.assertEqual(batches(["plate"], [0]*14), (("plate",), (0,)*14))
+        pair = spur_sheet.NAMES, spur_sheet.BANK
+        self.assertEqual(batches(*pair), pair)
+        for slots in ([0]*13, [0]*15, [1]*14, [-1]*14, [0.]*14):
+            with self.assertRaises(ValueError):
+                batches(["plate"], slots)
+        with self.assertRaises(ValueError):
+            batches(["plate", "plate"], [0]*14)
+
     def test_release(self):
         pins = json.loads(Path(__file__).with_name("spur_release.json").read_bytes())
         self.assertEqual(len(pins), 11)

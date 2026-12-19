@@ -5,7 +5,7 @@ from math import radians
 import unreal as ue
 
 from ardent_import import DEST
-from ardent_take import Take
+from ardent_take import Take, batches
 from ardent_verge import Landing, fringe
 import bough_study
 import brew_study
@@ -15,8 +15,7 @@ from muzzle_gpu import set_data, transform as place
 
 class Sides:
     def __init__(self, folder, *, plates=(DEST+'/SM_Ardent_Plate',), stations=(0,)*14):
-        self.meshes = plates
-        self.stations = stations
+        self.meshes, self.stations = batches(plates, stations)
         self.take = Take(folder)
         self.hull_point = self.take.hull_point
 

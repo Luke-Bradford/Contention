@@ -86,7 +86,10 @@ test shot. At 114 cm all three did. These are presentation tests.
    (frame 84). Comparing the 288 distinct vertices at all 620 ticks
    against the triangulated ground gave less than 0.66 mm intrusion.
    Run `python -B tools/art/court/spur_ground.py <trace-directory>`
-   to repeat that check on the study strip.
+   to repeat that check on the study strip. The test allows up to
+   1 mm of intrusion at any tick and 1 mm of air at rest because the
+   solver interpolates a 5 cm grid. The measured final clearance was
+   −0.064 mm.
 
 ## Cost and limits
 

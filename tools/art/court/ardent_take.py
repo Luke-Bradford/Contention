@@ -3,6 +3,14 @@
 import math
 
 
+def batches(plates, stations):
+    paths, slots = tuple(plates), tuple(stations)
+    if (len(slots) != 14 or not paths or len(set(paths)) != len(paths)
+            or any(type(i) is not int or not 0 <= i < len(paths) for i in slots)):
+        raise ValueError("Expected distinct sheets and fourteen valid station indices")
+    return paths, slots
+
+
 def rigid(pose):
     # The order of the three axes also controls which side the rubber faces.
     x, y, z = pose[3:6], pose[6:9], pose[9:12]

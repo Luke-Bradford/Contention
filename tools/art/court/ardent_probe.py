@@ -11,7 +11,7 @@ from time import perf_counter_ns
 import unreal as ue
 
 from ardent_import import DEST
-from ardent_take import Take
+from ardent_take import Take, batches as plate_batches
 from brew import private_stage
 from brew_import import asset
 from eject_gpu import R, blank_stage
@@ -59,6 +59,7 @@ def check(folder, raw_name="plate.raw", asset_path=ORIGINAL[0]):
 
 def run(root, kit, trace, *, plates=ORIGINAL, stations=(0,)*14):
     private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
+    plates, stations = plate_batches(plates, stations)
     if plates == ORIGINAL:
         check(Path(kit))
     take = Take(trace)
