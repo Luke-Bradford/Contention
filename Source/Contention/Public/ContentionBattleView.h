@@ -305,6 +305,9 @@ private:
 		bool bBailDrawn = false;
 		FVector2f BailDrawn = FVector2f::ZeroVector;
 		float BailLiftCm = 0.f;
+		// A crewman killed before or while getting out lies here (world), beside the hull, from then on; his FBail is dropped.
+		bool bBailFell = false;
+		FVector BailFellAt = FVector::ZeroVector;
 		// The drag (drills.md 10, #840): a wounded man is drawn this far (sim metres) from where the sim has him, behind his
 		// dragger, from the first hauled step on (ContentionUnitArt::HaulOffset). Presentation only.
 		FVector2f HaulOffset = FVector2f::ZeroVector;
@@ -430,7 +433,8 @@ private:
 
 	// Crew bail-out (#907 step 5, ContentionUnitArt::BailOutPose): a man of a crew the sim just spawned on a dead vehicle (its
 	// CrewBailed event), drawn climbing out of one of its hatches from Start. The hatch, the deck's edge and the landing point
-	// (world cm) are fixed the first frame he climbs (the vehicle is drawn dead by then). Kept by soldier until he is out.
+	// (world cm) are fixed the first frame he climbs (the vehicle is drawn dead by then). Kept by soldier until he is out, or
+	// until he falls (then FSoldierView::BailFellAt holds where he lies).
 	struct FBail
 	{
 		uint32 Vehicle = 0;
@@ -438,7 +442,6 @@ private:
 		int32 Order = 0; // his place in the crew: which hatch (Order % hatches)
 		bool bPlaced = false;
 		bool bFromHatch = false; // placed at a Hatch_N socket (else the middle of the deck)
-		bool bDied = false;      // killed before or while getting out: lies at Land for good
 		FVector Hatch = FVector::ZeroVector;
 		FVector Edge = FVector::ZeroVector;
 		FVector Land = FVector::ZeroVector;
@@ -446,7 +449,7 @@ private:
 	TMap<uint32, FBail> Bails;
 	// Soldier S's bail now (Phase Done: none); fixes its points on the first frame he climbs. Ends (and forgets) it once he is out.
 	// A man killed before or while getting out is drawn fallen at his landing point (Phase Catch, Catch 0) from then on.
-	ContentionUnitArt::FBailPose BailPoseOf(uint32 S, bool bAlive, float Now);
+	ContentionUnitArt::FBailPose BailPoseOf(FSoldierView& V, uint32 S, bool bAlive, float Now);
 	// Fixes B's hatch, deck edge and landing point on its vehicle as drawn now; false when the vehicle is not drawn.
 	bool PlaceBail(FBail& B);
 	// For the summary line: crews, men drawn climbing out, of them out of a model's hatch, and men killed before or while getting

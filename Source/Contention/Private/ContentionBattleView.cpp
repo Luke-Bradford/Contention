@@ -1890,13 +1890,14 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	// Crew bail-out (#907 step 5): a man of a crew the sim just put on its dead vehicle's centre climbs out of a hatch, crosses the
 	// deck, jumps down beside the hull and eases onto where the sim has him by then. Before his turn he is inside: not drawn.
 	using ContentionUnitArt::EBailPhase;
-	const ContentionUnitArt::FBailPose Bail = V.Body ? BailPoseOf(S, Alive, Now) : ContentionUnitArt::FBailPose();
+	const ContentionUnitArt::FBailPose Bail = V.Body ? BailPoseOf(V, S, Alive, Now) : ContentionUnitArt::FBailPose();
 	const bool bBailing = Bail.Phase != EBailPhase::Done;
 	float BailLiftCm = 0.f;
 	V.bBailDrawn = false;
-	if (const FBail* B = bBailing ? Bails.Find(S) : nullptr; B && B->bPlaced)
+	const FBail* B = bBailing ? Bails.Find(S) : nullptr; // none for a man who fell getting out (V.bBailFell)
+	if (bBailing && (B ? B->bPlaced : V.bBailFell))
 	{
-		const FVector2f Land2 = ContentionCoords::ToSim(B->Land);
+		const FVector2f Land2 = ContentionCoords::ToSim(B ? B->Land : V.BailFellAt);
 		if (Bail.Phase == EBailPhase::Catch)
 		{
 			Drawn = FMath::Lerp(Land2, Drawn, Bail.Catch); // a man killed getting out: Catch 0, he lies where he landed
@@ -1909,7 +1910,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 				V.Yaw = FMath::FixedTurn(V.Yaw, ContentionCoords::YawOf(P.X - Drawn.X, P.Y - Drawn.Y), TurnDegPerSec * DeltaSeconds);
 			}
 		}
-		else
+		else if (B)
 		{
 			// On the vehicle: his feet where the pose has them, lifted off the ground under him; facing the way he gets off.
 			Drawn = ContentionCoords::ToSim(Bail.At);
@@ -2540,35 +2541,47 @@ bool AContentionBattleView::PlaceBail(FBail& B)
 	return true;
 }
 
-ContentionUnitArt::FBailPose AContentionBattleView::BailPoseOf(uint32 S, bool bAlive, float Now)
+ContentionUnitArt::FBailPose AContentionBattleView::BailPoseOf(FSoldierView& V, uint32 S, bool bAlive, float Now)
 {
 	using namespace ContentionUnitArt;
+	// A man who fell getting out lies where he landed (Catch 0: none of the sim's place); held on his view, not in Bails.
+	auto Fallen = [](const FVector& At)
+	{
+		FBailPose Fell;
+		Fell.Phase = EBailPhase::Catch;
+		Fell.At = At;
+		Fell.Catch = 0.f;
+		return Fell;
+	};
+	if (V.bBailFell)
+	{
+		if (!bAlive)
+		{
+			return Fallen(V.BailFellAt);
+		}
+		V.bBailFell = false; // alive again: not the man who fell (a reused slot); drawn as the sim has him
+	}
 	FBail* B = Bails.Find(S);
 	if (!B)
 	{
 		return FBailPose();
 	}
-	if (!bAlive || B->bDied)
+	if (!bAlive)
 	{
 		// Killed before his turn or on his way out (a crew spawned in the open is often cut down at once): he made it out and
 		// fell beside the hull, at his landing point, and lies there; never drawn inside the wreck where the sim has him.
-		if (!B->bDied)
+		UE_LOG(LogContention, Display, TEXT("Crew bail-out: soldier %u killed %s, game time %.2f s"), S,
+			B->bPlaced ? TEXT("getting out") : TEXT("before his turn"), Now);
+		if (!B->bPlaced && !PlaceBail(*B))
 		{
-			UE_LOG(LogContention, Display, TEXT("Crew bail-out: soldier %u killed %s, game time %.2f s"), S,
-				B->bPlaced ? TEXT("getting out") : TEXT("before his turn"), Now);
-			if (!B->bPlaced && !PlaceBail(*B))
-			{
-				Bails.Remove(S); // the vehicle is not drawn: where the sim has him
-				return FBailPose();
-			}
-			B->bDied = true;
-			++BailDied;
+			Bails.Remove(S); // the vehicle is not drawn: where the sim has him
+			return FBailPose();
 		}
-		FBailPose Fell;
-		Fell.Phase = EBailPhase::Catch;
-		Fell.At = B->Land;
-		Fell.Catch = 0.f;
-		return Fell;
+		++BailDied;
+		V.bBailFell = true;
+		V.BailFellAt = B->Land;
+		Bails.Remove(S); // B dangles from here
+		return Fallen(V.BailFellAt);
 	}
 	if (!B->bPlaced && Now >= B->Start)
 	{
