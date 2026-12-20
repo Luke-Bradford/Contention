@@ -2011,3 +2011,26 @@ with a second strike, overlapping losses, camera return and fog of war.
 Check the live count, memory, ground queries, mesh update and frame
 cost. Keep evidence position and expiry independent of camera height.
 Test a distance cutoff if the 150 m marks do not resolve.
+
+## 20 Dec 2026 · #916 / #1196 · Vale houses after partial collapse
+
+The local handoff is `Saved/Court/Course916Kit`. Please verify
+`tools/art/court/course_install.json` against the kit root before promoting
+the four packages under `Install/Content/Environment/Buildings/Meshes`.
+`tools/art/court/COURSE.md` gives the matching models, socket counts and
+GLB checks. The two houses use the existing run-20 materials. The meshes
+preserve the footprint and the simulation's choice of fallen half.
+The scattered bricks outside the footprint are visual only.
+
+Please run the #1196 B2 replay for the village house south down and
+farmhouse north down. Confirm the log names the authored side.
+Also check west_2 and the three farmhouse aliases in a Vale battle.
+Check fire and smoke origins after the roof goes, window fire and
+occupation on the standing side, existing impact marks, the slope under
+the outer rubble, and visibility after camera and fog-of-war changes.
+Please capture both directions without HUD at 40 m and 150 m, including
+one clear frame after dust settles. Compare visible triangles, draws,
+resident memory and frame cost against the fallback at the same tick
+with several damaged buildings. The private art study has no sim,
+live Nanite streaming, fire, sound or battle cost. The other nine
+families wait for PO review of these two in battle.

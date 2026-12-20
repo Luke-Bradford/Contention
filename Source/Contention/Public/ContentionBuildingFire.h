@@ -65,6 +65,21 @@ struct FLook
 	// Contention.BurntRuin 0) is drawn flat in CharColour instead.
 	FLinearColor CharTint = FLinearColor(0.28f, 0.26f, 0.25f);
 	FLinearColor CharColour = FLinearColor(0.05f, 0.045f, 0.04f);
+	// The fire's body over the footprint (#1207, FlameCoverAt): flame points at least FlamePointSpacingM apart over the building's
+	// cells, at most MaxFlamePoints; by the end of stage 2 VentShare of them vent through the standing roof at VentHeat; from the
+	// fall every one burns at full heat until the last DieDownS of stage 3, when the heat falls to nothing and the share to
+	// DieDownShare. The hull fire volume's black smoke is BodySmoke times its heat on the first SmokePoints points (where the fire
+	// began; the others are flame only, which the volume draws far cheaper: no column to march), and the volume is drawn
+	// BodyVolumeScale times a wreck's (about its fuel point): a burning building's flames stand taller and wider than a vehicle's.
+	float FlamePointSpacingM = 4.f;
+	int32 MaxFlamePoints = 6;
+	float VentShare = 0.34f;
+	float VentHeat = 0.55f;
+	float DieDownS = 90.f;
+	float DieDownShare = 0.2f;
+	float BodySmoke = 0.5f;
+	int32 SmokePoints = 2;
+	float BodyVolumeScale = 1.3f;
 };
 
 // How much of each part of a building's fire shows, 0..1 each (12: "per stage").
@@ -87,6 +102,35 @@ CONTENTION_API FLevels LevelsAt(int32 Stage, float StageAgeS, const FLook& Look)
 // When Stage begins, in seconds after ignition, from the fire class's ages (building_fire.<class>): 0, untenable_s, fall_s,
 // burn_s; 0 for any other stage.
 CONTENTION_API float StageStartS(int32 Stage, int32 UntenableS, int32 FallS, int32 BurnS);
+
+// --- How much flame a burning building shows (#1207) -------------------------------------------------------------------------
+
+// The one rule for the fire's body over the footprint, from the sim's fire state alone (its stage and the age since t_i against
+// its class's ages), whatever roof, shell, kit or model is drawn. Heat: the flame's strength, 0..1. Share: how much of the
+// footprint burns, 0..1 of its flame points (FlamePoints), lit in their order. Stage 1 has none (the fire is inside: smoke and the
+// windows' first flames); stage 2 vents through the roof, growing to Look.VentShare at Look.VentHeat; the fall (stage 3) sets the
+// whole footprint alight at full heat; the last Look.DieDownS of stage 3 (at most half of it) the heat dies to 0 and the share to
+// Look.DieDownShare; stage 4 has none (the smoulder). AgeS outside the fire, a bad stage or bad ages: none.
+struct FFlameCover
+{
+	float Heat = 0.f;
+	float Share = 0.f;
+	bool IsEmpty() const { return !(Heat > 0.f) || !(Share > 0.f); }
+};
+CONTENTION_API FFlameCover FlameCoverAt(int32 Stage, float AgeS, float UntenableS, float FallS, float BurnS, const FLook& Look);
+// Flame point Rank's own heat of Points (0 dark): the cover's heat, faded in and out over its step of the share (Share x Points
+// passing Rank), so points light and go dark one by one.
+CONTENTION_API float PointHeat(const FFlameCover& Cover, int32 Rank, int32 Points);
+// When flame point Rank of Points lights, in seconds after ignition (FlameCoverAt's share passing Rank): during stage 2 for the
+// vents, at the fall for the rest.
+CONTENTION_API float PointLitAtS(int32 Rank, int32 Points, float UntenableS, float FallS, const FLook& Look);
+// The flame points of a footprint from its cells' centres (sim metres, the sim's buildingInfo(b).cells): the cell nearest the
+// centroid first, then each time the cell farthest from every point kept (the lowest index on a tie), while it is at least SpacingM
+// from them, at most MaxPoints. Indices into CellsM in that order, which is the order they light in: the fire spreads from the
+// middle out to the ends. No cells or MaxPoints < 1: none.
+CONTENTION_API TArray<int32> FlamePoints(TConstArrayView<FVector2f> CellsM, float SpacingM, int32 MaxPoints);
+// What a log line says of the drawn fire: the points alight and the heat in tenths; a change of either is a change of level.
+CONTENTION_API FIntPoint DrawnLevel(const FFlameCover& Cover, int32 Points);
 
 // --- Where the fire shows ---------------------------------------------------------------------------------------------------
 

@@ -68,6 +68,18 @@ RETIRED = {'battle-8a4086aa51aaf996.png', 'battle-293fa0737f6c9666.png',
            'playback/06_casualty.mp4', 'playback/09_armour.mp4', 'playback/12_destruction.mp4'}
 RETIRED.update(f'playback/Bough{key}{h}.webp' for key in ('Before', 'Standing', 'Down') for h in (40, 150))
 PLAYBACK = (
+    ('playback/CourseHouseIntact40.webp', '181bbe3c0e8afe046e3128fd02c29bbd2a08d0f7bb424770447c89484a0d3bd5'),
+    ('playback/CourseHouseIntact150.webp', '11a984a94122cae7fbb14fdfe111268195bbc176c3c66da46dfa322040f71bab'),
+    ('playback/CourseHouseSouth40.webp', 'ef36d178d5ab24063d6cd9c54ec73f13b4f50a009d413163cbe1276994ca030a'),
+    ('playback/CourseHouseSouth150.webp', 'c26d07aa3ed69b3bca54845d0029e45b3bfcb7d2c35421cf17f69a10aa7209bb'),
+    ('playback/CourseHouseNorth40.webp', '5005b4ecc22eb5776547c2c03be25624672c1eb6c8422a2e97e57bf4c810a1d4'),
+    ('playback/CourseHouseNorth150.webp', 'f392594e932757321782194f813226f31159a9176040946ff144f64d5bd91fa2'),
+    ('playback/CourseFarmIntact40.webp', '550e010ee4b0866164417619a8c4c0532d42472165fc274739f9d282ee8c6863'),
+    ('playback/CourseFarmIntact150.webp', 'eecdf240c16e7b8064c062ebd13333f8d70891407385dd883944ea161f7a1b8f'),
+    ('playback/CourseFarmSouth40.webp', '33637cb125e4ba0f421f66320b0d651bcfce0217162995ff1c8a6897e51561f9'),
+    ('playback/CourseFarmSouth150.webp', 'a280aa7abb0b8e70ed8e1587558b7290ecc03fb21f52e108f9dd662e13fca30e'),
+    ('playback/CourseFarmNorth40.webp', 'e1b309acdf3c9cdfe66b943bfd4648a0fa46cd53498bca47ead6640c23f4c6db'),
+    ('playback/CourseFarmNorth150.webp', '17001e6b4e7c6eddff1ec613e0261160848e9759905eeb9b3075165663f0b592'),
     ('playback/CoalDayBefore40.webp', '4402172c595dd428e7246de053fc63f0a35a0985a24f8204fb20524f66a9317f'),
     ('playback/CoalDayBefore150.webp', 'eba2ba287f3dd27f2201b1d4433a4ab332a9b404366e65ca60c95683fc66e388'),
     ('playback/CoalDayAfter40.webp', '79f926d1b40668fe782c800e956523d6f69778f66cc86187bef19e6a843de9ef'),

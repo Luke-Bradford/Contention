@@ -430,7 +430,14 @@ TAutoConsoleVariable<int32> CVarRoofColumn(TEXT("Contention.RoofColumn"), 1,
 // #907 step 6: a burning Wreck13 wreck's flame and black column base. Read every frame, so an in-session A/B swaps it at once.
 TAutoConsoleVariable<int32> CVarHullFire(TEXT("Contention.HullFire"), 1,
 	TEXT("Burning wreck (#907 step 6): 1 Codex's hull fire volume on Wreck13 wrecks (default; other wrecks keep the flame cards); 0 "
-		 "every wreck draws the twin flame cards and the oil column base (also when M_HullFire is not built: the A/B)."));
+		 "every wreck draws the twin flame cards and the oil column base (also when M_HullFire is not built: the A/B). #1207: a burning "
+		 "building's flames over its footprint use the same volume, and the flame clips with 0."));
+// #1207: a burning building's flames over its footprint (ContentionBuildingFire::FlameCoverAt). Read every frame, so an in-session
+// A/B swaps it at once.
+TAutoConsoleVariable<int32> CVarBuildingFlames(TEXT("Contention.BuildingFlames"), 1,
+	TEXT("Burning building's flames over its footprint (#1207): 1 drawn from the sim's fire state alone (default: Codex's hull fire "
+		 "volumes, or the flame clips with Contention.HullFire 0 or M_HullFire not built); 0 none (the cost baseline of an A/B; the "
+		 "windows' fire, the gable bays, the smoke and the column stay, and still die down with the sim's fire once the roof is in)."));
 // #1173: a brew-up's ammunition gas on the hull fire volume. Read when each brew-up's death plays (FBurning::bGasBurst), so an
 // in-session A/B swaps it from the next brew-up on.
 TAutoConsoleVariable<int32> CVarBrew(TEXT("Contention.Brew"), 1,
@@ -2603,6 +2610,17 @@ bool UContentionVfxComponent::HullFireOn(const FBurning& B) const
 	return B.bHullFire && HullFire && CVarHullFire.GetValueOnGameThread() != 0;
 }
 
+FVector2f UContentionVfxComponent::HullSunXY()
+{
+	const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
+	const simcore::WeatherConfig* Schedule = Subsystem ? Subsystem->GetWeather() : nullptr;
+	const float SunDim = Schedule && Sim
+		? FMath::Clamp(ContentionWeather::LookAt(*Schedule, Sim->tick(), Config.Weather, Config.WeatherDefault).SunDim, 0.f, 1.f)
+		: 0.f;
+	const FVector ToSun = BoreSunDir() * (1.f - SunDim);
+	return FVector2f(static_cast<float>(ToSun.X), static_cast<float>(ToSun.Y));
+}
+
 void UContentionVfxComponent::EmitHullFires(float Now)
 {
 	// One cube per burning Wreck13 wreck (HULL_FIRE.md "Presenter contract"): its age and phase are the wreck's own (FBurning keeps
@@ -2619,11 +2637,6 @@ void UContentionVfxComponent::EmitHullFires(float Now)
 	}
 	const FBrewUp& Look = Config.BrewUp;
 	const FVector Wind = WindCmps() / CmPerMetre;
-	const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
-	const simcore::WeatherConfig* Schedule = Subsystem ? Subsystem->GetWeather() : nullptr;
-	const float SunDim = Schedule && Sim
-		? FMath::Clamp(ContentionWeather::LookAt(*Schedule, Sim->tick(), Config.Weather, Config.WeatherDefault).SunDim, 0.f, 1.f)
-		: 0.f;
 	bool bSun = false;
 	FVector2f Sun = FVector2f::ZeroVector;
 	for (FBurning& B : Burning)
@@ -2640,8 +2653,7 @@ void UContentionVfxComponent::EmitHullFires(float Now)
 		}
 		if (!bSun)
 		{
-			const FVector ToSun = BoreSunDir() * (1.f - SunDim);
-			Sun = FVector2f(static_cast<float>(ToSun.X), static_cast<float>(ToSun.Y));
+			Sun = HullSunXY();
 			bSun = true;
 		}
 		ContentionHullFire::FCue Gas;
@@ -3725,7 +3737,8 @@ FString UContentionVfxComponent::Summary() const
 								"(up to %d trail segments on the wake strip); "
 								"hull fire volumes: drawn on %d wrecks (battle deaths and Contention.FxWreck), up to %d at once; "
 								"Brew907 ammunition gas: drawn on %d brew-ups (battle deaths and Contention.FxWreck), up to %d at once; "
-								"buildings: up to %d burning at once, %d roofs fell in, up to %d volume columns (%d on a measured root), "
+								"buildings: up to %d burning at once, %d roofs fell in, up to %d hull fire volumes over their footprints at once (%d "
+								"building-frames drawn by the flame clips instead), up to %d volume columns (%d on a measured root), "
 								"up to %d opening fires, %d window panes and %d gable bays, up to %d kit groups sooted on one building; "
 								"MG burst: %d rounds (%d on a crew gun's muzzle), %d tracers; "
 								"tank gun blasts: %d (%d from a drawn barrel; %d on rough ground with a profile, %d rough without one, %d on "
@@ -3733,7 +3746,7 @@ FString UContentionVfxComponent::Summary() const
 								"%d retired (ground changed), up to %d at once; kept the Niagara dirt: %s"),
 		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds, NumBounces, NumPenetrations,
 		NumBrewUps, NumKnockouts, NumHullContacts, NumVents, NumVentPuffs, NumVentsStopped, NumBrewUpFireballs, NumBrewGlowsLeft, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger, PeakWake,
-		NumHullFires, PeakHullFires, NumBrewGas, PeakBrewGas, PeakBuildingFires, NumRoofFalls, PeakColumns, PeakColumnsMeasured, PeakHoles, PeakPanes, PeakGables, PeakStreakGroups, NumMgPulses, NumMgAnchored, NumMgTracers, NumBore, NumBoreBarrel,
+		NumHullFires, PeakHullFires, NumBrewGas, PeakBrewGas, PeakBuildingFires, NumRoofFalls, PeakBodyVolumes, NumBodyClipFrames, PeakColumns, PeakColumnsMeasured, PeakHoles, PeakPanes, PeakGables, PeakStreakGroups, NumMgPulses, NumMgAnchored, NumMgTracers, NumBore, NumBoreBarrel,
 		NumBoreProfiles, NumBoreNoSlot, NumBoreWater, PeakBoreLive, NumEject[0], NumEject[1], NumEjectPastPlane, NumEjectRetired, PeakEjectLive,
 		*EjectKept);
 }
