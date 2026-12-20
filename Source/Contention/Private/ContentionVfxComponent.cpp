@@ -441,6 +441,11 @@ TAutoConsoleVariable<int32> CVarBuildingFlames(TEXT("Contention.BuildingFlames")
 	TEXT("Burning building's flames over its footprint (#1207): 1 drawn from the sim's fire state alone (default: Codex's hull fire "
 		 "volumes, or the flame clips with Contention.HullFire 0 or M_HullFire not built); 0 none (the cost baseline of an A/B; the "
 		 "windows' fire, the gable bays, the smoke and the column stay, and still die down with the sim's fire once the roof is in)."));
+// #1227: a building's damage dust. Read at each damage event, so an in-session A/B takes effect at the next one.
+TAutoConsoleVariable<int32> CVarCollapseDust(TEXT("Contention.CollapseDust"), 1,
+	TEXT("A building's damage dust (#1227): 1 low rolls out of the failed wall spans (the sim's fallen half at state 3, every face at "
+		 "4, the holed faces at 1 and 2) in the puff sprite (default); 2 the same rolls in the lit grey smoke clip of the smoke "
+		 "screens (#1220; needs the flip materials, else 1); 0 the old ring of puffs over the whole footprint (the A/B)."));
 // #1220: smoke screens in Codex's six-way lit grey clip. Read every frame, so an in-session A/B swaps it at once.
 TAutoConsoleVariable<int32> CVarSmokeScreen(TEXT("Contention.SmokeScreen"), 1,
 	TEXT("Smoke screens (#1220): 1 grenade, discharger and mortar smoke clouds and blast dust clouds drawn as overlapping puffs of "
@@ -1724,35 +1729,28 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 	}
 }
 
-void UContentionVfxComponent::BuildingDamaged(const FVector& At, float RadiusM, int32 State, float Time, uint32 Seed,
-	TConstArrayView<FLinearColor> DustColours)
+namespace
 {
-	// A building reaching damage state `State` (1..4, #297): dust and smoke thrown up over its footprint, more of it, bigger and
-	// longer for each state, with falling plaster and brick from state 2. Cosmetic; the sim's state change is the cause.
+// A building's damage dust per state 1..4 (#297): how long it hangs, and the old ring's puffs and reach (a share of the half diagonal).
+constexpr int32 DiscPuffs[] = {0, 10, 26, 44, 64};
+constexpr float DamageLifeS[] = {0.f, 3.5f, 5.f, 6.5f, 8.f};
+constexpr float DiscReach[] = {0.f, 0.45f, 0.7f, 0.9f, 1.f};
+} // namespace
+
+int32 UContentionVfxComponent::DiscDust(const FVector& At, float RadiusCm, int32 State, float Time, FRandomStream& R,
+	const FLinearColor& First, const FLinearColor& Then, int32 FirstPuffs, uint32 Effect)
+{
 	State = FMath::Clamp(State, 1, 4);
-	static const int32 PuffCount[] = {0, 10, 26, 44, 64};
-	static const float LifeS[] = {0.f, 3.5f, 5.f, 6.5f, 8.f};
-	static const float Reach[] = {0.f, 0.45f, 0.7f, 0.9f, 1.f};
-	const float EndTime = Time + LifeS[State] * 1.3f;
-	const uint32 Id = Admit(EPool::Blasts, ERung::Never, At, EndTime, Time);
-	++NumBlasts;
-	FRandomStream R(static_cast<int32>(Seed));
 	const FVector Base = At + FVector(0, 0, 100.f);
-	const float RadiusCm = RadiusM * Reach[State] * CmPerMetre;
-	// #713: the skin's dust first, then the structure's (one colour: all of it); vfx.json's building plaster without a record.
-	const FLinearColor First = ImpactDust(DustColours.IsEmpty() ? Config.SurfaceOf(TEXT("building")).Colour : DustColours[0], Config);
-	const FLinearColor Then = DustColours.IsEmpty() ? First : ImpactDust(DustColours.Last(), Config);
-	const FLinearColor Dust = Then; // what falls
-	const int32 FirstPuffs = DustColours.Num() > 1 ? PuffCount[State] / 2 : PuffCount[State];
 	const float Grow = FMath::Max(1.f, PxToCm(At, Config.BlastColumnMinPx) / FMath::Max(1.f, RadiusCm * 0.5f));
-	for (int32 K = 0; K < PuffCount[State]; ++K)
+	for (int32 K = 0; K < DiscPuffs[State]; ++K)
 	{
 		const float A = R.FRandRange(0.f, UE_TWO_PI);
 		const float D = RadiusCm * FMath::Sqrt(R.FRand());
 		const float Size = RadiusCm * R.FRandRange(0.35f, 0.7f) * Grow;
 		const bool bFirst = K < FirstPuffs;
 		FParticle& P = Add(EKind::Puff, Base + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * D, Time + R.FRandRange(0.f, 0.4f) + (bFirst ? 0.f : 0.5f),
-			LifeS[State] * R.FRandRange(0.7f, 1.3f), Size * 0.4f, Size, (bFirst ? First : Then) * R.FRandRange(0.85f, 1.1f), Id);
+			DamageLifeS[State] * R.FRandRange(0.7f, 1.3f), Size * 0.4f, Size, (bFirst ? First : Then) * R.FRandRange(0.85f, 1.1f), Effect);
 		P.Vel = FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * RadiusCm * 0.25f + FVector(0, 0, R.FRandRange(150.f, 450.f) * (0.5f + 0.25f * State));
 		P.Drag = 0.9f;
 		P.Gravity = 0.f;
@@ -1763,14 +1761,91 @@ void UContentionVfxComponent::BuildingDamaged(const FVector& At, float RadiusM, 
 		P.Roll = R.FRandRange(0.f, 360.f);
 		P.Spin = R.FRandRange(-15.f, 15.f);
 	}
+	return DiscPuffs[State];
+}
+
+int32 UContentionVfxComponent::BuildingDamaged(const FVector& At, float RadiusM, int32 State, float Time, uint32 Seed,
+	TConstArrayView<FLinearColor> DustColours, TConstArrayView<ContentionCollapseDust::FRoll> Rolls)
+{
+	// A building reaching damage state `State` (1..4, #297): dust rolling out of its failed walls, more of it, further and longer
+	// for each state, the dark core of what burns in it from state 3 and falling plaster and brick from state 2. Cosmetic; the
+	// sim's state change is the cause, and the sim's faces say which walls failed (#1227, ContentionCollapseDust).
+	State = FMath::Clamp(State, 1, 4);
+	const float LifeS = DamageLifeS[State];
+	const float EndTime = Time + LifeS * 1.3f;
+	const uint32 Id = Admit(EPool::Blasts, ERung::Never, At, EndTime, Time);
+	++NumBlasts;
+	FRandomStream R(static_cast<int32>(Seed));
+	const FVector Base = At + FVector(0, 0, 100.f);
+	const float RadiusCm = RadiusM * DiscReach[State] * CmPerMetre;
+	// #713: the skin's dust first, then the structure's (one colour: all of it); vfx.json's building plaster without a record.
+	const FLinearColor First = ImpactDust(DustColours.IsEmpty() ? Config.SurfaceOf(TEXT("building")).Colour : DustColours[0], Config);
+	const FLinearColor Then = DustColours.IsEmpty() ? First : ImpactDust(DustColours.Last(), Config);
+	const FLinearColor Dust = Then; // what falls
+	const bool bTwo = DustColours.Num() > 1;
+	const int32 Mode = CVarCollapseDust.GetValueOnGameThread();
+	int32 Laid = 0;
+	if (Mode == 0)
+	{
+		Laid = DiscDust(At, RadiusCm, State, Time, R, First, Then, bTwo ? DiscPuffs[State] / 2 : DiscPuffs[State], Id);
+	}
+	else
+	{
+		// #1227: low overlapping rolls along the failed spans, each rolling out along its wall's normal and slowing on the ground
+		// (about Push x 2 m out); with two colours each site rolls the skin's, then half a second later and further the structure's.
+		// Mode 2 draws them in the smoke screens' lit grey clip, leaning out from the wall.
+		const bool bClip = Mode == 2 && FlipsReady() && ScreenSmoke;
+		const float Push = 0.6f + 0.2f * State;
+		const float ClipTint = CVarSmokeScreenTint.GetValueOnGameThread() / GreyAtlasMean;
+		for (int32 K = 0; K < Rolls.Num(); ++K)
+		{
+			const ContentionCollapseDust::FRoll& Roll = Rolls[K];
+			for (int32 Pass = 0; Pass < (bTwo ? 2 : 1); ++Pass)
+			{
+				const bool bThen = Pass == 1;
+				const float Size = ContentionCollapseDust::RollSizeM(Roll.StepCm / CmPerMetre, State) * CmPerMetre * R.FRandRange(0.85f, 1.15f)
+					* (bThen ? 1.15f : 1.f);
+				const float Born = Time + R.FRandRange(0.f, 0.3f) + (bThen ? 0.5f : 0.f);
+				const float Life = LifeS * R.FRandRange(0.75f, 1.15f);
+				const FLinearColor Colour = (bThen ? Then : First) * R.FRandRange(0.88f, 1.08f);
+				// Not a string of beads: each roll starts up to a third of a step along its wall and up to 0.5 m further out.
+				const FVector Along = FVector::CrossProduct(FVector::UpVector, Roll.Out);
+				const FVector Foot = Roll.Foot + Along * (Roll.StepCm * R.FRandRange(-0.33f, 0.33f)) + Roll.Out * R.FRandRange(0.f, 50.f);
+				FParticle* P = nullptr;
+				if (bClip)
+				{
+					// The clip grows along its axis on screen: mostly up, leaning out from the wall (an axis laid toward the camera would
+					// grow down the screen, into the ground).
+					const FVector Axis = (FVector::UpVector + Roll.Out * 0.35f).GetSafeNormal();
+					P = &AddFlip(EBook::GreySmoke, Foot, Axis, Born, Life, Size * 0.45f, Size, Colour * ClipTint, Id);
+					P->bScreenMid = true;
+				}
+				else
+				{
+					P = &Add(EKind::Puff, Foot, Born, Life, Size * 0.4f, Size, Colour, Id);
+					P->Cell = static_cast<uint8>((K + Pass) % 4);
+					P->Roll = R.FRandRange(0.f, 360.f);
+					P->Spin = R.FRandRange(-15.f, 15.f);
+				}
+				P->Vel = Roll.Out * (R.FRandRange(180.f, 300.f) * Push * (bThen ? 1.25f : 1.f)) + FVector(0, 0, R.FRandRange(20.f, 60.f));
+				P->Drag = 1.2f;
+				P->Gravity = 0.f;
+				P->Alpha0 = 0.85f;
+				P->FadeIn = 0.08f;
+				P->Read = Config.ReadBlast;
+				++Laid;
+			}
+		}
+	}
 	if (State >= 3)
 	{
 		// The dark core: smoke from what burns in it.
+		const float Grow = FMath::Max(1.f, PxToCm(At, Config.BlastColumnMinPx) / FMath::Max(1.f, RadiusCm * 0.5f));
 		for (int32 K = 0; K < 6; ++K)
 		{
 			const float Size = RadiusCm * R.FRandRange(0.4f, 0.7f) * Grow;
 			FParticle& P = Add(EKind::Puff, Base + FVector(R.FRandRange(-0.4f, 0.4f), R.FRandRange(-0.4f, 0.4f), 0.f) * RadiusCm,
-				Time + 0.1f * K, LifeS[State] * 1.3f, Size * 0.3f, Size, FLinearColor(0.12f, 0.115f, 0.11f), Id);
+				Time + 0.1f * K, LifeS * 1.3f, Size * 0.3f, Size, FLinearColor(0.12f, 0.115f, 0.11f), Id);
 			P.Vel = FVector(0, 0, R.FRandRange(300.f, 600.f));
 			P.Drag = 0.8f;
 			P.Alpha0 = 0.7f;
@@ -1796,6 +1871,7 @@ void UContentionVfxComponent::BuildingDamaged(const FVector& At, float RadiusM, 
 			P.Spin = R.FRandRange(-200.f, 200.f);
 		}
 	}
+	return Laid;
 }
 
 void UContentionVfxComponent::AddFire(const FVector& At, float Now, uint32 Seed)
@@ -1808,8 +1884,14 @@ void UContentionVfxComponent::AddFire(const FVector& At, float Now, uint32 Seed)
 
 void UContentionVfxComponent::SwapDust(const FVector& At, float RadiusM, float Time, uint32 Seed)
 {
-	// The same grey plaster dust as a building's first damage state, over the swapped thing's footprint.
-	BuildingDamaged(At, FMath::Max(1.f, RadiusM), 1, Time, Seed);
+	// The grey plaster dust a building's first damage state threw up before #1227 (the ring of puffs), over the swapped thing's
+	// footprint: a prop or a tree has no walls to roll out of.
+	const float RadiusCm = FMath::Max(1.f, RadiusM) * DiscReach[1] * CmPerMetre;
+	const uint32 Id = Admit(EPool::Blasts, ERung::Never, At, Time + DamageLifeS[1] * 1.3f, Time);
+	++NumBlasts;
+	FRandomStream R(static_cast<int32>(Seed));
+	const FLinearColor Plaster = ImpactDust(Config.SurfaceOf(TEXT("building")).Colour, Config);
+	DiscDust(At, RadiusCm, 1, Time, R, Plaster, Plaster, DiscPuffs[1], Id);
 }
 
 bool UContentionVfxComponent::ShellImpactActive() const { return ShellImpactFx && CVarFxNiagara.GetValueOnGameThread() != 0; }
@@ -3433,6 +3515,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	}
 	TArray<FTransform> WakeXf;
 	TArray<float> WakeData, WakeDist;
+	TArray<FScreenFlip> Screens; // the smoke screens' lit clip: #1227's collapse rolls here, then DrawSmoke's screens (#1220)
 	for (FParticle& P : Particles)
 	{
 		if (Now < P.Born)
@@ -3461,6 +3544,13 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 				BurstXf.Add(AxisQuad(P.Pos, P.Axis, Size, P.bFront ? 0.f : FlipFootDrop));
 				BurstData.Append({P.Colour.R, P.Colour.G, P.Colour.B, 1.f, MgBurstPick(Cell)});
 			}
+			continue;
+		}
+		if (P.Kind == EKind::Flip && P.bScreenMid && ScreenSmoke)
+		{
+			// #1227: a collapse roll in the screens' clip, played once over its life and fading out as it settles.
+			const float In = P.FadeIn > 0.f ? FMath::Min(1.f, T / P.FadeIn) : 1.f;
+			Screens.Add({P.Pos, P.Axis, Size, P.Colour, P.Alpha0 * In * (1.f - T * T), T});
 			continue;
 		}
 		if (P.Kind == EKind::Flip)
@@ -3667,7 +3757,6 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		Streak(GhostTail, Tail, Width * Config.TracerAfterglowWidthX, T.Colour * (GlowScale * Fade * Config.TracerAfterglowGlow),
 			INDEX_NONE);
 	}
-	TArray<FScreenFlip> Screens;
 	DrawSmoke(Now, DeltaSeconds, PuffXf, PuffData, PuffDist, Screens);
 	TArray<FTransform> ScreenXf;
 	TArray<float> ScreenData, ScreenDist;
