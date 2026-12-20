@@ -100,7 +100,11 @@ def delivery():
                              capture_output=True, text=True, check=True, timeout=30)
     except (OSError, subprocess.SubprocessError) as e:
         raise ValueError(f"cannot find the main checkout ({e}); set CONTENTION_VALE_GROUND") from e
-    return Path(out.stdout.strip()).parent / "Saved/Court" / DELIVERY
+    common = out.stdout.strip()
+    folder = Path(common).parent / "Saved/Court" / DELIVERY if common and Path(common).is_absolute() else None
+    if folder is None or not folder.is_dir():
+        raise ValueError(f"git's common dir {common!r} gives no delivery folder {DELIVERY}; set CONTENTION_VALE_GROUND")
+    return folder
 
 
 def verify(src):

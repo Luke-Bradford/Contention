@@ -21,7 +21,7 @@ def tiny_png(width, height, rgba):
 
 # #1234: a ground trial imports a second pair of maps beside the default ones, under a variant tag, so one build can draw either
 # (AContentionMapView::SetValeGroundVariant, Contention.ValeGround). The tag is part of an asset name: letters and digits only.
-# ContentionPasture::GroundVariantName in C++ refuses the same tags (Contention.Pasture.GroundVariant).
+# ContentionPasture::GroundVariantNames in C++ refuses the same tags (Contention.Pasture.GroundVariant).
 VARIANT_MAX = 24
 ALBEDO, SUBSTRATE = "T_ValeGround_Albedo", "T_ValeGround_Substrate"
 

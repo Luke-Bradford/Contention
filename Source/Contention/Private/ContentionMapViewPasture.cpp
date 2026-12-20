@@ -56,11 +56,18 @@ const FName RutTintName(TEXT("RutTint"));
 const FName ApronTintName(TEXT("ApronTint"));
 // "default" on the command line or the console is the material's own maps (the empty tag).
 FString VariantTag(const FString& Arg) { return Arg == TEXT("default") ? FString() : Arg; }
-// A console number: a plain decimal only (LexTryParseString alone takes "1x" as 1), finite, within [Lo, Hi].
+// A console number: a plain decimal only, digits with at most one '.' and no sign or exponent (LexTryParseString alone takes "1x"
+// as 1), finite, within [Lo, Hi].
 bool ParseNumber(const FString& Arg, float Lo, float Hi, float& Out)
 {
-	return !Arg.IsEmpty() && Arg.Len() <= 16 && FCString::IsNumeric(*Arg) && LexTryParseString(Out, *Arg) && FMath::IsFinite(Out) && Out >= Lo
-		&& Out <= Hi;
+	int32 Dots = 0, Digits = 0;
+	for (const TCHAR Ch : Arg)
+	{
+		Dots += Ch == TEXT('.') ? 1 : 0;
+		Digits += (Ch >= TEXT('0') && Ch <= TEXT('9')) ? 1 : 0;
+	}
+	return Arg.Len() <= 16 && Digits > 0 && Dots <= 1 && Digits + Dots == Arg.Len() && LexTryParseString(Out, *Arg) && FMath::IsFinite(Out)
+		&& Out >= Lo && Out <= Hi;
 }
 
 UTexture2D* MaskTexture(int32 Size, const TArray<FColor>& Texels)
@@ -118,7 +125,9 @@ FAutoConsoleCommandWithWorldAndArgs ValeGroundCommand(TEXT("Contention.ValeGroun
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 		float HoldS = 0.f;
 		const bool bHold = Args.Num() == 3 && Args[0] == TEXT("hold");
-		if (!World || !(Args.Num() <= 1 || bHold) || (bHold && (!ParseNumber(Args[2], 0.f, 3600.f, HoldS) || HoldS <= 0.f)))
+		// "hold" alone is the command missing its arguments, never a tag.
+		if (!World || !(Args.Num() <= 1 || bHold) || (Args.Num() == 1 && Args[0] == TEXT("hold"))
+			|| (bHold && (!ParseNumber(Args[2], 0.f, 3600.f, HoldS) || HoldS <= 0.f)))
 		{
 			UE_LOG(LogContention, Warning, TEXT("usage: Contention.ValeGround [<tag>|default] | hold <tag>|default <seconds 0..3600>"));
 			return;
@@ -132,7 +141,11 @@ FAutoConsoleCommandWithWorldAndArgs ValeGroundCommand(TEXT("Contention.ValeGroun
 			}
 			else if (It->SetValeGroundVariant(VariantTag(Args[bHold ? 1 : 0]), !bHold, HoldS, Error))
 			{
-				UE_LOG(LogContention, Display, TEXT("Contention.ValeGround %s: %s"), *FString::Join(Args, TEXT(" ")), *It->DescribeValeGround());
+				// After a hold the mips are still streaming in: the report would show a count from before they arrive.
+				const FString Said = bHold ? FString(TEXT("loaded, every mip held resident (they stream in over the next frames; "
+														  "Contention.ValeGround reports them)"))
+										   : It->DescribeValeGround();
+				UE_LOG(LogContention, Display, TEXT("Contention.ValeGround %s: %s"), *FString::Join(Args, TEXT(" ")), *Said);
 			}
 			else
 			{
