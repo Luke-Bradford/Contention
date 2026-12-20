@@ -25,7 +25,7 @@
         "Enamel"
       ],
       "triangles": 7720,
-      "sha256": "17936062ee1cadcb1a57e520c3e437bd91c60fd8e2373d22cd2713fe46184ed4",
+      "sha256": "2d29a1257ff257f7b90fcc28d3c518913a9060591cd657c3c95289ef43795c84",
       "unit": "adc_mbt",
       "local_yaw_deg": -90
     },
@@ -54,7 +54,36 @@
         "Enamel"
       ],
       "triangles": 6960,
-      "sha256": "0f13f6ff900dca0fbd1c8bbd7c2a024bbe0747ebc05e87664818273fc8f1597b",
+      "sha256": "baccce46c0a63ad0fb7eca6228fab9175ba7da4d1e87910d419248045c88974c",
+      "unit": "adc_mbt",
+      "local_yaw_deg": -90
+    },
+    {
+      "name": "SM_Pannier_Carrier",
+      "units": "metres",
+      "front": "-Y",
+      "size": [
+        3.9630000591278076,
+        8.038771629333496,
+        1.0547094345092773
+      ],
+      "bounds": [
+        [
+          -1.9815000295639038,
+          -3.9943857192993164,
+          0.8715710639953613
+        ],
+        [
+          1.9815000295639038,
+          4.04438591003418,
+          1.9262804985046387
+        ]
+      ],
+      "slots": [
+        "Enamel"
+      ],
+      "triangles": 8032,
+      "sha256": "0d8b97fe3e7f1199f7f4197d559ddc5488d308441674d196cb5f0da2e76a0814",
       "unit": "adc_mbt",
       "local_yaw_deg": -90
     }

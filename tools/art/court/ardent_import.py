@@ -13,7 +13,7 @@ from vale_hauler_import import import_part, rules
 DEST = '/Game/Bench/Court/Ardent'
 
 
-def finish(name, lift, *, dest=DEST, code=FINISH, cutout=None):
+def finish(name, lift, *, dest=DEST, code=FINISH, cutout=None, displacement=None):
     mat = ue.AssetToolsHelpers.get_asset_tools().create_asset(name, dest, ue.Material, ue.MaterialFactoryNew())
     mat.set_editor_property('used_with_instanced_static_meshes', True)
     mel = ue.MaterialEditingLibrary
@@ -73,6 +73,23 @@ def finish(name, lift, *, dest=DEST, code=FINISH, cutout=None):
             connect(data[key], cut, key)
         if not mel.connect_material_property(cut, '', ue.MaterialProperty.MP_OPACITY_MASK):
             raise ValueError("Missing plate opening")
+    if displacement:
+        # Use the un-interpolated position and instance channels on the vertex path.
+        vector, channels = displacement
+        move = node(ue.MaterialExpressionCustom, -580, 1050, code=vector,
+                    output_type=ue.CustomMaterialOutputType.CMOT_FLOAT3)
+        feeds = []
+        for key in channels:
+            pin = ue.CustomInput()
+            pin.set_editor_property("input_name", key)
+            feeds.append(pin)
+        move.set_editor_property("inputs", feeds)
+        for i, key in enumerate(channels):
+            src = (node(ue.MaterialExpressionPreSkinnedPosition, -1100, 1060) if key == "Rest" else
+                   node(ue.MaterialExpressionPerInstanceCustomData, -1100, 1060+160*i, data_index=SLOTS.index(key)))
+            connect(src, move, key)
+        if not mel.connect_material_property(move, "", ue.MaterialProperty.MP_WORLD_POSITION_OFFSET):
+            raise ValueError("Missing vertex movement")
     mel.recompile_material(mat)
     if not ue.EditorAssetLibrary.save_loaded_asset(mat, False):
         raise RuntimeError(name)

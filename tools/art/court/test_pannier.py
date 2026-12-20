@@ -9,8 +9,8 @@ import numpy as np
 
 from ardent_export import raw
 from ardent_panel import rack
-from pannier_mesh import cage, load
-from pannier_skin import CUT, EDGE, LOAD, PINS
+from pannier_mesh import cage, guards, load
+from pannier_skin import CUT, EDGE, LOAD, PINS, SAG
 
 
 class Pannier(unittest.TestCase):
@@ -18,7 +18,7 @@ class Pannier(unittest.TestCase):
         pins = json.loads(Path(__file__).with_name("pannier_release.json").read_bytes())
         cargo = load()
         self.assertEqual(sha256(raw(cargo)).hexdigest(), pins["surface"])
-        for part, mesh, record in zip(("Cage", "Load"), (cage(), cargo), pins["meshes"], strict=True):
+        for part, mesh, record in zip(("Cage", "Load", "Carrier"), (cage(), cargo, guards()), pins["meshes"], strict=True):
             self.assertEqual(record["name"], "SM_Pannier_" + part)
             self.assertEqual(record["local_yaw_deg"], -90)
             self.assertEqual(record["slots"], ["Enamel"])
@@ -46,10 +46,12 @@ class Pannier(unittest.TestCase):
             self.assertLess(distance.min(), .026)
 
     def test_cut_and_stain_share_position(self):
+        self.assertIn(EDGE, SAG)
         self.assertIn(EDGE, CUT)
         self.assertIn(EDGE, LOAD)
         for pin in PINS:
             self.assertIn(pin, CUT)
+            self.assertIn(pin, SAG)
 
 
 if __name__ == "__main__":

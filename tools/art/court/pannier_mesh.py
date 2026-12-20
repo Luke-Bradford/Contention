@@ -5,8 +5,8 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ardent_panel import rack
-from brew_fittings import IRON, RIM, WEB, Metal, mul
+from ardent_panel import carrier, rack
+from brew_fittings import IRON, RIM, RUBBER, WEB, Metal, mul
 
 
 SAND = (0.363, 0.289, 0.188)
@@ -97,6 +97,42 @@ def cage():
     return m
 
 
+def guards():
+    """Return the fixed carrier around the sprockets. Keep the moving skirts clear."""
+    m = carrier()
+    for side in (-1, 1):
+        for sign, root, tip in ((-1, -3.495, -3.93), (1, 3.325, 3.88)):
+            # Folded outer flange. A bent corner on the starboard rear
+            # shortens the return and kicks the rubber out of line.
+            bent = side == 1 and sign == -1
+            tip -= sign * 0.088 * bent
+            end = 1.314 + 0.112 * bent
+            y = side * 1.841
+            angle = -sign * (0.47 if not bent else 0.31)
+            m.box(((root + tip) * 0.5, y, (1.57 + end) * 0.5),
+                  (abs(tip-root) + 0.049, 0.281, 0.101), KHAKI, pitch=angle, edge=0.024)
+            m.tube((root, side * 1.95, 1.601), (tip, side * 1.95, end + 0.031), 0.029, RIM)
+            m.tube((tip, side * 1.294, end), (tip, side * 1.975, end), 0.047, IRON)
+            for j in range(3):
+                v = side * (1.408 + j * 0.222)
+                length = 0.423 - 0.127 * (bent and j == 2) - 0.043 * (j == 0)
+                m.box((tip + 0.044 * sign, v, end-length * 0.49),
+                      (0.062, 0.226, length), RUBBER, pitch=sign * (0.19 + 0.09*bent))
+                m.box((tip, v, end + 0.028), (0.102, 0.089, 0.063), KHAKI)
+            # Diagonal stay over the track, ending at the bolted crosspiece.
+            m.pipe([(root, side * 1.74, 1.531), (root, y, 1.684),
+                    (tip, y, end + 0.013)], 0.024, IRON)
+    # Twin dark runners and three latches break up the pale rear service lip.
+    for side in (-1, 1):
+        y = side * .702
+        m.box((-2.88, y, 1.75), (1.19, .067, .078), WEB, pitch=.102)
+        for x in (-3.425, -2.927, -2.368):
+            z = 1.799 + .102*(x+2.88)
+            m.box((x, y, z), (.13, .092, .049), IRON)
+            m.tube((x, y, z+.021), (x, y, z+.054), .024, RIM, 6)
+    return m
+
+
 def export(folder):
     from ardent_export import raw, write_part
     from court_fbx import save_json
@@ -105,7 +141,7 @@ def export(folder):
     folder.mkdir()
     cargo = load()
     rows = [write_part(folder, "SM_Pannier_" + kind, mesh, plate=True)
-            for kind, mesh in (("Cage", cage()), ("Load", cargo))]
+            for kind, mesh in (("Cage", cage()), ("Load", cargo), ("Carrier", guards()))]
     data = raw(cargo)
     (folder / "load.raw").write_bytes(data)
     save_json(folder / "pannier.json", dict(meshes=rows, surface=sha256(data).hexdigest()))

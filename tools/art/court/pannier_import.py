@@ -7,7 +7,7 @@ from pathlib import Path
 import unreal as ue
 from ardent_import import finish
 from brew import private_stage
-from pannier_skin import CAGE, LOAD, CUT, PINS
+from pannier_skin import CAGE, LOAD, CUT, PINS, SAG, FITTINGS
 from vale_hauler_import import import_part, rules
 
 DEST = "/Game/Bench/Court/Pannier"
@@ -23,7 +23,7 @@ def install(root, kit):
             or sha256((kit / "load.raw").read_bytes()).hexdigest() != release["surface"]):
         raise ValueError("Unexpected payload")
     tasks = []
-    for kind, row in zip(("Cage", "Load"), release["meshes"], strict=True):
+    for kind, row in zip(("Cage", "Load", "Carrier"), release["meshes"], strict=True):
         name = "SM_Pannier_" + kind
         path = kit / (name + ".fbx")
         if (row["name"] != name or row != json.loads(path.with_suffix(".json").read_bytes())
@@ -32,8 +32,10 @@ def install(root, kit):
         tasks.append((kind, path, rules.check_record(row)))
     for kind, path, row in tasks:
         cloth = kind == "Load"
-        mat = finish("M_Pannier_" + kind, 1.87, dest=DEST, code=LOAD if cloth else CAGE,
-                     cutout=(CUT, PINS) if cloth else None)
+        code = {"Cage": CAGE, "Load": LOAD, "Carrier": FITTINGS}[kind]
+        mat = finish("M_Pannier_" + kind, 0.0 if kind == "Carrier" else 1.87,
+                     dest=DEST, code=code, cutout=(CUT, PINS) if cloth else None,
+                     displacement=(SAG, PINS) if cloth else None)
         report = import_part(path, row, mat, DEST)
         if report["triangles"] != row["triangles"] or report["materials"] != [mat.get_path_name()]:
             raise ValueError(path)
