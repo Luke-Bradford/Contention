@@ -184,7 +184,7 @@ def armour(m, sign):
     )
 
 
-def turret():
+def turret(*, rolls=True):
     m = Metal()
     for sign in (-1, 1):
         armour(m, sign)
@@ -276,7 +276,7 @@ def turret():
         m.tube((x - 0.061, y, 0.935 + h * 0.52), (x - 0.19, y + 0.065, 0.935 + h), 0.011, IRON, 5, 0.007)
     # Rack, individual canvas rolls, compressed ends and webbing.
     rng = Random(471)
-    for i in range(5):
+    for i in range(5 if rolls else 0):
         v = -0.79 + 0.39 * i
         z = 0.813 + rng.uniform(-0.023, 0.038)
         r = rng.uniform(0.131, 0.177)
