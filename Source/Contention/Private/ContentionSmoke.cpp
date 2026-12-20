@@ -1,5 +1,7 @@
 #include "ContentionSmoke.h"
 
+#include "ContentionCoords.h"
+
 #include "simcore/data.h"
 #include "simcore/grid.h"
 #include "simcore/los.h"
@@ -185,12 +187,9 @@ void ScreenPuffs(const FScreenCloud& Cloud, TArray<FScreenPuff>& Out)
 	}
 }
 
-float ScreenCoverage(TConstArrayView<FScreenPuff> Puffs, uint32 RadiusCells, float HalfWidth)
+float ScreenCoverage(TConstArrayView<FScreenPuff> Puffs, uint32 RadiusCells, float HalfWidth, int32* OutCells)
 {
-	if (Puffs.IsEmpty() || !(HalfWidth > 0.f))
-	{
-		return 0.f;
-	}
+	const bool bAny = !Puffs.IsEmpty() && HalfWidth > 0.f;
 	const int32 Rc = static_cast<int32>(RadiusCells);
 	int32 Cells = 0;
 	int32 Under = 0;
@@ -204,8 +203,9 @@ float ScreenCoverage(TConstArrayView<FScreenPuff> Puffs, uint32 RadiusCells, flo
 			}
 			++Cells;
 			const FVector2f C(CellM * X, CellM * Y);
-			for (const FScreenPuff& P : Puffs)
+			for (int32 I = 0; bAny && I < Puffs.Num(); ++I)
 			{
+				const FScreenPuff& P = Puffs[I];
 				const float Core = HalfWidth * P.SizeM;
 				if (P.Alpha > 0.f && FVector2f::DistSquared(C, P.Foot) <= Core * Core)
 				{
@@ -215,7 +215,18 @@ float ScreenCoverage(TConstArrayView<FScreenPuff> Puffs, uint32 RadiusCells, flo
 			}
 		}
 	}
-	return static_cast<float>(Under) / static_cast<float>(Cells);
+	if (OutCells)
+	{
+		*OutCells = Cells;
+	}
+	return Cells > 0 ? static_cast<float>(Under) / static_cast<float>(Cells) : 0.f;
+}
+
+FVector ScreenAxisWorld(FVector2f Wind, float Lean)
+{
+	const float L = FMath::Clamp(FMath::IsFinite(Lean) ? Lean : 0.f, 0.f, ScreenMaxLean);
+	const FVector2f W = Wind.IsNearlyZero() ? FVector2f(0.f, 1.f) : Wind.GetSafeNormal(); // as ScreenPuffs reads it
+	return (FVector::UpVector + ContentionCoords::ToWorld(W).GetSafeNormal2D() * L).GetSafeNormal();
 }
 
 FVerdict Judge(const FSquadSmoke& Squad, uint32 Tick)

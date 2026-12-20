@@ -96,7 +96,14 @@ CONTENTION_API void ScreenPuffs(const FScreenCloud& Cloud, TArray<FScreenPuff>& 
 
 // The share (0..1) of the cells a cloud of RadiusCells covers (combat.md 6.2) whose centre lies under some drawn puff: within
 // HalfWidth x its size of its foot (ScreenClipCoreHalfWidth: the dense core; ScreenClipHalfWidth: any of its smoke). 0 for no puffs.
-CONTENTION_API float ScreenCoverage(TConstArrayView<FScreenPuff> Puffs, uint32 RadiusCells, float HalfWidth);
+// OutCells, when given, gets how many cells the cloud covers (also with no puffs).
+CONTENTION_API float ScreenCoverage(TConstArrayView<FScreenPuff> Puffs, uint32 RadiusCells, float HalfWidth,
+	int32* OutCells = nullptr);
+
+// The clip's axis in Unreal world space (unit): up, leaning downwind by Lean horizontal per vertical, Wind being the breeze's
+// direction in the sim's metres (the frame ScreenPuffs bounds the lean in) taken through ContentionCoords::ToWorld, the same
+// conversion that places each puff's foot. Lean is clamped to 0..ScreenMaxLean as ScreenPuffs clamps it.
+CONTENTION_API FVector ScreenAxisWorld(FVector2f Wind, float Lean);
 
 // --- Who gets which order, and what the cursor says ------------------------------------------------------------------------
 

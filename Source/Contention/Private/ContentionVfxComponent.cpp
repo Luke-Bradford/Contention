@@ -2924,10 +2924,13 @@ void UContentionVfxComponent::DrawSmoke(float Now, float DeltaSeconds, TArray<FT
 	const bool bReport = bReportScreens;
 	bReportScreens = false;
 	const float WindRad = FMath::DegreesToRadians(Config.BrewUp.WindToDeg);
-	const FVector2f SimWind(FMath::Sin(WindRad), FMath::Cos(WindRad)); // WindCmps()'s direction, in the sim's metres
+	// The breeze in the sim's metres, as WindCmps() reads it (ToWorld(sin, cos)). ScreenPuffs bounds each puff's drift and lean
+	// along it; the drawn lean (ScreenAxis) and the drawn foot (Ground(C2 + P.Foot) = ContentionCoords::ToWorld(C2 + P.Foot, ..))
+	// both go through the one ContentionCoords::ToWorld, so they point the way the bound assumed (pinned in Contention.Smoke.Screen).
+	const FVector2f SimWind(FMath::Sin(WindRad), FMath::Cos(WindRad));
 	const float ScreenLean = FMath::Min(ContentionSmoke::ScreenMaxLean,
 		Config.BrewUp.SmokeRiseMps > 0.f ? Config.BrewUp.WindMps / Config.BrewUp.SmokeRiseMps : 0.f);
-	const FVector ScreenAxis = (FVector::UpVector + WindCmps().GetSafeNormal2D() * ScreenLean).GetSafeNormal();
+	const FVector ScreenAxis = ContentionSmoke::ScreenAxisWorld(SimWind, ScreenLean);
 	const float GreyClipS = BookArt[static_cast<int32>(EBook::GreySmoke)].ClipS;
 	TArray<ContentionSmoke::FScreenPuff> ScreenPuffs;
 	int32 ScreenPuffsDrawn = 0;
@@ -3017,17 +3020,10 @@ void UContentionVfxComponent::DrawSmoke(float Now, float DeltaSeconds, TArray<FT
 			{
 				// The drawn screen against the sim's cells: every puff inside the footprint (reach <= footprint), and how many of
 				// the cells the sim covers lie under a puff's dense core.
-				const float Core = ContentionSmoke::ScreenCoverage(ScreenPuffs, C.radius, ContentionSmoke::ScreenClipCoreHalfWidth);
-				const float Any = ContentionSmoke::ScreenCoverage(ScreenPuffs, C.radius, ContentionSmoke::ScreenClipHalfWidth);
 				int32 Cells = 0;
-				const int32 Rc = static_cast<int32>(C.radius);
-				for (int32 Y = -Rc; Y <= Rc; ++Y)
-				{
-					for (int32 X = -Rc; X <= Rc; ++X)
-					{
-						Cells += X * X + Y * Y <= Rc * Rc ? 1 : 0;
-					}
-				}
+				const float Core =
+					ContentionSmoke::ScreenCoverage(ScreenPuffs, C.radius, ContentionSmoke::ScreenClipCoreHalfWidth, &Cells);
+				const float Any = ContentionSmoke::ScreenCoverage(ScreenPuffs, C.radius, ContentionSmoke::ScreenClipHalfWidth);
 				UE_LOG(LogContention, Display,
 					TEXT("Contention.SmokeReport: cloud %u (%s) at cell (%d, %d): r %u (%d cells), footprint %.1f m (full %.1f, drawn %.1f), "
 						 "%d puffs, farthest reach %.2f m (%s), cell centres under a puff's dense core %.0f%%, under any of its smoke %.0f%%, "

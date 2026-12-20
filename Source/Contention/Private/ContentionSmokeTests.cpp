@@ -1,5 +1,6 @@
 #include "Misc/AutomationTest.h"
 
+#include "ContentionCoords.h"
 #include "ContentionOverlay.h"
 #include "ContentionSmoke.h"
 #include "simcore/grid.h"
@@ -353,7 +354,33 @@ bool FContentionSmokeScreenTest::RunTest(const FString&)
 	TestEqual(TEXT("at the rim: nothing fits"), ScreenMaxSizeM(FVector2f(9.f, 0.f), 9.f, FVector2f(0.f, 1.f), 0.f, 0.f), 0.f);
 	TestEqual(TEXT("no footprint"), ScreenMaxSizeM(FVector2f::ZeroVector, 0.f, FVector2f(0.f, 1.f), 0.f, 0.f), 0.f);
 	TestEqual(TEXT("no cloud: no puffs"), ScreenPuffCount(0.f, 6.f), 0);
-	TestEqual(TEXT("no puffs: nothing covered"), ScreenCoverage({}, 4, ScreenClipHalfWidth), 0.f);
+	int32 Cells = 0;
+	TestEqual(TEXT("no puffs: nothing covered"), ScreenCoverage({}, 4, ScreenClipHalfWidth, &Cells), 0.f);
+	TestEqual(TEXT("r 4 covers 49 cells (combat.md 6.2: x^2 + y^2 <= r^2)"), Cells, 49);
+
+	// The drawn lean goes the way ScreenPuffs bounded it: the world axis taken back to the sim's frame (ContentionCoords::ToSim)
+	// points along Wind, Lean horizontal per vertical, so a puff's drawn top sits where ScreenReachM puts it. Pins the sign of
+	// sim y north = world -Y for the screens (the foot is placed through the same ContentionCoords::ToWorld).
+	for (const FVector2f Wind : {FVector2f(0.f, 1.f), FVector2f(1.f, 0.f), FVector2f(0.6f, -0.8f), FVector2f(-0.8f, -0.6f)})
+	{
+		const FVector Axis = ScreenAxisWorld(Wind, ScreenMaxLean);
+		const FString At = FString::Printf(TEXT("axis, wind (%.1f, %.1f)"), Wind.X, Wind.Y);
+		TestTrue(*(At + TEXT(": unit and up")), FMath::IsNearlyEqual(Axis.Size(), 1.0, 1e-5) && Axis.Z > 0.0);
+		FScreenPuff P;
+		P.Foot = FVector2f(3.f, -2.f);
+		P.SizeM = 10.f;
+		const double RiseCm = ScreenClipHeight * P.SizeM * ContentionCoords::CmPerMetre;
+		const FVector2f Top = ContentionCoords::ToSim(ContentionCoords::ToWorld(P.Foot) + Axis * (RiseCm / Axis.Z));
+		const FVector2f Want = P.Foot + Wind * (ScreenClipHeight * P.SizeM * ScreenMaxLean);
+		TestTrue(*(At + FString::Printf(TEXT(": drawn top (%.3f, %.3f) where the bound puts it (%.3f, %.3f)"), Top.X, Top.Y, Want.X,
+						  Want.Y)),
+			Top.Equals(Want, 1e-3f));
+		TestEqual(*(At + TEXT(": reach counts that top")), ScreenReachM(P, Wind, ScreenMaxLean),
+			FMath::Max(P.Foot.Size(), Want.Size()) + ScreenClipHalfWidth * P.SizeM, 1e-4f);
+	}
+	TestTrue(TEXT("axis: no lean is straight up"), ScreenAxisWorld(FVector2f(0.6f, -0.8f), 0.f).Equals(FVector::UpVector, 1e-6));
+	TestTrue(TEXT("axis: lean clamped to ScreenMaxLean"),
+		ScreenAxisWorld(FVector2f(0.f, 1.f), 5.f).Equals(ScreenAxisWorld(FVector2f(0.f, 1.f), ScreenMaxLean), 1e-6));
 	return true;
 }
 
