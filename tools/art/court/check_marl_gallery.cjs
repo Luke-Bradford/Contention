@@ -69,6 +69,25 @@ async function film(browser, width) {
       const v = document.querySelector('#gamePlayback')
       return !v.paused && v.currentTime > 2.86
     })
+    await click('gameClips', 'Hedges')
+    const tabs = await page.locator('#gameClips button').evaluateAll(buttons => buttons.map(button => {
+      const r = button.getBoundingClientRect()
+      return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth &&
+        button.scrollWidth <= button.clientWidth && document.documentElement.scrollWidth <= innerWidth
+    }))
+    assert.equal(tabs.length, 5)
+    assert.ok(tabs.every(Boolean))
+    for (const h of [150, 40]) {
+      await click('heights', h + ' m')
+      for (const key of ['Original', 'Standing', 'Cut']) {
+        await click('treeState', key)
+        await page.waitForFunction(name => {
+          const image = document.querySelector('#gamePhoto img')
+          return image.currentSrc.endsWith(name) && image.complete && image.naturalWidth === 1920 &&
+            image.getBoundingClientRect().width > 0 && image.parentElement.href === image.currentSrc
+        }, '/Wattle' + key + h + '.webp')
+      }
+    }
     await click('gameClips', 'Houses')
     for (const kind of ['House', 'Farm']) {
       if (kind === 'Farm') await page.locator('#matchView').click()
@@ -122,27 +141,30 @@ async function film(browser, width) {
 async function run() {
   const browser = await chromium.launch({channel: process.env.COURT_BROWSER || undefined})
   try {
-    const latest = 'CourseHouseSouth40.webp'
+    const latest = 'WattleStanding40.webp'
+    const house = 'CourseHouseSouth40.webp'
     await check(browser, '', '', latest)
-    await check(browser, '', '?houses', latest)
-    await check(browser, 'CourseFarmNorth150.webp', '', field)
-    await check(browser, 'Course', '', field)
+    await check(browser, '', '?hedges', latest)
+    await check(browser, '', '?houses', house)
+    await check(browser, 'WattleCut150.webp', '', house)
+    await check(browser, ['Wattle', 'CourseFarmNorth150.webp'], '', field)
+    await check(browser, ['Wattle', 'Course'], '', field)
     await check(browser, '', '?trees', field)
     await check(browser, '', '?battle', 'battle-761e7b9203d99b54.png')
     await check(browser, '', '?smoke', smoke)
     await check(browser, 'MarlFallen150.webp', '', latest)
     await check(browser, 'Marl', '', latest)
     await check(browser, 'Coal', '', latest)
-    await check(browser, ['Course', 'MarlFallen150.webp'], '', smoke)
-    await check(browser, ['Course', 'Marl'], '', smoke)
-    await check(browser, ['Course', 'Coal'], '', field)
+    await check(browser, ['Wattle', 'Course', 'MarlFallen150.webp'], '', smoke)
+    await check(browser, ['Wattle', 'Course', 'Marl'], '', smoke)
+    await check(browser, ['Wattle', 'Course', 'Coal'], '', field)
     for (const width of [375, 1440]) await film(browser, width)
   } finally {
     await browser.close()
   }
 }
 
-run().then(() => console.log('House, field, smoke and tank film routes OK')).catch(error => {
+run().then(() => console.log('Hedge, house, field, smoke and tank film routes OK')).catch(error => {
   console.error(error)
   process.exitCode = 1
 })
