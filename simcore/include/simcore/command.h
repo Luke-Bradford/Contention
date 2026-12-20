@@ -71,6 +71,7 @@ enum class CommandType : std::uint8_t {
                    // `pace` (engineers.md 4)
     SetScreen = 13, // squad's screenMoves option = `on` (drills.md 5)
     Ram = 14,       // a tank drives to the house wall at `target` and noses into it (destruction-v2.md 8)
+    SetCarry = 15,  // squad's carry option = `on`: its men carry its wounded (crossing.md 5.2)
 };
 
 struct Command {
@@ -101,12 +102,18 @@ struct Command {
     std::uint32_t targetSquad = kNoSquad;
     // FireMission only: the shell (combat.md 6.5). A value outside Shell makes the command ignored.
     Shell shell = Shell::HE;
-    // SetScreen only: the squad's screenMoves option (drills.md 5).
+    // SetScreen: the squad's screenMoves option (drills.md 5); SetCarry: its carry option (crossing.md 5.2).
     bool on = false;
     // Move only (orders.md 5.1, #910): the way the squad faces on arrival. (0, 0) = none (the default, so old
     // replays are unchanged). The World normalises it; a value that is not finite or is shorter than 1e-6 is
     // taken as none (the Move itself still runs). Appended to the snapshot's command layout (version 27).
     Vec2 finalHeading{0, 0};
+    // SpawnSquad only (crossing.md 5.1, #1256): this many of the squad's last members (highest soldier
+    // indices) spawn wounded and the squad spawns with carry on. 0 = none (the default, so old replays are
+    // unchanged). A count the squad cannot have (not below its size, a member that is not infantry or
+    // engineer class, or no combat rules) wounds nobody; the squad still spawns. Appended to the snapshot's
+    // command layout (version 34).
+    std::uint32_t wounded = 0;
 
     friend bool operator==(const Command&, const Command&) = default;
 };

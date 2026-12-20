@@ -569,6 +569,31 @@ TEST_CASE("T-ENG-2: placing and timing, the blast and the gap") {
     }
 }
 
+// #1256 (crossing.md 5.3): nothing moves a bearer but his carry, and the placer's walk is engineers.md 5's,
+// so a squad with carry on never sends its placer to a wounded man; the nearest other fit man goes.
+TEST_CASE("T-ENG-2: the placer is never sent to carry a wounded man (#1256)") {
+    auto r = rig();
+    World& w = *r->world;
+    const std::uint32_t s = engineers(w);
+    const std::vector<std::uint32_t> ms = w.squads()[s].members;
+    REQUIRE(ms.size() >= 4);
+    WorldTestAccess::place(w, ms[2], {101, 97}); // 2 m from P's centre: the first member within reach
+    WorldTestAccess::place(w, ms[1], {101, 90});
+    breach(w, s, {101, 101});
+    while (w.squadBreach(s).state != BreachState::Placing && w.tick() < 400)
+        w.step();
+    REQUIRE(w.squadBreach(s).state == BreachState::Placing);
+    REQUIRE(w.squads()[s].breachPlacer == ms[2]);
+    WorldTestAccess::place(w, ms[3], {102, 97}); // beside the placer, 7 m from member 1
+    WorldTestAccess::wound(w, ms[3]);
+    w.submit({.tick = w.tick(), .player = 0, .type = CommandType::SetCarry, .squad = s, .on = true});
+    w.stepN(kTicksPerSecond + 1);
+    CHECK(w.soldierCarriedBy(ms[3]) == ms[1]);
+    CHECK(w.soldierBearing(ms[2]) == kNoSoldier);
+    CHECK(w.squads()[s].breachPlacer == ms[2]);
+    CHECK(w.squadBreach(s).state == BreachState::Placing);
+}
+
 TEST_CASE("T-ENG-3: a pinned placer, a lost placer, and a Move that cancels") {
     SUBCASE("pinned for 40 ticks: placed 40 ticks later") {
         auto r = rig();
