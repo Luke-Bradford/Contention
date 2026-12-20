@@ -108,7 +108,9 @@ bool FContentionTreadPrintTest::RunTest(const FString&)
 		TestEqual(TEXT("no pressure between the belts"), Layer.Pressure(FVector2f(495.f, static_cast<float>(Y0))), 0.f);
 		const FStats& S = Layer.Stats();
 		// The loose lip beyond a shoe's 0.282 m half-width is never under a sole (ride_contact.h), so it is not kept, even here.
-		AddInfo(FString::Printf(TEXT("level drive: %lld of %lld ink texels kept, %lld fits, %lld failed"), S.KeptTexels, S.InkTexels, S.Fits, S.FitsFailed));
+		AddInfo(FString::Printf(TEXT("level drive: %lld of %lld ink texels kept, %lld fits, %lld failed; %lld ticks: %.3f ms (trail %.3f, support %.3f, retain %.3f, prune %.3f)"),
+			S.KeptTexels, S.InkTexels, S.Fits, S.FitsFailed, S.Observed, S.ObserveSeconds * 1e3, S.TrailSeconds * 1e3, S.SupportSeconds * 1e3, S.RetainSeconds * 1e3,
+			S.PruneSeconds * 1e3));
 		TestTrue(TEXT("most ink supported on level ground"), S.KeptTexels > S.InkTexels / 2 && S.KeptTexels < S.InkTexels);
 		TestEqual(TEXT("every fit on level ground"), S.FitsFailed, int64(0));
 		TArray<FBox2f> Inked, Cleared;

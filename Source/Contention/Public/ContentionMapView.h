@@ -65,6 +65,8 @@ public:
 	// undulation) or the grey box's. What stands on the ground uses this so it meets the drawn surface.
 	// With the sim's crater depth and rubble spill added (#853): the man in a crater stands in it.
 	float DrawnGroundM(float XMetres, float YMetres) const;
+	// The same with the sim's grid given (#1235: the track contact asks thousands of times a tick; no subsystem lookup each time).
+	float DrawnGroundM(const simcore::GameplayGrid& Grid, float XMetres, float YMetres) const;
 	// The drawn ground's wetness (0 dry .. 1 wet) under sim point (X, Y) (#1229, for the plate marks): Brodek Vale's substrate
 	// moisture (moisture.bin, the plant pass's) or, on a map drawn with the baked mask, its Moisture channel (#883, what M_Terrain
 	// darkens); 0 (dry) without either.

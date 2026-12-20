@@ -482,6 +482,12 @@ void FLayer::Observe(uint32 Key, int64 Tick, double XM, double YM, double YawRad
 		return CourtTread::Bed{ToCourt(B), BedWet(B)};
 	};
 	bool bInked = false;
+	double Lap = FPlatformTime::Seconds();
+	const auto Split = [&Lap](double& Into) {
+		const double Now = FPlatformTime::Seconds();
+		Into += Now - Lap;
+		Lap = Now;
+	};
 	T.Trail.advance(Tick, Pose, true, Sample, [&M, &T, &bInked](int X, int Y, CourtTread::Ink Ink) {
 		FImpl::FTexel& Out = T.Ledger.FindOrAdd(TexelKey(X, Y));
 		if (!(Out.Ink.pressure || Out.Ink.earth || Out.Ink.straw))
@@ -503,6 +509,7 @@ void FLayer::Observe(uint32 Key, int64 Tick, double XM, double YM, double YawRad
 	{
 		++M.Stats.Printed;
 	}
+	Split(M.Stats.TrailSeconds);
 
 	// Support at this pose: where a fitted shoe's sole is within reach of the drawn ground (ride_contact.h). Only a moved pose (or the
 	// first of a stretch) changes it.
@@ -529,6 +536,7 @@ void FLayer::Observe(uint32 Key, int64 Tick, double XM, double YM, double YawRad
 		}
 	}
 
+	Split(M.Stats.SupportSeconds);
 	// Write what gained ink or support this tick (the rest of the ledger is as it was written).
 	for (const int64 K : T.Touched)
 	{
@@ -542,6 +550,7 @@ void FLayer::Observe(uint32 Key, int64 Tick, double XM, double YM, double YawRad
 	{
 		M.NoteReuse();
 	}
+	Split(M.Stats.RetainSeconds);
 	// Forget texels the belts have left behind (outside the hull's footprint with a margin): no shoe of this stretch reaches them
 	// again without new ink being laid. Pruned once the hull has gone a metre or turned 0.2 rad since the last time.
 	if (!T.bPruned || FMath::Square(XM - T.PrunedAt.x) + FMath::Square(YM - T.PrunedAt.y) > 1.0
@@ -562,6 +571,7 @@ void FLayer::Observe(uint32 Key, int64 Tick, double XM, double YM, double YawRad
 		T.PrunedAt = Pose;
 		T.bPruned = true;
 	}
+	Split(M.Stats.PruneSeconds);
 	const double Spent = FPlatformTime::Seconds() - Start;
 	M.Stats.ObserveSeconds += Spent;
 	M.TickSeconds += Spent;

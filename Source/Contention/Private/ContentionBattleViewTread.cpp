@@ -3,6 +3,7 @@
 #include "ContentionBattleView.h"
 #include "ContentionCoords.h"
 #include "ContentionFog.h"
+#include "ContentionMapMesh.h"
 #include "ContentionMapView.h"
 #include "ContentionPlates.h"
 #include "ContentionSimSubsystem.h"
@@ -52,6 +53,16 @@ int32 PageBudget()
 	return ContentionTread::DefaultPageBudget;
 }
 
+// The drawn ground under a map point (metres, lifted as everything standing on it is: GroundAt / 100) and NaN off the grid (RIDE.md:
+// "return NaN for unknown samples"). The map view is given the grid, so the thousands of samples a tick need no subsystem lookups.
+double DrawnHeightM(const AContentionMapView& Map, const simcore::GameplayGrid& Grid, double X, double Y)
+{
+	const float XF = static_cast<float>(X), YF = static_cast<float>(Y);
+	const simcore::CellXY C = simcore::cellOf({XF, YF});
+	return Grid.inBounds(C.x, C.y) ? static_cast<double>(Map.DrawnGroundM(Grid, XF, YF) * CmPerMetre + ContentionMapMesh::GroundLiftCm) / CmPerMetre
+								   : std::numeric_limits<double>::quiet_NaN();
+}
+
 static_assert(static_cast<uint8>(simcore::TerrainClass::Open) == 0 && static_cast<uint8>(simcore::TerrainClass::Road) == 1
 		&& static_cast<uint8>(simcore::TerrainClass::Track) == 2 && static_cast<uint8>(simcore::TerrainClass::Field) == 3
 		&& static_cast<uint8>(simcore::TerrainClass::Forest) == 4 && static_cast<uint8>(simcore::TerrainClass::Urban) == 5,
@@ -81,12 +92,7 @@ bool AContentionBattleView::SeatVehicle(FSoldierView& V, FVector2f Drawn)
 	if (!V.bSeated || FVector2f::DistSquared(Drawn, V.SeatAt) > 1e-4f || FMath::Abs(FMath::FindDeltaAngleDegrees(V.Yaw, V.SeatYaw)) > 0.02f)
 	{
 		const double Start = FPlatformTime::Seconds();
-		// The drawn ground (metres, lifted as everything standing on it is) and NaN off the map (RIDE.md: "return NaN for unknown samples").
-		const auto Height = [this, Grid](double X, double Y) {
-			const simcore::CellXY C = simcore::cellOf({static_cast<float>(X), static_cast<float>(Y)});
-			return Grid->inBounds(C.x, C.y) ? static_cast<double>(GroundAt(FVector2f(static_cast<float>(X), static_cast<float>(Y)))) / CmPerMetre
-											: std::numeric_limits<double>::quiet_NaN();
-		};
+		const auto Height = [Map, Grid](double X, double Y) { return DrawnHeightM(*Map, *Grid, X, Y); };
 		ContentionTread::FSeat Seat;
 		++TreadSeatFits;
 		if (ContentionTread::Seat(Drawn.X, Drawn.Y, ContentionTread::MapYaw(V.Yaw), Height, Seat))
@@ -170,12 +176,22 @@ void AContentionBattleView::UpdateTread()
 	if (Tick != TreadTick)
 	{
 		// Each ADC tank's pose on this tick, as the sim has it and the local player sees it (a tick hidden from him resets its trail).
-		const auto Bed = [Map](double X, double Y) { return Map->TreadBed(static_cast<float>(X), static_cast<float>(Y)); };
-		const auto Height = [this, Grid](double X, double Y) {
-			const simcore::CellXY C = simcore::cellOf({static_cast<float>(X), static_cast<float>(Y)});
-			return Grid->inBounds(C.x, C.y) ? static_cast<double>(GroundAt(FVector2f(static_cast<float>(X), static_cast<float>(Y)))) / CmPerMetre
-											: std::numeric_limits<double>::quiet_NaN();
+		// What a print lands on, asked once per metre square this tick: TreadBed is constant over one (the 2 m cell, and the
+		// dressing paint's nearest corner, which changes only at odd metres), and the trails ask it for every texel they print.
+		TMap<int64, ContentionTread::EBed> Beds;
+		const auto Bed = [Map, &Beds](double X, double Y) {
+			if (!FMath::IsFinite(X) || !FMath::IsFinite(Y) || FMath::Abs(X) > 1e6 || FMath::Abs(Y) > 1e6)
+			{
+				return ContentionTread::EBed::None;
+			}
+			const int64 Key = (static_cast<int64>(FMath::FloorToInt32(Y)) << 32) | static_cast<uint32>(FMath::FloorToInt32(X));
+			if (const ContentionTread::EBed* Known = Beds.Find(Key))
+			{
+				return *Known;
+			}
+			return Beds.Add(Key, Map->TreadBed(static_cast<float>(X), static_cast<float>(Y)));
 		};
+		const auto Height = [Map, Grid](double X, double Y) { return DrawnHeightM(*Map, *Grid, X, Y); };
 		for (int32 I = 0; I < Views.Num(); ++I)
 		{
 			const FSoldierView& V = Views[I];
@@ -249,10 +265,12 @@ FString AContentionBattleView::TreadSummary() const
 	{
 		const ContentionTread::FStats& S = Tread->Stats();
 		Out += FString::Printf(TEXT("; pages %d of %d, %lld reused; %lld tank ticks observed (%lld hidden), %lld printed: %lld texels inked, "
-			"%lld kept under a shoe; %lld support fits (%lld refused); %.3f ms observing (worst tick %.3f ms); window at (%d, %d) m, %lld moves; "
+			"%lld kept under a shoe; %lld support fits (%lld refused); %.3f ms observing (trail %.3f, support %.3f, retain %.3f, prune %.3f; "
+			"worst tick %.3f ms); window at (%d, %d) m, %lld moves; "
 			"%lld uploads, %.2f MiB; %.3f ms packing; %lld clears"),
 			S.PagesUsed, S.PageBudget, S.Evicted, S.Observed, S.Hidden, S.Printed, S.InkTexels, S.KeptTexels, S.Fits, S.FitsFailed,
-			S.ObserveSeconds * 1000.0, S.WorstTickMs, Tread->WindowOrigin().X / ContentionTread::TexelsPerM,
+			S.ObserveSeconds * 1000.0, S.TrailSeconds * 1000.0, S.SupportSeconds * 1000.0, S.RetainSeconds * 1000.0, S.PruneSeconds * 1000.0,
+			S.WorstTickMs, Tread->WindowOrigin().X / ContentionTread::TexelsPerM,
 			Tread->WindowOrigin().Y / ContentionTread::TexelsPerM, S.Recentres, S.Uploads, S.UploadBytes / (1024.0 * 1024.0),
 			S.PackSeconds * 1000.0, S.Resets);
 	}

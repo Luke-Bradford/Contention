@@ -100,6 +100,10 @@ struct FStats
 	int64 UploadBytes = 0;  // texel bytes sent to the GPU, every mip
 	int64 Uploads = 0;      // UpdateTextureRegions calls
 	double ObserveSeconds = 0.0; // trails, fits, support and page writes
+	double TrailSeconds = 0.0;   // of it: the trails' prints into the ledgers
+	double SupportSeconds = 0.0; // the support fits and their shoe contacts
+	double RetainSeconds = 0.0;  // the supported ink into the pages and the window
+	double PruneSeconds = 0.0;   // the ledgers pruned behind the hulls
 	double PackSeconds = 0.0;    // window repacks, mips and copies for upload
 	double WorstTickMs = 0.0;    // the costliest single tick's Observe calls together
 	int32 PagesUsed = 0;
