@@ -65,6 +65,7 @@ class Throw(Landing):
 def record(root, dest, flight, *, samples=range(180), views=(18, 40, 150), fallen=False):
     brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
     spur_study.check(root.parent / "Spur916Kit")
+    landing = Throw(flight)
     lib = ue.MaterialEditingLibrary
     for part in ("Plate", "Rail", "Rack"):
         mat = asset(DEST + "/M_Ardent_" + part)
@@ -76,4 +77,4 @@ def record(root, dest, flight, *, samples=range(180), views=(18, 40, 150), falle
         lib.recompile_material(mat)
     marl_study.record(root, dest, root / "finalTrace", views=views, samples=samples,
                       fittings=spur_study.Sides, weather=keel_skin, field=keel_field,
-                      fallen=fallen, landing=Throw(flight))
+                      fallen=fallen, landing=landing)

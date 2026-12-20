@@ -44,6 +44,15 @@ class TurretContact(unittest.TestCase):
         with self.assertRaises(ValueError):
             Landing(trace(1198))
 
+    def test_bad_pose(self):
+        with self.assertRaises(ValueError):
+            Landing(trace()).pose(-.01)
+        with self.assertRaises(ValueError):
+            Landing(trace()).pose(5.01)
+        raw = trace().read_text().replace("0 1 0 -1 0 0", "0 1 0 1 0 0", 1)
+        with self.assertRaises(ValueError):
+            Landing(SimpleNamespace(read_text=lambda: raw))
+
     def test_skew_strip(self):
         strip = Surface([(0, 0, 2), (20, 3, 1), (0, 30, 6), (20, 33, -9)])
         rows = Landing(trace()).rows
@@ -51,6 +60,17 @@ class TurretContact(unittest.TestCase):
             point = [[y-2, 1-x, 7]]
             gap, = gaps(strip, np.asarray(point), rows[:1])
             self.assertAlmostEqual(gap, 70. - 1000*strip.height(.01*x, .01*y))
+
+    def test_layout_and_material(self):
+        import hay_field
+        import keel_field
+        import keel_skin
+
+        trees, shrubs, grass = keel_field.planting()
+        self.assertEqual([len(trees), len(shrubs), len(grass)], [185, 1748, 11250])
+        self.assertTrue(all(hay_field.clear(x, y) for _, x, y, *_ in trees+shrubs+grass))
+        self.assertIn("float3 patina", keel_skin.FITTINGS)
+        self.assertIn("float hole", keel_skin.FITTINGS)
 
     def test_audio(self):
         flight = Landing(trace())

@@ -8,6 +8,7 @@
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace
@@ -46,10 +47,13 @@ struct Strip
         {
             out.resize(count);
             for (double& v : out)
-                if (!(f >> v) || !std::isfinite(v)) throw std::runtime_error("Invalid strip");
+                if (!(f >> v) || !std::isfinite(v) || std::abs(v)>1.e7) throw std::runtime_error("Invalid strip");
         };
         row(w,xs);
         row(n,ys);
+        for (const auto* axis : {&xs,&ys})
+            for (std::size_t k=1; k<axis->size(); ++k)
+                if ((*axis)[k]<=(*axis)[k-1]) throw std::runtime_error("Unordered strip axis");
         row(w,edge);
         row(w*n,h);
         for (int i=0; i<w-1; ++i)
@@ -101,14 +105,20 @@ int main(int argc, char** argv)
     for (int i=0; i<body.count; ++i) body.points[i] = read(source);
     const double rad = std::acos(-1.)/180.;
     const Pose start{Frame{}.turn({0,0,74*rad}).world(hull),Frame{}.turn({0,0,94*rad})};
-    auto arg = [&](int n) { return Vec{std::stod(argv[n]),std::stod(argv[n+1]),std::stod(argv[n+2])}; };
+    auto number = [](const std::string& value)
+    {
+        std::size_t end{};
+        const double n = std::stod(value,&end);
+        if (end!=value.size() || !std::isfinite(n)) throw std::runtime_error("Invalid launch");
+        return n;
+    };
+    auto arg = [&](int n) { return Vec{number(argv[n]),number(argv[n+1]),number(argv[n+2])}; };
     const Vec velocity = argc==9 ? arg(3) : Vec{-390,-112,1025};
     const Vec spin = argc==9 ? arg(6) : Vec{-.75,-.85,2.05};
-    if (std::filesystem::exists(dest)) return 1;
+    TurretFlight flight;
+    if (std::filesystem::exists(dest) || !flight.release(body,start,velocity,spin)) return 1;
     std::ofstream out(dest);
     out << std::setprecision(16);
-    TurretFlight flight;
-    if (!flight.release(body,start,velocity,spin)) return 1;
     for (int i=0; i<=1200; ++i)
     {
         RoadHit hit;

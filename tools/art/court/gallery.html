@@ -317,8 +317,8 @@ body:has(#battleFrame:not([hidden])) #categories a{display:none}
 <p id="message" role="status">Loading the local collection…</p>
 <section id="battleFrame" aria-label="Battle snapshot" hidden>
  <div>
-  <h1>Tank hit</h1>
-  <span id="shotDate">19 Dec 2026 · 00:00 UTC · Unreal battle · 40 m</span>
+  <h1>Loose armour</h1>
+  <span id="shotDate">19 Dec 2026 · 15:24 UTC · Unreal battle · 40 m</span>
  </div>
  <div class="choices">
   <nav id="gameClips" aria-label="Game footage"></nav>
@@ -327,7 +327,7 @@ body:has(#battleFrame:not([hidden])) #categories a{display:none}
   <nav id="heights" aria-label="Camera height" hidden></nav>
   <button type="button" id="matchView" hidden></button>
  </div>
- <a id="gamePhoto" href="battle-8a4086aa51aaf996.png"><img width="1920" height="1080" alt="The tank catches fire in the battle test. Two round flashes are visible above its hull. Open the original 1920 × 1080 capture."></a>
+ <a id="gamePhoto" href="battle-761e7b9203d99b54.png"><img width="1920" height="1080" alt="A tank with a loose side plate on the grass below and to its left."></a>
  <section id="doorPair" aria-label="Same vehicle at two battle times" hidden>
   <button type="button"><img data-still="battle-34f89560a5949f4b.png" alt="Open the full frame at 58 seconds"><strong>58 s · Under fire</strong></button>
   <button type="button"><img data-still="battle-7ee4aec2324c566f.png" alt="Open the full frame at 72 seconds"><strong>72 s · Fourteen seconds later</strong></button>
@@ -338,7 +338,7 @@ body:has(#battleFrame:not([hidden])) #categories a{display:none}
  </section>
  <video id="gamePlayback" aria-label="Unreal battle test" tabindex="0" controls playsinline preload="none" hidden></video>
  <div class="notes">
-  <p id="shotCaption" aria-live="polite">Battle test #1159 · The round flashes above the hull are still in the game. The new fire is in staging.</p>
+  <p id="shotCaption" aria-live="polite">Brodek Vale · Battle test #1187. At 40 m, look below and left of the tank for the plate on the grass. Tank film is a separate staged hit.</p>
   <a id="stagedExchange" href="vale.html" hidden>Blender study</a>
  </div>
  <p id="switches" hidden>Pause at <span></span> <button type="button" id="resumeSquad" hidden>Resume</button></p>
@@ -848,7 +848,7 @@ window.artNow=({template,data,revision})=>{
   const stamp=date.textContent;
   const description=caption.textContent;
   const battle='Battle tank', house='House fire', burn='Tank film', earlier=$('#earlierClips');
-  const distant='battle-293fa0737f6c9666.png';
+  const distant='battle-c150a2f40c5e82e1.png';
   const ruins=['battle-6de708bf9ce75518.png','battle-34332769d8875fa3.png'];
   const doors='Door hits', doorPair=$('#doorPair'), frames=Array.from(doorPair.querySelectorAll('img'));
   const margin='Field edge', state=$('#treeState');
@@ -863,8 +863,8 @@ window.artNow=({template,data,revision})=>{
   const crossing='Crossing', wall='Wall', truck='Truck hit';
   const shots={
    [burn]:[
-    ['Brew18','',18,'','The hit tears off one plate. Its neighbours swing on their pins. The turret follows a fixed path in this study.'],
-    ['Brew40','',40,'','One staged hit. Pause at Plate down to follow the bounce. Unmute for the contacts or choose Field edge to compare the ground.'],
+    ['Brew18','',18,'','Staged hit. Follow the loose plate, then the turret. The ring and gun land separately.'],
+    ['Brew40','',40,'','Staged hit. Watch the turret rock on landing. Unmute to hear the gun hit the grass between the ruts.'],
     ['Brew150','',150,'','Same staged hit at map scale. Look for the detached turret to the left of the hull.']
    ],
    [crossing]:[
@@ -884,7 +884,7 @@ window.artNow=({template,data,revision})=>{
    ]
   };
   const cues={
-   [burn]:[['Before',0],['Hit',25],['Plate',29],['Ignition',32],['Plate down',45],['Rest',84],['Turret down',98],['Wreck',158]],
+   [burn]:[['Before',0],['Hit',25],['Plate',29],['Ignition',32],['Plate down',45],['Rest',84],['Turret down',96],['Gun down',103],['Wreck',158]],
    [crossing]:[['Blast',23],['House',180],['Gap',322],['Plant',368],['Top',392],['Land',414],['Halt',580]],
    [wall]:[['Plant',41],['Brace',50],['Top',65],['Land',87]],
    [truck]:[['First flash',68],['Hit',74],['Wreck',120]],
@@ -940,16 +940,16 @@ window.artNow=({template,data,revision})=>{
     playback.pause();playback.removeAttribute('src');playback.preload='none';playback.load();
    }
    playback.hidden=true;showPacks(false);
-   heading.textContent='Tank hit';
+   heading.textContent='Loose armour';
    earlier.value='';
    const building=view===house;
    match.hidden=!building&&!reviews.includes(distant);
    match.textContent=far?'View at 40 m':'View at 150 m';
    match.onclick=()=>stopClip(!far,view);
    photo.href=building?ruins[Number(far)]:far?distant:source;
-   photo.querySelector('img').alt=building?'The roof has fallen into the house. Smoke rises through the broken rafters.':'A tank burns in the battle test. Open the original capture.';
+   photo.querySelector('img').alt=building?'The roof has fallen into the house. Smoke rises through the broken rafters.':'A tank beside a detached plate on the grass in Brodek Vale. Open the original capture.';
    if(!shot.hidden)photo.querySelector('img').src=photo.href;
-   if(far)date.textContent='19 Dec 2026 · 00:01 UTC · Unreal battle · 150 m';
+   if(far)date.textContent='19 Dec 2026 · 15:24 UTC · Unreal battle · 150 m';
    if(building){
     heading.textContent='House fire';
     date.textContent='19 Dec 2026 · 01:47 UTC · Unreal battle test · '+(far?150:40)+' m';
@@ -985,10 +985,10 @@ window.artNow=({template,data,revision})=>{
    heading.textContent='Field entrance';
    match.hidden=true;heights.hidden=state.hidden=false;
    const notes={
-    Before:'Earlier skirts, tracks and planting. Compare the wheel rims at 40 m and the low meadow at 150 m.',
-    Now:'Shorter side plates and worn turns at the gate. At 150 m, young trees follow the damp hollow below the lane.',
+    Before:'Previous field study. Compare the tank and wheel ruts at 40 m and the low meadow at 150 m.',
+    Now:'Worn paint on the gun and side armour. Look for broken ruts and grass between them, then follow the lower field at 150 m.',
     Hit:'A staged penetration has just torn through the near side. The turret is still seated.',
-    Wreck:'The plate has settled on the verge. The turret followed a fixed arc. Look for surviving paint at the ends of the hull.',
+    Wreck:'The plate lies on the near verge. The turret struck the verge first, then the gun hit the crown of the lane. Tank film shows both contacts.',
     Fallen:'Separate tree test. The oak on the left has a fixed fall direction and a 12 m trunk.'
    };
    function update(){

@@ -24,8 +24,9 @@ between loose parts, contact with nearby structures or new cover.
 In the film the incoming line, penetration verdict, ejection kick, time of
 ignition and turret arc are fixed test inputs. The struck panel, contact,
 plate motion, settling, hinge response and ground cues come from the C++ run.
-The smoke and flame are the existing staged volume. The turret landing has a
-fixed patch of crushed grass and a ground mark following the study skid.
+The smoke and flame are the existing staged volume. The original turret landing had a
+fixed patch of crushed grass. [Keel](KEEL.md) now uses the contacts
+of the ring, housing and gun in the film.
 The lighting, grass, windrows, fresh tread and the hull's temporary topcoat
 are study materials and dressing. Do not stamp this track onto Vale.
 
