@@ -437,7 +437,7 @@ TAutoConsoleVariable<int32> CVarHullFire(TEXT("Contention.HullFire"), 1,
 TAutoConsoleVariable<int32> CVarBuildingFlames(TEXT("Contention.BuildingFlames"), 1,
 	TEXT("Burning building's flames over its footprint (#1207): 1 drawn from the sim's fire state alone (default: Codex's hull fire "
 		 "volumes, or the flame clips with Contention.HullFire 0 or M_HullFire not built); 0 none (the cost baseline of an A/B; the "
-		 "windows' fire, the gable bays, the smoke and the column stay)."));
+		 "windows' fire, the gable bays, the smoke and the column stay, and still die down with the sim's fire once the roof is in)."));
 // #1173: a brew-up's ammunition gas on the hull fire volume. Read when each brew-up's death plays (FBurning::bGasBurst), so an
 // in-session A/B swaps it from the next brew-up on.
 TAutoConsoleVariable<int32> CVarBrew(TEXT("Contention.Brew"), 1,

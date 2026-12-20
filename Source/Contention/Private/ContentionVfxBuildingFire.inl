@@ -222,13 +222,14 @@ ContentionBuildingFire::FLevels UContentionVfxComponent::BuildingFireLevels(uint
 	return ContentionBuildingFire::LevelsAt(Stage, StageAgeS, FireLook);
 }
 
-ContentionBuildingFire::FFlameCover UContentionVfxComponent::BuildingFlameCover(const FBuildingFireFx& F, int32 Stage, float& OutAgeS,
-	float& OutUntenableS, float& OutFallS) const
+ContentionBuildingFire::FFlameCover UContentionVfxComponent::BuildingFlameCover(const FBuildingFireFx& F, int32 Stage, bool& bOutClock,
+	float& OutAgeS, float& OutUntenableS, float& OutFallS) const
 {
 	OutAgeS = 0.f;
 	OutUntenableS = 0.f;
 	OutFallS = 0.f;
-	if (!BuildingFireClock(F.Building, OutAgeS, OutUntenableS)) // the class is valid past this (and Data, its combat rules)
+	bOutClock = BuildingFireClock(F.Building, OutAgeS, OutUntenableS); // the class is valid past this (and Data, its combat rules)
+	if (!bOutClock)
 	{
 		return {};
 	}
@@ -611,10 +612,12 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 		F.LastNow = Now;
 		// #1207: how much flame the building shows is FlameCoverAt's, from the sim's fire state alone. Once the roof is in, the
 		// windows', the gable bays' and the ground light's flames die down with it, whatever roof, shell or model is drawn.
+		// Without a fire clock (no class or t_i yet) the cover is empty but the fire is not out: the windows keep the stage's levels.
 		float AgeS = 0.f, UntenableS = 0.f, FallS = 0.f;
-		const FFlameCover Cover = BuildingFlameCover(F, Stage, AgeS, UntenableS, FallS);
+		bool bClock = false;
+		const FFlameCover Cover = BuildingFlameCover(F, Stage, bClock, AgeS, UntenableS, FallS);
 		FLevels L = BuildingFireLevels(F.Building, Stage);
-		if (Stage == StageFallen)
+		if (Stage == StageFallen && bClock)
 		{
 			L.WindowFlame *= Cover.Heat;
 			L.RoofFlame *= Cover.Heat;

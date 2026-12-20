@@ -388,9 +388,9 @@ private:
 	bool GableDraws(const FBuildingFireFx& F) const;
 	// #1207: how much flame F's building shows now (ContentionBuildingFire::FlameCoverAt from the sim's stage, t_i and class), and
 	// its age in seconds since ignition (between ticks, as BuildingFireClock) and its class's untenable_s and fall_s; empty without a
-	// fire clock.
-	ContentionBuildingFire::FFlameCover BuildingFlameCover(const FBuildingFireFx& F, int32 Stage, float& OutAgeS, float& OutUntenableS,
-		float& OutFallS) const;
+	// fire clock, and then bOutClock is false (the caller must not read the empty cover as a fire gone out).
+	ContentionBuildingFire::FFlameCover BuildingFlameCover(const FBuildingFireFx& F, int32 Stage, bool& bOutClock, float& OutAgeS,
+		float& OutUntenableS, float& OutFallS) const;
 	// #1207: the fire's body as Codex's hull fire volumes (ContentionHullFire's Coal-shaded flame; its black smoke on the first
 	// FLook::SmokePoints points only), one cube per flame point alight, appended to HullXf / HullData. False (nothing appended) when
 	// the volume is not built or Contention.HullFire is 0, and the flame clips then draw the body instead; true with nothing drawn when
