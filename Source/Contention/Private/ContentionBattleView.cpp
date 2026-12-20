@@ -411,6 +411,21 @@ FAutoConsoleVariableRef WreckKitVar(TEXT("Contention.WreckKit"), GWreckKit,
 // The Wreck13 pairs a wreck may draw under Contention.WreckKit.
 uint8 Wreck13PairsAllowed(uint8 Pairs) { return GWreckKit >= 2 ? Pairs : 0; }
 
+// #1236, a trial: a brewed-up ADC tank's thrown Wreck13 top meets the drawn ground on Codex's ring (ContentionKeel); 0 throws it on
+// the older arc (#907 step 2). Read when a turret is thrown: tops already thrown keep theirs. Nothing in the sim reads it.
+int32 GKeel = 1;
+FAutoConsoleVariableRef KeelVar(TEXT("Contention.Keel"), GKeel,
+	TEXT("1 (default): a brewed-up ADC tank's thrown turret meets the drawn ground on Codex's ring (#1236), its contacts timing "
+		 "the dust, sound and ground mark; 0: the older arc. Read when a turret is thrown."));
+#if !UE_BUILD_SHIPPING
+// Contention.KeelReplay's request, applied by the next Tick (developer builds only).
+bool GKeelReplay = false;
+FAutoConsoleCommand KeelReplayCommand(TEXT("Contention.KeelReplay"),
+	TEXT("Throws every look-dev brewed-up turret again from now (#1236), on Codex's ring or the older arc as Contention.Keel says "
+		 "now: the throw's flight, contacts, dust, sound and marks played live. A developer command (not in shipping)."),
+	FConsoleCommandDelegate::CreateLambda([]() { GKeelReplay = true; }));
+#endif
+
 // Codex's close-camera fittings (#1175): Contention.Fittings 0 draws vehicles without them, for before/after shots and frame time
 // in one run. Read when a vehicle is made (a battle's vehicles, a new look-dev lineup): vehicles already drawn keep theirs.
 bool GFittings = true;
@@ -3301,26 +3316,10 @@ void AContentionBattleView::UpdatePlates(float Now, float DeltaSeconds)
 	{
 		// #1229: Codex's mark material, looked for once a battle has a loose plate (SKID.md 1: "Missing material means skip these
 		// marks").
-		if (!bPlateMarkMaterialTried)
-		{
-			bPlateMarkMaterialTried = true;
-			PlateMarkMaterial = LoadObject<UMaterialInterface>(nullptr, ContentionPlates::MarkMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
-			UE_LOG(LogContention, Display, TEXT("Ardent plate marks (#1229): %s"), PlateMarkMaterial
-				? TEXT("on (Codex's M_PlateScuff)") : TEXT("none: M_PlateScuff is not built (tools/unreal/setup_plate_marks.py)"));
-		}
-		const simcore::GameplayGrid* Grid = Subsystem ? Subsystem->GetGrid() : nullptr;
-		const AContentionMapView* MapView = Subsystem ? Subsystem->GetMapView() : nullptr;
+		EnsurePlateMarkMaterial();
 		// The ground and its wetness as drawn (SKID.md 3); the drawn ground's height, none off the map (the mark is then dropped).
-		const auto Surface = [Grid, MapView](double X, double Y) {
-			const FVector2f AtM = ContentionCoords::ToSim(FVector(X, Y, 0.0));
-			return ContentionPlates::FMarkGround{ContentionPlates::GroundUnder(Grid, AtM),
-				MapView ? static_cast<double>(MapView->GroundWetness(AtM.X, AtM.Y)) : 0.0};
-		};
-		const auto Height = [this, Grid](double X, double Y) {
-			const FVector2f AtM = ContentionCoords::ToSim(FVector(X, Y, 0.0));
-			const simcore::CellXY C = simcore::cellOf({AtM.X, AtM.Y});
-			return Grid && !Grid->inBounds(C.x, C.y) ? std::numeric_limits<double>::quiet_NaN() : static_cast<double>(GroundAt(AtM));
-		};
+		const auto Surface = [this](double X, double Y) { return MarkGroundAt(X, Y); };
+		const auto Height = [this](double X, double Y) { return MarkHeightAt(X, Y); };
 		// Fog of war (hud.md 8.1): a strike makes a mark only while the player sees the vehicle the sheet came off (SKID.md: "skip
 		// hidden events"). A mark once made stays, as a body seen falling does.
 		TArray<uint64, TInlineAllocator<16>> Seen;
@@ -3745,10 +3744,42 @@ ContentionUnitArt::FBailPose AContentionBattleView::BailPoseOf(FSoldierView& V, 
 	return Pose;
 }
 
-void AContentionBattleView::UpdateThrownTurret(FSoldierView& V, float Now) const
+void AContentionBattleView::UpdateThrownTurret(FSoldierView& V, float Now)
 {
 	if (!V.Thrown || V.bThrownLanded)
 	{
+		return;
+	}
+	if (V.Keel)
+	{
+		// #1236: Codex's solver, run as far as this frame needs; the top drawn between its 240 Hz poses.
+		ContentionKeel::FThrow& K = *V.Keel;
+		const double Age = static_cast<double>(Now) - V.ThrownAt;
+		KeelScratch.Reset();
+		K.Advance(Age, KeelScratch);
+		V.Thrown->SetWorldTransform(K.MeshAt(Age));
+		for (const ContentionKeel::FContact& C : KeelScratch)
+		{
+			KeelContact(V, C, Now);
+		}
+		if (K.State() != ContentionKeel::FThrow::EState::Flying && Age * ContentionKeel::Hz >= K.EndTick())
+		{
+			const ContentionKeel::FStats& St = K.Stats();
+			const bool bRest = K.State() == ContentionKeel::FThrow::EState::Resting;
+			const FVector2f AtM = ContentionCoords::ToSim(V.Thrown->GetComponentLocation());
+			UE_LOG(LogContention, Display, TEXT("Keel turret (#1236): %s %s at +%.3f s (tick %d) at (%.1f, %.1f) m; %d contacts of %d "
+				"strikes, %lld ticks, %lld ground nodes, %.2f ms in the solver, %.1f KiB, %d replays, game time %.2f s"), *V.UnitId,
+				bRest ? TEXT("came to rest") : TEXT("stopped (no ground, or not still by 10 s)"), static_cast<double>(K.EndTick()) / ContentionKeel::Hz,
+				K.EndTick(), AtM.X, AtM.Y, St.Contacts, St.Strikes, St.Ticks, St.GroundNodes, St.SolverSeconds * 1000.0, K.Bytes() / 1024.0,
+				St.Replays, Now);
+			KeelTicks += St.Ticks;
+			KeelGroundNodes += St.GroundNodes;
+			KeelSolverSeconds += St.SolverSeconds;
+			KeelWorstMs = FMath::Max(KeelWorstMs, St.SolverSeconds * 1000.0);
+			PeakKeelBytes = FMath::Max(PeakKeelBytes, K.Bytes());
+			V.bThrownLanded = true;
+			V.Keel.Reset(); // lying still: its pose stays on the component, the solver's memory goes
+		}
 		return;
 	}
 	const ContentionUnitArt::FThrownPose P = ContentionUnitArt::ThrownTurretPose(V.Throw, Now - V.ThrownAt, V.ThrowDropCm);
@@ -3756,6 +3787,137 @@ void AContentionBattleView::UpdateThrownTurret(FSoldierView& V, float Now) const
 	const FQuat Spin = P.Rotation.Quaternion() * V.ThrownStart;
 	V.Thrown->SetRelativeLocationAndRotation(V.ThrownFrom + P.OffsetCm, Spin);
 	V.bThrownLanded = P.bLanded;
+}
+
+bool AContentionBattleView::ThrowOnRing(FSoldierView& V)
+{
+	using ContentionUnitArt::EWreckSet;
+	V.Keel.Reset(); // thrown again (Contention.KeelReplay): the earlier throw is gone
+	const FVehicleArt* Art = V.Hull ? VehicleArts.Find(V.UnitId) : nullptr;
+	const UStaticMesh* Body = Art ? Art->WreckBodyMesh(V.WreckSet) : nullptr;
+	const UStaticMesh* Top = Art ? Art->WreckTopMesh(V.WreckSet) : nullptr;
+	if (GKeel == 0 || !V.Thrown || !V.Vehicle || V.WreckSet != EWreckSet::Thrown13 || !Body || !Top)
+	{
+		return false;
+	}
+	// Both sockets were checked when the Wreck13 pair was bound; the ring belongs to the meshes it was measured on (KEEL.md: "Use
+	// only with the matching Wreck13 top").
+	const UStaticMeshSocket* BodySocket = Body->FindSocket(ContentionUnitArt::TurretSocket);
+	const UStaticMeshSocket* TopSocket = Top->FindSocket(ContentionUnitArt::TurretSocket);
+	if (!BodySocket || !TopSocket || !ContentionKeel::Matches(BodySocket->RelativeLocation, TopSocket->RelativeLocation))
+	{
+		return false;
+	}
+	// The battle's launch (TurretThrow, by the sim's brew-up) from the top's place on the mount: its velocity and the old arc's spin,
+	// from the hull's frame to the world's.
+	const FQuat Hull = V.Vehicle->GetComponentQuat();
+	const float FlightS = ContentionUnitArt::TurretFlightS(V.Throw.VelocityCmps.Z, V.ThrowDropCm);
+	const FVector Velocity = Hull.RotateVector(V.Throw.VelocityCmps);
+	const FVector Spin = Hull.RotateVector(ContentionKeel::Spin(V.Throw.Rest, V.Throw.Turns, FlightS));
+	TSharedPtr<ContentionKeel::FThrow> Throw = MakeShared<ContentionKeel::FThrow>();
+	const FTransform Mesh = V.Thrown->GetComponentTransform();
+	const FVector2f AtM = ContentionCoords::ToSim(Mesh.GetLocation());
+	if (!Throw->Release(Mesh, Velocity, Spin, [this](double X, double Y) { return KeelGroundCm(X, Y); }))
+	{
+		++KeelRefused;
+		UE_LOG(LogContention, Warning, TEXT("Keel turret (#1236): %s at (%.1f, %.1f) m refused by the ring's release (launch %s cm/s, "
+			"spin %s rad/s, or no ground under it): thrown on the arc"), *V.UnitId, AtM.X, AtM.Y, *Velocity.ToCompactString(),
+			*Spin.ToCompactString());
+		return false;
+	}
+	V.Keel = Throw;
+	++KeelThrows;
+	UE_LOG(LogContention, Display, TEXT("Keel turret (#1236): %s thrown on Codex's ring from (%.1f, %.1f) m, launch (%.0f, %.0f, %.0f) "
+		"cm/s, spin (%.2f, %.2f, %.2f) rad/s, game time %.2f s"), *V.UnitId, AtM.X, AtM.Y, Velocity.X, Velocity.Y, Velocity.Z,
+		Spin.X, Spin.Y, Spin.Z, V.ThrownAt);
+	return true;
+}
+
+void AContentionBattleView::KeelContact(FSoldierView& V, const ContentionKeel::FContact& C, float Now)
+{
+	const float At = V.ThrownAt + static_cast<float>(C.Seconds()); // the contact's own game time
+	const FVector2f AtM = ContentionCoords::ToSim(C.Point);
+	const simcore::GameplayGrid* Grid = Subsystem ? Subsystem->GetGrid() : nullptr;
+	const FString Surface = ContentionVfx::GroundSurfaceAt(Grid, AtM);
+	const bool bStale = Now - At > ContentionKeel::StaleS;
+	// Fog of war: only a vehicle the player sees makes its turret's contacts seen and heard (SKID.md: "skip hidden events").
+	const TCHAR* Made = TEXT("dust and sound");
+	if (bStale || !V.bShown)
+	{
+		Made = bStale ? TEXT("stale: no effects") : TEXT("hidden: no effects");
+	}
+	else if (Surface.IsEmpty())
+	{
+		Made = TEXT("sound (no ground for dust)");
+	}
+	bool bMark = false;
+	if (bStale)
+	{
+		++KeelStale;
+	}
+	else if (!V.bShown)
+	{
+		++KeelHidden;
+	}
+	else
+	{
+		++KeelShown;
+		const uint32 Seed = HashCombine(GetTypeHash(C.Point), static_cast<uint32>(C.Tick));
+		if (!Surface.IsEmpty())
+		{
+			Vfx->GroundContact(Surface, FMath::Lerp(ContentionKeel::DustMinM, ContentionKeel::DustMaxM, static_cast<float>(C.Force())),
+				C.Point, At, Seed);
+		}
+		Audio->GroundContact(AtM, static_cast<float>(C.Gain()), At, Seed);
+		// The mark, through the plates' pool (#1229): with the vehicle's plate history, Contention.PlateMarks and Codex's material.
+		if (V.Plates && GPlateMarks && EnsurePlateMarkMaterial())
+		{
+			const uint64 Lifetime = V.Plates->Lifetime();
+			const auto Ground = [this](double X, double Y) { return MarkGroundAt(X, Y); };
+			const auto Height = [this](double X, double Y) { return MarkHeightAt(X, Y); };
+			const auto Seen = [Lifetime](uint64 L) { return L == Lifetime; }; // shown: checked above
+			const ContentionPlates::FMarkInput Marks{Ground, Height, Seen};
+			bMark = LoosePlates.MarkTurret(Lifetime, Seed, C.Seconds(), C.Point, C.Normal, C.Incoming, C.Impulse, Marks);
+			KeelMarks += bMark ? 1 : 0;
+		}
+	}
+	UE_LOG(LogContention, Display, TEXT("Keel turret (#1236): %s contact at +%.3f s (tick %d), impulse %.0f, force %.2f, at (%.1f, %.1f) m "
+		"on %s; %s%s; game time %.2f s"), *V.UnitId, C.Seconds(), C.Tick, C.Impulse, C.Force(), AtM.X, AtM.Y,
+		Surface.IsEmpty() ? TEXT("no ground") : *Surface, Made, bMark ? TEXT(", marked") : TEXT(""), Now);
+}
+
+double AContentionBattleView::KeelGroundCm(double X, double Y) const
+{
+	return MarkHeightAt(X, Y);
+}
+
+ContentionPlates::FMarkGround AContentionBattleView::MarkGroundAt(double X, double Y) const
+{
+	const simcore::GameplayGrid* Grid = Subsystem ? Subsystem->GetGrid() : nullptr;
+	const AContentionMapView* MapView = Subsystem ? Subsystem->GetMapView() : nullptr;
+	const FVector2f AtM = ContentionCoords::ToSim(FVector(X, Y, 0.0));
+	return ContentionPlates::FMarkGround{ContentionPlates::GroundUnder(Grid, AtM),
+		MapView ? static_cast<double>(MapView->GroundWetness(AtM.X, AtM.Y)) : 0.0};
+}
+
+double AContentionBattleView::MarkHeightAt(double X, double Y) const
+{
+	const simcore::GameplayGrid* Grid = Subsystem ? Subsystem->GetGrid() : nullptr;
+	const FVector2f AtM = ContentionCoords::ToSim(FVector(X, Y, 0.0));
+	const simcore::CellXY C = simcore::cellOf({AtM.X, AtM.Y});
+	return Grid && !Grid->inBounds(C.x, C.y) ? std::numeric_limits<double>::quiet_NaN() : static_cast<double>(GroundAt(AtM));
+}
+
+bool AContentionBattleView::EnsurePlateMarkMaterial()
+{
+	if (!bPlateMarkMaterialTried)
+	{
+		bPlateMarkMaterialTried = true;
+		PlateMarkMaterial = LoadObject<UMaterialInterface>(nullptr, ContentionPlates::MarkMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		UE_LOG(LogContention, Display, TEXT("Ardent plate marks (#1229): %s"), PlateMarkMaterial
+			? TEXT("on (Codex's M_PlateScuff)") : TEXT("none: M_PlateScuff is not built (tools/unreal/setup_plate_marks.py)"));
+	}
+	return PlateMarkMaterial != nullptr;
 }
 
 void AContentionBattleView::LayWreckScorch(FSoldierView& V, const FVehicleArt& Art, uint32 Seed)
@@ -3887,7 +4049,8 @@ void AContentionBattleView::Wreck(FSoldierView& V, uint32 Seed, float Now)
 			V.ThrownFrom + ContentionUnitArt::ThrownTurretPose(V.Throw, 1e4f, V.ThrowDropCm).OffsetCm);
 		const float Rise = GroundAt(ContentionCoords::ToSim(Landing)) - static_cast<float>(V.Vehicle->GetComponentLocation().Z);
 		V.ThrowDropCm = FMath::Max(0.f, V.ThrowDropCm - Rise);
-		UpdateThrownTurret(V, Now);
+		UpdateThrownTurret(V, Now); // on the mount
+		ThrowOnRing(V);             // #1236: from there, on Codex's ring when it fits
 	}
 	PlaceFittings(V); // on the seated or thrown top made above (#1175)
 	// The ground scorch (#1041), under a kit body only: the older Hull_Wreck carries its own residue quad.
@@ -4866,9 +5029,31 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		GLookDevCrowd.Reset();
 		BuildLookDev(Crowd.At, Crowd.Count);
 	}
+#if !UE_BUILD_SHIPPING
+	if (GKeelReplay) // Contention.KeelReplay (#1236): the look-dev lineup's turrets thrown again from now
+	{
+		GKeelReplay = false;
+		int32 Thrown = 0, OnRing = 0;
+		for (FSoldierView& V : LookDev)
+		{
+			if (V.Thrown)
+			{
+				V.Keel.Reset(); // one still flying on the ring: dropped, thrown again below
+				V.ThrownAt = Now;
+				V.bThrownLanded = false;
+				UpdateThrownTurret(V, Now); // the arc at its start: back on the mount
+				OnRing += ThrowOnRing(V) ? 1 : 0;
+				++Thrown;
+			}
+		}
+		UE_LOG(LogContention, Display, TEXT("Contention.KeelReplay: %d look-dev turret(s) thrown again, %d on Codex's ring (Contention.Keel %d)"),
+			Thrown, OnRing, GKeel);
+	}
+#endif
 	for (FSoldierView& V : LookDev)
 	{
 		PlaceRifle(V);
+		UpdateThrownTurret(V, Now); // #1236: a look-dev turret thrown again (Contention.KeelReplay) flies; a landed one stays
 		if (GLookDevPose.IsSet() && V.Body)
 		{
 			if (*GLookDevPose == ESoldierAnim::Count)
@@ -4936,6 +5121,16 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 	PlaceTubes(Now);
 	UpdateTread(); // #1235: after the soldiers (their bShown and seats), before the plates read the hulls
 	UpdatePlates(Now, DeltaSeconds);
+	// #1236: the tops in flight on the ring now, read from the views (a rebuilt look-dev lineup drops its own).
+	KeelLive = 0;
+	for (const TArray<FSoldierView>* List : {&Views, &LookDev})
+	{
+		for (const FSoldierView& V : *List)
+		{
+			KeelLive += V.Keel ? 1 : 0;
+		}
+	}
+	PeakKeelLive = FMath::Max(PeakKeelLive, KeelLive);
 	MaxHidden = FMath::Max(MaxHidden, Hidden);
 	FadeCrowns(DeltaSeconds);
 	if (GSoldierTint != bSideTintOn) // Contention.SoldierTint
@@ -5010,6 +5205,11 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 			PeakPlateMarkBytes / 1024.0, Ms.SurfaceQueries, Ms.HeightQueries, Ms.RecordSeconds * 1000.0, PlateMarkSectionUpdates,
 			PlateMarkUploadSeconds * 1000.0, PlateMarkUploadWorstMs, PlateMarkTiles.Num());
 		UE_LOG(LogContention, Display, TEXT("Track contact (#1235): %s"), *TreadSummary());
+		UE_LOG(LogContention, Display, TEXT("Keel turret (#1236, Contention.Keel %d): %d thrown on Codex's ring, %d refused (the arc drawn); "
+			"%d in flight at most, %d at the end; contacts: %d seen (each heard; dust where there is ground; %d marked), %d hidden by fog, %d stale; finished "
+			"throws: %lld ticks, %lld ground nodes, %.2f ms in the solver (worst throw %.2f ms), %.1f KiB per throw at most"), GKeel,
+			KeelThrows, KeelRefused, PeakKeelLive, KeelLive, KeelShown, KeelMarks, KeelHidden, KeelStale, KeelTicks, KeelGroundNodes,
+			KeelSolverSeconds * 1000.0, KeelWorstMs, PeakKeelBytes / 1024.0);
 		UE_LOG(LogContention, Display, TEXT("%s"), *Vfx->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *Audio->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *DestructionFx->Summary());

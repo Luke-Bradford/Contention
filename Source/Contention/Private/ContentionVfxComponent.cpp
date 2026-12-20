@@ -1894,6 +1894,16 @@ void UContentionVfxComponent::SwapDust(const FVector& At, float RadiusM, float T
 	DiscDust(At, RadiusCm, 1, Time, R, Plaster, Plaster, DiscPuffs[1], Id);
 }
 
+void UContentionVfxComponent::GroundContact(const FString& Surface, float SizeM, const FVector& At, float Time, uint32 Seed)
+{
+	// The surface's bullet-strike puff, scaled from its data size (vfx.json surfaces puff_m) to SizeM.
+	const float PuffM = Config.SurfaceOf(Surface).PuffM;
+	if (PuffM > 0.f && SizeM > 0.f)
+	{
+		ImpactPuff(Surface, SizeM / PuffM, At, Time, ERung::Never, Seed);
+	}
+}
+
 bool UContentionVfxComponent::ShellImpactActive() const { return ShellImpactFx && CVarFxNiagara.GetValueOnGameThread() != 0; }
 
 void UContentionVfxComponent::SmokeRound(const FString& WeaponId, const FVector& At, float Time, uint32 Seed)

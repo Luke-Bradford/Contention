@@ -49,9 +49,10 @@ public class Contention : ModuleRules
 		PrivateIncludePaths.Add(CourtInclude);
 		PrivateIncludePaths.Add(CourtTables);
 		// #1235: Codex's track contact (tread_contact.h, tread_field.h) and running gear fit (ride.h, ride_contact.h); only
-		// ContentionTread.cpp includes them.
+		// ContentionTread.cpp includes them. #1236: Codex's detached-turret contact (keel_flight.h) and the ring table
+		// tools/unreal/keel_table.py generates into Private/Court; only ContentionKeel.cpp includes them.
 		foreach (string Header in new string[] { "ardent_sides.h", "spur_sides.h", "steel_strike.h", "steel_surface.h", "door_flight.h",
-			"tread_contact.h", "tread_field.h", "ride.h", "ride_contact.h" })
+			"tread_contact.h", "tread_field.h", "ride.h", "ride_contact.h", "keel_flight.h" })
 		{
 			ExternalDependencies.Add(Path.Combine(CourtInclude, Header));
 		}
