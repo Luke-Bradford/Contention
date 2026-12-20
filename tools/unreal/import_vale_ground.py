@@ -32,6 +32,10 @@ scans and the default maps are left as they are:
   set CONTENTION_VALE_GROUND=D:/Repos/Contention/Saved/Court/Furrow916Kit
   set CONTENTION_VALE_GROUND_VARIANT=Furrow
 
+#1235: the material ends with Codex's track pass (tools/art/court/tread_material.py connect(), TREAD.md 4): TreadMask, TreadArea and
+TreadAmount, set at run time by the battle view's track layer (ContentionTread). TreadAmount defaults to 0, which draws the ground
+exactly as without the pass.
+
 M_ValeGround: base colour is the unique albedo; the three CC0 scans (Grass004 meadow, Ground109 soil, Ground112 mud;
 GROUND.md) add the fine grain as a ratio to their own mean colour (a read of the scan's smallest mip), so they change the
 texture of the ground and leave Codex's colour alone. Soil is mixed over grass by the substrate's green and mud over both by
@@ -40,6 +44,7 @@ a large-scale mask, so the repeat length (3.4-4.7 m) draws no grid. At distance 
 substrate's red channel (lower in wheel hollows and puddles); the scans' normals are blended the same way.
 """
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -255,6 +260,18 @@ def traffic_default():
     return tex
 
 
+def tread_pass():
+    """Codex's tools/art/court/tread_material.py as he ships it, loaded from its own folder as a private module when the
+    material is built (it is not on this script's path)."""
+    path = REPO / "tools" / "art" / "court" / "tread_material.py"
+    spec = importlib.util.spec_from_file_location("contention_tread_material", path)
+    if spec is None or spec.loader is None:
+        raise FileNotFoundError(path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def build_material(albedo, substrate, sets, warp_tex, traffic_tex):
     path = f"{FOLDER}/M_ValeGround"
     if eal.does_asset_exist(path):
@@ -350,6 +367,9 @@ def build_material(albedo, substrate, sets, warp_tex, traffic_tex):
     rough = g.lerp(0, rough_map, g.mul(0, rough_map, RUT_WET_ROUGH), g.mul(0, rut, mud_map))
     mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(g.node(unreal.MaterialExpressionConstant, 0, r=SPECULAR), "", unreal.MaterialProperty.MP_SPECULAR)
+    # #1235: Codex's track pass (TREAD.md 4), last, on the finished colour, roughness and normal: TreadMask, TreadArea, TreadAmount
+    # (default 0: the ground draws as without it). The neutral default mask is the traffic default (R 255, G 0, B 0).
+    tread_pass().connect(mat, traffic_tex)
     mel.recompile_material(mat)
     mat.modify(True)
     eal.save_loaded_asset(mat, only_if_is_dirty=False)

@@ -7,6 +7,7 @@
 #include "ContentionFittings.h"
 #include "ContentionGarrisonWindows.h"
 #include "ContentionPlates.h"
+#include "ContentionTread.h"
 #include "ContentionLtvDoors.h"
 #include "ContentionLtvPaint.h"
 #include "ContentionMortar.h"
@@ -23,6 +24,7 @@ class USceneComponent;
 class USkeletalMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UTexture2D;
 class UInstancedStaticMeshComponent;
 class UProceduralMeshComponent;
 class USkeletalMesh;
@@ -32,6 +34,7 @@ class UContentionVfxComponent;
 class UContentionAudioComponent;
 class UContentionBreachComponent;
 class UContentionWeatherComponent;
+class AContentionMapView;
 namespace simcore
 {
 class GameplayGrid;
@@ -105,6 +108,9 @@ public:
 	float DrawnLiftCm(uint32 Soldier) const;
 	// The drawn ground's height under a point (sim metres), world cm. For markers placed where nobody stands (ghosts).
 	float GroundAt(FVector2f Metres) const;
+	// The same on a map, with the grid and map view (null on the grey box) given: what GroundAt returns there, and what the track
+	// contact asks for its thousands of samples a tick (#1235) without a subsystem lookup each.
+	static float GroundOnMapCm(const AContentionMapView* Map, const simcore::GameplayGrid& Grid, FVector2f Metres);
 	// Where vehicle Soldier's wreck burns, smokes and cooks off (world cm, #907 step 2): its kit body's Fire, Smoke and Hatch_N
 	// sockets for that fate (and, #907 step 3, whether the sim immobilised it first), on the vehicle as drawn now; a wreck
 	// already drawn uses the body it draws. False without a kit body or sockets (the effects then use the roof).
@@ -147,6 +153,8 @@ public:
 	// #907 step 5: vehicle Soldier as drawn now: its frame (world: on the ground, +X its heading) and its hull's box in that frame
 	// (cm; the hull model drawn now, or the placeholder's hull block). False when it is not a vehicle or not drawn yet.
 	bool GetVehicleHull(uint32 Soldier, FTransform& OutFrame, FBox& OutHull) const;
+	// #1235: the track contact layer's state and counts, one line (Contention.TreadReport and the run summary).
+	FString TreadSummary() const;
 	// #1187: a confirmed armour hit on an ADC tank drawn with Codex's moving plates (ContentionPlates): the shooter From, the drawn
 	// hull contact Wear and its face's outward normal (world cm, UContentionVfxComponent::HullHit), the sim's verdict, whether the
 	// sim also damaged the vehicle with it (bLoss: the plate may come off), and when the round arrives (game seconds). Kept on the
@@ -290,6 +298,12 @@ private:
 		// made), the hits still in flight by arrival (in the hull frame then: ContentionPlates::HullFromRail), and when it was
 		// wrecked (its char's start; < 0: alive).
 		TSharedPtr<ContentionPlates::FTank> Plates;
+		// #1235, an ADC tank on a map with the tread pass: its last good ride fit (ContentionTread::Seat) and the drawn pose it was
+		// fitted at (refitted only when the pose moves); bSeated false: drawn level, as before.
+		bool bSeated = false;
+		FVector2f SeatAt = FVector2f::ZeroVector;
+		float SeatYaw = 0.f;
+		ContentionTread::FSeat Seat;
 		struct FPlateHit
 		{
 			float At = 0.f;
@@ -460,6 +474,12 @@ private:
 	// #1229: the loose sheets' ground marks, one mesh per square of ground (ContentionPlates::MarkTile) rebuilt only when its marks
 	// change; Contention.PlateMarks and Contention.PlateMarkCullM read every frame.
 	void UpdatePlateMarks();
+	// #1235, Codex's Ardent track contact (ContentionTread, Contention.Tread). SeatVehicle places a drawn ADC tank's hull on the
+	// drawn ground (its ride fit) at Drawn, facing V.Yaw; false where the layer is off or the vehicle is not an ADC tank (the caller
+	// draws it level). UpdateTread, each frame after the soldiers: on a new sim tick each ADC tank's observed pose goes to the layer;
+	// then the window follows the camera, its changes go to the GPU and the planting's grass is pressed or stood up.
+	bool SeatVehicle(FSoldierView& V, FVector2f Drawn);
+	void UpdateTread();
 	void UpdateVehiclePlates(FSoldierView& V, uint32 Soldier, float Now, float DeltaSeconds, TArray<ContentionPlates::FInstance>& Out);
 	// QueuePlateHit on one view (a battle vehicle or a look-dev one).
 	TOptional<FVector> QueuePlateHitOn(FSoldierView& V, const FVector& From, const FVector& Wear, const FVector& WearNormal, bool bPenetration,
@@ -595,6 +615,24 @@ private:
 	// #1187: one instanced batch per moving-plate mesh (ContentionPlates::EMesh), made on first use, refilled every frame.
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> PlateBatches[ContentionPlates::MeshCount];
 	ContentionPlates::FLoose LoosePlates;
+	// #1235: the tread layer (null while off), its window texture, and what it was last cleared for: the viewer, the fog switch, the
+	// sim and its tick (a rewind, a fresh battle or a change of viewer clears it).
+	TUniquePtr<ContentionTread::FLayer> Tread;
+	UPROPERTY() TObjectPtr<UTexture2D> TreadTexture;
+	const void* TreadSim = nullptr;
+	int64 TreadTick = -1;
+	int32 TreadViewer = -1;
+	bool bTreadFog = true;
+	bool bTreadPassSet = false;
+	FLinearColor TreadArea = FLinearColor::Transparent;
+	int64 TreadPlantsMoved = 0;
+	int64 TreadSeatFits = 0;
+	int64 TreadSeatFailed = 0;
+	double TreadSeatSeconds = 0.0;
+	double TreadPlantSeconds = 0.0;
+	double TreadWorstFrameMs = 0.0;
+	TMap<int32, FVector4f> TreadLastAt; // each ADC tank's position and map yaw on the last tick observed, for the motion log line
+	TMap<int32, uint8> TreadMotion;     // and how it was moving then (0 still, 1 rolling, 2 pivoting, 3 reversing)
 	// What each batch drew last (world transforms, custom floats): an unchanged batch is not touched, a same-count one updated in place.
 	TArray<FTransform> PlateDrawnTransforms[ContentionPlates::MeshCount];
 	TArray<float> PlateDrawnData[ContentionPlates::MeshCount];

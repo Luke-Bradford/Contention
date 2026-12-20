@@ -202,7 +202,12 @@ float AContentionMapView::DrawnGroundM(float XMetres, float YMetres) const
 {
 	const UContentionSimSubsystem* Sim = GetWorld() ? GetWorld()->GetSubsystem<UContentionSimSubsystem>() : nullptr;
 	const simcore::GameplayGrid* Grid = Sim ? Sim->GetGrid() : nullptr;
-	return Grid ? GroundM(*Grid, XMetres, YMetres) + GroundField.OffsetM(XMetres, YMetres) : 0.f;
+	return Grid ? DrawnGroundM(*Grid, XMetres, YMetres) : 0.f;
+}
+
+float AContentionMapView::DrawnGroundM(const simcore::GameplayGrid& Grid, float XMetres, float YMetres) const
+{
+	return GroundM(Grid, XMetres, YMetres) + GroundField.OffsetM(XMetres, YMetres);
 }
 
 float AContentionMapView::GroundWetness(float XMetres, float YMetres) const

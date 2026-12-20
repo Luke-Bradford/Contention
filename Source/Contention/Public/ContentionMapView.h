@@ -12,6 +12,7 @@
 #include "ContentionSections.h"
 #include "ContentionStartZones.h"
 #include "ContentionTerrainMesh.h"
+#include "ContentionTread.h"
 #include "ContentionGroundDamage.h"
 #include "ContentionRuinFire.h"
 #include "simcore/data.h"
@@ -24,6 +25,7 @@ namespace ContentionPasture
 struct FMoisture;
 }
 class UActorComponent;
+class UHierarchicalInstancedStaticMeshComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -63,6 +65,8 @@ public:
 	// undulation) or the grey box's. What stands on the ground uses this so it meets the drawn surface.
 	// With the sim's crater depth and rubble spill added (#853): the man in a crater stands in it.
 	float DrawnGroundM(float XMetres, float YMetres) const;
+	// The same with the sim's grid given (#1235: the track contact asks thousands of times a tick; no subsystem lookup each time).
+	float DrawnGroundM(const simcore::GameplayGrid& Grid, float XMetres, float YMetres) const;
 	// The drawn ground's wetness (0 dry .. 1 wet) under sim point (X, Y) (#1229, for the plate marks): Brodek Vale's substrate
 	// moisture (moisture.bin, the plant pass's) or, on a map drawn with the baked mask, its Moisture channel (#883, what M_Terrain
 	// darkens); 0 (dry) without either.
@@ -207,6 +211,22 @@ public:
 	bool SetValeGroundTint(FName Parameter, const FLinearColor& Tint);
 	// The maps drawn now, their resident mips and memory, and the RHI's texture memory, for the trial's log.
 	FString DescribeValeGround() const;
+
+	// #1235, Codex's Ardent track contact (ContentionTread, ContentionMapViewTread.cpp). TreadBed: what a print lands on at a sim point
+	// (the grid's class and feature, a ploughed field from the dressing paint's field kind). HasTreadPass: the Vale ground instance's
+	// material has the tread pass (tools/unreal/import_vale_ground.py binds tools/art/court/tread_material.py). SetTreadPass sets its
+	// TreadMask, TreadArea and TreadAmount (0 draws the ground as without the pass).
+	ContentionTread::EBed TreadBed(float XMetres, float YMetres) const;
+	bool HasTreadPass() const;
+	void SetTreadPass(UTexture2D* Mask, const FLinearColor& Area, float Amount);
+	// The planting's grass and rush clumps on the pages under Inked pressed down (ContentionTread::BendScale of Pressure at each root,
+	// ContentionTread::FLayer::Pressure), those on the pages under Cleared stood up again. Only the clumps whose shape changes are
+	// moved. Returns the clumps moved.
+	int32 PressTreadPlants(TFunctionRef<float(FVector2f AtM)> Pressure, TConstArrayView<FBox2f> Inked, TConstArrayView<FBox2f> Cleared);
+	// Every pressed clump stood up (the layer cleared or turned off). Returns the clumps moved.
+	int32 StandTreadPlants();
+	int32 TreadPlantsPressed() const { return TreadPressed; }
+	int32 TreadPlantsTracked() const { return TreadPlants.Num(); }
 
 private:
 	// Cuts the wall or hedge over the cells of every breach not drawn yet and lays rubble or torn branches on them.
@@ -489,6 +509,19 @@ private:
 	TSharedPtr<FPastureState> Pasture;
 	bool bPasture = false;
 	TSharedPtr<const ContentionPasture::FMoisture> Wetness; // GroundWetness's grid, kept for the battle (Pasture is released)
+	// #1235: the planting's grass and rush clumps (BuildValePlants), their placed transforms, by 16 m tread page.
+	struct FTreadPlant
+	{
+		TWeakObjectPtr<UHierarchicalInstancedStaticMeshComponent> Hism;
+		int32 Index = INDEX_NONE;
+		FTransform Base;
+		FVector2f AtM = FVector2f::ZeroVector;
+		uint8 Level = 0; // the shape drawn: pressure in sixteenths (0 upright)
+	};
+	TArray<FTreadPlant> TreadPlants;
+	TMap<int32, TArray<int32>> TreadPlantPages;
+	int32 TreadPressed = 0;
+	mutable int8 bTreadPassProbe = -1; // HasTreadPass's answer for ValeGroundMid's material (-1 not asked yet)
 	ContentionTerrain::FSurfaceHeights Surface; // the lit terrain's corner heights, for DrawnGroundM every frame
 	UPROPERTY() TObjectPtr<UStaticMesh> Cube;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ShapeMaterial;

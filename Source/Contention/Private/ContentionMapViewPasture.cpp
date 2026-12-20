@@ -267,6 +267,7 @@ UMaterialInterface* AContentionMapView::ValeGroundWithTraffic(UMaterialInterface
 		return ValeGround;
 	}
 	ValeGroundMid = UMaterialInstanceDynamic::Create(ValeGround, this);
+	bTreadPassProbe = -1; // #1235: asked again of this instance's material
 	ValeGroundMid->SetTextureParameterValue(TEXT("ValeTraffic"), ValeTrafficTexture);
 	ValeGroundMid->SetScalarParameterValue(TEXT("TrafficMapM"), ValeTrafficTexture->GetSizeX() * CP::MaskTexelM);
 	const bool bOn = !FParse::Param(FCommandLine::Get(), TEXT("ContentionNoTurnoutGround"));
