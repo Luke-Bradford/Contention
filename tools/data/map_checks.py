@@ -384,6 +384,81 @@ def scenario_errors(s: dict, file_stem: str, folder: str, m: dict, faction_ids: 
     return errors
 
 
+CROSSING_VEHICLE_MOBILITY = ("wheeled", "tracked")  # crossing.md §10 check 2
+WOUNDED_CLASSES = ("infantry", "engineer")          # crossing.md §10 check 6
+
+
+def crossing_errors(s: dict, file_stem: str, folder: str, m: dict, units: dict[str, dict]) -> list[str]:
+    """docs/design/crossing.md §10 (#1254) on one schema-valid scenario. `units` maps each units.csv id to its
+    row (load_rows keeps schema-invalid rows, so fields are read with .get). Both `crossing` and a force's
+    `wounded` are optional: with no `crossing` block only the last check runs (a force with `wounded` is an
+    error); an unknown unit id is reported by scenario_errors and skipped here."""
+    where = f"maps/{folder}/scenario_{file_stem}.json"
+    errors: list[str] = []
+    forces = s["forces"]
+    if "crossing" not in s:
+        for i, f in enumerate(forces):
+            if "wounded" in f:
+                errors.append(f"{where}: force {i} ({f['unit']}): wounded without a crossing block")
+        return errors
+    c = s["crossing"]
+    side = c["side"]
+    if side not in [sd["player"] for sd in s["sides"]]:                                   # 1
+        errors.append(f"{where}: crossing: side {side} is not a sides player")
+    listed: list[int] = []  # the valid, distinct force indices of `vehicles`, for check 5
+    for v in c["vehicles"]:                                                                # 2
+        label = f"{where}: crossing: vehicles entry {v}"
+        if not 0 <= v < len(forces):  # the schema says minimum 0; a negative index would read from the end
+            errors.append(f"{label} is not a force index (there are {len(forces)} forces)")
+            continue
+        if v in listed:
+            errors.append(f"{label} is listed twice")
+            continue
+        listed.append(v)
+        f = forces[v]
+        if f["player"] != side:
+            errors.append(f"{label} ({f['unit']}) is player {f['player']}'s, not side {side}'s")
+        u = units.get(f["unit"])
+        if u is not None and u.get("mobility") not in CROSSING_VEHICLE_MOBILITY:
+            errors.append(f"{label} ({f['unit']}) has mobility '{u.get('mobility')}', "
+                          f"not one of {list(CROSSING_VEHICLE_MOBILITY)}")
+    deadlines = len(c["deadlines_s"])
+    side_wounded = 0
+    for i, f in enumerate(forces):
+        if "wounded" not in f:
+            continue
+        k = f["wounded"]
+        label = f"{where}: force {i} ({f['unit']})"
+        if f["player"] != side:                                                            # 3
+            errors.append(f"{label}: wounded on player {f['player']}, not the crossing side {side}")
+        else:
+            side_wounded += k
+        u = units.get(f["unit"])
+        if u is not None:                                                                  # 6
+            if u.get("class") not in WOUNDED_CLASSES:
+                errors.append(f"{label}: wounded on class '{u.get('class')}', not one of {list(WOUNDED_CLASSES)}")
+            size = u.get("size")
+            if not isinstance(size, int) or isinstance(size, bool):  # load_rows keeps schema-invalid rows
+                errors.append(f"{label}: unit size {size!r} is not an integer, so wounded {k} can't be checked")
+            elif k >= size:
+                errors.append(f"{label}: wounded {k} is not below the unit's size {size} (the leader must be fit)")
+    if side_wounded != deadlines:                                                          # 3
+        errors.append(f"{where}: crossing: side {side}'s forces have {side_wounded} wounded "
+                      f"but deadlines_s lists {deadlines}")
+    if c["wounded_needed"] > deadlines:                                                    # 4
+        errors.append(f"{where}: crossing: wounded_needed {c['wounded_needed']} is more than the "
+                      f"{deadlines} listed wounded")
+    size_m = m["size_m"]
+    zone = [tuple(p) for p in c["exit_zone"]]
+    for x, y in zone:                                                                      # 5
+        if not (0 <= x < size_m and 0 <= y < size_m):
+            errors.append(f"{where}: crossing: exit_zone point ({x}, {y}) is outside the map")
+    for v in listed:
+        if inside(tuple(forces[v]["at"]), zone):
+            errors.append(f"{where}: crossing: vehicles entry {v} starts inside the exit zone")
+    return errors
+
+
 def victory_errors(s: dict, where: str, m: dict) -> list[str]:
     """docs/design/scenarios.md §10 on a scenario's schema-valid `victory` block. Whole metres, so every
     comparison is exact integer maths."""
