@@ -1,0 +1,19 @@
+{
+ "map_sha256": "bfcce11271ec48669e1ddd7369dfc8a7ac2992e3473f8e99657fce3329c359a0",
+ "edge_sha256": "3253ab6179ebaf68b941cae50793db881c812225e4b780086cdb5ba8a9661ff2",
+ "pixels_per_m": 4,
+ "origin": "southwest",
+ "channels": [
+  "roughness",
+  "soil",
+  "moisture"
+ ],
+ "albedo": {
+  "file": "albedo-e212ecac36645e23.png",
+  "sha256": "e212ecac36645e2318d648b4734401202b95689240f36a196808764fa698f75a"
+ },
+ "substrate": {
+  "file": "substrate-030f7ceeb96c1523.png",
+  "sha256": "030f7ceeb96c1523a0f2b420830547324183d71fd1b9c88b3a03ba3a9e8e1dff"
+ }
+}
