@@ -48,7 +48,10 @@ public class Contention : ModuleRules
 		string CourtTables = Path.Combine(ModuleDirectory, "Private", "Court");
 		PrivateIncludePaths.Add(CourtInclude);
 		PrivateIncludePaths.Add(CourtTables);
-		foreach (string Header in new string[] { "ardent_sides.h", "spur_sides.h", "steel_strike.h", "steel_surface.h", "door_flight.h" })
+		// #1235: Codex's track contact (tread_contact.h, tread_field.h) and running gear fit (ride.h, ride_contact.h); only
+		// ContentionTread.cpp includes them.
+		foreach (string Header in new string[] { "ardent_sides.h", "spur_sides.h", "steel_strike.h", "steel_surface.h", "door_flight.h",
+			"tread_contact.h", "tread_field.h", "ride.h", "ride_contact.h" })
 		{
 			ExternalDependencies.Add(Path.Combine(CourtInclude, Header));
 		}

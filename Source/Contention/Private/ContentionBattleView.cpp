@@ -2696,7 +2696,11 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	}
 	else if (V.Vehicle)
 	{
-		V.Vehicle->SetWorldLocationAndRotation(Location, FRotator(0, V.Yaw, 0));
+		// #1235: an ADC tank on the Vale ground stands on its ride fit (ContentionTread::Seat); anything else is drawn level.
+		if (!SeatVehicle(V, Drawn))
+		{
+			V.Vehicle->SetWorldLocationAndRotation(Location, FRotator(0, V.Yaw, 0));
+		}
 		if (!Alive && Now >= V.DieAt && V.Pose != EPose::Dead)
 		{
 			V.bImmobilisedWreck = Sim->soldierImmobilised(S); // the sim never clears it: set if its tracks went before it died
@@ -2715,9 +2719,12 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		}
 		if (V.Turret)
 		{
+			// Seated on the hull's ring (RIDE.md: "seat the turret on the tilted ring and apply its relative bearing there"): the bearing
+			// relative to the hull, under the hull's rotation. On a level hull this is the world yaw V.TurretYaw, as before.
 			const ContentionUnitArt::FWreckPose& W = V.Wreck;
-			V.Turret->SetWorldRotation(V.Pose == EPose::Dead ? FRotator(W.Pitch, V.TurretYaw + W.Yaw, W.Roll)
-															 : FRotator(0, V.TurretYaw, 0));
+			const float Bearing = V.TurretYaw - V.Yaw;
+			V.Turret->SetWorldRotation(V.Vehicle->GetComponentQuat()
+				* (V.Pose == EPose::Dead ? FRotator(W.Pitch, Bearing + W.Yaw, W.Roll) : FRotator(0, Bearing, 0)).Quaternion());
 		}
 		if (V.bModelPaint && V.Pose != EPose::Dead)
 		{
@@ -2736,6 +2743,11 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 				const simcore::Vec2 TP = Sim->soldierPosition(Target);
 				const float Rise = (T.GroundZ + (T.Vehicle ? 120.f : 90.f) - V.GroundZ - GunHeightCm) / 100.f;
 				Pitch = ContentionUnitArt::GunPitchToward(Rise, FVector2f::Distance(P, FVector2f(TP.x, TP.y)));
+				if (V.bSeated && V.Turret)
+				{
+					// #1235: the gun's pitch is on the turret's ring; a ring tilted along the bearing already raises (or lowers) it by that much.
+					*Pitch -= static_cast<float>(FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(V.Turret->GetForwardVector().Z, -1.0, 1.0))));
+				}
 			}
 			V.GunPitch = ContentionUnitArt::GunPitch(V.GunPitch, Pitch, GunPitchDegPerSec * DeltaSeconds);
 			for (UMaterialInstanceDynamic* MID : V.Paint)
@@ -4919,6 +4931,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		Hidden += Views[I].bShown ? 0 : 1;
 	}
 	PlaceTubes(Now);
+	UpdateTread(); // #1235: after the soldiers (their bShown and seats), before the plates read the hulls
 	UpdatePlates(Now, DeltaSeconds);
 	MaxHidden = FMath::Max(MaxHidden, Hidden);
 	FadeCrowns(DeltaSeconds);
@@ -4993,6 +5006,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 			Ms.Hidden, Ms.NoGround, Ms.Made, Ms.Dropped, LoosePlates.Marks().Num(), PeakPlateMarks, PeakPlateMarkTriangles,
 			PeakPlateMarkBytes / 1024.0, Ms.SurfaceQueries, Ms.HeightQueries, Ms.RecordSeconds * 1000.0, PlateMarkSectionUpdates,
 			PlateMarkUploadSeconds * 1000.0, PlateMarkUploadWorstMs, PlateMarkTiles.Num());
+		UE_LOG(LogContention, Display, TEXT("Track contact (#1235): %s"), *TreadSummary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *Vfx->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *Audio->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *DestructionFx->Summary());

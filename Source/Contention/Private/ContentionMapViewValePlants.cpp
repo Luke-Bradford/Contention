@@ -67,6 +67,9 @@ void AContentionMapView::BuildValePlants()
 	const float Budget = FMath::Clamp(CVarValePlants.GetValueOnGameThread(), 0.f, 1.f)
 		* ContentionValePlants::BudgetForQuality(Foliage ? Foliage->GetInt() : 3);
 	const double Start = FPlatformTime::Seconds();
+	TreadPlants.Reset();
+	TreadPlantPages.Reset();
+	TreadPressed = 0;
 
 	// One component per mesh: the model of a plant is picked by its place hash, so the same map is the same planting.
 	struct FBatch
@@ -149,7 +152,15 @@ void AContentionMapView::BuildValePlants()
 		Hism->SetCullDistances(static_cast<int32>(EndCm * 0.75f), static_cast<int32>(EndCm));
 		Hism->SetupAttachment(RootComponent);
 		Hism->RegisterComponent();
-		Hism->AddInstances(B.At, false);
+		// #1235: the grass and rush clumps are kept by tread page, so a fresh track print can press them down (PressTreadPlants).
+		const bool bTread = B.Kind == ContentionValePlants::EKind::Grass || B.Kind == ContentionValePlants::EKind::Rush;
+		const TArray<int32> Ids = Hism->AddInstances(B.At, bTread);
+		for (int32 K = 0; bTread && K < Ids.Num() && K < B.At.Num(); ++K)
+		{
+			const FVector2f AtM = ContentionCoords::ToSim(B.At[K].GetLocation());
+			TreadPlantPages.FindOrAdd(ContentionTread::PageKey(AtM)).Add(TreadPlants.Num());
+			TreadPlants.Add({Hism, Ids[K], B.At[K], AtM, 0});
+		}
 		if (bBoughContact)
 		{
 			for (const FTransform& Placed : B.At)
@@ -165,4 +176,5 @@ void AContentionMapView::BuildValePlants()
 	UE_LOG(LogContention, Display, TEXT("Map view: Vale planting %d of %d plants (budget %.2f) in %d meshes, %d lacked a mesh, %d left out by the pasture pass, %.0f ms"),
 		Kept, Plants.Num(), Budget, Batches.Num(), Missing, Cleared, (FPlatformTime::Seconds() - Start) * 1000.0);
 	UE_LOG(LogContention, Display, TEXT("Map view: Vale planting meshes:%s"), *ByMesh);
+	UE_LOG(LogContention, Display, TEXT("Map view: %d grass and rush clumps on %d tread pages (#1235)"), TreadPlants.Num(), TreadPlantPages.Num());
 }
