@@ -195,13 +195,13 @@ def drive_folder(root, fallow):
     return folder
 
 
-def record(root, kit, dest, *, fallow=False):
+def record(root, kit, dest, *, fallow=False, study_type=Study, route_from=drive_folder):
     """Install the selected drive on a fresh baseline and bind that same trace to the hull and stems."""
     import tread_study
 
     brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
     files, sprays = inputs(kit)
-    route = drive_folder(root, fallow)
+    route = route_from(root, fallow)
     if dest.exists():
         raise FileExistsError(dest)
     tread_study.install(root, route)
@@ -209,7 +209,7 @@ def record(root, kit, dest, *, fallow=False):
     ue.SystemLibrary.execute_console_command(world, "Editor.AsyncAssetCompilationFinishAll")
 
     def study(_drive, field, organic):
-        instance = Study(route, field, organic)
+        instance = study_type(route, field, organic)
         instance.files = files
         instance.sprays = sprays
         return instance

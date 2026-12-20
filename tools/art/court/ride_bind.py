@@ -141,5 +141,37 @@ def export(source, out):
     print("RIDE", int(keys.sum() // 3), record["sha256"])
 
 
+def reopen(folder, output):
+    """Read back the FBX as imported. Retain the body and drive binding per face corner for the clearance check."""
+    import bpy
+
+    if output.exists():
+        raise FileExistsError(output)
+    record = json.loads((folder / "ride.json").read_bytes())
+    model = folder / "SM_RideHull.fbx"
+    if record["source"] != SOURCE or sha256(model.read_bytes()).hexdigest() != record["sha256"]:
+        raise ValueError("Unexpected hull")
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.fbx(filepath=str(model))
+    (actor,) = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    mesh = actor.data
+    pts = np.asarray([tuple(actor.matrix_world @ v.co) for v in mesh.vertices])
+    corners = pts[[l.vertex_index for l in mesh.loops]].reshape(-1, 3, 3)
+    key, a, b = [np.array([e.uv.x for e in layer.data]).reshape(-1, 3) for layer in list(mesh.uv_layers)[1:]]
+    ids = key[:, 0].astype(int)
+    if (
+        not np.all(key == ids[:, None])
+        or np.bincount(ids).tolist() != record["triangles"]
+        or len(mesh.color_attributes) != 1
+    ):
+        raise ValueError("Lost binding or paint")
+    with output.open("xb") as stream:
+        np.savez(stream, x=corners, k=ids, a=a, b=b)
+
+
 if __name__ == "__main__":
-    export(*(Path(s) for s in sys.argv[sys.argv.index("--") + 1 :]))
+    args = sys.argv[sys.argv.index("--") + 1 :]
+    if args[0] == "--reopen":
+        reopen(Path(args[1]), Path(args[2]))
+    else:
+        export(*(Path(s) for s in args))

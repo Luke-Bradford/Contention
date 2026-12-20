@@ -1,6 +1,10 @@
 """Pose lookup, binding and slope tests that do not need the Run 13 delivery."""
 
+import json
 import math
+from pathlib import Path
+import runpy
+from unittest.mock import MagicMock, patch
 from unittest import TestCase
 
 import numpy as np
@@ -53,6 +57,28 @@ class RunningGear(TestCase):
             values[-1, -1, 0] = v
             with self.assertRaises(ValueError):
                 pack(values)
+
+    def test_manifest_and_existing_directory(self):
+        base = Path(__file__).parent
+        bind = json.loads((base / "ride_release.json").read_bytes())
+        self.assertEqual(len(bind["triangles"]), 187)
+        self.assertEqual(sum(bind["triangles"]), 43276)
+        self.assertTrue(all(n > 0 for n in bind["triangles"]))
+        self.assertEqual(set(bind["playback"]), {"Field", "Road"})
+        prior = json.loads((base / "till_traces.json").read_bytes())
+        masked = json.loads((base / "ride_traces.json").read_bytes())
+        for new, old in [("Field", "Trample"), ("Road", "Drive")]:
+            for key in ["poses.txt", "sward.json"]:
+                self.assertEqual(masked[new][key], prior[old][key])
+            self.assertNotEqual(masked[new]["mask.rgba"], prior[old]["mask.rgba"])
+        ue = MagicMock()
+        ue.EditorAssetLibrary.does_directory_exist.return_value = True
+        with patch.dict("sys.modules", {"unreal": ue}):
+            study = runpy.run_path(str(base / "ride_material.py"))
+        with self.assertRaises(FileExistsError):
+            study["install"](None, None, 0)
+        ue.AssetImportTask.assert_not_called()
+        ue.EditorAssetLibrary.delete_asset.assert_not_called()
 
     def test_surface_respects_the_mesh_diagonal(self):
         grid = np.zeros((41, 41))
