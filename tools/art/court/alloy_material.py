@@ -76,7 +76,7 @@ def grass():
         lib.recompile_material(mat)
 
 
-SURFACE = """
+COVER = """
 // Keep the source map outside the planting study and at the edge of its mask.
 float2 edge = min(AreaUV.xy,1.-AreaUV.xy);
 float fade = saturate(Amount)*smoothstep(.03,.11,min(edge.x,edge.y));
@@ -110,7 +110,9 @@ float gravel = grassy*(1.-smoothstep(-.008,.0,Field.g-Field.r))*(1.-smoothstep(.
 float3 tilled = Prior.rgb*lerp(float3(.86,.79,.74),float3(.67,.68,.63),crop);
 field = lerp(field,tilled,.49*(1.-grassy));
 field = lerp(field,Prior.rgb,max(gravel,1.-smoothstep(.01,.17,growth)));
-float rough = Dry.r;
+"""
+
+WHEELS = """float rough = Dry.r;
 // Lane survey vertex paint gives the width and the broken grassy crown.
 // The pressure mask and the actual surface use the same wheel centres.
 float ridge = (Lane.r*255.-128.)/100.;
@@ -135,7 +137,7 @@ return float4(lerp(Prior.rgb,cover,fade),lerp(Dry.r,rough,fade));
 """
 
 
-def sources(mat):
+def sources(mat, *, with_growth=False):
     todo = [lib.get_material_property_input_node(mat, prop.MP_BASE_COLOR)]
     seen, samples, params = set(), [], {}
     while todo:
@@ -153,14 +155,17 @@ def sources(mat):
                 samples.append((tex.get_name(), children[0].get_editor_property("const_b"), expr))
     source = inputs(samples)
     source.update(Field=params["ValeAlbedo"], Mask=params["ValeSubstrate"], Lane=params["LaneMask"])
+    if with_growth:
+        source["Growth"] = params["RootMask"]
     return source
 
 
-def meadow(mat, growth):
+def meadow(mat, growth, *, pasture=""):
     scans = sources(mat)
     pins = {key: (n, "RGB") for key, n in scans.items()}
     paint = node(mat, ue.MaterialExpressionVertexColor)
     pins["Strip"] = (paint, "")
     pins["Press"] = (paint, "A")
-    tread_material.connect(mat, growth, prefix="Root", surface=SURFACE, height=reed_study.RELIEF, surface_inputs=pins)
+    surface = COVER + pasture + WHEELS
+    tread_material.connect(mat, growth, prefix="Root", surface=surface, height=reed_study.RELIEF, surface_inputs=pins)
     lib.recompile_material(mat)

@@ -15,6 +15,7 @@ import gun_material
 from muzzle_gpu import set_data, transform
 from ruin_fire_import import asset
 import silt_study
+import sod_ground
 from spur_import import DEST as SPUR
 from spur_sheet import BANK, NAMES
 from strike_ground import bend, compression, shoulder, verify
@@ -76,6 +77,10 @@ class Passage(alloy_study.Study):
             place(*tuft)
         for tuft in shoulder(raw, self.data["instances"]):
             place(*tuft)
+
+        if self.sod:
+            for tuft in sod_ground.patches(raw, self.data["instances"]):
+                place(*tuft)
 
         # The fallow plot has shorter tufts along its last cultivation passes.
         for key, x, y, a, w, h in self.litter:
@@ -140,13 +145,17 @@ class Passage(alloy_study.Study):
         ground, mid = self.field(world, z, contact=bend)
         alloy_study.refine(self.ground, self.grade, traffic=True)
         self.ground.set_material(0, mid)
-        alloy_material.meadow(ground, self.maps["growth"])
+        alloy_material.meadow(ground, self.maps["growth"], pasture=sod_ground.PASTURE if self.sod else "")
         mid.set_vector_parameter_value("RootArea", ue.LinearColor(240, 672, 1. / 256, 0))
         mid.set_scalar_parameter_value("RootAmount", 1.)
-        scans = alloy_material.sources(ground)
+        scans = alloy_material.sources(ground, with_growth=self.sod)
         pins = {key: (scans[key], "RGB") for key in ("Clay", "Mud")}
+        if self.sod:
+            for key in ("Mask", "Lane", "Grass", "Stones", "Growth"):
+                pins[key] = scans[key], "RGB"
+            pins["Strip"] = alloy_material.node(ground, ue.MaterialExpressionVertexColor), ""
         tread_material.connect(ground, self.maps["traffic"], prefix="Passage",
-                               surface=SURFACE, surface_inputs=pins)
+                               surface=sod_ground.CONTACT if self.sod else SURFACE, surface_inputs=pins)
         ue.MaterialEditingLibrary.recompile_material(ground)
         mid.set_vector_parameter_value("PassageArea", ue.LinearColor(336, 752, 1. / 64, 0))
         mid.set_scalar_parameter_value("PassageAmount", float(self.loaded))
@@ -165,12 +174,13 @@ class Passage(alloy_study.Study):
                 frame(name, h, yaw, focus=(x, -y, self.grade.height(x, y)))
 
 
-def record(root, dest, *, reopen=False, loaded=True, study=Passage):
+def record(root, dest, *, reopen=False, loaded=True, study=Passage, sod=False):
     poses, _, mask, traffic = verify(root / "Passage")
     litter = []
     maps = alloy_study.layers_for(root, reopen, litter=litter)
     maps["traffic"] = silt_study.maps({"detail": traffic}, reopen)["detail"]
     trial = study(maps, root)
+    trial.sod = sod
     trial.loaded, trial.poses, trial.litter = loaded, poses, litter
     trial.route = [state[:3] for tick, state in poses.items() if tick <= 1200] if loaded else []
     trial.mask = mask if loaded else bytes((255, 0, 0, 255)) * (1024 * 1024)
