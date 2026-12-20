@@ -3,6 +3,10 @@
 
 #include "steel_strike.h"
 
+#include <array>
+#include <cmath>
+#include <cstdint>
+
 namespace CourtDoor::Pannier
 {
 class Load
@@ -23,7 +27,6 @@ public:
                 Pose ring, Steel::Part part, Vec from, Steel::Face contact, Steel::Verdict verdict)
     {
         if (!key || lifetime!=key || sequence<=last || damage==2) return false;
-        last = sequence;
         if (part!=Steel::Part::turret || !mesh.ready() || !ring.axes.valid()
             || !(ring.hinge.square()<1e16 && from.square()<1e16 && contact.point.square()<1e16
                  && std::abs(contact.normal.square()-1.)<1e-5)) return false;
@@ -35,6 +38,7 @@ public:
         const Vec ray = segment*(1./distance);
         Vec normal;
         if (!mesh.intersect(ring,from,ray,distance,normal)) return false;
+        last = sequence;
         tear = Steel::local(ring.axes,from-ring.hinge+ray*distance);
         damage = penetration ? 2 : 1;
         return true;

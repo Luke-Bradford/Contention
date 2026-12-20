@@ -11,6 +11,8 @@ from pannier_skin import CAGE, LOAD, CUT, PINS, SAG, FITTINGS
 from vale_hauler_import import import_part, rules
 
 DEST = "/Game/Bench/Court/Pannier"
+# The carrier uses the hull pivot. The turret socket is 187 cm above it.
+LIFT = {"Carrier": 0.0, "Cage": 1.87, "Load": 1.87}
 
 
 def install(root, kit):
@@ -47,7 +49,7 @@ def create(tasks, assets):
             cloth = kind == "Load"
             code = {"Cage": CAGE, "Load": LOAD, "Carrier": FITTINGS}[kind]
             pending.append(DEST + "/M_Pannier_" + kind)
-            mat = finish("M_Pannier_" + kind, 0.0 if kind == "Carrier" else 1.87,
+            mat = finish("M_Pannier_" + kind, LIFT[kind],
                          dest=DEST, code=code, cutout=(CUT, PINS) if cloth else None,
                          displacement=(SAG, PINS) if cloth else None)
             pending.append(DEST + "/SM_Pannier_" + kind)

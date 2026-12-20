@@ -374,3 +374,7 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      Check the light and colour sheet order separately from the content hashes (#916, PR #1238).
 165. On a failed editor import, unwind only the new assets in the private destination, material before texture.
      Verify the destination was empty before claiming any path (#916, PR #1238).
+166. Validate the hit and pose before advancing a presentation recorder's sequence. Test an invalid event
+     followed by a corrected event with the same number (#916, PR #1240).
+167. Put a compile-and-run check for a C++ art fixture in the test directory discovered by validate.
+     Check the emitted values as well as the exit code (#916, PR #1240).

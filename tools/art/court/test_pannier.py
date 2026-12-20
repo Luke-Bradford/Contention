@@ -12,7 +12,8 @@ import numpy as np
 from ardent_export import raw
 from ardent_panel import rack
 from pannier_mesh import cage, guards, load
-from pannier_skin import CUT, EDGE, LOAD, PINS, SAG
+import keel_skin
+from pannier_skin import recoat, CUT, EDGE, LOAD, PINS, SAG
 
 
 class Pannier(unittest.TestCase):
@@ -46,6 +47,15 @@ class Pannier(unittest.TestCase):
         for y in (-.645, .437):
             distance = np.linalg.norm(p-[-1.949, y, .923], axis=1)
             self.assertLess(distance.min(), .026)
+
+    def test_reapply(self):
+        original = "pre" + keel_skin.DRIVING + keel_skin.TURRET[0] + "post"
+        code = recoat(original)
+        self.assertNotEqual(code, original)
+        self.assertEqual(code, recoat(code))
+        for invalid in (keel_skin.DRIVING, original + original, code + code):
+            with self.assertRaises(ValueError):
+                recoat(invalid)
 
     def test_failed_import(self):
         helpers = {name: MagicMock() for name in ("unreal", "ardent_import", "brew", "vale_hauler_import")}

@@ -30,6 +30,11 @@ int main(int argc, char** argv)
     if (hit(8,2,20,Steel::Verdict::unknown)) return 9;
     if (hit(8,3,20,pierce,50.)) return 10;
     if (hit(8,4,20,pierce,360.,Steel::Part::turret,-40.)) return 11;
+    Pose invalid = pose;
+    invalid.axes.x = {};
+    if (load.record(8,5,cloth,invalid,Steel::Part::turret,world({-200,20,300}),
+                    {world({-150,20,72}),pose.axes.z},pierce)) return 12;
+    if (hit(8,5,20,pierce,360.,Steel::Part::barrel)) return 13;
     if (!hit(8,5,-62,graze) || hit(8,5,20,pierce) || hit(8,6,20,graze)) return 4;
     auto mark = load.pack(.35f,0.f);
     if (mark[1]!=1 || std::abs(mark[5]+62)>.01 || mark[3]<=80) return 5;
@@ -39,7 +44,10 @@ int main(int argc, char** argv)
         || std::abs(mark[2]+150.+.45*(mark[3]-72.))>.01) return 7;
     load.reset(9);
     if (load.pack(.35f,0.f)[1]!=0 || hit(8,9,20,pierce) || !hit(9,1,20,pierce)) return 8;
+    // The new lifetime must reproduce the saved study contact.
+    if (load.pack(.35f,0.f)!=mark) return 14;
     std::cout << '[';
     for (int i=0; i<6; ++i) std::cout << (i ? "," : "") << mark[i];
     std::cout << "]\n";
+    return 0;
 }

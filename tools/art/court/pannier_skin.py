@@ -32,6 +32,17 @@ SLEEVE = """
 TURRET = tuple(s.replace(keel_skin.TOP, keel_skin.TOP + SLEEVE) for s in keel_skin.TURRET)
 WRECK = keel_skin.WRECK
 
+def recoat(old):
+    """Allow the exact patch to be applied twice in one editor session."""
+    original = keel_skin.DRIVING + keel_skin.TURRET[0]
+    updated = DRIVING + TURRET[0]
+    if old.count(updated) == 1:
+        return old
+    if old.count(original) != 1:
+        raise ValueError("Wrong hull shader")
+    return old.replace(original, updated)
+
+
 # Keep the hit, heat and hinge response. Mud adheres most on the return behind
 # the front idler. The rails and shoe rub are much less absorbent than the apron.
 FITTINGS = keel_skin.FITTINGS.replace("float2 hit=", """

@@ -10,7 +10,6 @@ from muzzle_gpu import set_data
 import furrow_study
 import ardent_import
 import pannier_skin
-import keel_skin
 from pannier_import import DEST
 from reed_study import Study
 from vale_map_digest import map_digests
@@ -22,11 +21,10 @@ def enamel():
     mat = ue.load_asset("/Game/Units/Vehicles/Run13/M_Vehicle_adc")
     layer = lib.get_material_property_input_node(mat, base)
     old = layer.get_editor_property("code")
-    if old.count(keel_skin.DRIVING) != 1 or old.count(keel_skin.TURRET[0]) != 1:
-        raise ValueError("Wrong hull shader")
-    layer.set_editor_property("code", old.replace(keel_skin.DRIVING, pannier_skin.DRIVING)
-                              .replace(keel_skin.TURRET[0], pannier_skin.TURRET[0]))
-    lib.recompile_material(mat)
+    updated = pannier_skin.recoat(old)
+    if old != updated:
+        layer.set_editor_property("code", updated)
+        lib.recompile_material(mat)
     mat = ue.load_asset(ardent_import.DEST + "/M_Ardent_Plate")
     mask = lib.get_material_property_input_node(mat, base)
     (layer,) = lib.get_inputs_for_material_expression(mat, mask)

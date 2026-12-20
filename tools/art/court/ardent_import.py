@@ -56,7 +56,7 @@ def finish(name, lift, *, dest=DEST, code=FINISH, cutout=None, displacement=None
         if not mel.connect_material_property(mask, '', prop):
             raise ValueError(str(prop))
     if name == "M_Ardent_Plate":
-        cutout = OPENING, ("Rest", "HitX", "HitZ", "Damage")
+        cutout = cutout or (OPENING, ("Rest", "HitX", "HitZ", "Damage"))
     if cutout:
         opacity, keys = cutout
         mat.set_editor_property("two_sided", name != "M_Ardent_Plate")
