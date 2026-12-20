@@ -1,4 +1,4 @@
-#include "ride.h"
+#include "ride_contact.h"
 #include <cassert>
 #include <limits>
 
@@ -34,6 +34,15 @@ int main() {
         auto p = trench.bones[i];
         if (std::abs(p.x) < .5) assert(p.z > -.25);
     }
+    int touches = 0;
+    contacts({}, trench, ditch, [&](int i, int j, std::uint8_t force) {
+        assert(force > 0);
+        const double x = (i + .5) / CourtTread::density;
+        const double y = (j + .5) / CourtTread::density;
+        assert(std::abs(x) >= .55 || y > 0);
+        if (std::abs(x) < .55 && y > 0) ++touches;
+    });
+    assert(touches > 20);
     Rig slope;
     assert(solve({}, {}, [](double x, double y) { return 5. - .05 * x + .1 * y; }, slope));
     assert(std::abs(slope.height - 5.) < .001 && slope.pitch < 0 && slope.roll > 0);

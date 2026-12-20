@@ -1,12 +1,18 @@
 // Stream the actual west lane triangles and a contiguous visible Tread recording.
 // The output has one hull transform followed by 172 local part transforms per row.
-#include "ride.h"
+#include "ride_contact.h"
+#include <vector>
+#include <string_view>
 #include <chrono>
 #include <iomanip>
 #include <iostream>
 #include <limits>
 
-int main() {
+int main(int argc, char** argv) {
+    const bool print = argc == 2 && std::string_view(argv[1]) == "--contacts";
+    if (argc != 1 && !print) return 1;
+    constexpr int side = 64 * CourtTread::density;
+    std::vector<std::uint8_t> mask(print ? side * side : 0);
     using namespace CourtRide;
     double samples[41][41];
     for (auto& row : samples)
@@ -40,16 +46,28 @@ int main() {
                 std::cerr << "Missing support at " << tick << '\n';
                 return 3;
             }
+            if (print) contacts(p, rig, ground, [&](int i, int j, std::uint8_t value) {
+                const int x = i - 336 * CourtTread::density, y = j - 752 * CourtTread::density;
+                if (x >= 0 && y >= 0 && x < side && y < side) {
+                    auto& pixel = mask[y * side + x];
+                    pixel = std::max(pixel, value);
+                }
+            });
             us += std::chrono::duration<double, std::micro>(Clock::now() - start).count();
             ++solves;
         }
         last = p;
+        if (print) continue;
         std::cout << tick << ' ' << rig.height << ' ' << rig.pitch << ' ' << rig.roll;
         for (const auto& part : rig.bones)
             std::cout << ' ' << part.x << ' ' << part.z << ' ' << part.c << ' ' << part.s;
         std::cout << '\n';
     }
     std::cerr << solves << " poses in " << us << " us\n";
+    if (print) {
+        constexpr char digits[] = "0123456789abcdef";
+        for (auto value : mask) std::cout << digits[value >> 4] << digits[value & 15];
+    }
     std::cin >> std::ws;
     return std::cout.flush() && std::cin.eof() ? 0 : 4;
 }
