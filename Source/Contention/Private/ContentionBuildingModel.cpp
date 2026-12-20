@@ -21,6 +21,24 @@ FString MeshPath(const FString& Id, int32 State, uint8 FallenHalf)
 	return FString::Printf(TEXT("%s/SM_%s.SM_%s"), MeshFolder, *Name, *Name);
 }
 
+uint8 HalfAt(TConstArrayView<FVector2f> Polygon, FVector2f PointM)
+{
+	if (Polygon.Num() < 3)
+	{
+		return HalfNone;
+	}
+	FBox2f Box(ForceInit);
+	for (const FVector2f& P : Polygon)
+	{
+		Box += P;
+	}
+	const FVector2f Size = Box.GetSize();
+	const bool bSplitY = Size.X >= Size.Y; // the long side is east to west: the line runs east to west too
+	const float Line = bSplitY ? (Box.Min.Y + Box.Max.Y) * 0.5f : (Box.Min.X + Box.Max.X) * 0.5f;
+	const float At = bSplitY ? PointM.Y : PointM.X;
+	return At < Line ? HalfLow : At > Line ? HalfHigh : HalfNone;
+}
+
 bool IntactModelDraws(int32 State, bool bKitRuin, TConstArrayView<uint8> FaceStates)
 {
 	using namespace ContentionBuildingMesh;

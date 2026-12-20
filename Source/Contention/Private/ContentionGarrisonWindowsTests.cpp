@@ -65,6 +65,10 @@ bool FContentionGarrisonWindowsRulesTest::RunTest(const FString&)
 	TestTrue(TEXT("world +Y is sim south"), FromSocket.OutM.Equals(FVector2f(0.f, -1.f), 1e-4f));
 	TestTrue(TEXT("bottom of the glass: centre less half the height"), FMath::IsNearlyEqual(FromSocket.BottomCm, 250.f, 0.01f));
 	TestTrue(TEXT("width from scale X"), FMath::IsNearlyEqual(FromSocket.WidthM, 1.1f, 1e-4f));
+	// #1226: the height too (scale Z), which the window fire's pane on a half-down model is sized by; the bottom follows it.
+	const FPane Tall = PaneFromSocket(FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, 300.f), FVector(0.9f, 1.f, 1.4f)));
+	TestTrue(TEXT("height from scale Z"), FMath::IsNearlyEqual(Tall.HeightM, 1.4f, 1e-4f));
+	TestTrue(TEXT("a taller pane's bottom is lower"), FMath::IsNearlyEqual(Tall.BottomCm, 230.f, 0.01f));
 
 	// Storeys by sill: the run-20 models' ground sills (104.5 cm, an entry window 109.5), first floor 387.5, gable light 631.
 	const TArray<FPane> Levelled = {MakePane(0, 0, 1, 0, 387.5f), MakePane(0, 0, 1, 0, 104.5f), MakePane(0, 0, 1, 0, 631.f),
@@ -276,10 +280,21 @@ bool FContentionGarrisonWindowsMap01Test::RunTest(const FString&)
 		return false;
 	}
 	int32 Checked = 0, Sockets = 0;
+	// Each building's intact model, and its half-down models (#1226) whose standing openings men take the same way (#1202).
+	TArray<TPair<FString, const simcore::MapBuilding*>> Models;
 	for (const simcore::MapBuilding& B : Map.map->buildings)
 	{
-		const FString Id = UTF8_TO_TCHAR(B.id.c_str());
-		const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *ContentionBuildingModel::MeshPath(Id), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		const FString BuildingId = UTF8_TO_TCHAR(B.id.c_str());
+		Models.Emplace(ContentionBuildingModel::MeshPath(BuildingId), &B);
+		Models.Emplace(ContentionBuildingModel::MeshPath(BuildingId, 3, ContentionBuildingModel::HalfLow), &B);
+		Models.Emplace(ContentionBuildingModel::MeshPath(BuildingId, 3, ContentionBuildingModel::HalfHigh), &B);
+	}
+	for (const TPair<FString, const simcore::MapBuilding*>& Entry : Models)
+	{
+		const FString& Path = Entry.Key;
+		const simcore::MapBuilding& B = *Entry.Value;
+		const FString Id = FPaths::GetBaseFilename(Path); // SM_<id>[_s3_low|_s3_high]
+		const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
 		const FName First(*FString::Printf(TEXT("%s00"), SocketPrefix));
 		if (!Mesh || !Mesh->FindSocket(First))
 		{
@@ -330,7 +345,7 @@ bool FContentionGarrisonWindowsMap01Test::RunTest(const FString&)
 		}
 		++Checked;
 	}
-	AddInfo(FString::Printf(TEXT("%d of %d buildings have window sockets (%d sockets)%s"), Checked,
+	AddInfo(FString::Printf(TEXT("%d models (intact or half down) of %d buildings have window sockets (%d sockets)%s"), Checked,
 		static_cast<int32>(Map.map->buildings.size()), Sockets,
 		Checked == 0 ? TEXT(" (skipped: tools/unreal/setup_building_windows.py not run here)") : TEXT("")));
 	return true;

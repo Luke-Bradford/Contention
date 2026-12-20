@@ -53,6 +53,12 @@ TAutoConsoleVariable<int32> CVarBuildingModels(TEXT("Contention.BuildingModels")
 	TEXT("1: map 01's intact buildings are drawn from the run-20 models when imported (#683); 0: the procedural buildings (before and after shots)."),
 	ECVF_Default);
 
+// Contention.HalfModels 0: a building at state 3 is drawn without its authored half-down model (SM_<model>_s3_low / _high, #1226),
+// by the fallback it had before them (the procedural shell and the ruin kit), for side-by-side stills at the same tick and an
+// in-session cost A/B; a change redraws the buildings at state 3 at the next sync.
+TAutoConsoleVariable<int32> CVarHalfModels(TEXT("Contention.HalfModels"), 1,
+	TEXT("1: a building at state 3 is drawn by its authored half-down model when imported (#1226); 0: the shell and ruin kit (A/B)."));
+
 // Contention.RuinKit 0: damaged buildings are drawn with the procedural ruin instead of the ruin kit (#633), for a before and
 // after and for frame-time comparisons; it applies to the next redraw of a building.
 TAutoConsoleVariable<int32> CVarRuinKit(TEXT("Contention.RuinKit"), 1,
@@ -68,6 +74,35 @@ TAutoConsoleVariable<int32> CVarBurntRuin(TEXT("Contention.BurntRuin"), 1,
 
 // Map dressing assets (#222), made by tools/unreal/setup_dressing.py.
 const TCHAR* const DressingDir = TEXT("/Game/Environment/Dressing");
+
+// A mesh's triangles as drawn: its Nanite triangles when it has Nanite data, else its first LOD's.
+int32 MeshTriangles(const UStaticMesh* Mesh)
+{
+	return !Mesh ? 0 : Mesh->HasValidNaniteData() ? Mesh->GetNumNaniteTriangles() : Mesh->GetNumTriangles(0);
+}
+
+// #1226: the triangles one building's body is drawn with (its model, or its procedural shell and the ruin kit's instances), for the
+// cost of a half-down model against the fallback it replaces. The section marks and effects are the same either way: not counted.
+int32 BodyTriangles(UProceduralMeshComponent* Shell, const UStaticMeshComponent* Model, TConstArrayView<TWeakObjectPtr<UActorComponent>> Kit)
+{
+	int32 Count = Model ? MeshTriangles(Model->GetStaticMesh()) : 0;
+	if (Shell)
+	{
+		for (int32 S = 0; S < Shell->GetNumSections(); ++S)
+		{
+			const FProcMeshSection* Section = Shell->GetProcMeshSection(S);
+			Count += Section ? Section->ProcIndexBuffer.Num() / 3 : 0;
+		}
+	}
+	for (const TWeakObjectPtr<UActorComponent>& Part : Kit)
+	{
+		if (const UInstancedStaticMeshComponent* Ism = Cast<UInstancedStaticMeshComponent>(Part.Get()))
+		{
+			Count += Ism->GetInstanceCount() * MeshTriangles(Ism->GetStaticMesh());
+		}
+	}
+	return Count;
+}
 } // namespace
 
 const TCHAR* const ValeStreetPath = TEXT("/Game/Environment/Vale/SM_ValeStreet.SM_ValeStreet"); // Brodek Vale only (#915)
@@ -488,6 +523,7 @@ void AContentionMapView::BuildBuildings()
 	BuildingDraws.Reset();
 	BuildingMeshes.Reset();
 	BuildingModelsSeen = CVarBuildingModels.GetValueOnGameThread();
+	HalfModelsSeen = CVarHalfModels.GetValueOnGameThread();
 	TMap<FString, int32> LookCount; // index among buildings of the same look: neighbours differ in colour
 	for (const simcore::MapBuilding& B : Map.buildings)
 	{
@@ -542,6 +578,22 @@ const ContentionBuildingMesh::FBuildingSpec* AContentionMapView::GetBuildingSpec
 UStaticMeshComponent* AContentionMapView::GetBuildingModel(int32 Index) const
 {
 	return BuildingDraws.IsValidIndex(Index) ? BuildingDraws[Index].Model.Get() : nullptr;
+}
+
+void AContentionMapView::GetBuildingModelPanes(int32 Index, TArray<ContentionGarrisonWindows::FPane>& Out) const
+{
+	Out.Reset();
+	const UStaticMeshComponent* Model = GetBuildingModel(Index);
+	const UStaticMesh* Mesh = Model ? Model->GetStaticMesh().Get() : nullptr;
+	for (int32 I = 0; Mesh && I < ContentionGarrisonWindows::MaxSockets; ++I)
+	{
+		const FName Name(*FString::Printf(TEXT("%s%02d"), ContentionGarrisonWindows::SocketPrefix, I));
+		if (!Mesh->FindSocket(Name))
+		{
+			break;
+		}
+		Out.Add(ContentionGarrisonWindows::PaneFromSocket(Model->GetSocketTransform(Name, RTS_World)));
+	}
 }
 
 FString AContentionMapView::ModelIdOf(const FString& BuildingId) const
@@ -629,6 +681,7 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 		BuildingMeshes[Index] = nullptr;
 	}
 	Draw.Drawn = State;
+	Draw.DrawnHalf = FallenHalfOf(Index);
 	Draw.bCharred = false; // every part below is drawn anew
 	Draw.bStreak = false;
 	Draw.Frames.Reset();
@@ -680,12 +733,14 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 		// the plain state model.
 		if (bModels && State > ContentionBuildingMesh::StateIntact)
 		{
-			const uint8 Half = State == ContentionBuildingMesh::StatePartial ? FallenHalfOf(Index) : ContentionBuildingModel::HalfNone;
+			const uint8 Half = State == ContentionBuildingMesh::StatePartial && CVarHalfModels.GetValueOnGameThread() != 0
+				? Draw.DrawnHalf : ContentionBuildingModel::HalfNone;
 			const bool bHalfModel = Half != ContentionBuildingModel::HalfNone && DrawBuildingModel(Index, State, Half);
 			if (bHalfModel || DrawBuildingModel(Index, State))
 			{
 				UE_LOG(LogContention, Display, TEXT("Map view: building %s (%s, %d floors, state %d): authored model %s"), *Spec.Id, *Spec.Look,
 					Spec.Floors, State, *FPaths::GetBaseFilename(ContentionBuildingModel::MeshPath(ModelIdOf(Spec.Id), State, bHalfModel ? Half : ContentionBuildingModel::HalfNone)));
+				LogBodyTriangles(Index, bHalfModel ? TEXT("half-down model") : TEXT("state model"));
 				DrawSections(Index);
 				return;
 			}
@@ -714,6 +769,7 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 		UE_LOG(LogContention, Display, TEXT("Map view: building %s (%s, %d floors, state %d): %d windows, %d entrances, %d rubble, top %.1f m%s"),
 			*Spec.Id, *Spec.Look, Spec.Floors, State, Built.Windows, Built.Entrances, Built.RubblePieces, Built.RidgeM,
 			bKit ? TEXT(", ruin kit") : TEXT(""));
+		LogBodyTriangles(Index, bKit ? TEXT("shell and ruin kit") : TEXT("shell"));
 		DrawSections(Index); // the war's marks on the walls that still stand in this state (#616)
 		return;
 	}
@@ -844,13 +900,29 @@ void AContentionMapView::FaceStatesFor(int32 Index, int32 State, TArray<uint8>& 
 	}
 }
 
+void AContentionMapView::LogBodyTriangles(int32 Index, const TCHAR* DrawnBy) const
+{
+	const FBuildingDraw& Draw = BuildingDraws[Index];
+	if (Draw.Drawn != ContentionBuildingMesh::StatePartial)
+	{
+		return; // #1226 compares the half-down models with their fallback: state 3 only, so the log stays quiet
+	}
+	static const TCHAR* const Halves[] = {TEXT("none"), TEXT("low"), TEXT("high")};
+	UE_LOG(LogContention, Display, TEXT("Map view: building %s state 3 (fallen half %s): %d triangles, %s"), *Draw.Spec.Id,
+		Halves[FMath::Min<int32>(Draw.DrawnHalf, 2)], BodyTriangles(BuildingMeshes[Index].Get(), Draw.Model.Get(), Draw.KitParts), DrawnBy);
+}
+
 uint8 AContentionMapView::FallenHalfOf(int32 Index) const
 {
 	static_assert(ContentionBuildingModel::HalfLow == simcore::kHalfLow && ContentionBuildingModel::HalfHigh == simcore::kHalfHigh
 		&& ContentionBuildingModel::HalfNone == simcore::kHalfNeither, "the model halves are the sim's");
 	const UContentionSimSubsystem* Sim = SimSubsystem();
 	const simcore::World* SimWorld = Sim ? Sim->GetSim() : nullptr;
-	if (!SimWorld || ForcedStates.Contains(Index) || Index < 0 || static_cast<uint32>(Index) >= SimWorld->buildingCount())
+	if (ForcedStates.Contains(Index))
+	{
+		return ForcedHalves.FindRef(Index, ContentionBuildingModel::HalfNone); // look-dev: the half given with the state, if any
+	}
+	if (!SimWorld || Index < 0 || static_cast<uint32>(Index) >= SimWorld->buildingCount())
 	{
 		return ContentionBuildingModel::HalfNone;
 	}
@@ -1051,6 +1123,9 @@ void AContentionMapView::SyncBuildings()
 	const int32 ModelsNow = CVarBuildingModels.GetValueOnGameThread();
 	const bool bModelsChanged = ModelsNow != BuildingModelsSeen; // look-dev switch (before and after shots)
 	BuildingModelsSeen = ModelsNow;
+	const int32 HalvesNow = CVarHalfModels.GetValueOnGameThread();
+	const bool bHalvesChanged = HalvesNow != HalfModelsSeen; // A/B switch: the buildings at state 3 are drawn again
+	HalfModelsSeen = HalvesNow;
 	const int32 BurntNow = CVarBurntRuin.GetValueOnGameThread();
 	const bool bBurntChanged = BurntNow != BurntRuinSeen; // A/B switch: the charred buildings are drawn and charred again
 	BurntRuinSeen = BurntNow;
@@ -1090,7 +1165,8 @@ void AContentionMapView::SyncBuildings()
 				Con && ContentionConstruction::TimberRoofOrFloor(Constructions.Records, *Con) ? TEXT("yes") : TEXT("no"));
 		}
 		if (State != BuildingDraws[I].Drawn || bModelsChanged || FaceScratch != BuildingDraws[I].Spec.FaceState
-			|| (bBurntChanged && BuildingDraws[I].bCharred) || bSootChanged)
+			|| (bBurntChanged && BuildingDraws[I].bCharred) || bSootChanged
+			|| (State == ContentionBuildingMesh::StatePartial && (bHalvesChanged || FallenHalfOf(I) != BuildingDraws[I].DrawnHalf)))
 		{
 			const bool bRoofWas = ContentionSections::RoofStanding(BuildingDraws[I].Drawn, false);
 			const bool bModelWas = DrawnByModel(static_cast<uint32>(I));
@@ -1252,6 +1328,13 @@ UMaterialInterface* AContentionMapView::BurntRuinMaterial(UMaterialInterface* Or
 int32 AContentionMapView::GetBuildingDrawSerial(int32 Index) const
 {
 	return BuildingDraws.IsValidIndex(Index) ? BuildingDraws[Index].Serial : -1;
+}
+
+uint8 AContentionMapView::GetBuildingFallenHalfDrawn(int32 Index) const
+{
+	return BuildingDraws.IsValidIndex(Index) && BuildingDraws[Index].Drawn == ContentionBuildingMesh::StatePartial
+		? BuildingDraws[Index].DrawnHalf
+		: ContentionBuildingModel::HalfNone;
 }
 
 bool AContentionMapView::GetKitOpenings(int32 Index, TArray<ContentionRuinFire::FAnchor>& Out) const
@@ -2219,15 +2302,18 @@ void AContentionMapView::BuildScatter()
 	}
 }
 
-void AContentionMapView::ForceBuildingState(int32 Index, int32 State)
+void AContentionMapView::ForceBuildingState(int32 Index, int32 State, uint8 Half)
 {
+	ForcedHalves.Remove(Index);
 	if (State < 0)
 	{
 		ForcedStates.Remove(Index); // back to the sim's state at the next tick
+		return;
 	}
-	else
+	ForcedStates.Add(Index, State);
+	if (State == ContentionBuildingMesh::StatePartial && (Half == ContentionBuildingModel::HalfLow || Half == ContentionBuildingModel::HalfHigh))
 	{
-		ForcedStates.Add(Index, State);
+		ForcedHalves.Add(Index, Half);
 	}
 }
 
@@ -2271,22 +2357,32 @@ FAutoConsoleCommandWithWorldAndArgs TreeStateCommand(TEXT("Contention.TreeState"
 
 namespace
 {
-// Contention.BuildingState <building index> <state 0..4 | -1 for the sim's>: look-dev only. Draws one building in a damage
+// Contention.BuildingState <building index> <state 0..4 | -1 for the sim's> [low|high]: look-dev only. Draws one building in a damage
 // state (and the burst the sim's BuildingDamaged event would bring) without a fight, to look at the models at any
-// camera height. It is not sim state: nothing reads it, and the sim's own states win again with -1 (#297).
+// camera height. At state 3, low or high is the half drawn fallen (#1226: the authored half-down models; without it, none fell).
+// It is not sim state: nothing reads it, and the sim's own states win again with -1 (#297).
 FAutoConsoleCommandWithWorldAndArgs BuildingStateCommand(TEXT("Contention.BuildingState"),
-	TEXT("Contention.BuildingState <building index> <state 0..4, -1 = the sim's>: draw one building in a damage state (look-dev)."),
+	TEXT("Contention.BuildingState <building index> <state 0..4, -1 = the sim's> [low|high: the half fallen at state 3]: draw one building "
+		 "in a damage state (look-dev)."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 		int32 Index = 0, State = 0;
-		if (!World || Args.Num() != 2 || !LexTryParseString(Index, *Args[0]) || !LexTryParseString(State, *Args[1]) || Index < 0
-			|| State < -1 || State > ContentionBuildingMesh::StateRuined)
+		uint8 Half = ContentionBuildingModel::HalfNone;
+		if (Args.Num() == 3)
 		{
-			UE_LOG(LogContention, Warning, TEXT("Contention.BuildingState <building index> <state -1..4>"));
+			Half = Args[2] == TEXT("low") ? ContentionBuildingModel::HalfLow
+				: Args[2] == TEXT("high")  ? ContentionBuildingModel::HalfHigh
+										   : ContentionBuildingModel::HalfNone;
+		}
+		if (!World || Args.Num() < 2 || Args.Num() > 3 || !LexTryParseString(Index, *Args[0]) || !LexTryParseString(State, *Args[1])
+			|| Index < 0 || State < -1 || State > ContentionBuildingMesh::StateRuined
+			|| (Args.Num() == 3 && (Half == ContentionBuildingModel::HalfNone || State != ContentionBuildingMesh::StatePartial)))
+		{
+			UE_LOG(LogContention, Warning, TEXT("Contention.BuildingState <building index> <state -1..4> [low|high, at state 3 only]"));
 			return;
 		}
 		for (TActorIterator<AContentionMapView> It(World); It; ++It)
 		{
-			It->ForceBuildingState(Index, State);
+			It->ForceBuildingState(Index, State, Half);
 		}
 		if (State > 0)
 		{
