@@ -66,8 +66,9 @@ bool UContentionVfxComponent::BuildingFireAnchors(FBuildingFireFx& F) const
 	};
 	// Walls drawn by the ruin kit (#1073): the window fire stands in the kit's real openings. The procedural mesh's windows (#1105)
 	// are its real frames (FFacadeWriter::Window: every storey it draws, entrances skipped, the kit body's windows under a kit), so a
-	// fire never stands on a pier or a door. An intact model or the grey box keeps the footprint's points; a solid kit wall gets no
-	// guessed window; a full ruin burns low on its rubble with no window fire at all.
+	// fire never stands on a pier or a door; a run-20 model's are its Window_ sockets (below). The grey box and a model without
+	// sockets keep the footprint's points; a solid kit wall gets no guessed window; a full ruin burns low on its rubble with no
+	// window fire at all.
 	TArray<ContentionRuinFire::FAnchor> Kit;
 	const bool bKitWalls = !bRuin && MapView->GetKitOpenings(Index, Kit);
 	// #1226: at state 3 the half that fell is rubble (its half-down model, or the shell's ruined faces): no footprint window stands
@@ -78,55 +79,39 @@ bool UContentionVfxComponent::BuildingFireAnchors(FBuildingFireFx& F) const
 	};
 	const float RubbleZCm = (Spec->BaseM + 0.6f) * CmPerMetre + LiftCm; // a ruin's fire height (TopM below)
 	int32 FallenSkipped = 0;
-	// #1226: a half-down model's standing openings are its Window_ sockets (the garrison's panes, #1202): the window fire stands in them
-	// as Codex's panes, as in the shell's drawn frames, not at footprint points out on the walls.
+	// A run-20 model's openings are its Window_ sockets (the garrison's panes, #1202): the window fire stands in them as Codex's panes,
+	// as in the shell's drawn frames, not at footprint points out on the walls, on the intact model (#1231) as on a half-down one
+	// (#1226). A model with no sockets keeps the footprint's points.
 	const TArray<ContentionBuildingMesh::FWindowFrame>* Frames = MapView->GetWindowFrames(Index);
 	TArray<ContentionGarrisonWindows::FPane> SocketPanes;
-	if (!Frames && Fallen != ContentionBuildingModel::HalfNone)
+	if (!Frames && !bRuin)
 	{
 		MapView->GetBuildingModelPanes(Index, SocketPanes); // empty when the shell and ruin kit draw it
 	}
+	const auto AddGlass = [&](const ContentionBuildingFire::FGlassFire& G, int32 Ordinal) {
+		// The #1073 flame (no pack) a quarter up the glass and out of the wall, smoke from its head; Codex's pane (HEARTH.md).
+		AddWindow(G.Foot, G.Smoke, G.Out, Ordinal, 2);
+		F.WindowCube.Last() = G.Cube;
+		F.WindowRatio.Last() = G.Ratio;
+	};
 	int32 Points = 0;
 	if (Frames)
 	{
 		for (int32 K = 0; K < Frames->Num(); ++K)
 		{
 			const ContentionBuildingMesh::FWindowFrame& Fr = (*Frames)[K];
-			const FVector2f SillM = Fr.A + Fr.U * Fr.AlongM;
-			const float SillCm = (Fr.BaseM + Fr.SillM) * CmPerMetre + LiftCm;
-			const FVector Out = (ContentionCoords::ToWorld(SillM + Fr.N, 0.f) - ContentionCoords::ToWorld(SillM, 0.f)).GetSafeNormal();
-			// The #1073 flame (no pack): a quarter up the window, out of the wall as the footprint points stood; smoke from the head.
-			const FVector Foot = ContentionCoords::ToWorld(SillM + Fr.N * FireLook.WindowOutsetM, SillCm + 0.25f * Fr.HeightM * CmPerMetre);
-			AddWindow(Foot, Foot + FVector(0.f, 0.f, WindowSmokeLiftCm), Out, K, 2);
-			// Codex's pane (HEARTH.md): +X along the wall, +Y out of it, +Z up, from the sill's midpoint on the wall plane.
-			ContentionHearth::FPane Pane;
-			if (ContentionHearth::Panel(Fr.WidthM, Fr.HeightM, Fr.SideM, Fr.AboveM, Pane))
-			{
-				// Along from out and up, so the frame is a rotation whichever way the facade was walked (the church tower's run clockwise).
-				const FVector Along = FVector::CrossProduct(Out, FVector::UpVector).GetSafeNormal();
-				const FMatrix Basis(Along, Out, FVector::UpVector, ContentionCoords::ToWorld(SillM, SillCm));
-				F.WindowCube.Last() = ContentionHearth::CubeToWorld(Pane.Cube, FTransform(Basis));
-				F.WindowRatio.Last() = FVector2f(Pane.WidthRatio, Pane.HeightRatio);
-			}
+			AddGlass(ContentionBuildingFire::GlassFire(Fr.A + Fr.U * Fr.AlongM, (Fr.BaseM + Fr.SillM) * CmPerMetre + LiftCm, Fr.N, Fr.WidthM,
+				Fr.HeightM, Fr.SideM, Fr.AboveM, FireLook.WindowOutsetM, WindowSmokeLiftCm), K);
 		}
 	}
-	else if (!bRuin && !SocketPanes.IsEmpty())
+	else if (!SocketPanes.IsEmpty())
 	{
 		for (int32 K = 0; K < SocketPanes.Num(); ++K)
 		{
 			const ContentionGarrisonWindows::FPane& P = SocketPanes[K];
-			const FVector Out = (ContentionCoords::ToWorld(P.AtM + P.OutM, 0.f) - ContentionCoords::ToWorld(P.AtM, 0.f)).GetSafeNormal();
-			// As a drawn frame's: the #1073 flame a quarter up the glass and out of the wall, smoke from its head.
-			const FVector Foot = ContentionCoords::ToWorld(P.AtM + P.OutM * FireLook.WindowOutsetM, P.BottomCm + 0.25f * P.HeightM * CmPerMetre);
-			AddWindow(Foot, Foot + FVector(0.f, 0.f, WindowSmokeLiftCm), Out, K, 2);
-			ContentionHearth::FPane Pane;
-			if (ContentionHearth::Panel(P.WidthM, P.HeightM, 0.f, 0.f, Pane)) // the socket is the glass: no wall margin is known
-			{
-				const FVector Along = FVector::CrossProduct(Out, FVector::UpVector).GetSafeNormal();
-				const FMatrix Basis(Along, Out, FVector::UpVector, ContentionCoords::ToWorld(P.AtM, P.BottomCm));
-				F.WindowCube.Last() = ContentionHearth::CubeToWorld(Pane.Cube, FTransform(Basis));
-				F.WindowRatio.Last() = FVector2f(Pane.WidthRatio, Pane.HeightRatio);
-			}
+			// The socket is the glass: no wall margin is known.
+			AddGlass(ContentionBuildingFire::GlassFire(P.AtM, P.BottomCm, P.OutM, P.WidthM, P.HeightM, 0.f, 0.f, FireLook.WindowOutsetM,
+				WindowSmokeLiftCm), K);
 		}
 		Points = SocketPanes.Num();
 	}
@@ -177,7 +162,7 @@ bool UContentionVfxComponent::BuildingFireAnchors(FBuildingFireFx& F) const
 	}
 	UE_LOG(LogContention, Display, TEXT("Fire: building %u anchors at stage %d (draw %d): %d kit openings, %d %s%s%s"), F.Building,
 		F.Stage, F.DrawSerial, Kit.Num(), Before,
-		Frames ? TEXT("drawn window frames") : !bRuin && !SocketPanes.IsEmpty() ? TEXT("model window sockets") : TEXT("footprint windows"),
+		Frames ? TEXT("drawn window frames") : !SocketPanes.IsEmpty() ? TEXT("model window sockets") : TEXT("footprint windows"),
 		bKitWalls ? TEXT(", kit walls") : TEXT(""),
 		Fallen != ContentionBuildingModel::HalfNone
 			? *FString::Printf(TEXT(", %s half fallen (%d footprint windows there skipped)"), Fallen == ContentionBuildingModel::HalfLow ? TEXT("low") : TEXT("high"), FallenSkipped)

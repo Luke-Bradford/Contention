@@ -784,7 +784,9 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 		}
 		if (bModelState && bModels && DrawBuildingModel(Index, ContentionBuildingMesh::StateIntact))
 		{
-			Spec.bNoSoot = false; // a model keeps the #1073 fire (ContentionHearth binds no pane to it): its kit soot stays
+			// A model keeps its kit soot. Codex's panes stand in its Window_ sockets (#1231), but a socket is the glass alone: the pane
+			// has no wall margin round it for its soot deposit (HEARTH.md "Solid procedural window panels"), and M_Streak is on kit walls.
+			Spec.bNoSoot = false;
 			if (State == ContentionBuildingMesh::StateLight)
 			{
 				DrawRuinKit(Index, {}); // decals and debris only: the model has no roof holes
