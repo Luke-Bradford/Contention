@@ -19,8 +19,12 @@
 int main(int argc, char** argv) {
     using namespace simcore;
     using namespace CourtTread;
-    const bool control = argc == 3 && std::string_view(argv[2]) == "--control";
-    if ((argc != 2 && !control) || std::filesystem::exists(argv[1])) return 1;
+    const bool fallow = argc > 2 && std::string_view(argv[2]) == "--fallow";
+    const int last = fallow ? 3 : 2;
+    const bool control = argc == last + 1 && std::string_view(argv[last]) == "--control";
+    if ((argc != last && !control) || std::filesystem::exists(argv[1])) return 1;
+    const Vec2 start = fallow ? Vec2{350, 762} : Vec2{352, 775};
+    const Vec2 end = fallow ? Vec2{376, 780} : Vec2{381, 790};
     auto data = loadDataDirectory("data");
     if (!data.ok()) return 2;
     auto tank = data.tables.unitIndex("adc_mbt");
@@ -70,12 +74,12 @@ int main(int argc, char** argv) {
             squad = static_cast<std::uint32_t>(world.squads().size());
             world.submit(Command{.tick = t,
                                  .type = CommandType::SpawnSquad,
-                                 .target = {352, 775},
+                                 .target = start,
                                  .unitType = *tank,
                                  .heading = {1, 0}});
         }
         if (t == 140)
-            world.submit(Command{.tick = t, .type = CommandType::Move, .squad = squad, .target = {381, 790}});
+            world.submit(Command{.tick = t, .type = CommandType::Move, .squad = squad, .target = end});
         world.step();
         if (t < 100) continue;
         if (squad >= world.squads().size() || world.squads()[squad].members.empty()) return 5;

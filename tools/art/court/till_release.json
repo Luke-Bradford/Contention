@@ -10,17 +10,22 @@
       "moisture"
     ],
     "albedo": {
-      "file": "albedo-996e6596884784e3.png",
-      "sha256": "996e6596884784e399640736d9619f1b0bd4b74fc69c489841d4226b6ace1616"
+      "file": "albedo-52f865cc347015b8.png",
+      "sha256": "52f865cc347015b8cbe79aeca4a559315c30898638b52acb7f959c42d82fec19"
     },
     "substrate": {
-      "file": "substrate-abefd1b31f69242e.png",
-      "sha256": "abefd1b31f69242e56a9804b0b1907440bced1f4fe5a284373d8abca34cef88e"
+      "file": "substrate-bdb4e0a968f5d36c.png",
+      "sha256": "bdb4e0a968f5d36cceb22773033ec8a2d8256e5caee54ad3ea6af1c5b2366929"
     }
   },
   "detail": {
-    "file": "detail-7c4d55ed8f6d7f09.png",
-    "sha256": "7c4d55ed8f6d7f09fcf1fb2900b97815f525376137f2950550ab85104aaa6cd2"
+    "file": "detail-2a922ec9fc1b5371.png",
+    "sha256": "2a922ec9fc1b53713c15ca113d0c1e988f55d51d85453f69b336b47a0976ed91"
+  },
+  "litter": {
+    "file": "stubble.json",
+    "count": 6166,
+    "sha256": "13fe599251c382d7286d8ca7b4f723c6469750822ce76c4ccf61f7c872b8d7a1"
   },
   "previous_detail": "d1781fbebd25a430c912fd7366489fbeac31c85044bd4ebd37aaa4f5ab6ab776",
   "grade": "28769d3b2b67d145ff18fae528a91bec6b13dd5063d13873fe12dc6d27e06caa",

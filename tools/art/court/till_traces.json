@@ -1,0 +1,14 @@
+{
+  "Drive": {
+    "poses.txt": "5cf8b71aa0540b963f8374c6e882fdd8edaaa93bbb66e9c01a50e93e0de4d5f7",
+    "mask.rgba": "a5c9a8c8a12ff9053e1edb48591cb287d4438078ab516be79873e4da643343cb",
+    "Tread.png": "f89d339ad00071969861a85d56875eeaef2c7407a7c2338de9124bff6be835d8",
+    "sward.json": "e8268e4e759cc3154cb41f7b71f203785ef8cb78c22800f26a4ce78ae07b423a"
+  },
+  "Trample": {
+    "poses.txt": "0c3e8aa1cdc8343d70b5f259b142cd86d2281f29ff86b0530c1a3c9fd100f156",
+    "mask.rgba": "8a3178955c1352f946b407e2b64e9e3df349baea2466a6bf27765e89c7c8a334",
+    "Tread.png": "adfcc13669babc30e8472f0ad756bef0287952f11719b936c746ebe91f0d409d",
+    "sward.json": "e8268e4e759cc3154cb41f7b71f203785ef8cb78c22800f26a4ce78ae07b423a"
+  }
+}

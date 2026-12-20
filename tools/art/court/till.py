@@ -115,14 +115,18 @@ def finish(x, y, field, heading, kind, edge, contour, low, clearance):
         # Young wheat. Rows fail on wet ground. Wheel tracks turn across the crop.
         cover = saturate(0.89 + 0.19 * dry + 0.12 * ripple - 0.54 * damp - 0.33 * wheel)
         hue = colour((111, 97, 73), (82, 106, 60), cover)
-        value = 0.99 + 0.82 * glint + 0.102 * ripple - 0.37 * wheel + 0.045 * lip
+        value = 0.99 + 0.82 * glint + 0.102 * ripple - 0.265 * wheel + 0.045 * lip
         dirt = 1.0 - cover
         bump = 0.15 * ripple + 0.13 * grit
     elif kind == 2:
         # Harvested rows, ragged windrows and gaps where straw has been taken up.
+        # The stubble strip between the hedge and grass boundary is too
+        # narrow to make a full pass. More litter and no paired wheel lines.
+        narrow = saturate((10.0 - contour) / 3.8)
+        wheel *= (0.74 - 0.54 * narrow) * saturate(0.79 + 0.54 * swath + 0.28 * bank)
         windrow = saturate(1.34 - 0.96 * np.abs((v + 3.1) % 6.2 - 3.1))
         windrow *= run * saturate(0.68 + 0.57 * swath + 0.41 * bank)
-        litter = saturate(0.49 + 0.24 * dry + 0.31 * ripple + 0.51 * windrow - 0.34 * wheel)
+        litter = saturate(0.49 + 0.24 * dry + 0.31 * ripple + 0.51 * windrow - 0.34 * wheel + 0.12 * narrow)
         hue = colour((110, 93, 71), (161, 141, 104), litter)
         value = 0.95 + 0.7 * glint + 0.094 * ripple + 0.11 * windrow - 0.18 * wheel
         dirt = 0.73 - 0.52 * litter
@@ -142,15 +146,19 @@ def finish(x, y, field, heading, kind, edge, contour, low, clearance):
         # green volunteers and open earth breaks up the old working direction.
         wheel *= saturate(0.41 + 0.25 * bank + 0.51 * sod + 0.26 * broad)
         old = saturate(0.48 + 0.49 * swath + 0.55 * bank - 0.26 * damp)
-        flattened = saturate(0.52 + 0.73 * dry + 0.54 * old * ripple)
+        mat = noise(0.81 * u, v + 0.26 * bank + 0.226 * sod, 0.23, 601)
+        nap = saturate(0.42 + 0.31 * line + 0.38 * swath + 0.42 * bank + 0.39 * mat)
+        flattened = saturate(0.34 + 0.44 * dry + 0.44 * old * ripple + 0.42 * nap)
         moss = saturate(0.45 - 0.62 * broad + 0.44 * bank + 0.46 * sod - 0.17 * grain)
         gap = saturate(0.1 - 0.4 * bank - 0.49 * sod - 0.44 * grit + 0.28 * damp + 0.37 * wheel)
-        hue = colour((117, 107, 77), (153, 133, 96), flattened)
-        hue += (np.array([93, 102, 65]) - hue) * moss[..., None]
-        hue += (np.array([105, 87, 68]) - hue) * gap[..., None]
-        value = 0.97 + 0.74 * glint + 0.094 * old * ripple + 0.067 * flattened - 0.24 * wheel - 0.08 * gap
+        hue = colour((120, 111, 79), (149, 132, 98), flattened)
+        hue += (np.array([102, 106, 70]) - hue) * moss[..., None]
+        hue += (np.array([110, 94, 73]) - hue) * gap[..., None]
+        value = 0.985 + 0.49 * glint + 0.139 * old * ripple + 0.037 * flattened - 0.19 * wheel - 0.06 * gap
+        value += 0.064 * nap + 0.036 * mat
+        damp *= 0.71
         dirt = 0.14 + 0.82 * gap
-        bump = 0.19 * sod + 0.27 * grit + 0.21 * old * ripple - 0.08 * gap
+        bump = 0.092 * sod + 0.18 * grit + 0.126 * old * ripple - 0.05 * gap + 0.13 * mat * (0.53 + nap)
     else:
         raise ValueError("Unknown crop")
     wear = saturate(0.69 + 0.16 * sod + 0.1 * grain - 0.32 * edge)
@@ -250,6 +258,35 @@ def work(mask, marks, grade, field, heading, kind, outputs, height):
                 height[target] = coat(height[target], h * 255.0, blend * margins(x, y))
 
 
+def stubble(mask, soil_map, heading, origin):
+    """Small fallen-straw and seed patches. Use the same pass direction as the surface."""
+    rng = np.random.default_rng(91611)
+    # Erode by a clump radius to keep the oversailing sprays off the lane.
+    eligible = np.asarray(Image.fromarray(mask.astype("uint8")).filter(ImageFilter.MinFilter(7)))
+    j, i = np.nonzero(eligible)
+    x = origin[0] + (i + rng.random(i.shape)) / PPM
+    y = origin[1] + (j + rng.random(i.shape)) / PPM
+    u, v = rows(x, y, heading, 12)
+    patch = noise(x, y, 2.6, 134)
+    wind = noise(u * 0.16, v, 0.81, 851)
+    growth = noise(x, y, 0.79, 184)
+    soil = soil_map[j, i] / 255.0
+    fill = saturate(0.54 + 0.43 * wind + 0.57 * growth + 0.31 * patch)
+    # Lodged growth follows broken lengths of the previous passes.
+    line = noise(0.16 * u, v + 0.17 * patch, 0.37, 894)
+    gather = saturate(0.71 + 0.67 * line + 0.25 * wind)
+    keep = rng.random(i.shape) < (0.019 + 0.224 * fill**1.7) * gather * saturate(1.11 - 1.26 * soil)
+    dry = rng.random(i.shape) < 0.35 + 0.39 * wind - 0.31 * patch
+    # A few taller seed heads survive in unworked patches.
+    grown = (fill > 0.7) & (growth > 0.06) & (rng.random(i.shape) < 0.11)
+    kind = 2 * grown + dry
+    key = 2 * kind + rng.integers(0, 2, i.shape)
+    yaw = heading + rng.normal(0, 0.26, i.shape) + 0.44 * patch + np.pi * rng.integers(0, 2, i.shape)
+    width = rng.uniform(0.57, 1.06, i.shape)
+    height = rng.uniform(0.58, 1.39, i.shape) * (0.7 + 0.4 * fill) * np.where(grown, 0.67, 1.0)
+    return np.stack((key, x, y, yaw, width, height), axis=1)[keep].round(5).tolist()
+
+
 def export(organic, source, shoulder, dest):
     if dest.exists():
         raise FileExistsError(dest)
@@ -282,7 +319,17 @@ def export(organic, source, shoulder, dest):
         k = strip + 1
         work((owner == k) & ~excluded, marks, surface, k, angles[k], kinds[k], pair_maps, detail[..., 0])
 
+    use = (owner == 12) & ~excluded & ~marks[..., 1:].any(axis=2) & (marks[..., 0] < 105)
+    r, c = np.nonzero(use)
+    area = (slice(r.min() - 4, r.max() + 5), slice(c.min() - 4, c.max() + 5))
+    sprays = stubble(
+        use[area], pair_maps[1][area][..., 1], angles[12], (area[1].start / PPM, area[0].start / PPM)
+    )
     dest.mkdir()
+    payload = json.dumps(sprays, separators=(",", ":")).encode("ascii")
+    (dest / "stubble.json").write_bytes(payload)
+    litter = dict(file="stubble.json", count=len(sprays), sha256=digest(payload))
+    print(litter)
     keys = ("albedo", "substrate", "detail")
     files = {}
     for key, pixels in zip(keys, (*pair_maps, detail), strict=True):
@@ -296,7 +343,12 @@ def export(organic, source, shoulder, dest):
     record.update(files)
     (dest / "ground.json").write_text(json.dumps(record, indent=1) + "\n", encoding="utf8", newline="\n")
     release = dict(
-        ground=record, detail=detail_record, previous_detail=digest(reed), grade=GRADE, strips=STRIPS
+        ground=record,
+        detail=detail_record,
+        litter=litter,
+        previous_detail=digest(reed),
+        grade=GRADE,
+        strips=STRIPS,
     )
     (dest / "till.json").write_text(json.dumps(release, indent=2) + "\n", encoding="utf8", newline="\n")
     print(dest, detail_record["sha256"])

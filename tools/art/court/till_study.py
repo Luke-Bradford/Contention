@@ -58,7 +58,17 @@ def inputs(folder):
         ):
             raise ValueError("Mismatched tillage layer " + key)
         files[key] = path, "T_Till_" + key + "_" + rec["sha256"][:16]
-    return files
+    rec = release["litter"]
+    path = folder / rec["file"]
+    if path.resolve(strict=True).parent != folder.resolve(strict=True):
+        raise ValueError("Stubble outside package")
+    raw = path.read_bytes()
+    if sha256(raw).hexdigest() != rec["sha256"]:
+        raise ValueError("Different stubble placement")
+    sprays = json.loads(raw)
+    if len(sprays) != rec["count"]:
+        raise ValueError("Wrong spray count")
+    return files, sprays
 
 
 def load_maps(files):
@@ -101,6 +111,44 @@ def load_maps(files):
 
 
 class Study(alder_study.Study):
+    def seed(self, z, pair):
+        from course_study import full_detail
+        from muzzle_gpu import transform
+        from reed_contact import crush
+        from tread_grade import on_mesh
+
+        clumps = {}
+        pressed = []
+        for k, x, y, a, w, h in self.sprays:
+            kind = ("Seed", "Trash", "Bent", "Straw")[int(k) // 2]
+            name = f"SM_Reed_{kind}_{int(k) % 2}"
+            if name not in clumps:
+                mesh = full_detail(alder_study.DEST + "/" + name)
+                clumps[name] = self.make_batch(mesh)
+                clumps[name].set_cast_shadow(kind in ("Bent", "Straw"))
+            level = on_mesh(z, x, y)
+            group = clumps[name]
+            lateral = w * (0.67 + 0.36 * (h - 0.4))
+            i = group.add_instance(transform(x, -y, level, (w, lateral, h), -a))
+            load, direction = crush(self.mask, self.route, x, y, w, False)
+            if load > 0.0:
+                height = h * (1.0 - 0.973 * load)
+                span = w * (1.0 - 0.42 * load)
+                yaw = direction if load > 0.8 else a
+                t = transform(
+                    x, -y, level - 0.038 * load, (span, lateral * (1.0 - 0.42 * load), height), -yaw
+                )
+                pressed.append((group, i, t))
+        if pressed:
+            pair("Upright")
+            for group, i, pose in pressed:
+                if not group.update_instance_transform(i, pose, False, True, True):
+                    raise RuntimeError("Unable to flatten a stem")
+        counts = {key: g.get_instance_count() for key, g in clumps.items()}
+        if sum(counts.values()) != len(self.sprays):
+            raise RuntimeError("Lost stubble")
+        ue.log(f"TILL counts {counts}, pressed {len(pressed)}")
+
     def render(self, world, frame, armour, z):
         def compare(name, h, yaw):
             frame(name, h, yaw)
@@ -123,6 +171,8 @@ class Study(alder_study.Study):
                 node.set_editor_property("texture", maps[key])
             ue.MaterialEditingLibrary.recompile_material(mat)
             mid.set_texture_parameter_value("ReedMask", maps["detail"])
+            pair("Soil")
+            self.seed(z, pair)
             pair("Worked")
             mid.set_scalar_parameter_value("TreadAmount", 0.0)
             pair("NoPrints")
@@ -132,13 +182,36 @@ class Study(alder_study.Study):
         super().render(world, compare, armour, z)
 
 
-def record(root, kit, dest):
-    brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
-    files = inputs(kit)
+def drive_folder(root, fallow):
+    name = "Trample" if fallow else "Drive"
+    folder = root / name
+    pins = json.loads(Path(__file__).with_name("till_traces.json").read_bytes())[name]
+    for key, expected in pins.items():
+        data = (folder / key).read_bytes()
+        if key == "poses.txt":
+            data = data.replace(b"\r\n", b"\n")
+        if sha256(data).hexdigest() != expected:
+            raise ValueError("Unexpected " + name + " input " + key)
+    return folder
 
-    def study(*args):
-        instance = Study(*args)
+
+def record(root, kit, dest, *, fallow=False):
+    """Install the selected drive on a fresh baseline and bind that same trace to the hull and stems."""
+    import tread_study
+
+    brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
+    files, sprays = inputs(kit)
+    route = drive_folder(root, fallow)
+    if dest.exists():
+        raise FileExistsError(dest)
+    tread_study.install(root, route)
+    world = ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world()
+    ue.SystemLibrary.execute_console_command(world, "Editor.AsyncAssetCompilationFinishAll")
+
+    def study(_drive, field, organic):
+        instance = Study(route, field, organic)
         instance.files = files
+        instance.sprays = sprays
         return instance
 
     pannier_study.record(root, dest, passage=study)

@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 
-from till import GRADE, STRIPS, inset, low_ground, returning, work
+from till import GRADE, STRIPS, inset, low_ground, returning, stubble, work
 
 
 class Cultivation(TestCase):
@@ -68,10 +68,29 @@ class Cultivation(TestCase):
         self.assertEqual(len(set(results)), 4)
         self.assertEqual(results[0], results[-1])
 
+    def test_litter_respects_road_and_soil(self):
+        mask = np.ones((126, 150), bool)
+        mask[:, :9] = False
+        mask[66:72] = False
+        empty = np.zeros_like(mask, dtype="uint8")
+        origin = (325, 751)
+        placement = stubble(mask, empty, 0.48, origin)
+        self.assertEqual(placement, stubble(mask, empty, 0.48, origin))
+        self.assertFalse(stubble(mask, empty + 255, 0.48, origin))
+        self.assertEqual(set(range(8)), {r[0] for r in placement})
+        for key, x, y, yaw, width, height in placement:
+            self.assertGreater(width, 0)
+            self.assertGreater(height, 0)
+            j, i = int((y - origin[1]) * 4), int((x - origin[0]) * 4)
+            self.assertTrue(mask[max(0, j - 3) : j + 4, max(0, i - 3) : i + 4].all())
+
     def test_release(self):
         pins = json.loads(Path(__file__).with_name("till_release.json").read_bytes())
         prior = json.loads(Path(__file__).with_name("furrow_release.json").read_bytes())
         self.assertEqual(pins["grade"], GRADE)
+        self.assertEqual(pins["litter"]["file"], "stubble.json")
+        self.assertGreater(pins["litter"]["count"], 0)
+        self.assertRegex(pins["litter"]["sha256"], "^[0-9a-f]{64}$")
         self.assertEqual(tuple(pins["strips"]), STRIPS)
         for name in ("map_sha256", "edge_sha256", "channels", "pixels_per_m", "origin"):
             self.assertEqual(pins["ground"][name], prior[name])
@@ -95,6 +114,13 @@ class Cultivation(TestCase):
         assets = ue.EditorAssetLibrary
         files = {"albedo": (None, "A"), "substrate": (None, "B")}
         with TemporaryDirectory() as tmp:
+            trace = Path(tmp) / "Trample"
+            trace.mkdir()
+            for name in ("poses.txt", "mask.rgba", "Tread.png", "sward.json"):
+                (trace / name).write_bytes(b"stale")
+            with self.assertRaisesRegex(ValueError, "Unexpected Trample input"):
+                study["drive_folder"](Path(tmp), True)
+
             ue.Paths.convert_relative_path_to_full.return_value = tmp
             assets.does_asset_exist.side_effect = [False, True]
             with self.assertRaises(FileExistsError):
