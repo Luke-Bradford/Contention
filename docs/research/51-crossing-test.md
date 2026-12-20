@@ -74,7 +74,8 @@ Bulwark route (300, 858) → (289, 700) → (250, 590) → (270, 430) → (380, 
 
 A rifle squad on foot round the west, hugging the hedge, at normal pace (unencumbered), from (500, 900): route
 (300, 858) → (289, 830) → (289, 650) → (292, 612) → (330, 580) → (400, 540) → (470, 520), 656 m of legs: 6546 ticks
-(5:27, about 2.0 m/s), never spotted. The Bulwark's way round is 918 m of legs from its start (6.7 m/s).
+(5:27, about 2.0 m/s), never spotted. The Bulwark's way round is 918 m of legs: from its start (521, 925) through
+the six waypoints above, 231 + 158 + 117 + 161 + 130 + 121 m; 918 m / 137 s = 6.7 m/s.
 
 ### 4.4 Smoke screens (tank at (930, 690), 60 m lane)
 A scratch variant: a rifle squad placed at the road (500, 684) and the AT team at the orchard edge (494, 630), both

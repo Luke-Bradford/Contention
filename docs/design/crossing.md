@@ -119,8 +119,9 @@ zone, listed vehicles and wounded, deadlines, needed, limit) is fixed at load an
 config. A world without a `crossing` block hashes as before.
 
 ### 4.3 Worked examples (the test's numbers)
-Loading takes about 35 s (§5's worked example: bearers assigned on tick 0, a few metres, a 2 s lift, about 28 s to
-the ramp); the examples round it to 0:40.
+Loading takes about 35 s (§5's worked example): bearers assigned on tick 0, about 3 s to walk the few metres to
+their men, a 2 s lift, then 33 m to the ramp at 1.2 m/s = 28 s, so 3 + 2 + 28 = 33 s, plus boarding. The examples
+round it to 0:40.
 - **Lane, all aboard.** The casualty squad loads its four wounded into the Bulwark by 0:40; the Bulwark drives the
   road (29 s measured from the start zone to the village) and is in the zone at 1:10. On that step W₁–W₄ are treated
   (step 1), the vehicle is across and every Wᵢ is resolved: **ADC wins, crossed**, 4 of 4, at 1:10. If the tank
@@ -128,8 +129,9 @@ the ramp); the examples round it to 0:40.
 - **Way round, all aboard.** Loaded by 0:40, then 2:17 of driving west round the hedges: in the zone at 2:57. W₁ died
   of wounds at 2:00 (step 2 on tick 2,400). W₂–W₄ are treated at 2:57 and every Wᵢ is resolved: **ADC wins,
   crossed**, 3 of 4.
-- **Way round on foot.** The casualty squad carries its wounded west (656 m of route legs at 1.2 m/s: about 9:10); the
-  Bulwark goes round empty by 2:30. W₁ is lost at 2:00, W₂ and W₃ at 6:00: n − lost = 1 < 3 on tick 7,200: **EDP
+- **Way round on foot.** The casualty squad carries its wounded west: 656 m of route legs (research §4.3, the
+  unencumbered squad's route) at 1.2 m/s = 546 s, plus about 3 s of fetching and the 2 s lift, = 551 s, about 9:10.
+  The Bulwark goes round empty by 2:30. W₁ is lost at 2:00, W₂ and W₃ at 6:00: n − lost = 1 < 3 on tick 7,200: **EDP
   wins, wounded_lost**, at 6:00.
 - **Lane, late.** Loaded by 0:40, the Bulwark waits for the rifle squads' smoke and dashes at 1:40: in the zone at
   about 2:10. W₁ died of wounds on tick 2,400 (2:00), before it arrived. At 2:10 W₂–W₄ are treated: **ADC wins,
