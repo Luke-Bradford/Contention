@@ -1,9 +1,12 @@
 // Replay the study's 501 poses with translated, synchronized neighbours.
 // Includes storage and page reuse, excludes the sim, upload and rendering.
 #include "tread_field.h"
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <fstream>
 #include <iostream>
+#include <vector>
 
 using namespace CourtTread;
 

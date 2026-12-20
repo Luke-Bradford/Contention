@@ -7,15 +7,20 @@
 #include "tread_field.h"
 
 #include <chrono>
+#include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <string_view>
+#include <vector>
 
 int main(int argc, char** argv) {
     using namespace simcore;
     using namespace CourtTread;
-    if (argc != 2 || std::filesystem::exists(argv[1])) return 1;
+    const bool control = argc == 3 && std::string_view(argv[2]) == "--control";
+    if ((argc != 2 && !control) || std::filesystem::exists(argv[1])) return 1;
     auto data = loadDataDirectory("data");
     if (!data.ok()) return 2;
     auto tank = data.tables.unitIndex("adc_mbt");
@@ -86,21 +91,22 @@ int main(int argc, char** argv) {
         const auto xy = world.soldierPosition(id), h = world.soldierHeading(id);
         Pose p{xy.x, xy.y, std::atan2(double(h.y), double(h.x))};
         const auto begin = Clock::now();
-        trail.advance(t, p, true, sample, cache);
+        if (!control) trail.advance(t, p, true, sample, cache);
         micros += std::chrono::duration<double, std::micro>(Clock::now() - begin).count();
         poses << t << ' ' << p.x << ' ' << p.y << ' ' << p.yaw << ' ' << cache.count() << '\n';
         if (t % 50 == 0)
             std::cout << t << " at " << p.x << ',' << p.y << " yaw " << p.yaw << " pages " << cache.count()
                       << '\n';
     }
+    poses.close();
+    std::cout << "hash " << std::hex << world.stateHash() << std::dec << ", " << samples << " samples, "
+              << micros << " us\n";
+    if (control) return (poses && !samples && !cache.count()) ? 0 : 7;
     constexpr int side = 64 * density;
     std::vector<std::uint8_t> rgba(side * side * 4);
     if (!cache.pack(336 * density, 752 * density, side, rgba)) return 8;
     std::ofstream mask(out / "mask.rgba", std::ios::binary);
     mask.write(reinterpret_cast<const char*>(rgba.data()), std::streamsize(rgba.size()));
-    poses.close();
     mask.close();
-    std::cout << "hash " << std::hex << world.stateHash() << std::dec << ", " << samples << " samples, "
-              << micros << " us\n";
     return (poses && mask && cache.count()) ? 0 : 7;
 }

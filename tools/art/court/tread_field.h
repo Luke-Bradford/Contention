@@ -3,7 +3,10 @@
 #pragma once
 
 #include "tread_contact.h"
+#include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <span>
 #include <vector>
 

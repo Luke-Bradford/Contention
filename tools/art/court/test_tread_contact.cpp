@@ -1,11 +1,15 @@
 // Standalone C++20 regression test. Run with assertions enabled.
 #include "tread_field.h"
 
+#include <array>
 #include <cassert>
+#include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <limits>
 #include <numbers>
 #include <utility>
+#include <vector>
 
 #ifdef NDEBUG
 #error Run test_tread_contact with assertions enabled

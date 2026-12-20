@@ -87,6 +87,7 @@ cmake -S simcore -B "$d/Core" -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMCORE_BUIL
 cmake --build "$d/Core" --target simcore
 cl /std:c++20 /O2 /MD /EHsc /fp:precise /DNDEBUG /I simcore/include "$a/tread_trace.cpp" /Fo"$d/trace.obj" /Fe"$d/trace.exe" "$d/Core/simcore.lib"
 & "$d/trace.exe" "$d/Drive"
+& "$d/trace.exe" "$d/Control" --control
 python "$a/tread_encode.py" "$d/Drive"
 python "$a/tread_sward.py" Saved/Court/Organic Saved/Court/Furrow916Kit "$d/Drive"
 cl /std:c++20 /O2 /MD /EHsc /fp:precise /W4 /WX "$a/test_tread_contact.cpp" /Fo"$d/test.obj" /Fe"$d/test.exe"
@@ -95,6 +96,11 @@ cl /std:c++20 /O2 /MD /EHsc /fp:precise /W4 /WX "$a/tread_cost.cpp" /Fo"$d/cost.
 & "$d/cost.exe" "$d/Drive/poses.txt"
 python -m unittest discover -s $a -p test_tread.py
 ```
+
+Compare the printed final hashes and the first four columns of each
+`poses.txt` (tick, east, north, heading). The control skips the trail
+call, prints zero samples, keeps column five at zero pages and writes
+no mask. Both runs require unused output paths.
 
 Use [the private field setup](FURROW.md) with a fresh isolated Reload
 project below `$d`. Include the six [Ardent](ARDENT.md) and three
@@ -113,7 +119,7 @@ a new output directory. Use the editor lock with the 60 second gap.
 
 With seed 1 the isolated route covered 33.51 m, touched four 16 m
 pages and ended at hash `1c2decddc68086e6`. The control with the
-observation call removed matched all 501 poses and the final hash.
+observation call disabled matched all 501 poses and the final hash.
 One page has 192 KiB of raw ink. The study reserves 24 pages (4.5 MiB)
 plus indexing and uses a 1024² RGBA8 window (4 MiB before mips).
 
