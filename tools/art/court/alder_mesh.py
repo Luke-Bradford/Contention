@@ -7,7 +7,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bough import Plant, keys
+from bough import Plant, Z, keys, unit
 from bough_export import down
 import reed_mesh
 import wattle
@@ -20,16 +20,42 @@ class Crown(Plant):
         super().__init__(kind, index)
         self.fronds = []
 
+    def stem(self, points, radii, tones, sides=4):
+        first, start = len(self.vertices), len(self.triangles)
+        super().stem(points, radii, tones, sides)
+        if self.kind != "oak" or sides != 10:
+            return
+        # Follow the original trunk rings. Set a dark, recessed furrow between
+        # adjacent ridges without moving a single branch or consuming randomness.
+        del self.triangles[start:]
+        for k, centre in enumerate(points):
+            row = first + k * sides
+            seam = len(self.vertices)
+            for i in range(sides):
+                a, b = row + i, row + (i + 1) % sides
+                f = .46 + .18 * sin(3.72*i + .71*k)
+                edge = self.vertices[a] + f * (self.vertices[b] - self.vertices[a])
+                self.vertices.append(centre + .925 * (edge - centre))
+                self.paint.append(.47 * self.paint[a])
+                if k:
+                    for m, n in ((a, seam+i), (seam+i, b)):
+                        self.triangles.extend(((m-sides, n-sides, m), (m, n-sides, n)))
+
     def blade(self, a, direction, width, tone):
-        # Group the remaining oak leaves on the sheltered side of each limb.
-        # The local modulation leaves the branch skeleton and seed stream alone.
+        first = len(self.vertices)
+        # Modulate by position without changing the random branch skeleton.
         if self.kind in ("oak", "shrub"):
             x, y, z = a
             density = .5 + .5 * sin(1.83*x - 2.16*y + 1.4*sin(z*2.3) + self.index)
-            width *= 1.06 + .83*density
-            direction = direction * (1.0 + .27*density)
-            tone = tone * (1.08 - .26*density)
-        first = len(self.vertices)
+            if self.kind == "oak" and width > .099:
+                # Split broad diamonds into two offset folds with separate tips.
+                across = width * unit(np.array((-direction[1], direction[0], 0.0)))
+                super().blade(a, .79*direction - 1.14*across + .61*width*Z, .66*width, .77*tone)
+                direction = .93*direction + 1.03*across - .35*width*Z
+                width *= .68
+            width *= .94 + .34*density
+            direction = direction * (.96 + .19*density)
+            tone = tone * (1.01 - .25*density)
         super().blade(a, direction, width, tone)
         self.fronds.extend(range(first, len(self.vertices)))
 

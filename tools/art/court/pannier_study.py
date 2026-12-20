@@ -95,12 +95,12 @@ class Passage(Study):
         frame("Reverse", 40, 90)
 
 
-def record(root, dest):
+def record(root, dest, *, passage=Passage):
     organic = root.parent / "Organic"
     plan = Path(os.environ["CONTENTION_REPO"]) / "data/maps/brodek_vale/map.json"
     field = root / "Shoulder"
     if json.loads((field / "reed_field.json").read_bytes())["map_sha256"] not in map_digests(plan.read_bytes()):
         raise ValueError("Wrong field layout")
-    travel = Passage(root / "Drive", field, organic)
+    travel = passage(root / "Drive", field, organic)
     travel.mark = json.loads((root / "contact.json").read_bytes())
     furrow_study.record(root, organic, dest, travel=travel)
