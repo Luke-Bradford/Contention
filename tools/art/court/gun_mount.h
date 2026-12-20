@@ -22,6 +22,8 @@ inline bool solve(Axis bore, double elevation, bool disarmed, double seconds, Po
     constexpr double degree = .017453292519943295;
     const double plane = std::hypot(bore.x, bore.z);
     const double length = std::hypot(plane, bore.y);
+    // muzzle.py LEVEL and DAMAGED for both adc_mbt and edp_mbt.
+    // The imported lip is 4.39 m from the pivot on these models only.
     if (!(length > 4.38 && length < 4.40 && bore.x > 4.0 && elevation >= -8 && elevation <= 18) ||
         !std::isfinite(seconds) || seconds < 0)
         return false;

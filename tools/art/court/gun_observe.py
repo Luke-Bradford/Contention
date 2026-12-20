@@ -51,19 +51,31 @@ def observe(exe):
     for stopped in (False, True):
         a, b = barrel("adc_mbt", stopped, 0.0)
         lines.append(" ".join(str(y - x) for x, y in zip(a, b)))
-    result = subprocess.run([str(exe.resolve(strict=True))], input="\n".join(lines) + "\n",
-                            text=True, capture_output=True, check=True)
-    read(result.stdout)
+    result = subprocess.run(
+        [str(exe.resolve(strict=True))], cwd=Path(__file__).resolve().parents[3], timeout=60,
+        input="\n".join(lines) + "\n", text=True, capture_output=True, check=True,
+    )
+    try:
+        read(result.stdout)
+    except ValueError as error:
+        if result.stderr.strip():
+            raise ValueError(f"{error} ({result.stderr.strip()})") from error
+        raise
     return result.stdout
 
 
 def read(text):
     groups = {4: [], 5: []}
-    for line in text.splitlines():
+    for number, line in enumerate(text.splitlines(), 1):
         fields = line.split()
-        if len(fields) != 18 or not all(map(isfinite, map(float, fields))):
-            raise ValueError("Malformed observation")
-        values = [int(f) if i in (0, 1, 6, 7, 9, 10) else float(f) for i, f in enumerate(fields)]
+        if len(fields) != 18:
+            raise ValueError(f"Expected 18 fields at observation {number}")
+        try:
+            values = [int(f) if i in (0, 1, 6, 7, 9, 10) else float(f) for i, f in enumerate(fields)]
+        except ValueError as error:
+            raise ValueError(f"Invalid number at observation {number}") from error
+        if not all(isfinite(value) for value in values if isinstance(value, float)):
+            raise ValueError(f"Non-finite value at observation {number}")
         row = State(*values[:14], tuple(values[14:17]), values[17])
         group = groups.get(row.seed)
         if (group is None or row.tick != len(group) + 1 or row.tick > 600

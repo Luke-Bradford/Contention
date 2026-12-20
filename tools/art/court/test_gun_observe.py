@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from unittest import TestCase
 
-from gun_observe import read, verify
+from gun_observe import observe, read, verify
 
 
 class Observations(TestCase):
@@ -33,6 +33,15 @@ class Observations(TestCase):
                         verify(folder, ("map",))
                     file.write_bytes(raw)
 
+    def test_failed_take(self):
+        with patch("gun_observe.subprocess.run") as run:
+            run.return_value.stdout = ""
+            run.return_value.stderr = "seed 4 subject died at tick 3\n"
+            with self.assertRaisesRegex(ValueError, "subject died at tick 3"):
+                observe(Path(__file__))
+            self.assertEqual(run.call_args.kwargs["cwd"], Path(__file__).resolve().parents[3])
+            self.assertEqual(run.call_args.kwargs["timeout"], 60)
+
     def test_matched(self):
         lines = []
         for tick in range(1, 62):
@@ -54,8 +63,10 @@ class Observations(TestCase):
         self.assertEqual(stopped_gun[-1].stroke, 0.52)
         with self.assertRaises(ValueError):
             read("\n".join(lines[:-1]))
+        with self.assertRaisesRegex(ValueError, "Invalid number at observation 1"):
+            read(lines[0].replace("4 1 ", "4 1e0 ", 1))
         for i, field, value in ((0, 2, "nan"), (1, 1, "1"), (44, 9, "0"), (46, 17, "0"),
-                                (55, 11, "0"), (68, 9, "1"), (72, 7, "0"), (72, 16, "1")):
+                                (55, 11, "0"), (68, 9, "1"), (78, 6, "1"), (72, 7, "0"), (72, 16, "1")):
             copy = list(lines)
             parts = copy[i].split()
             parts[field] = value

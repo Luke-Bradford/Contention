@@ -50,7 +50,10 @@ int main() {
         for (int step = 0; step < 600; ++step) {
             w.step();
             if (w.soldierCount() < 2 || w.soldierUnitType(0) != *adc || w.soldierUnitType(1) != *edp) return 3;
-            if (!w.soldierAlive(0)) break;
+            if (!w.soldierAlive(0)) {
+                std::cerr << "seed " << seed << " subject died at tick " << w.tick() << '\n';
+                break;
+            }
             bool shot = false;
             for (const auto& e : w.events()) {
                 if (e.type == CombatEventType::Shot && e.shooter == 0 && e.target == 1) shot = true;
@@ -60,6 +63,7 @@ int main() {
             const auto gun = w.soldierGunYaw(0);
             if (!gun) return 4;
             const auto p = w.soldierPosition(0), h = w.soldierHeading(0);
+            // Re-read this tick. A mobility hit changes which mesh carries the gun.
             const bool stopped = w.soldierImmobilised(0);
             const bool disarmed = w.soldierDisarmed(0);
             if (disarmed && !lost) lost = w.tick();

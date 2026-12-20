@@ -1,11 +1,11 @@
 """Private west lane lighting and material comparison, with the same camera and exposure."""
 
-from gun_observe import verify
 import json
 from math import radians
 
 import unreal as ue
 import alder_study
+from gun_observe import verify
 import reed_study
 import till_study
 import tread_material
