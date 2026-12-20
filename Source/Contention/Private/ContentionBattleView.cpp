@@ -3758,7 +3758,19 @@ void AContentionBattleView::UpdateThrownTurret(FSoldierView& V, float Now)
 		KeelScratch.Reset();
 		const double Solved = K.Stats().SolverSeconds;
 		K.Advance(Age, KeelScratch);
-		KeelFrameSeconds += K.Stats().SolverSeconds - Solved; // this frame's, summed over every throw in Tick
+		// This frame's solving, summed over every throw in Tick; a top drawn already landed (a look-dev lineup's wreck: its age past the
+		// solver's whole flight, MaxTicks) is solved whole at once and kept apart.
+		const double Spent = K.Stats().SolverSeconds - Solved;
+		if (Age * ContentionKeel::Hz < ContentionKeel::MaxTicks)
+		{
+			KeelFrameSeconds += Spent;
+		}
+		else
+		{
+			KeelCatchUpMs = FMath::Max(KeelCatchUpMs, Spent * 1000.0);
+		}
+		// The Ardent rack rides along: PlaceFittings attaches it to this top ("Fitting->AttachToComponent(Parent, ...)", the parent
+		// from FittingParent: ARDENT.md "The rack stays with the turret").
 		V.Thrown->SetWorldTransform(K.MeshAt(Age));
 		for (const ContentionKeel::FContact& C : KeelScratch)
 		{
@@ -5212,9 +5224,9 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		UE_LOG(LogContention, Display, TEXT("Track contact (#1235): %s"), *TreadSummary());
 		UE_LOG(LogContention, Display, TEXT("Keel turret (#1236, Contention.Keel %d at the end): %d thrown on Codex's ring, %d refused (the arc drawn); "
 			"%d in flight at most, %d at the end; contacts: %d seen (each heard; dust where there is ground; %d marked), %d hidden by fog, %d stale; finished "
-			"throws: %lld ticks, %lld ground nodes, %.2f ms in the solver (worst throw %.2f ms; worst frame %.2f ms over every throw), %.1f KiB per throw at most"),
-			GKeel, KeelThrows, KeelRefused, PeakKeelLive, KeelLive, KeelShown, KeelMarks, KeelHidden, KeelStale, KeelTicks, KeelGroundNodes,
-			KeelSolverSeconds * 1000.0, KeelWorstMs, KeelWorstFrameMs, PeakKeelBytes / 1024.0);
+			"throws: %lld ticks, %lld ground nodes, %.2f ms in the solver (worst throw %.2f ms; worst frame %.2f ms over every throw in flight, %.2f ms for a top drawn already landed), %.1f KiB per "
+			"throw at most"), GKeel, KeelThrows, KeelRefused, PeakKeelLive, KeelLive, KeelShown, KeelMarks, KeelHidden, KeelStale, KeelTicks,
+			KeelGroundNodes, KeelSolverSeconds * 1000.0, KeelWorstMs, KeelWorstFrameMs, KeelCatchUpMs, PeakKeelBytes / 1024.0);
 		UE_LOG(LogContention, Display, TEXT("%s"), *Vfx->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *Audio->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *DestructionFx->Summary());

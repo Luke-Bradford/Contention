@@ -658,11 +658,12 @@ private:
 	int32 PlateHitsApplied = 0, PlateContacts = 0, PlatesReleased = 0; // for the summary line
 	// #1236: the ring throws for the summary line: made, refused (the arc drawn), in flight now and at most; their contacts (made
 	// effects, hidden by fog, stale), marks, and the solver's totals over finished throws (worst throw's solver time, largest memory),
-	// and its worst single frame over every throw (all throws' solving in one frame, finished or not).
+	// and its worst single frame over every throw in flight (all their solving in one frame, finished or not), and apart from it the
+	// worst top drawn already landed (solved whole in its first frame).
 	int32 KeelThrows = 0, KeelRefused = 0, KeelLive = 0, PeakKeelLive = 0;
 	int32 KeelShown = 0, KeelHidden = 0, KeelStale = 0, KeelMarks = 0;
 	int64 KeelTicks = 0, KeelGroundNodes = 0;
-	double KeelSolverSeconds = 0.0, KeelWorstMs = 0.0, KeelWorstFrameMs = 0.0, KeelFrameSeconds = 0.0;
+	double KeelSolverSeconds = 0.0, KeelWorstMs = 0.0, KeelWorstFrameMs = 0.0, KeelFrameSeconds = 0.0, KeelCatchUpMs = 0.0;
 	SIZE_T PeakKeelBytes = 0;
 	TArray<ContentionKeel::FContact> KeelScratch; // kept, so no allocation each frame
 	int32 PeakLoosePlates = 0;
