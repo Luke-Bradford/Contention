@@ -3,6 +3,11 @@
 #include "CoreMinimal.h"
 #include "Templates/Function.h"
 
+namespace simcore
+{
+class GameplayGrid;
+}
+
 // Codex's moving side plates for the ADC tank (#1187; tools/art/court/ARDENT.md, SPUR.md, ardent_sides.h, spur_sides.h): fourteen
 // skirt plates on a carrier rail on the hull, a stowage rack on the turret. A confirmed armour hit the sim already resolved (its
 // Bounce or Penetration verdict, its HullContact, #1107) is traced from the shooter to the hull contact the battle already draws
@@ -86,6 +91,86 @@ struct FHit
 	bool bReleased = false;
 };
 
+// --- Ground marks (#1229; tools/art/court/SKID.md, plate_scuff.h) ---
+// A released Spur sheet that strikes the drawn ground leaves Codex's scuff (CourtDoor::Scuff::Trail): a torn cut in soil, a rub
+// and chips on paving, darker and glossier when wet. At most MarksPerPiece per sheet; each goes with its sheet (a resting plate
+// pushed out past RestingCap, one that left the map, a retired vehicle's). Presentation only: never in the sim or in collision.
+enum class EGround : uint8
+{
+	None,   // water, marsh, a feature's cell (hedge, wall, building, prop, ruin), off the map: no mark
+	Soil,   // open ground, fields, tracks, woods; the look-dev plain
+	Paving, // roads and built-up ground
+};
+// The ground under a point (sim metres) of the sim's grid; null grid: the look-dev plain (soil).
+CONTENTION_API EGround GroundUnder(const simcore::GameplayGrid* Grid, FVector2f AtM);
+// tools/unreal/setup_plate_marks.py's copy of Codex's M_PlateScuff (opaque, vertex colour = linear RGB + roughness).
+inline const TCHAR* const MarkMaterialPath = TEXT("/Game/Units/Vehicles/Combat/Plates/M_PlateScuff.M_PlateScuff");
+inline constexpr int32 MarksPerPiece = 3;  // CourtDoor::Scuff::Trail::limit (static_assert in the .cpp)
+inline constexpr int32 MarkFaceCap = 96;   // CourtDoor::Scuff::Patch::capacity (static_assert in the .cpp)
+inline constexpr double MarkImpulse = 75.0; // SKID.md: only strikes above this (cm/s per unit mass) are offered to the trail
+// Every sheet that can exist at once (in flight or lying) times its marks: the pool can never hold more.
+inline constexpr int32 MarkCap = (LoosePool + RestingCap) * MarksPerPiece;
+
+// What a mark lies on at a point (world cm): its ground and wetness (0 dry .. 1 wet).
+struct FMarkGround
+{
+	EGround Ground = EGround::None;
+	double Wet = 0.0;
+};
+// How FLoose::Tick makes marks: the ground class and wetness, the drawn ground's height (world cm, NaN where there is none:
+// the whole mark is then dropped) and whether the vehicle a sheet came off is shown to the local player now (fog of war: a
+// strike the player cannot see leaves no mark, SKID.md "skip hidden events").
+struct FMarkInput
+{
+	TFunctionRef<FMarkGround(double X, double Y)> Surface;
+	TFunctionRef<double(double X, double Y)> Height;
+	TFunctionRef<bool(uint64 Lifetime)> Seen;
+};
+// One mark: Codex's faces, three corners each in Unreal's winding (front face up), relative to Origin (the strike, world cm),
+// and one colour per face (linear RGB, A the roughness; SKID.md "no sRGB transfer").
+struct FMark
+{
+	uint64 Id = 0;       // rising, never reused in a session
+	uint64 Lifetime = 0; // the vehicle the sheet came off (FTank::Lifetime)
+	FVector Origin = FVector::ZeroVector;
+	TArray<FVector3f> Corners;
+	TArray<FColor> Colours;
+};
+// What the mark pass did, for the summary line and the on/off measurements (counts since the pool was made or Reset).
+struct FMarkStats
+{
+	int32 Offered = 0;      // strikes above MarkImpulse from a sheet that can mark
+	int32 Hidden = 0;       // of them, from a vehicle not shown (fog)
+	int32 NoGround = 0;     // on no ground (EGround::None: water, marsh, a feature's cell, off the map)
+	int32 Made = 0;         // the trail kept a mark
+	int32 Dropped = 0;      // marks gone with their sheet
+	int64 SurfaceQueries = 0;
+	int64 HeightQueries = 0;
+	double RecordSeconds = 0.0; // inside the trail and the ground lookups
+};
+
+// The battle draws the marks one opaque mesh per square of MarkTileCm of ground (SKID.md 4: "one bounded batch per visible area"),
+// rebuilt only when a mark in it is made or dropped, vertices relative to the square's corner (MarkTileOrigin).
+inline constexpr double MarkTileCm = 6400.0; // 64 m
+CONTENTION_API FIntPoint MarkTile(const FVector& Origin);
+CONTENTION_API FVector MarkTileOrigin(FIntPoint Tile);
+// One square's mesh section: three vertices a face (each with the face's colour and its geometric normal, SKID.md 4), no UVs.
+struct FMarkSection
+{
+	TArray<FVector> Vertices;
+	TArray<int32> Triangles;
+	TArray<FVector> Normals;
+	TArray<FColor> Colours;
+	void Reset()
+	{
+		Vertices.Reset();
+		Triangles.Reset();
+		Normals.Reset();
+		Colours.Reset();
+	}
+};
+CONTENTION_API void BuildMarkSection(TConstArrayView<const FMark*> Marks, const FVector& TileOrigin, FMarkSection& Out);
+
 class FLoose;
 
 // One vehicle's plates (CourtDoor::Ardent::History): its marks, lost seats and swinging neighbours, kept for its whole life.
@@ -144,11 +229,18 @@ public:
 		double TiltDeg = 0.0;
 	};
 	// Falls by Seconds of unpaused game time on Ground. Returns the ground strikes this step (Codex's RoadHit with an impulse);
-	// Landed, when given, gets one entry per piece that came to rest in it.
-	int32 Tick(double Seconds, FGround Ground, TArray<FLanding>* Landed = nullptr);
+	// Landed, when given, gets one entry per piece that came to rest in it. Marks, when given, turns a released Spur sheet's
+	// strikes into ground marks (#1229); without it no mark is made (the ones already made stay).
+	int32 Tick(double Seconds, FGround Ground, TArray<FLanding>* Landed = nullptr, const FMarkInput* Marks = nullptr);
 	void Draw(FEmit Emit) const;
 	int32 Moving() const;
 	int32 Resting() const;
+	// The marks, oldest first; MarkSerial changes whenever one is made or dropped (nothing else changes a mark).
+	TConstArrayView<FMark> Marks() const;
+	uint64 MarkSerial() const;
+	// The marks' own memory (their arrays and the scratch patch), in bytes.
+	SIZE_T MarkBytes() const;
+	const FMarkStats& MarkStats() const;
 	// Drops every piece of a vehicle's plates (a look-dev rebuild: ARDENT.md 3, "retire loose bodies separately on reset").
 	void Retire(uint64 Lifetime);
 	void Reset();
