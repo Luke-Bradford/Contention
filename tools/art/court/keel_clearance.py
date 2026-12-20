@@ -33,10 +33,23 @@ def gaps(surface, points, rows):
         yield from 10 * (z - ground).min(axis=1)
 
 
+def mesh_points(file, first):
+    # Row translations are detached mesh origins. At release the rotated
+    # top socket must meet the hull socket at the study's 74 degree yaw.
+    meshes = json.loads(file.read_bytes())
+    socket = np.asarray(meshes["top"][0])
+    x, y, z = meshes["hull"][0]
+    c, s = np.cos(np.radians(74)), np.sin(np.radians(74))
+    ring = socket @ np.asarray(first[4:13]).reshape(3, 3) + first[1:4]
+    if not np.allclose(ring, [c*x-s*y, s*x+c*y, z], atol=1e-5, rtol=0.):
+        raise ValueError("Trace origin does not align the two ring sockets")
+    return cloud(file) + socket
+
+
 def verify(file, trace):
     landing = Landing(trace)
     surface = Surface(hay_field.surface()[0])
-    points = cloud(file) + json.loads(file.read_bytes())["top"][0]
+    points = mesh_points(file, landing.rows[0])
     result = np.fromiter(gaps(surface, points, landing.rows), float)
     print(len(points), "vertices", len(result), "ticks", result.min(), "mm min", result[-1], "mm final")
     if result.min() < -1. or abs(result[-1]) > 1.:

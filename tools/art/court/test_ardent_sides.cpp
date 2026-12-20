@@ -36,6 +36,14 @@ void turretTest()
     const Pose ring{{-210,0,187},{}};
     const Vec speed{-334,0,990};
     check(!flight.release(Turret{},ring,speed,{}));
+    auto invalid = body;
+    invalid.inverse.y *= 10000.; // cm^-2 misread as m^-2
+    check(!flight.release(invalid,ring,speed,{}));
+    invalid.inverse.y = body.inverse.y/10000.;
+    check(!flight.release(invalid,ring,speed,{}));
+    check(!flight.release(body,{{1.e9,0,0},{}},speed,{}));
+    check(!flight.release(body,ring,speed,{0,0,13}));
+    static_assert(TurretFlight::step==1./240.);
     for (double grade : {0.,.14})
     {
         auto ground = [grade](double, double y)

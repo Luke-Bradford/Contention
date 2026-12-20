@@ -2,6 +2,7 @@
 #include "keel_flight.h"
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -107,9 +108,11 @@ int main(int argc, char** argv)
     const Pose start{Frame{}.turn({0,0,74*rad}).world(hull),Frame{}.turn({0,0,94*rad})};
     auto number = [](const std::string& value)
     {
-        std::size_t end{};
-        const double n = std::stod(value,&end);
-        if (end!=value.size() || !std::isfinite(n)) throw std::runtime_error("Invalid launch");
+        double n{};
+        const char* end = value.data()+value.size();
+        const auto result = std::from_chars(value.data(),end,n);
+        if (result.ec!=std::errc{} || result.ptr!=end || !std::isfinite(n))
+            throw std::runtime_error("Invalid launch");
         return n;
     };
     auto arg = [&](int n) { return Vec{number(argv[n]),number(argv[n+1]),number(argv[n+2])}; };
@@ -117,6 +120,9 @@ int main(int argc, char** argv)
     const Vec spin = argc==9 ? arg(6) : Vec{-.75,-.85,2.05};
     TurretFlight flight;
     if (std::filesystem::exists(dest) || !flight.release(body,start,velocity,spin)) return 1;
+    // This strip belongs only to the study. In battle the caller supplies terrain.
+    auto covered = [&](Vec p) { return field(p.x,p.y).normal.z>0; };
+    if (!covered(start.hinge) || !covered(start.hinge+start.axes.world(body.centre))) return 1;
     std::ofstream out(dest);
     out << std::setprecision(16);
     for (int i=0; i<=1200; ++i)

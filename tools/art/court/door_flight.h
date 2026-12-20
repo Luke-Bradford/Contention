@@ -129,12 +129,13 @@ public:
                 grounded = true;
                 resolve(c);
             }
-        if constexpr (requires { Body::rollingDrag; })
+        if constexpr (requires { Body::rollingDrag; Body::maxRollingLoad; })
         {
             // Ground deformation resists rolling. Apply only on loaded ticks,
             // with a finite impulse budget even on the first rim strike.
             double load = 0.;
             for (int j=0; j<count; ++j) load += contacts[j].load;
+            if (load>Body::maxRollingLoad) load = Body::maxRollingLoad;
             spin = spin * (1./(1.+Body::rollingDrag*load));
         }
         // Read the final solver loads only. Do not emit once per support or

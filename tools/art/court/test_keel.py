@@ -1,5 +1,6 @@
 """The throw and its pressure, soil, camera and sound cues share one time base."""
 
+from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
@@ -7,7 +8,7 @@ import numpy as np
 
 from bough_field import Surface
 import brew_sound
-from keel_clearance import gaps
+from keel_clearance import gaps, mesh_points
 from keel_field import Edge
 from keel_table import supports
 from keel_take import Landing
@@ -53,6 +54,15 @@ class TurretContact(unittest.TestCase):
         with self.assertRaises(ValueError):
             Landing(SimpleNamespace(read_text=lambda: raw))
 
+    def test_mesh_origin(self):
+        file = SimpleNamespace(read_bytes=lambda: b'{"hull":[[0,0,4]], "top":[[1,2,3],[[5,6,7]]], "rack":[[],[[1,1,1]]]}')
+        row = Landing(trace()).rows[0]
+        row[1:4] = [2, -1, 1]
+        np.testing.assert_equal(mesh_points(file, row), [[5, 6, 7], [2, 3, 4]])
+        row[1:4] = [0, 0, 4]
+        with self.assertRaisesRegex(ValueError, "origin"):
+            mesh_points(file, row)
+
     def test_skew_strip(self):
         strip = Surface([(0, 0, 2), (20, 3, 1), (0, 30, 6), (20, 33, -9)])
         rows = Landing(trace()).rows
@@ -72,16 +82,35 @@ class TurretContact(unittest.TestCase):
         self.assertIn("float3 patina", keel_skin.FITTINGS)
         self.assertIn("float hole", keel_skin.FITTINGS)
 
+    def test_audio_inputs(self):
+        self.assertEqual(brew_sound.inputs("92"), (92, None, None))
+        self.assertEqual(brew_sound.inputs("92", "dir"), (92, Path("dir"), None))
+        self.assertEqual(brew_sound.inputs("solved", "dir", "file"), (None, Path("dir"), Path("file")))
+        with self.assertRaisesRegex(ValueError, "turret trace file"):
+            brew_sound.inputs("solved", "dir")
+        with self.assertRaisesRegex(ValueError, "fixed contact"):
+            brew_sound.inputs("92", "dir", "file")
+        with self.assertRaisesRegex(ValueError, "impacts"):
+            brew_sound.mix({}, 40, None, turret=SimpleNamespace(impacts=[]))
+        with self.assertRaisesRegex(ValueError, "impacts"):
+            brew_sound.mix({}, 40, 92, turret=Landing(trace()))
+        for bad_frame in (None, 89, 115):
+            with self.assertRaisesRegex(ValueError, "frame"):
+                brew_sound.mix({}, 40, bad_frame)
+
     def test_audio(self):
         flight = Landing(trace())
-        # Silence both ground contacts while preserving motor, strike, air and fire.
+        # Attenuate both ground contacts while preserving motor, strike, air and fire.
         cuts = {name: np.asarray([.03, .4, .3]) for name in
                 (brew_sound.WEIGHT, brew_sound.DEBRIS, "802/wav/impact_metal/metal_a_2",
                  "802/wav/impact_metal/metal_b_2", "802/wav/hit_pen/pen_1",
                  "802/wav/blast_small/mid/single/small_0")}
         for name in (brew_sound.BEDS["air"], brew_sound.MOTOR):
             cuts[name] = np.zeros(brew_sound.N)
-        quiet = brew_sound.mix(cuts, 40, None, turret=SimpleNamespace(impacts=[]))
+        low = dict(cuts)
+        for name in ("802/wav/impact_metal/metal_b_2", "802/wav/blast_small/mid/single/small_0"):
+            low[name] = .25 * cuts[name]
+        quiet = brew_sound.mix(low, 40, None, turret=flight)
         mix = brew_sound.mix(cuts, 40, None, turret=flight)
         for tick in (524, 582):
             start = round((1 + tick/240) * brew_sound.RATE)

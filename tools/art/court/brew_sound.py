@@ -14,8 +14,13 @@ N = 6 * RATE
 
 
 def mix(cuts, height, landing, plate=None, turret=None):
-    if height not in (18, 40, 150) or (not turret and not 90 <= landing < 115):
-        raise ValueError("Expected camera and first ground contact frame")
+    if height not in (18, 40, 150):
+        raise ValueError("Expected camera height 18, 40 or 150")
+    if turret is None:
+        if landing is None or not 90 <= landing < 115:
+            raise ValueError("Expected first ground contact frame in [90, 115)")
+    elif landing is not None or not turret.impacts:
+        raise ValueError("Solved sound requires turret impacts instead of a fixed frame")
     t = np.arange(N) / RATE
     pan = 40 / height
     out = stereo(0.082 * cuts[BEDS["air"]][:N], 0.0)
@@ -30,7 +35,7 @@ def mix(cuts, height, landing, plate=None, turret=None):
     hit("802/wav/impact_metal/metal_a_2", 26, 0.37, -0.038)
     hit(WEIGHT, 30, 1.31, 0.075)
     hit(DEBRIS, 37, 0.75, 0.015)
-    if turret:
+    if turret is not None:
         from keel_take import RATE as ticks
         for tick, impulse, x, *_ in turret.impacts:
             gain = min(1., (impulse / 600.)**.5)
@@ -72,20 +77,28 @@ def mix(cuts, height, landing, plate=None, turret=None):
     return np.rint(26300 * np.tanh(1.45 * out) * fade[:, None]).astype("<i2")
 
 
+def inputs(contact, *paths):
+    """Fixed frame [panel directory] or solved panel-directory turret-file."""
+    if contact == "solved":
+        if len(paths) != 2:
+            raise ValueError("solved requires the panel trace directory followed by the turret trace file")
+        return None, Path(paths[0]), Path(paths[1])
+    if len(paths) > 1:
+        raise ValueError("A fixed contact frame accepts only an optional panel trace directory")
+    return int(contact), Path(paths[0]) if paths else None, None
+
+
 if __name__ == "__main__":
     from ardent_take import Take
+    from keel_take import Landing
 
-    work, dest, contact, *trace = sys.argv[1:]
-    if len(trace) > 2 or (contact == 'solved') != (len(trace) == 2):
-        raise ValueError("Expected panel trace directory and optional turret trace")
-    turret = None
-    if len(trace) == 2:
-        from keel_take import Landing
-        turret = Landing(Path(trace[1]))
-    plate = Take(Path(trace[0])) if trace else None
+    work, dest, *args = sys.argv[1:]
+    landing, directory, file = inputs(*args)
+    plate = Take(directory) if directory is not None else None
+    turret = Landing(file) if file is not None else None
     sources = bank(Path(work))
     Path(dest).mkdir(parents=True, exist_ok=True)
     for h in (18, 40, 150):
         with wave.open(str(Path(dest) / f"Brew{h}.wav"), "wb") as f:
             f.setparams((2, 2, RATE, 0, "NONE", ""))
-            f.writeframes(mix(sources, h, None if turret else int(contact), plate, turret).tobytes())
+            f.writeframes(mix(sources, h, landing, plate, turret).tobytes())
