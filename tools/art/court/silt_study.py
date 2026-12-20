@@ -1,6 +1,8 @@
 """Stage a held pair of ground maps against the same Vale grade, plants, vehicle and daylight."""
 
 from math import radians
+import os
+from pathlib import Path
 
 import unreal as ue
 
@@ -77,7 +79,8 @@ class Study:
 
 def record(root, folder, dest, *, reopen=False):
     brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
-    before, after = pair(root.parent / "Furrow916Kit", folder)
+    repo = Path(os.environ["CONTENTION_REPO"]).resolve(strict=True)
+    before, after = pair(root.parent / "Furrow916Kit", folder, repo=repo)
     original = maps(before, reopen)
     revised = maps(after, reopen)
     views = [("Before", original), ("After", revised), ("Return", original)]

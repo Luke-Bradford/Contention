@@ -29,17 +29,35 @@ shaded on the existing ground. They have no physical depth.
 
 ## Rebuild and check
 
-Use the two private deliveries under the main checkout. Pass absolute
-paths from a separate worktree and use a new output directory.
+Use the two private deliveries under the main checkout. From the root
+of the source worktree, set `$court` to the absolute path of that
+shared private folder. Use a fresh output name. A failed write leaves
+the requested name free for another attempt.
 
 ```
-python tools/art/court/silt.py Saved/Court/Organic Saved/Court/Furrow916Kit data/maps/brodek_vale/map.json Saved/Court/Silt916Kit
+python tools/art/court/silt.py "$court/Organic" "$court/Furrow916Kit" data/maps/brodek_vale/map.json "$court/SiltTrial"
 python -m unittest discover -s tools/art/court -p test_silt.py
 ```
 
 The private release contains `ground.json` and the two PNGs named in
 `silt_release.json`. Check both packages with `silt_inputs.pair` against
-the recorded hashes. A different encoder can change a PNG digest.
+the recorded hashes. The map comes from the worktree specified by
+`CONTENTION_REPO` in the editor, or by the `repo` keyword in Python.
+The default in Python is the checkout containing `silt_inputs.py`.
+
+The hashes identify the reviewed Windows files. Floating-point maths
+in the shared wheel path and different image encoders can change a
+fresh bake on another machine. Use the issued files for exact replay.
+`silt_recipe.json` records the rebuild environment and LF-normalised
+hashes of the generator with its parameters, the common ground and
+path functions, and the input and output release records. The map pin
+keeps the line endings of the matching Furrow source. The edge pin
+comes directly from the verified Organic record.
+
+The four viewer WebPs stay private. The local publisher checks their
+bytes against the gallery pins. Public CI can check the loader with
+fixtures and the recipe against git. It has no private captures.
+
 Keep earlier deliveries intact. The Unreal lane can use the #1234
 variant path with tag `Silt` after this check. The importer has a
 built-in release record for Furrow only.

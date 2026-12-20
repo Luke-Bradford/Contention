@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 
 import numpy as np
 from PIL import Image, ImageFilter
@@ -134,27 +135,45 @@ def read(folder, entry):
         return np.array(im)
 
 
+def publish(dest, record, colour, mix):
+    """A failed encode or write leaves the requested path available for a retry."""
+    if dest.exists():
+        raise FileExistsError(dest)
+    with TemporaryDirectory(dir=dest.parent) as session:
+        ready = Path(session) / "ready"
+        ready.mkdir()
+        for key, array in (("albedo", colour), ("substrate", mix)):
+            file = ready / (key + ".tmp")
+            Image.fromarray(array).save(file, format="PNG", compress_level=2)
+            h = digest(file.read_bytes())
+            name = key + "-" + h[:16] + ".png"
+            file.rename(ready / name)
+            record[key] = dict(file=name, sha256=h)
+        (ready / "ground.json").write_bytes((json.dumps(record, indent=1) + "\n").encode("ascii"))
+        if dest.exists():
+            raise FileExistsError(dest)
+        ready.rename(dest)
+
+
 def export(organic, furrow, source, dest):
     if dest.exists():
         raise FileExistsError(dest)
     data = source.read_bytes()
     prior = json.loads(Path(__file__).with_name("furrow_release.json").read_bytes())
     edges = (organic / "edges.json").read_bytes()
-    if (json.loads((furrow / "ground.json").read_bytes()) != prior or prior["map_sha256"] not in map_digests(data)
-            or digest(edges) != prior["edge_sha256"]):
+    maps = map_digests(data)
+    edge_pin = digest(edges)
+    if (json.loads((furrow / "ground.json").read_bytes()) != prior or prior["map_sha256"] not in maps
+            or edge_pin != prior["edge_sha256"]):
         raise ValueError("Expected the matching Vale, Furrow and edge deliveries")
     marks = read(organic, json.loads(edges)["edges"])
     colour, mix = (read(furrow, prior[k]) for k in ("albedo", "substrate"))
     print(apply(json.loads(data), marks, colour, mix))
-    dest.mkdir()
-    for key, array in (("albedo", colour), ("substrate", mix)):
-        file = dest / (key + ".tmp")
-        Image.fromarray(array).save(file, format="PNG", compress_level=2)
-        h = digest(file.read_bytes())
-        name = key + "-" + h[:16] + ".png"
-        file.rename(dest / name)
-        prior[key] = dict(file=name, sha256=h)
-    (dest / "ground.json").write_bytes((json.dumps(prior, indent=1) + "\n").encode("ascii"))
+    # Keep the #1234 schema and Furrow's map line-ending convention.
+    record = dict(map_sha256=next(pin for pin in maps if pin == prior["map_sha256"]),
+                  edge_sha256=edge_pin, pixels_per_m=PPM, origin="southwest",
+                  channels=["roughness", "soil", "moisture"])
+    publish(dest, record, colour, mix)
 
 
 if __name__ == "__main__":

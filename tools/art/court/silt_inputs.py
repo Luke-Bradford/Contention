@@ -26,7 +26,8 @@ def textures(folder, release, wanted):
     return files
 
 
-def pair(original, revised):
-    wanted = map_digests((HERE.parents[2] / "data/maps/brodek_vale/map.json").read_bytes())
+def pair(original, revised, *, repo=HERE.parents[2]):
+    """Check the map from the source worktree, independent of the private kit locations."""
+    wanted = map_digests((repo / "data/maps/brodek_vale/map.json").read_bytes())
     return (textures(original, HERE / "furrow_release.json", wanted),
             textures(revised, HERE / "silt_release.json", wanted))

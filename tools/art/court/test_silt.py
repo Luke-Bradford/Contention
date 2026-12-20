@@ -5,14 +5,56 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
-from silt import apply, measure, surfaces, wheel_paths
-from silt_inputs import textures
+from silt import apply, measure, publish, surfaces, wheel_paths
+from silt_inputs import HERE, pair, textures
 
 
 class WetTracks(unittest.TestCase):
+    def test_retry_after_failed_second_encode(self):
+        with TemporaryDirectory() as name:
+            root = Path(name)
+            dest = root / "result"
+            good = np.full((5, 5, 3), 103, dtype="uint8")
+            bad = np.zeros((1, 1, 9), dtype="uint8")
+            with self.assertRaises(TypeError):
+                publish(dest, {}, good, bad)
+            self.assertEqual(list(root.iterdir()), [])
+            publish(dest, {}, good, good)
+            record = json.loads((dest / "ground.json").read_bytes())
+            self.assertEqual(set(record), {"albedo", "substrate"})
+            for row in record.values():
+                self.assertEqual(sha256((dest / row["file"]).read_bytes()).hexdigest(), row["sha256"])
+            with self.assertRaises(FileExistsError):
+                publish(dest, {}, good, good)
+
+    def test_worktree_and_recipe(self):
+        # Simulate an external asset store and compare with an explicitly selected source root.
+        with TemporaryDirectory() as name:
+            root = Path(name)
+            source = root / "source"
+            plan = source / "data/maps/brodek_vale/map.json"
+            plan.parent.mkdir(parents=True)
+            plan.write_bytes(b"test")
+            old, new = root / "a", root / "b"
+            with patch("silt_inputs.textures") as read:
+                pair(old, new, repo=source)
+                self.assertEqual(read.call_count, 2)
+                for call in read.call_args_list:
+                    self.assertEqual(call.args[2], (sha256(b"test").hexdigest(),))
+
+        recipe = json.loads((HERE / "silt_recipe.json").read_bytes())
+        self.assertEqual(set(recipe["source_lf_sha256"]), {
+            "silt.py", "furrow.py", "vale_ground.py", "vale_edges.py", "vale_map_digest.py",
+            "furrow_release.json", "silt_release.json",
+        })
+        for name, pin in recipe["source_lf_sha256"].items():
+            raw = (HERE / name).read_bytes().replace(b"\r\n", b"\n")
+            self.assertEqual(sha256(raw).hexdigest(), pin, name)
+
     def test_mismatched_input(self):
         with TemporaryDirectory() as name:
             root = Path(name)
