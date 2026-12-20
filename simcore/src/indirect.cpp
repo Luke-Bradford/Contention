@@ -38,8 +38,22 @@ const HeWeaponRule* World::indirectRule(const Squad& s) const {
 // opacity(cell(o), cell(P)) < 1. Suppression, posture, signature and concealment do not apply. An elevated
 // observer (buildings.md 7.2) counts out to eye x elevated_spot_mult with elevated LOS.
 // weather.md 5.3 (#939): the ray reads smoke(c) only, not blast dust: the observer sees the fall of shot.
+// 1.1 (#1212): an intermediate cell owned by F(P), the building or prop entry P is in, adds no feature term
+// (its terrain and smoke still count); every other cell counts as in sightOpacity.
 bool World::observed(PlayerId side, Vec2 p) const {
     const CellXY pc = cellOf(p);
+    struct Owned {
+        const World* world;
+        CellOwner owner;
+    };
+    const Owned fp{this, cellOwner(pc)};
+    LosExempt exempt;
+    if (fp.owner.kind != CellOwner::Kind::None)
+        exempt = {[](const void* context, CellXY c) {
+                      const Owned& o = *static_cast<const Owned*>(context);
+                      return o.world->cellOwner(c) == o.owner;
+                  },
+                  &fp};
     for (std::uint32_t o = 0; o < posX_.size(); ++o) {
         if (owner_[o] != side || hp_[o] <= 0 || aboard(o)) continue; // transport.md 6: passengers see nothing
         if (rules_->classSight(classOf(o)).air) continue;
@@ -47,9 +61,18 @@ bool World::observed(PlayerId side, Vec2 p) const {
         const bool up = elevated(o);
         const Scalar range = soldierEye(o); // combat.md 2.6: the unit's optics count for the mortar too
         if (lengthSq(p - at) > range * range) continue;
-        if (smokeSightOpacity(cellOf(at), pc, up) < Scalar(1)) return true;
+        if (smokeSightOpacity(cellOf(at), pc, up, exempt) < Scalar(1)) return true;
     }
     return false;
+}
+
+World::CellOwner World::cellOwner(CellXY c) const {
+    if (const std::optional<std::uint32_t> b = buildingAt(c)) return {CellOwner::Kind::Building, *b};
+    const std::vector<std::uint32_t>& at = propAt_.empty() ? propOwnerAt_ : propAt_;
+    if (at.empty() || !config_.grid || !config_.grid->inBounds(c.x, c.y)) return {};
+    const std::uint32_t p = at[std::size_t(c.y) * config_.grid->width() + std::size_t(c.x)];
+    if (p == kNoProp) return {};
+    return {CellOwner::Kind::Prop, p};
 }
 
 // 3.3 spread, n = adjust_rounds: n >= 1 narrows linearly with the observed impacts k; n = 0 (guided) is final

@@ -8,9 +8,11 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -541,24 +543,61 @@ struct GuidedRun {
     Vec2 tube{};           // where the tube stood (scatter's `from`)
     Vec2 point{};          // the squad's mission point after the order
     std::vector<Vec2> impacts;
+    // On the first launch tick, from the first watcher's cell to cell(P): sightOpacity (spotting's ray),
+    // and the smoke term alone (the observed check's smoke ray minus the bare grid's sum).
+    Scalar sight = 0, smokeTerm = 0;
+    Vec2 watcher{};          // where the first watcher's first living man stood on that tick
+    std::uint32_t props = 0; // propCount(): the props the destruction rules made
 };
 
 const std::vector<MapPoint> kGarageE1 = {{530, 456}, {536, 456}, {536, 460}, {530, 460}};
 
-GuidedRun guidedAtGarage(const DataTables& data, Vec2 p, const std::vector<Vec2>& watchers) {
+// T-HE-12 (indirect-fire.md 1.1, #1208, #1212): how the map gives the sheds, and who watches.
+struct GarageSetup {
+    // garage_e1 is also a WorldConfig::props entry (a map entry owns its cells). Without it the garage is
+    // bare Feature::Shed cells, which own nothing: #1206's grid.
+    bool asProp = false;
+    // Further prop entries after garage_e1 (their cells read `type` on the grid unless they are garage_e1's;
+    // an entry may name garage_e1's cells to claim them too).
+    std::vector<MapProp> more;
+    bool oneMan = false;           // each watcher squad keeps one man, placed exactly at its point
+    std::optional<CellXY> smokeOn; // a grenade cloud centred here, added with the mission order
+};
+
+GuidedRun guidedAtGarage(const DataTables& data, Vec2 p, const std::vector<Vec2>& watchers,
+                         const GarageSetup& setup = {}) {
     GameplayGrid g = openGrid(320, 320);
-    for (const CellXY c : polygonCells(kGarageE1, 320))
+    std::vector<MapProp> props;
+    const std::vector<CellXY> garage = polygonCells(kGarageE1, 320);
+    for (const CellXY c : garage)
         g.setFeature(std::uint32_t(c.x), std::uint32_t(c.y), Feature::Shed);
+    if (setup.asProp) props.push_back({.id = "garage_e1", .type = Feature::Shed, .cells = garage});
+    for (const MapProp& mp : setup.more) {
+        for (const CellXY c : mp.cells)
+            if (std::find(garage.begin(), garage.end(), c) == garage.end() && mp.type != Feature::Fence)
+                g.setFeature(std::uint32_t(c.x), std::uint32_t(c.y), mp.type);
+        props.push_back(mp);
+    }
     g.rebuildCosts(openRules());
-    World w({.seed = 1, .data = &data, .grid = &g});
+    World w({.seed = 1, .data = &data, .grid = &g, .props = &props});
     spawnHolding(w, 0, {480, 200}, unit(data, "adc_guided_mortar"));
-    for (const Vec2 at : watchers)
+    for (const Vec2 at : watchers) {
+        const auto squad = static_cast<std::uint32_t>(w.squads().size());
         spawnHolding(w, 0, at, unit(data, "adc_rifle_squad"));
+        if (!setup.oneMan) continue;
+        // A squad's wedge spreads its men +-6 m; one man on the column sees what the point sees.
+        const std::vector<std::uint32_t>& men = w.squads()[squad].members;
+        for (std::size_t k = 1; k < men.size(); ++k)
+            WorldTestAccess::kill(w, men[k]);
+        WorldTestAccess::place(w, men.front(), at);
+    }
+    if (setup.smokeOn) WorldTestAccess::addCloud(w, SmokeSource::Grenade, *setup.smokeOn, w.tick());
     w.submit({.tick = w.tick(), .player = 0, .type = CommandType::FireMission, .squad = 0, .target = p});
     w.step();
     GuidedRun run;
     run.point = w.squads()[0].missionPoint;
     run.tube = w.soldierPosition(w.squads()[0].leader);
+    run.props = w.propCount();
     bool launched = false, done = false;
     for (int k = 0; k < 6000 && !done; ++k) {
         w.step();
@@ -567,6 +606,16 @@ GuidedRun guidedAtGarage(const DataTables& data, Vec2 p, const std::vector<Vec2>
                 launched = true; // nobody moves: the state after the launch step is the state it read
                 run.observed = WorldTestAccess::observed(w, 0, p);
                 run.spread = w.missionSpread(0);
+                if (!watchers.empty()) {
+                    for (const std::uint32_t m : w.squads()[1].members)
+                        if (w.soldierHp(m) > 0) {
+                            run.watcher = w.soldierPosition(m);
+                            break;
+                        }
+                    const CellXY a = cellOf(run.watcher), b = cellOf(p);
+                    run.sight = WorldTestAccess::sight(w, a, b);
+                    run.smokeTerm = WorldTestAccess::smokeSight(w, a, b) - losOpacity(&g, *data.combat, a, b);
+                }
             }
             if (e.type == CombatEventType::Impact && e.indirect) run.impacts.push_back(e.at);
             done = done || e.type == CombatEventType::FireMissionComplete;
@@ -598,8 +647,8 @@ bool withinScatter(const GuidedRun& run, Vec2 i, Scalar s, Scalar deflectionRati
 
 } // namespace
 
-TEST_CASE(
-    "optics: #1206 a guided mission aimed into a shed's far cells is blind, not homing on the watchers") {
+TEST_CASE("optics: #1206 a guided mission aimed into bare shed cells' far row is blind, not homing on the "
+          "watchers") {
     const DataTables& data = tables();
     const HeWeaponRule* rule = nullptr;
     for (const HeWeaponRule& r : data.combat->he.weapons)
@@ -617,6 +666,9 @@ TEST_CASE(
     const auto garage = polygonCells(kGarageE1, 320);
     REQUIRE(garage.size() == 6);
 
+    // The capture's runs on #1206's grid: the garage is bare Feature::Shed cells with no map entry, which own
+    // nothing (indirect-fire.md 1.1), so the shed's near row still hides its far row. With the garage as a
+    // map entry (the real map) the far row is observed: T-HE-12 below.
     // The capture: the watching squad 23 m (run 1) or 17 m (run 2) south of P, on the tube's side.
     const GuidedRun far23 = guidedAtGarage(data, centre, {{533, 435}});
     const GuidedRun far17 = guidedAtGarage(data, centre, {{533, 441}});
@@ -662,4 +714,119 @@ TEST_CASE(
     REQUIRE(twoSides.impacts.size() == std::size_t(rule->missionRounds));
     for (const Vec2 i : twoSides.impacts)
         CHECK(withinScatter(twoSides, i, rule->spreadFinalM, ratio));
+}
+
+namespace {
+
+const HeWeaponRule& guidedRule(const DataTables& data) {
+    const HeWeaponRule* rule = nullptr;
+    for (const HeWeaponRule& r : data.combat->he.weapons)
+        if (r.weapon == "mortar_120_guided") rule = &r;
+    REQUIRE(rule);
+    REQUIRE(rule->adjustRounds == 0);
+    return *rule;
+}
+
+// The repository data without the destruction rules: no propAt_, so the observed check's owners come from
+// propOwnerAt_ (indirect-fire.md 1.1 "Owners come from the map's entries alone").
+const DataTables& noDestruction() {
+    static const DataTables t = [] {
+        DataTables out = tables();
+        out.combat->destruction = {};
+        return out;
+    }();
+    return t;
+}
+
+} // namespace
+
+TEST_CASE("T-HE-12: a guided mission aimed into a shed prop's far row is observed by its watcher") {
+    const DataTables& data = tables();
+    const HeWeaponRule& rule = guidedRule(data);
+    const Scalar ratio = data.combat->he.deflectionRatio;
+    REQUIRE(data.combat->destruction.enabled); // the shed is one of the World's props (propAt_)
+    const Vec2 centre{533, 458};
+    REQUIRE(cellOf(centre) == CellXY{266, 229});
+    const CellXY watcherCell{266, 217};
+    REQUIRE(cellOf({533, 435}) == watcherCell);
+
+    // (a) garage_e1 as its map entry: the near row (266, 228) is garage_e1's, so it adds nothing; every
+    // guided round at spread_final_m, within the 4 m / 2 m box.
+    const GarageSetup entry{.asProp = true};
+    const GuidedRun far23 = guidedAtGarage(data, centre, {{533, 435}}, entry);
+    const GuidedRun far17 = guidedAtGarage(data, centre, {{533, 441}}, entry);
+    for (const GuidedRun* run : {&far23, &far17}) {
+        CHECK(run->props == 1);
+        CHECK(run->point == centre);
+        CHECK(run->observed);
+        CHECK(run->spread == rule.spreadFinalM);
+        REQUIRE(run->impacts.size() == std::size_t(rule.missionRounds));
+        for (const Vec2 i : run->impacts)
+            CHECK(withinScatter(*run, i, rule.spreadFinalM, ratio));
+    }
+    // (d) Spotting's ray is unchanged: from the watcher's cell the garage's near row still hides cell(P).
+    CHECK(cellOf(far23.watcher) == watcherCell);
+    CHECK(far23.sight >= Scalar(1));
+
+    // (b) and (c): one man at (533, 435), checked on the first launch tick. Isolation: alone, observed.
+    const GarageSetup alone{.asProp = true, .oneMan = true};
+    const GuidedRun one = guidedAtGarage(data, centre, {{533, 435}}, alone);
+    CHECK(one.watcher == Vec2{533, 435});
+    CHECK(one.observed);
+    CHECK(one.spread == rule.spreadFinalM);
+    CHECK(one.smokeTerm == Scalar(0));
+
+    // (b) A second shed entry between them, cells x 265-267, y 224: its cell (266, 224) is not garage_e1's
+    // and adds 1.0: blind.
+    const std::vector<MapPoint> second = {{530, 448}, {536, 448}, {536, 450}, {530, 450}};
+    REQUIRE(polygonCells(second, 320) == std::vector<CellXY>{{265, 224}, {266, 224}, {267, 224}});
+    GarageSetup two = alone;
+    two.more.push_back({.id = "shed_b", .type = Feature::Shed, .cells = polygonCells(second, 320)});
+    const GuidedRun blocked = guidedAtGarage(data, centre, {{533, 435}}, two);
+    CHECK(blocked.props == 2);
+    CHECK(blocked.watcher == Vec2{533, 435});
+    CHECK_FALSE(blocked.observed);
+    CHECK(blocked.spread == rule.spreadFirstM);
+
+    // (c) Smoke on garage_e1's near row, (266, 228): its term on the ray is at least 1, and it still blinds.
+    GarageSetup smoked = alone;
+    smoked.smokeOn = CellXY{266, 228};
+    const GuidedRun hidden = guidedAtGarage(data, centre, {{533, 435}}, smoked);
+    CHECK(hidden.watcher == Vec2{533, 435});
+    CHECK(hidden.smokeTerm >= Scalar(1));
+    CHECK_FALSE(hidden.observed);
+    CHECK(hidden.spread == rule.spreadFirstM);
+}
+
+TEST_CASE("T-HE-12: owners come from the map's polygon entries without the destruction rules") {
+    const DataTables& data = noDestruction();
+    const HeWeaponRule& rule = guidedRule(data);
+    const Vec2 centre{533, 458};
+    const std::vector<CellXY> garage = polygonCells(kGarageE1, 320);
+
+    // garage_e1 as a map entry, no destruction rules: no World props, yet the entry owns its cells.
+    const GuidedRun owned = guidedAtGarage(data, centre, {{533, 435}}, {.asProp = true});
+    CHECK(owned.props == 0);
+    CHECK(owned.observed);
+    CHECK(owned.spread == rule.spreadFinalM);
+    // Isolation: the same cells with no entry own nothing.
+    const GuidedRun bare = guidedAtGarage(data, centre, {{533, 435}});
+    CHECK_FALSE(bare.observed);
+    CHECK(bare.spread == rule.spreadFirstM);
+
+    // Fences are lines and own nothing: a fence entry over the bare shed cells leaves the far row blind.
+    GarageSetup fenced;
+    fenced.more.push_back({.id = "fence", .type = Feature::Fence, .cells = garage});
+    CHECK_FALSE(guidedAtGarage(data, centre, {{533, 435}}, fenced).observed);
+
+    // A cell two entries claim is the lower entry's: garage_e1 first, then an entry claiming only cell(P).
+    // F(P) is garage_e1, which also owns the near row: observed. Were it the later entry, the near row would
+    // be another owner's and add 1.0.
+    GarageSetup claimed{.asProp = true};
+    claimed.more.push_back({.id = "later", .type = Feature::Shed, .cells = {{266, 229}}});
+    CHECK(guidedAtGarage(data, centre, {{533, 435}}, claimed).observed);
+    GarageSetup laterFirst;
+    laterFirst.more.push_back({.id = "later", .type = Feature::Shed, .cells = {{266, 229}}});
+    laterFirst.more.push_back({.id = "garage_e1", .type = Feature::Shed, .cells = garage});
+    CHECK_FALSE(guidedAtGarage(data, centre, {{533, 435}}, laterFirst).observed);
 }

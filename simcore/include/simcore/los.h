@@ -97,8 +97,17 @@ TerrainSight cellTerrainSight(const GameplayGrid* grid, const CombatRules& rules
 //
 // Elevated (#227, buildings.md 7.2): when either end is a soldier upstairs in a building, the low features
 // (hedge, hulk) add no opacity anywhere on the ray. It is a property of the pair, so LOS stays symmetric.
+//
+// Exempt (#1212, indirect-fire.md 1.1): an intermediate cell with a feature for which `exempt` returns true
+// adds no feature term (its terrain and smoke still count). Only the observed check passes one; without it
+// (the default) the sum is the same bits as before. A per-cell test, so LOS stays symmetric with it too.
+struct LosExempt {
+    bool (*test)(const void* context, CellXY c) = nullptr; // null: no cell is exempt
+    const void* context = nullptr;
+    bool operator()(CellXY c) const { return test && test(context, c); }
+};
 Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, CellXY b,
-                  std::span<const Scalar> smoke = {}, bool elevated = false);
+                  std::span<const Scalar> smoke = {}, bool elevated = false, LosExempt exempt = {});
 
 // buildings.md 7.2: the features an elevated soldier sees over (walls already add no opacity). Props of
 // every type are low too (props.md 2.1 item 5: the tallest, 2.4 m, is far below a first floor).

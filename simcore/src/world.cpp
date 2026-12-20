@@ -323,6 +323,7 @@ World::World(const WorldConfig& config)
         config_.grid = ownGrid_.get();
     }
     initDestruction(); // the props' starting states change the grid's cells: before the path queue reads them
+    initPropOwners();  // indirect-fire.md 1.1 (#1212): after initProps (propAt_ or this table, never both)
     if (config_.grid) paths_.emplace(*config_.grid);
     // indirect-fire.md 2: he.weapons rows by weapon index (ids resolved once; a row for an id the weapons
     // table does not have is the validator's error and is ignored here).
