@@ -2,25 +2,22 @@
 
 import hashlib
 import json
-from pathlib import Path
-
-import unreal as ue
-import brew
-import tread_study
-from vale_hauler_import import BRUSH, import_part, material, rules
-from vale_hauler_rules import check_targets
-
-
 from math import cos, sin
+from pathlib import Path
 from random import Random
 
+import brew
 import furrow_study
 import import_vale_ground as importer
 import tread_material
+import tread_study
+import unreal as ue
 from course_study import full_detail
 from muzzle_gpu import transform
-from tread_grade import on_mesh
 from reed_contact import crush
+from tread_grade import on_mesh
+from vale_hauler_import import BRUSH, import_part, material, rules
+from vale_hauler_rules import check_targets
 from vale_map_digest import map_digests
 
 
@@ -97,19 +94,21 @@ def ground_layer(folder):
             raise RuntimeError("Field mask")
     mat = ue.load_asset(importer.FOLDER + "/M_ValeGround")
     default = ue.load_asset(importer.FOLDER + "/T_ValeTraffic_Default")
-    tread_material.connect(mat, tex, prefix="Reed", surface=SURFACE, height=RELIEF)
-    tread_material.connect(
+    _, field_outputs = tread_material.connect(mat, tex, prefix="Reed", surface=SURFACE, height=RELIEF)
+    track_inputs, _ = tread_material.connect(
         mat, default, surface=tread_material.SURFACE.replace("lerp(.66,1.04,grain)", "lerp(.96,1.19,grain)")
     )
+    if track_inputs != field_outputs:
+        raise RuntimeError("Track graph bypasses the new field colour, roughness or normal")
     ue.MaterialEditingLibrary.recompile_material(mat)
     return mat, field
 
 
 class Study(tread_study.Passage):
-    def __init__(self, drive, field):
+    def __init__(self, drive, field, organic):
         super().__init__(drive)
         self.field = field
-        self.hedges = json.loads((drive.parent.parent / "Organic" / "edges.json").read_bytes())["hedge"]
+        self.hedges = json.loads((organic / "edges.json").read_bytes())["hedge"]
 
     def sow(self, add, wanted, plants, trees):
         super().sow(add, wanted, plants, trees)
@@ -125,6 +124,8 @@ class Study(tread_study.Passage):
     def meadow(self, data, z):
         mesh = {}
         counts = {}
+        # The seeded draw order is part of the paired study. Keep the
+        # vegetation fixed between growth and lighting captures.
         rng = Random(4398)
 
         def place(kind, x, y, a, w, h, variant=None):
@@ -227,4 +228,5 @@ def record(root, drive, field, dest):
     plan = (Path(__file__).resolve().parents[3] / "data/maps/brodek_vale/map.json").read_bytes()
     if json.loads((field / "reed_field.json").read_bytes())["map_sha256"] not in map_digests(plan):
         raise ValueError("Wrong field layout")
-    furrow_study.record(root, root.parent / "Organic", dest, travel=Study(drive, field))
+    organic = root.parent / "Organic"
+    furrow_study.record(root, organic, dest, travel=Study(drive, field, organic))

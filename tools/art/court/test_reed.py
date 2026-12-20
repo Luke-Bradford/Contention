@@ -1,6 +1,8 @@
 """Regression checks for west lane dressing, without the private editor project."""
 
 import json
+import runpy
+from unittest.mock import MagicMock, patch
 import sys
 import unittest
 from pathlib import Path
@@ -73,6 +75,44 @@ class Reed(unittest.TestCase):
             self.assertTrue(255 < x < 479 and 710 < y < 866)
             self.assertGreaterEqual(int((y - Y) * 4), 400)
             self.assertGreaterEqual(int((x - X) * 4), 360)
+
+    def test_normal_and_surface_chain(self):
+        # Stand in for the editor's property pins and inspect every link from
+        # the first pass. The actual shader compile runs in the Reload study.
+        unreal = MagicMock()
+        library = unreal.MaterialEditingLibrary
+        links = {}
+        props = unreal.MaterialProperty
+        pins = (props.MP_BASE_COLOR, props.MP_ROUGHNESS, props.MP_NORMAL)
+        ground = {p: MagicMock() for p in pins}
+        library.get_material_property_input_node.side_effect = lambda mat, p: ground[p]
+        library.get_material_property_input_node_output_name.return_value = ""
+        library.create_material_expression.side_effect = lambda *_: MagicMock()
+
+        def wire(src, port, dst, name):
+            links[dst, name] = src
+            return True
+
+        def output(src, port, prop):
+            ground[prop] = src
+            return True
+
+        library.connect_material_expressions.side_effect = wire
+        library.connect_material_property.side_effect = output
+        with patch.dict(sys.modules, unreal=unreal):
+            graph = runpy.run_path(str(HERE / "tread_material.py"))
+        connect = graph["connect"]
+        mat = object()
+        _, first = connect(mat, object(), prefix="Reed", height="float heightM=0.;")
+        previous, last = connect(mat, object())
+        self.assertEqual(previous, first)
+        self.assertEqual(tuple(ground[p] for p in pins), last)
+        surface = links[last[0], ""]
+        self.assertIs(links[last[1], ""], surface)
+        self.assertIs(links[surface, "Prior"], first[0])
+        self.assertIs(links[surface, "Dry"], first[1])
+        self.assertIs(links[last[2], "Prior"], first[2])
+        self.assertIsNot(links[first[2], "TrackData"], links[last[2], "TrackData"])
 
     def test_contact(self):
         mask = bytearray([255, 0, 0, 255]) * (1024 * 1024)

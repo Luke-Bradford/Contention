@@ -40,7 +40,7 @@ GROOVE = """
 float2 dx = ddx(LocationCm.xy*.01);
 float2 dy = ddy(LocationCm.xy*.01);
 float det = dx.x*dy.y - dx.y*dy.x;
-{height}
+/* HEIGHT_METRES */
 float2 slope = float2(dy.y,-dy.x)*ddx(heightM) + float2(-dx.y,dx.x)*ddy(heightM);
 float fade = 1.-smoothstep(.075,.27,max(length(dx),length(dy)));
 float2 uv = AreaUV.xy;
@@ -128,7 +128,7 @@ def connect(mat, default_tex, *, prefix="Tread", surface=SURFACE, height=TRACK_H
     )
     groove = code(
         4440,
-        GROOVE.format(height=height),
+        GROOVE.replace("/* HEIGHT_METRES */", height),
         ue.CustomMaterialOutputType.CMOT_FLOAT3,
         Prior=old[2],
         TrackData=(mask, "RGB"),
@@ -138,6 +138,7 @@ def connect(mat, default_tex, *, prefix="Tread", surface=SURFACE, height=TRACK_H
     )
     if not lib.connect_material_property(groove, "", normal):
         raise RuntimeError("Unable to connect groove normals")
+    outputs = []
     for p, rgb in ((base, True), (rough, False)):
         chan = node(
             ue.MaterialExpressionComponentMask, 1320, 3950 if rgb else 4180, r=rgb, g=rgb, b=rgb, a=not rgb
@@ -145,3 +146,6 @@ def connect(mat, default_tex, *, prefix="Tread", surface=SURFACE, height=TRACK_H
         link(out, chan, "")
         if not lib.connect_material_property(chan, "", p):
             raise RuntimeError("Unable to connect " + str(p))
+        outputs.append(chan)
+    outputs.append(groove)
+    return tuple(src for src, _ in old), tuple(outputs)
