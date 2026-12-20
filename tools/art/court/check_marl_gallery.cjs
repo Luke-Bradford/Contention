@@ -112,7 +112,22 @@ async function film(browser, width) {
     await page.waitForFunction(() => document.querySelector('#gamePhoto img').currentSrc.endsWith('battle-34332769d8875fa3.png'))
     await page.locator('#earlierClips').selectOption('Door hits')
     assert.ok(await page.locator('#doorPair').isVisible())
+    await page.locator('#earlierClips').selectOption('Tank fittings')
+    await page.waitForFunction(() => document.querySelector('#gamePhoto img').currentSrc.endsWith('/PannierFitted40.webp'))
     await click('gameClips', 'West lane')
+    for (const h of [40, 150]) {
+      await click('heights', h + ' m')
+      for (const [label, stem] of [['Before', 'AlderAcross'], ['Fields', 'TillWorked'], ['Tank pass', 'TillDrive']]) {
+        await click('treeState', label)
+        await page.waitForFunction(name => {
+          const img = document.querySelector('#gamePhoto img')
+          return img.currentSrc.endsWith(name) && img.complete && img.naturalWidth === 1920 &&
+            img.parentElement.href === img.currentSrc && document.documentElement.scrollWidth <= innerWidth
+        }, '/' + stem + h + '.webp')
+      }
+    }
+    await page.locator('#matchView').click()
+    await page.waitForFunction(() => document.querySelector('#gamePhoto img').currentSrc.endsWith('/AlderAcross150.webp'))
     for (const h of [40, 150]) {
       await click('heights', h + ' m')
       for (const key of ['Before', 'Leaves', 'Across']) {
@@ -204,7 +219,8 @@ async function film(browser, width) {
 async function run() {
   const browser = await chromium.launch({channel: process.env.COURT_BROWSER || undefined})
   try {
-    const latest = 'AlderAcross40.webp'
+    const latest = 'TillDrive40.webp'
+    const leaves = 'AlderAcross40.webp'
     const kit = 'PannierFitted40.webp'
     const planting = 'ReedAfter40.webp'
     const tread = 'TreadAfter40.webp'
@@ -212,6 +228,11 @@ async function run() {
     const hedges = 'WattleStanding40.webp'
     const house = 'CourseHouseSouth40.webp'
     await check(browser, '', '', latest)
+    await check(browser, '', '?leaves', leaves)
+    await check(browser, 'Alder', '?leaves', kit)
+    for (const key of ['Worked', 'Drive']) {
+      for (const h of [40, 150]) await check(browser, 'Till' + key + h + '.webp', '', leaves)
+    }
     await check(browser, '', '?kit', kit)
     await check(browser, 'Pannier', '?kit', planting)
     for (const key of ['Leaves', 'Across']) {
