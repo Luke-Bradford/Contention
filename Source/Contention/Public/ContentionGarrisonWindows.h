@@ -40,8 +40,9 @@ struct FPane
 FPane PaneFromSocket(const FTransform& SocketWorld);
 
 // Every pane of a mesh's Window_ sockets (Window_00, Window_01, ... up to the first one missing), each socket placed through
-// MeshToWorld as UStaticMeshSocket::GetSocketTransform places it (its relative transform times the component's): the one socket
-// loop for the map view (AContentionMapView::GetBuildingModelPanes, the component's transform) and the tests (the mesh's frame).
+// MeshToWorld as UE 5.8's UStaticMeshSocket::GetSocketTransform places it on a component (StaticMesh.cpp: "OutTransform =
+// FTransform(RelativeRotation, RelativeLocation, RelativeScale) * MeshComp->GetComponentTransform();"): the one socket loop for
+// the map view (AContentionMapView::GetBuildingModelPanes, the component's transform) and the tests (the mesh's own frame).
 void MeshPanes(const UStaticMesh& Mesh, const FTransform& MeshToWorld, TArray<FPane>& Out);
 
 // One garrison slot of the building (buildings.md 1: a facade cell on a floor): the cell's centre (sim metres), the outward normal of
