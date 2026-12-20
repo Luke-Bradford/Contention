@@ -887,9 +887,13 @@ window.artNow=({template,data,revision})=>{
   const smokeFile=(ev,key,h)=>'playback/Coal'+ev+key+h+'.webp';
   const hasSmoke=['Day','Low'].every(ev=>['Before','After'].every(key=>
    treeHeights.every(h=>reviews.includes(smokeFile(ev,key,h)))));
-  const breakup='Breakup';
+  const breakup='Breakup', bursts='Ground bursts';
   const crossing='Crossing', wall='Wall', truck='Truck hit';
   const shots={
+   [bursts]:[
+    ['Strata40','',40,'','Two staged soil hits beside a parked tank. Watch the bank, then the field. Dust and fragments only.'],
+    ['Strata150','',150,'','Same hits at map height. Watch the dirt settle on either side of the lane. No crater or vehicle damage in this study.']
+   ],
    [burn]:[
     ['Brew18','',18,'','Staged hit. Follow the loose plate, then the turret. The ring and gun land separately.'],
     ['Brew40','',40,'','Staged hit. Watch the turret rock on landing. Unmute to hear the gun hit the grass between the ruts.'],
@@ -912,6 +916,7 @@ window.artNow=({template,data,revision})=>{
    ]
   };
   const cues={
+   [bursts]:[['Before',6],['Bank',14],['Field',26],['Fall',45],['Settled',108]],
    [burn]:[['Before',0],['Hit',25],['Plate',29],['Ignition',32],['Plate down',45],['Rest',84],['Turret down',96],['Gun down',103],['Wreck',158]],
    [crossing]:[['Blast',23],['House',180],['Gap',322],['Plant',368],['Top',392],['Land',414],['Halt',580]],
    [wall]:[['Plant',41],['Brace',50],['Top',65],['Land',87]],
@@ -924,6 +929,7 @@ window.artNow=({template,data,revision})=>{
   if(shots[breakup].length!==2)shots[breakup]=[];
   if(shots[crossing].length!==2)shots[crossing]=[];
   if(shots[burn].length!==3)shots[burn]=[];
+  if(!hasVerge||shots[bursts].length!==2)shots[bursts]=[];
   const pair=$('#packPair'), details=Array.from(pair.querySelectorAll('img'));
   const hasPacks=details.every(img=>reviews.includes(img.dataset.still));
   function showPacks(open){
@@ -940,7 +946,7 @@ window.artNow=({template,data,revision})=>{
     date.textContent=stamp;caption.textContent=description;
    }
   }
-  for(const key of [crossing,wall,truck,breakup])if(shots[key].length)earlier.add(new Option(key,key));
+  for(const key of [bursts,crossing,wall,truck,breakup])if(shots[key].length)earlier.add(new Option(key,key));
   if(hasPacks)earlier.add(new Option('Compare packs','Packs'));
   earlier.onchange=()=>{
    const study=laneHistory.get(earlier.value);
@@ -1257,12 +1263,13 @@ window.artNow=({template,data,revision})=>{
    const medium=name===breakup?'Blender study':'Unreal staging';
    const sound=name===breakup||name===burn?'Staged sound':'Silent';
    if(name===burn)heading.textContent='Ardent at the field entrance';
-   const day=name===burn?'19 Dec 2026':'17 Dec 2026 · '+row[1]+' UTC';
+   if(name===bursts)heading.textContent='Brodek Vale · Ground bursts';
+   const day=name===bursts?'20 Dec 2026':name===burn?'19 Dec 2026':'17 Dec 2026 · '+row[1]+' UTC';
    date.textContent=day+' · '+medium+' · '+row[2]+' m · '+sound;
    caption.textContent=row[4];
    playback.setAttribute('aria-label',heading.textContent+' · '+medium+' · '+name+' · '+row[2]+' m');
    const heights=$('#heights');
-   heights.hidden=name!==burn;
+   heights.hidden=name!==burn&&name!==bursts;
    if(!heights.hidden)heights.replaceChildren(...rows.map((entry,i)=>{
     const button=document.createElement('button');
     button.type='button';button.textContent=entry[2]+' m';button.disabled=true;
@@ -1275,6 +1282,10 @@ window.artNow=({template,data,revision})=>{
    match.hidden=rows.length!==2;
    match.disabled=true;match.textContent=row[3];
    match.onclick=()=>showClip(name,1-index,playback.currentTime,playback.paused);
+   if(name===bursts){
+    match.hidden=match.disabled=false;match.textContent='Back to west lane';
+    match.onclick=()=>showVerge(latestLane(),row[2]);
+   }
    if(name===burn&&hasSmoke){
     match.hidden=match.disabled=false;match.textContent='Compare smoke';
     match.onclick=()=>showSmoke(row[2]===150?150:40);
@@ -1344,8 +1355,9 @@ window.artNow=({template,data,revision})=>{
    lead.hidden=name!==studies;
    if(!shot.hidden){
     stop();request++;panel.hidden=true;$('main').hidden=true;
-    const olderLane=['?leaves','?kit','?verge','?ruts'].includes(location.search);
-    if(hasVerge&&location.search==='?ruts')showVerge(hasSilt?wetTracks:latestLane());
+    const olderLane=['?leaves','?kit','?verge','?ruts','?bursts'].includes(location.search);
+    if(location.search==='?bursts'&&shots[bursts].length)showClip(bursts,0,0,true);
+    else if(hasVerge&&['?ruts','?bursts'].includes(location.search))showVerge(location.search==='?ruts'&&hasSilt?wetTracks:latestLane());
     else if(hasLeaves&&location.search==='?leaves')showVerge(foliage);
     else if(hasKit&&olderLane&&location.search!=='?verge')showVerge(tankKit);
     else if(hasVerge&&olderLane)showVerge(planting);
