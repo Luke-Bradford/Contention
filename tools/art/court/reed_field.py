@@ -77,12 +77,12 @@ def scatter(crop, angle, field, keep, roots, soil, inside):
     )
     room = (np.abs(offsets - 0.91) > 0.65) & (inside[idx] > 0.879)
     density = np.where(rough, 0.21 + 0.81 * growth, saturate(0.59 + 0.42 * line + 0.41 * clump) * room)
-    scale = np.where(rough, 0.43 + 0.78 * growth, 0.95)
+    scale = np.where(rough, 0.49 + 0.56 * growth, 0.95)
     scale *= np.where(use == 4, 0.64, 1.0)
     scale *= np.where((use == 0) & ~rank, 0.74, 1.0)
     height = scale * rng.uniform(0.78, 1.29, i.shape)
     width = scale * rng.uniform(1.03, 1.52, i.shape)
-    rotation = np.where(rough, rng.normal(0.45, 0.52, i.shape), yaw + rng.normal(0, 0.081, i.shape))
+    rotation = np.where(rough, rng.normal(0.45, 1.03, i.shape), yaw + rng.normal(0, 0.081, i.shape))
     valid = keep[idx] & (use != 3) & ((use != 0) | (soil[idx] < 0.33))
     valid &= rng.random(i.shape) < density * margins(x, y)
     bank = variant * 2 + rng.integers(0, 2, i.shape)
@@ -108,10 +108,12 @@ def root_map(plants, trees, hedges):
     return roots
 
 
-def surface(crop, angle, field, keep, roots, soil, inside):
+def surface(crop, angle, field, keep, roots, _soil, inside):
     # 8 texels/m. HLSL differentiates the filtered height in metres. Neither
     # terrain position nor the grade sampled at a plant or track is displaced.
     result = np.zeros((N * 2, N * 2, 3), dtype="uint8")
+    shoulder = Image.fromarray(keep.astype("uint8") * 255).filter(ImageFilter.GaussianBlur(2.1))
+    blend = np.asarray(shoulder.resize((2 * N, 2 * N), Image.Resampling.BILINEAR)) / 255.0
     for start in range(0, N * 2, 128):
         j, i = np.indices((128, 2 * N))
         j += start
@@ -125,9 +127,8 @@ def surface(crop, angle, field, keep, roots, soil, inside):
         tilt = 2 * np.pi * (v + 0.041 * grain + 0.039 * growth) / 0.53
         furrow = (0.55 * np.sin(tilt) + 0.19 * np.sin(2 * tilt + 0.16)) * saturate(6.0 * (inside[idx] - 0.65))
         # Bare ground has the strongest flanks, fallow the weakest.
-        bump = np.choose(use, [0.04, 0.18, 0.28, 0.64, 0.08]) * furrow + 0.18 * grain + 0.084 * growth
-        active = keep[idx] * margins(x, y)
-        active *= np.where(use == 0, saturate(1.7 - 3.0 * soil[idx]), 1.0)
+        bump = np.choose(use, [0.04, 0.125, 0.188, 0.43, 0.07]) * furrow + 0.24 * grain + 0.093 * growth
+        active = blend[j, i] * margins(x, y)
         # Accumulated litter and darker hollows; keep worn ruts clean.
         apron = saturate(roots[idx] * (0.92 + grain * 0.28 + growth * 0.33) + 0.12 * grain)
         growth = saturate(0.46 + 0.36 * patch + 0.29 * growth + 0.21 * grain)
@@ -137,7 +138,7 @@ def surface(crop, angle, field, keep, roots, soil, inside):
                 (
                     saturate(0.5 + bump * active),
                     apron * active,
-                    np.where(use == 0, 0.57 + 0.43 * growth, 0.28 + 0.17 * growth) * active,
+                    np.where(use == 0, 0.55 + 0.45 * growth, 0.29 + 0.14 * growth) * active,
                 ),
                 axis=-1,
             )
