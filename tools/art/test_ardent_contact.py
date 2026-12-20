@@ -71,8 +71,8 @@ inline const Bank adc = [] {
         for part in ("Hull", "Turret", "Gun"):
             (mesh / ("adc_mbt_"+part+".raw")).write_bytes(plane)
         exe = root / ("replay.exe" if msvc else "replay")
-        flags = ["/nologo", "/EHsc", "/std:c++20", f"/I{kit}", f"/I{tables}", f"/Fe{exe}"] if msvc else [
-            "-std=c++20", "-I", kit, "-I", tables, "-o", exe]
+        flags = ["/nologo", "/EHsc", "/std:c++20", f"/I{kit}", f"/I{tables}", f"/I{court}", f"/Fe{exe}"] if msvc else [
+            "-std=c++20", "-I", kit, "-I", tables, "-I", court, "-o", exe]
         subprocess.run([compiler, *flags, court/"rivet_take.cpp"], check=True, cwd=root)
         motion = "1 0 0 0 1 0 0 0 1 -80 -15000 118 -15 -198 118 90 -15000 118 33 -180 118 "
         trace = subprocess.run([exe], cwd=tables, input=motion + "0 " * (177*177) + "1100 1100",
