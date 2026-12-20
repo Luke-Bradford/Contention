@@ -887,9 +887,13 @@ window.artNow=({template,data,revision})=>{
   const smokeFile=(ev,key,h)=>'playback/Coal'+ev+key+h+'.webp';
   const hasSmoke=['Day','Low'].every(ev=>['Before','After'].every(key=>
    treeHeights.every(h=>reviews.includes(smokeFile(ev,key,h)))));
-  const breakup='Breakup', bursts='Ground bursts';
+  const breakup='Breakup', bursts='Ground bursts', knockout='Side hit';
   const crossing='Crossing', wall='Wall', truck='Truck hit';
   const shots={
+   [knockout]:[
+    ['Rivet40','',40,'','Two missiles hit together. Watch the side plate fall into the grass and settle just left of the gun. This reconstructs a knockout from the battle log.'],
+    ['Rivet150','',150,'','The same knockout from above. Watch the two approaches and the smoke. Switch to 40 m for the loose plate.']
+   ],
    [bursts]:[
     ['Strata40','',40,'','Two staged soil hits beside a parked tank. Watch the bank, then the field. Dust and fragments only.'],
     ['Strata150','',150,'','Same hits at map height. Watch the dirt settle on either side of the lane. No crater or vehicle damage in this study.']
@@ -916,6 +920,7 @@ window.artNow=({template,data,revision})=>{
    ]
   };
   const cues={
+   [knockout]:[['Approach',23],['Hit',24],['Panel',33],['Landing',42],['Rest',91]],
    [bursts]:[['Before',6],['Bank',14],['Field',26],['Fall',45],['Settled',108]],
    [burn]:[['Before',0],['Hit',25],['Plate',29],['Ignition',32],['Plate down',45],['Rest',84],['Turret down',96],['Gun down',103],['Wreck',158]],
    [crossing]:[['Blast',23],['House',180],['Gap',322],['Plant',368],['Top',392],['Land',414],['Halt',580]],
@@ -927,6 +932,7 @@ window.artNow=({template,data,revision})=>{
   for(const key of Object.keys(shots))shots[key]=shots[key].filter(row=>reviews.includes(fileFor(row)));
   // Keep the staged comparison together. Each set of angles shares one clock.
   if(shots[breakup].length!==2)shots[breakup]=[];
+  if(!hasVerge||shots[knockout].length!==2)shots[knockout]=[];
   if(shots[crossing].length!==2)shots[crossing]=[];
   if(shots[burn].length!==3)shots[burn]=[];
   if(!hasVerge||shots[bursts].length!==2)shots[bursts]=[];
@@ -946,7 +952,7 @@ window.artNow=({template,data,revision})=>{
     date.textContent=stamp;caption.textContent=description;
    }
   }
-  for(const key of [bursts,crossing,wall,truck,breakup])if(shots[key].length)earlier.add(new Option(key,key));
+  for(const key of [knockout,bursts,crossing,wall,truck,breakup])if(shots[key].length)earlier.add(new Option(key,key));
   if(hasPacks)earlier.add(new Option('Compare packs','Packs'));
   earlier.onchange=()=>{
    const study=laneHistory.get(earlier.value);
@@ -1157,6 +1163,10 @@ window.artNow=({template,data,revision})=>{
    match.hidden=heights.hidden=state.hidden=false;
    match.textContent=study.link;
    match.onclick=()=>study.open(height);
+   if(study===passage&&shots[knockout].length){
+    match.textContent='Watch side hit · 4 s';
+    match.onclick=()=>showClip(knockout,treeHeights.indexOf(height));
+   }
    const drive='playback/RideBank.mp4';
    if(study===cultivation&&reviews.includes(drive)){
     match.textContent='Watch drive · 5 s';
@@ -1287,15 +1297,16 @@ window.artNow=({template,data,revision})=>{
    pair.hidden=true;photo.hidden=true;playback.hidden=false;switches.hidden=true;
    heading.textContent='Brodek Vale';
    const medium=name===breakup?'Blender study':'Unreal staging';
-   const sound=name===breakup||name===burn?'Staged sound':'Silent';
+   const sound=name===breakup||name===burn||name===knockout?'Staged sound':'Silent';
    if(name===burn)heading.textContent='Ardent at the field entrance';
    if(name===bursts)heading.textContent='Brodek Vale · Ground bursts';
-   const day=name===bursts?'20 Dec 2026':name===burn?'19 Dec 2026':'17 Dec 2026 · '+row[1]+' UTC';
+   if(name===knockout)heading.textContent='Brodek Vale · Side hit';
+   const day=name===bursts||name===knockout?'20 Dec 2026':name===burn?'19 Dec 2026':'17 Dec 2026 · '+row[1]+' UTC';
    date.textContent=day+' · '+medium+' · '+row[2]+' m · '+sound;
    caption.textContent=row[4];
    playback.setAttribute('aria-label',heading.textContent+' · '+medium+' · '+name+' · '+row[2]+' m');
    const heights=$('#heights');
-   heights.hidden=name!==burn&&name!==bursts;
+   heights.hidden=name!==burn&&name!==bursts&&name!==knockout;
    if(!heights.hidden)heights.replaceChildren(...rows.map((entry,i)=>{
     const button=document.createElement('button');
     button.type='button';button.textContent=entry[2]+' m';button.disabled=true;
@@ -1308,7 +1319,7 @@ window.artNow=({template,data,revision})=>{
    match.hidden=rows.length!==2;
    match.disabled=true;match.textContent=row[3];
    match.onclick=()=>showClip(name,1-index,playback.currentTime,playback.paused);
-   if(name===bursts){
+   if(name===bursts||name===knockout){
     match.hidden=match.disabled=false;match.textContent='Back to west lane';
     match.onclick=()=>showVerge(latestLane(),row[2]);
    }
@@ -1336,7 +1347,7 @@ window.artNow=({template,data,revision})=>{
     // Subsequent native reloads should start at the beginning.
     position=0;paused=false;
    };
-   if(!openedFilm&&name===burn)playback.muted=true;
+   if(!openedFilm&&(name===burn||name===knockout))playback.muted=true;
    openedFilm=true;
    playback.pause();playback.src=file;
    if(paused){playback.preload='metadata';playback.load();return}
@@ -1382,7 +1393,9 @@ window.artNow=({template,data,revision})=>{
    if(!shot.hidden){
     stop();request++;panel.hidden=true;$('main').hidden=true;
     const olderLane=['?leaves','?kit','?verge','?ruts','?bursts','?fallow'].includes(location.search);
-    if(location.search==='?bursts'&&shots[bursts].length)showClip(bursts,0,0,true);
+    if(location.search==='?sidehit'&&shots[knockout].length)showClip(knockout,0,0,true);
+    else if(location.search==='?sidehit'&&hasVerge)showVerge();
+    else if(location.search==='?bursts'&&shots[bursts].length)showClip(bursts,0,0,true);
     else if(hasSilt&&['?ruts','?fallow'].includes(location.search))showVerge(wetTracks,40,location.search==='?ruts'?'Wet tracks':wetTracks.initial);
     else if(hasVerge&&['?ruts','?bursts','?fallow'].includes(location.search))showVerge(latestLane());
     else if(hasLeaves&&location.search==='?leaves')showVerge(foliage);

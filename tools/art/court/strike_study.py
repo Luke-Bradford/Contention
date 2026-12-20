@@ -124,14 +124,17 @@ class Passage(alloy_study.Study):
             pose.set_editor_property("rotation", angle.quaternion())
             index = group.add_instance(pose)
             set_data(group, index, (seed, 0., 0., 0., 0., xyz[0] * .01))
+            return group, index
 
         owner = self.hull.get_owner()
         seat(batch(DEST + "/SM_Ardent_Rail"), owner, (0, 0, 0), -90, .17)
         seat(batch(DEST + "/SM_Ardent_Rack"), self.turret.get_owner(), (0, 0, 0), -90, .35)
         plates = [batch(SPUR + "/SM_Spur_" + name) for name in NAMES]
+        self.seats = []
         for i, bank in enumerate(BANK):
             side = -1 if i < 7 else 1
-            seat(plates[bank], owner, (-300 + 97 * (i % 7), side * 189, 124), -90 * side, ((i * 37 + 11) % 97) / 97)
+            self.seats.append(seat(plates[bank], owner, (-300 + 97 * (i % 7), side * 189, 124),
+                                   -90 * side, ((i * 37 + 11) % 97) / 97))
 
     def render(self, world, frame, armour, z):
         ground, mid = self.field(world, z, contact=bend)
@@ -162,12 +165,12 @@ class Passage(alloy_study.Study):
                 frame(name, h, yaw, focus=(x, -y, self.grade.height(x, y)))
 
 
-def record(root, dest, *, reopen=False, loaded=True):
+def record(root, dest, *, reopen=False, loaded=True, study=Passage):
     poses, _, mask, traffic = verify(root / "Passage")
     litter = []
     maps = alloy_study.layers_for(root, reopen, litter=litter)
     maps["traffic"] = silt_study.maps({"detail": traffic}, reopen)["detail"]
-    trial = Passage(maps, root)
+    trial = study(maps, root)
     trial.loaded, trial.poses, trial.litter = loaded, poses, litter
     trial.route = [state[:3] for tick, state in poses.items() if tick <= 1200] if loaded else []
     trial.mask = mask if loaded else bytes((255, 0, 0, 255)) * (1024 * 1024)

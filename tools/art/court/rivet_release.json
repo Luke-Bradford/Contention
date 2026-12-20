@@ -1,0 +1,14 @@
+{
+  "source_content_sha256": {
+    "Units/Vehicles/SM_adc_mbt_Hull.uasset": "fdb9928644a1d59db94972d115665a5e5e736cf00aae09b8aa09a1612b26253c",
+    "Units/Vehicles/SM_adc_mbt_Turret.uasset": "0ba091db02dc5e957586e8e34c76366484917274204024839b085543109fbb32",
+    "Units/Vehicles/Run13/M_Vehicle_adc.uasset": "dd2adca8efa5981e3eb6296ededc2d61ecae568834344815ba9f8243e551f9c0",
+    "Units/Vehicles/Combat/Wreck13/M_Wreck13Char.uasset": "31aff5f80e47aa1b97274c225521ecf7ea948b7fbb9e9f91f0dc25b4761fd543",
+    "Units/Vehicles/Combat/Wreck13/SM_adc_mbt_burnt.uasset": "e307cebeb62d788220b8f1c497233dcfee45b97721dd6d9471ead327aa516c92",
+    "Units/Vehicles/Combat/Wreck13/SM_adc_mbt_seated.uasset": "07e5a9152f2c35fc28845190167a0df6a4acc8e729e56d6b6ad603e71b5da727"
+  },
+  "sha256": {
+    "Install/Content/Bench/Court/Rivet/M_Rivet_adc.uasset": "7c4fbca59a268e84aaa9d98bee16581bc0acbdd728840bb945b9b37cbbebb148",
+    "rivet.txt": "4449ec224e93d7f6cea76ff492417fc8bdbc10611f2397aab5d19f05b3c7ad6f"
+  }
+}
