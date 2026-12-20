@@ -81,7 +81,7 @@ Saves (#265, PR #351): `simcli --snapshot-at TICK` saves and reloads mid-run and
 | mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `600bbec45db95598` | #939 |
 | smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `bcec30e5ecf4768b` | #939 |
 | AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `8c78f3719cdab2fa` | #939 |
-| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `236829afca125495` | #939 |
+| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `db38bfc5a242d5c6` | #1212 |
 | slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `10cc8d939d4da23d` | #1066 |
 | delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317; the flag came with PR #346) | `4f0371c3d075e9b6` | #939 |
 | breach | `simcli $M slice --breach 400,301 --ticks 4800` (#448, engineers.md 14.1; prints `breach dropped 0 placed 1 blasts 1 gaps 1 cells 3`) | `49c1e5a57e2b9c17` | #1066 |
