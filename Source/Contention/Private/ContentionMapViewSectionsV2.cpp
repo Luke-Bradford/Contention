@@ -149,7 +149,10 @@ void AContentionMapView::DrawSection(const FSectionDraw& Draw)
 		// floor and window band (its 2.84 m storeys), so an upper-floor opening sits on the upper windows. A model that draws no such
 		// storey (a half-down model keeps only its ground floor's windows) has no wall there; a model without Window_ sockets keeps the
 		// sim's heights.
-		float BottomM = 0.f, TopM = 0.f;
+		// The sim's frame first (F.BaseHeightM is the storey's floor, ContentionSections::MakeFrame); MapSpan replaces both only when
+		// it maps them onto the model's storey.
+		float BottomM = F.BaseHeightM + O.UpM - O.HeightM * 0.5f;
+		float TopM = F.BaseHeightM + O.UpM + O.HeightM * 0.5f;
 		const ContentionModelStoreys::ESpan Span = ContentionModelStoreys::MapSpan(B.Storeys, Draw.Storey, O.UpM - O.HeightM * 0.5f,
 			O.UpM + O.HeightM * 0.5f, B.Spec.StoreyM, BottomM, TopM);
 		if (Span == ContentionModelStoreys::ESpan::Dropped)

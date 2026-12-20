@@ -24,10 +24,19 @@ FStoreys FromPanes(TConstArrayView<ContentionGarrisonWindows::FPane> Panes, floa
 	{
 		return Out;
 	}
+	// PaneLevels gives one level per pane, each 0 or more (its band among the sorted sills); anything else leaves no storeys.
 	const TArray<int32> Levels = ContentionGarrisonWindows::PaneLevels(Panes);
+	if (Levels.Num() != Panes.Num())
+	{
+		return Out;
+	}
 	int32 NumLevels = 0;
 	for (const int32 L : Levels)
 	{
+		if (L < 0)
+		{
+			return Out;
+		}
 		NumLevels = FMath::Max(NumLevels, L + 1);
 	}
 	TArray<TArray<float>> Sills, Heads;
@@ -96,16 +105,20 @@ bool MapHeight(const FStoreys& Model, int32 Storey, float LocalM, float StoreyM,
 	return true;
 }
 
-ESpan MapSpan(const FStoreys& Model, int32 Storey, float LowM, float HighM, float StoreyM, float& OutLowM, float& OutHighM)
+ESpan MapSpan(const FStoreys& Model, int32 Storey, float LowM, float HighM, float StoreyM, float& InOutLowM, float& InOutHighM)
 {
 	if (Model.IsEmpty())
 	{
-		const float BaseM = static_cast<float>(Storey) * StoreyM;
-		OutLowM = BaseM + LowM;
-		OutHighM = BaseM + HighM;
 		return ESpan::SimKept;
 	}
-	return MapHeight(Model, Storey, LowM, StoreyM, OutLowM) && MapHeight(Model, Storey, HighM, StoreyM, OutHighM) ? ESpan::Mapped : ESpan::Dropped;
+	float LowOnModelM = 0.f, HighOnModelM = 0.f;
+	if (!MapHeight(Model, Storey, LowM, StoreyM, LowOnModelM) || !MapHeight(Model, Storey, HighM, StoreyM, HighOnModelM))
+	{
+		return ESpan::Dropped;
+	}
+	InOutLowM = LowOnModelM;
+	InOutHighM = HighOnModelM;
+	return ESpan::Mapped;
 }
 
 bool MapSimHeight(const FStoreys& Model, float SimM, float StoreyM, float& OutM)

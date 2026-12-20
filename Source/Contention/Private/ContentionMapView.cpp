@@ -1056,7 +1056,7 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 		Ism->AddInstances(Group.Value, false);
 		Draw.KitParts.Add(Ism);
 	}
-	int32 DecalsOffModel = 0;
+	int32 DecalsOffModel = 0, DecalsOnStoreys = 0;
 	for (const ContentionRuinKit::FDecal& D : KitPlan.Decals)
 	{
 		UMaterialInterface* Material = RuinDecalMaterial(D.Id);
@@ -1079,8 +1079,11 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 			// over the wall's top there has no wall to sit on (projected onto the roof it smears into a dark slab); one that only
 			// reaches past the top is lowered under it.
 			const float HalfM = static_cast<float>(Extent.Y) * D.Scale / CmPerMetre;
-			// #1228: on the model's storey (the soot over a window stays over the model's window), when its sockets give its storeys.
-			ContentionModelStoreys::MapSimHeight(Draw.Storeys, ZM, Spec.StoreyM, ZM);
+			// #1228: on the model's storey (the soot over a window stays over the model's window). When the model has no storeys (no
+			// Window_ sockets) or not this one, the plan's sim height stands, under the wall top as below.
+			float OnModelM = 0.f;
+			const bool bOnStorey = ContentionModelStoreys::MapSimHeight(Draw.Storeys, D.ZM, Spec.StoreyM, OnModelM);
+			ZM = bOnStorey ? OnModelM : ZM;
 			float TopM = 0.f;
 			if (!ModelWallTopAt(static_cast<uint32>(Index), D.AtM, FVector2f(-U.Y, U.X), TopM) || ZM >= TopM)
 			{
@@ -1088,6 +1091,7 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 				continue;
 			}
 			ZM = FMath::Min(ZM, TopM - HalfM);
+			DecalsOnStoreys += bOnStorey ? 1 : 0;
 		}
 		UDecalComponent* Decal = NewObject<UDecalComponent>(this);
 		UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Material, Decal); // owned by the decal: collected with it
@@ -1119,8 +1123,8 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 		UE_LOG(LogContention, Warning, TEXT("Map view: building %s state %d: %d ruin kit pieces missing (run tools/unreal/setup_ruins.py)"),
 			*Spec.Id, Spec.State, Missing);
 	}
-	UE_LOG(LogContention, Display, TEXT("Map view: building %s ruin kit: %d pieces in %d groups, %d decals (%d off the model), %d walls, %d breaches, %d mounds, %d roofs, body %.1f m%s"),
-		*Spec.Id, KitPlan.Pieces.Num(), ById.Num(), KitPlan.Decals.Num(), DecalsOffModel, KitPlan.Walls, KitPlan.Breaches, KitPlan.Mounds, KitPlan.Roofs,
+	UE_LOG(LogContention, Display, TEXT("Map view: building %s ruin kit: %d pieces in %d groups, %d decals (%d off the model, %d on its storeys), %d walls, %d breaches, %d mounds, %d roofs, body %.1f m%s"),
+		*Spec.Id, KitPlan.Pieces.Num(), ById.Num(), KitPlan.Decals.Num(), DecalsOffModel, DecalsOnStoreys, KitPlan.Walls, KitPlan.Breaches, KitPlan.Mounds, KitPlan.Roofs,
 		KitPlan.BodyM, bRecord ? *FString::Printf(TEXT(", %d heap slots tinted, timbers %s"), Tinted, Record.bCharred ? TEXT("charred") : TEXT("unburnt")) : TEXT(""));
 	return true;
 }

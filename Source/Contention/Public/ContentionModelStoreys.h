@@ -49,12 +49,13 @@ bool MapHeight(const FStoreys& Model, int32 Storey, float LocalM, float StoreyM,
 // A height over the building's ground in the sim's storeys (a ruin-kit wall decal's ZM): on storey floor(SimM / StoreyM).
 bool MapSimHeight(const FStoreys& Model, float SimM, float StoreyM, float& OutM);
 
-// Where a span of the sim's storey Storey (an opening, LowM to HighM over that storey's floor) is drawn on a model.
+// Where a span of the sim's storey Storey (an opening, LowM to HighM over that storey's floor) is drawn on a model. InOutLowM and
+// InOutHighM come in as the span in the sim's frame (the caller's) and are overwritten only when it is Mapped.
 enum class ESpan : uint8
 {
-	Mapped,  // onto the model's storey: OutLowM and OutHighM are its heights over the building's ground
-	SimKept, // the model has no storeys (no Window_ sockets): the sim's heights, Storey * StoreyM + LowM and + HighM
+	Mapped,  // onto the model's storey: InOutLowM and InOutHighM are now its heights over the building's ground
+	SimKept, // the model has no storeys (no Window_ sockets): the caller's sim heights stand, untouched
 	Dropped  // the model draws no such storey (a half-down model keeps only its ground floor's windows): no wall to draw it on
 };
-ESpan MapSpan(const FStoreys& Model, int32 Storey, float LowM, float HighM, float StoreyM, float& OutLowM, float& OutHighM);
+ESpan MapSpan(const FStoreys& Model, int32 Storey, float LowM, float HighM, float StoreyM, float& InOutLowM, float& InOutHighM);
 } // namespace ContentionModelStoreys

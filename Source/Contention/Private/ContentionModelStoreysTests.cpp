@@ -143,8 +143,12 @@ bool FContentionModelStoreysRulesTest::RunTest(const FString&)
 	const FStoreys HalfDown = FromPanes({Pane(1.04f, 2.07f), Pane(1.10f, 2.15f)}, 0.f, StoreyM, 5.9f);
 	TestTrue(TEXT("span on storey 1 of a model with only its ground floor's windows (half down): dropped"),
 		MapSpan(HalfDown, 1, 0.7f, 1.3f, StoreyM, Lo, Hi) == ESpan::Dropped);
-	TestTrue(TEXT("span on a model with no storeys: the sim's heights"), MapSpan(FStoreys(), 1, 0.7f, 1.3f, StoreyM, Lo, Hi) == ESpan::SimKept
-		&& FMath::IsNearlyEqual(Lo, 4.2f, Tol) && FMath::IsNearlyEqual(Hi, 4.8f, Tol));
+	Lo = 4.2f;
+	Hi = 4.8f; // the caller's span in the sim's frame (storey 1's floor at 3.5 m)
+	TestTrue(TEXT("span on a model with no storeys: the caller's sim heights, untouched"), MapSpan(FStoreys(), 1, 0.7f, 1.3f, StoreyM, Lo, Hi) == ESpan::SimKept
+		&& Lo == 4.2f && Hi == 4.8f);
+	TestTrue(TEXT("a dropped span leaves the caller's heights untouched"), MapSpan(HalfDown, 1, 0.7f, 1.3f, StoreyM, Lo, Hi) == ESpan::Dropped
+		&& Lo == 4.2f && Hi == 4.8f);
 
 	TestTrue(TEXT("no panes: no storeys (marks keep the sim's heights)"), FromPanes({}, 0.f, StoreyM, 5.9f).IsEmpty());
 	TestTrue(TEXT("a sim storey with no room over the shell's window: no storeys"), FromPanes(HousePanes(), 0.f, 2.f, 5.9f).IsEmpty());
