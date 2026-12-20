@@ -10,6 +10,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Contention.h"
 #include "ContentionBuildingHud.h"
+#include "ContentionBuildingModel.h"
+#include "ContentionCollapseDust.h"
 #include "ContentionCoords.h"
 #include "ContentionCrownFade.h"
 #include "ContentionFactions.h"
@@ -3814,16 +3816,19 @@ void AContentionBattleView::PresentBuildingDamaged(uint32 Building, int32 State,
 		return;
 	}
 	const std::vector<simcore::MapPoint>& Poly = Map->buildings[Building].polygon;
+	TArray<FVector2f> Polygon;
+	Polygon.Reserve(static_cast<int32>(Poly.size()));
 	FVector2f Centre(0.f);
 	for (const simcore::MapPoint& P : Poly)
 	{
-		Centre += FVector2f(static_cast<float>(P.x), static_cast<float>(P.y));
+		Polygon.Add(FVector2f(static_cast<float>(P.x), static_cast<float>(P.y)));
+		Centre += Polygon.Last();
 	}
-	Centre /= static_cast<float>(FMath::Max<size_t>(1, Poly.size()));
+	Centre /= static_cast<float>(FMath::Max(1, Polygon.Num()));
 	float RadiusM = 0.f;
-	for (const simcore::MapPoint& P : Poly)
+	for (const FVector2f& P : Polygon)
 	{
-		RadiusM = FMath::Max(RadiusM, FVector2f::Distance(Centre, FVector2f(static_cast<float>(P.x), static_cast<float>(P.y))));
+		RadiusM = FMath::Max(RadiusM, FVector2f::Distance(Centre, P));
 	}
 	const AContentionMapView* MapView = Subsystem->GetMapView();
 	const float GroundM = MapView ? MapView->DrawnGroundM(Centre.X, Centre.Y) : 0.f;
@@ -3832,8 +3837,59 @@ void AContentionBattleView::PresentBuildingDamaged(uint32 Building, int32 State,
 	{
 		MapView->GetCollapseDust(static_cast<int32>(Building), Dust);
 	}
-	Vfx->BuildingDamaged(ContentionCoords::ToWorld(Centre.X, Centre.Y, GroundM * ContentionCoords::CmPerMetre), RadiusM, State, Now,
-		HashCombine(Building, static_cast<uint32>(State)), Dust);
+	// #1227: the walls that failed, from the sim's faces (the fallen half, the holed faces, the face hit most), and the rolls of
+	// dust along them, each on the drawn ground just outside its wall.
+	const int32 Faces = ContentionCollapseDust::FaceCount(Polygon);
+	const simcore::World* Sim = Subsystem->GetSim();
+	TArray<uint8> Holed;
+	TArray<int32> Points;
+	uint8 FallenHalf = ContentionBuildingModel::HalfNone;
+	if (Sim && Building < Sim->buildingCount() && static_cast<int32>(Sim->buildingFaceCount(Building)) == Faces)
+	{
+		for (int32 F = 0; F < Faces; ++F)
+		{
+			Holed.Add(Sim->buildingFaceHoled(Building, static_cast<uint32>(F)) ? 1 : 0);
+			Points.Add(Sim->buildingFacePoints(Building, static_cast<uint32>(F)));
+		}
+		FallenHalf = Sim->buildingFallenHalf(Building);
+	}
+	if (MapView)
+	{
+		FallenHalf = MapView->FallenHalfOf(static_cast<int32>(Building)); // the sim's, or the look-dev half of a forced state
+	}
+	TArray<ContentionCollapseDust::FSpan> Spans;
+	ContentionCollapseDust::FailedSpans(Polygon, State, FallenHalf, Holed, Points, Spans);
+	TArray<ContentionCollapseDust::FRollSite> Sites;
+	const int32 MaxSites = ContentionCollapseDust::MaxSitesByState[FMath::Clamp(State, 0, 4)];
+	const float StepM = ContentionCollapseDust::LayRolls(Spans, ContentionCollapseDust::SpacingM, MaxSites, Sites);
+	TArray<ContentionCollapseDust::FRoll> Rolls;
+	Rolls.Reserve(Sites.Num());
+	for (const ContentionCollapseDust::FRollSite& Site : Sites)
+	{
+		Rolls.Add(ContentionCollapseDust::MakeRoll(Site, StepM, MapView ? MapView->DrawnGroundM(Site.AtM.X, Site.AtM.Y) : GroundM));
+	}
+	const int32 Laid = Vfx->BuildingDamaged(ContentionCoords::ToWorld(Centre.X, Centre.Y, GroundM * ContentionCoords::CmPerMetre), RadiusM,
+		State, Now, HashCombine(Building, static_cast<uint32>(State)), Dust, Rolls);
+	FString SpanFaces;
+	for (const ContentionCollapseDust::FSpan& S : Spans)
+	{
+		SpanFaces += FString::Printf(TEXT("%s%d:%.1fm"), SpanFaces.IsEmpty() ? TEXT("") : TEXT(" "), S.Face, S.LengthM());
+	}
+	const TCHAR* HalfName = TEXT("none");
+	if (FallenHalf == ContentionBuildingModel::HalfLow)
+	{
+		HalfName = TEXT("low");
+	}
+	else if (FallenHalf == ContentionBuildingModel::HalfHigh)
+	{
+		HalfName = TEXT("high");
+	}
+	const IConsoleVariable* Mode = IConsoleManager::Get().FindConsoleVariable(TEXT("Contention.CollapseDust"));
+	UE_LOG(LogContention, Display,
+		TEXT("Collapse dust: building %s state %d (fallen half %s): %d spans emitted on %d faces [face:length %s], %d roll sites %.2f m "
+			 "apart, %d dust particles laid (Contention.CollapseDust %d: 1 or 2 the rolls, 0 the old ring's puffs)"),
+		UTF8_TO_TCHAR(Map->buildings[Building].id.c_str()), State, HalfName, Spans.Num(), Faces, *SpanFaces,
+		Sites.Num(), StepM, Laid, Mode ? Mode->GetInt() : -1);
 }
 
 void AContentionBattleView::DrawEvents(float Now)
