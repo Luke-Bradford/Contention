@@ -362,3 +362,5 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      (`WorldTestAccess::place`); a whole squad spreads its men about ±6 m round the blocker (#1208, PR #1213).
 159. A rule keyed on which building or prop owns a cell is tested with buildings and props given as map entries;
      hand-set feature cells belong to no entry and silently skip the rule (#1208, PR #1213).
+160. When an effect is scaled by a rule that returns "empty" on bad or missing input, check that the empty case
+     doesn't zero effects that don't depend on that rule (#1207, PR #1216).
