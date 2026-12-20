@@ -209,7 +209,8 @@ void AContentionBattleView::UpdateTread()
 			// How it moves (still, rolling, reversing: the sim's back-off leg, vehicles.md 9.7; pivoting: turning in place) is logged where
 			// it changes, with the tick, for timing the shot lists.
 			const FVector2f Now(At.x, At.y);
-			const float Yaw = std::atan2(H.y, H.x);
+			const double YawRad = std::atan2(static_cast<double>(H.y), static_cast<double>(H.x)); // the trail's heading; the log's is the same
+			const float Yaw = static_cast<float>(YawRad);
 			if (const FVector4f* Was = TreadLastAt.Find(I); Was && Tick == TreadTick + 1)
 			{
 				const FVector2f Step = Now - FVector2f(Was->X, Was->Y);
@@ -226,8 +227,7 @@ void AContentionBattleView::UpdateTread()
 				}
 			}
 			TreadLastAt.Add(I, FVector4f(Now.X, Now.Y, Yaw, 0.f));
-			Tread->Observe(static_cast<uint32>(I), Tick, At.x, At.y, std::atan2(static_cast<double>(H.y), static_cast<double>(H.x)),
-				V.bShown && V.bPlaced, Bed, Height);
+			Tread->Observe(static_cast<uint32>(I), Tick, At.x, At.y, YawRad, V.bShown && V.bPlaced, Bed, Height);
 		}
 		Tread->EndTick();
 		TreadTick = Tick;
