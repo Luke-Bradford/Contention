@@ -16,14 +16,29 @@
 #                (house 1 holds state 3 for only 5 s in this fight, so its 150 m view follows 2.5 s after the 40 m one)
 #   -FrameTime   the slice camera (150 m) over house 1, uncapped, before the fight (-BeforeS) and through its bombardment: frame
 #                windows with the cosmetic layer on and off (Contention.DestructionFx 1 / 0 alternately, in session)
+#   -Halves      #1226, Codex's half-down models (SM_<model>_s3_low / _high) in this fight. No squad garrisons a half-down house
+#                here: both burn before state 3, and the sim drops a Garrison order on a burning building (building-fire.md 7); a squad
+#                inside from the start changed both collapses. HUD hidden (showhud), stills without UI. House 1 holds
+#                state 3 for about 5 s, so it gets two 40 m views at -LowS: from the south, where the half fell, then from the
+#                north. The farmhouse gets four views from -HighS: 40 m and 150 m, from the north (fallen) and the south (standing).
+#                Two settled 40 m views follow -SettleS after -HighS (the default 110 s is about 25 s after the farmhouse's last
+#                round lands). Then six 6 s frame windows over the farmhouse alternate Contention.HalfModels 1 / 0 in session.
+#                -LowS and -HighS come from a -Calibrate run.
+#   -Fallback    with -Halves: Contention.HalfModels 0 from 1 s, so the same ticks draw the shell and ruin kit (no frame windows).
+#                The sim is deterministic, so each still pairs with the one from the run without it.
 # Usage (PowerShell tool, from the repo root):
 #   & tools/unreal/run_destruction_b2_shots.ps1 -Out D:\Contention\work\616\cal -Calibrate
 #   & tools/unreal/run_destruction_b2_shots.ps1 -Out D:\Contention\work\616\shots -HoledS 60 -LowS 150 -HighS 300 -FireS 200
 #   & tools/unreal/run_destruction_b2_shots.ps1 -Out D:\Contention\work\616\ft -FrameTime
+#   & tools/unreal/run_destruction_b2_shots.ps1 -Out D:\Contention\work\1226\b2 -Halves -LowS 93.5 -HighS 189
+#   & tools/unreal/run_destruction_b2_shots.ps1 -Out D:\Contention\work\1226\b2_fallback -Halves -Fallback -LowS 93.5 -HighS 189
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [switch]$Calibrate,
     [switch]$FrameTime,
+    [switch]$Halves,
+    [switch]$Fallback,
+    [double]$SettleS = 110,
     [ValidateRange(10, 38)][double]$BeforeS = 25,
     [double]$HoledS = 0,
     [double]$LowS = 0,
@@ -64,6 +79,7 @@ foreach ($t0 in @(160, 220)) {
 }
 $gameArgs = @("-ContentionScenario=slice", "-ContentionNoFog", "-ContentionNoAI")
 $logPattern = "Map view: building (village_house_1|farmhouse)|Destruction fx|Fire: building [03] |Eject mortar|Frame window|hash|fps|Error"
+if ($Fallback -and -not $Halves) { throw "-Fallback goes with -Halves" }
 if ($Calibrate) {
     $schedule += @("290=Contention.CameraGame 150", "290.3=Contention.CameraLook $house1 -90", "295=Shot showui",
         "400=Contention.CameraLook $farm -90", "410=Shot showui")
@@ -87,6 +103,46 @@ if ($FrameTime) {
     $all = @($schedule | Sort-Object { [double](($_ -split '=', 2)[0]) })
     $null = Invoke-ContentionCapture -Out $Out -Name "$($Name)_ft" -Schedule $all -Seconds ([math]::Ceiling($t + 4)) -MaxFps 0 `
         -GameArgs $gameArgs -LogPattern $logPattern -Engine $Engine
+    return
+}
+if ($Halves) {
+    if ($SettleS -lt 10) { throw "-SettleS must leave the four farmhouse views (to -HighS + 7.5) 2.5 s before the settled ones" }
+    if ($LowS -le 10 -or $HighS -le $LowS + 5) { throw "give -LowS and -HighS from a -Calibrate run (the first second each house is drawn at state 3)" }
+    $schedule += "2=showhud"
+    if ($Fallback) { $schedule += "1=Contention.HalfModels 0" }
+    $names = @()
+    function Add-Still([double]$At, [string]$Look, [int]$Yaw, [int]$Height, [string]$Label) {
+        $script:schedule += @("$(F ($At - 2))=Contention.CameraGame $Height", "$(F ($At - 1.8))=Contention.CameraLook $Look $Yaw", "$(F $At)=Shot")
+        $script:names += $Label
+    }
+    # Yaw -90 looks north (from the south), 90 looks south (from the north). House 1's low (south) half falls, the farmhouse's high (north).
+    Add-Still $LowS $house1 -90 40 "house1_low_down_40m_from_south"
+    Add-Still ($LowS + 2.5) $house1 90 40 "house1_low_down_40m_from_north"
+    Add-Still $HighS $farm 90 40 "farm_high_down_40m_from_north"
+    Add-Still ($HighS + 2.5) $farm -90 40 "farm_high_down_40m_from_south"
+    Add-Still ($HighS + 5) $farm 90 150 "farm_high_down_150m_from_north"
+    Add-Still ($HighS + 7.5) $farm -90 150 "farm_high_down_150m_from_south"
+    Add-Still ($HighS + $SettleS) $farm -90 40 "farm_settled_40m_from_south"
+    Add-Still ($HighS + $SettleS + 2.5) $farm 90 40 "farm_settled_40m_from_north"
+    $end = $HighS + $SettleS + 5
+    if (-not $Fallback) {
+        # Cost of the half-down model against its fallback in one session (runs minutes apart differ by 30 %, #819): six windows
+        # over the farmhouse at the slice camera's 150 m, models on, off, on, off, on, off. Under the 60 fps cap the frame time
+        # floors at 16.7 ms; the GPU and game thread times, draw calls, primitives and memory are what compare.
+        $schedule += @("$(F ($end))=Contention.CameraGame 150", "$(F ($end + 0.3))=Contention.CameraLook $farm -90")
+        $t = $end + 3
+        foreach ($round in 1..3) {
+            foreach ($on in @(1, 0)) {
+                $schedule += @("$(F ($t - 1))=Contention.HalfModels $on", "$(F $t)=Contention.FrameWindow 6 halves$($on)_$round")
+                $t += 8
+            }
+        }
+        $schedule += "$(F ($t - 1))=Contention.HalfModels 1"
+        $end = $t
+    }
+    $all = @($schedule | Sort-Object { [double](($_ -split '=', 2)[0]) })
+    $null = Invoke-ContentionCapture -Out $Out -Name "$($Name)_halves$(if ($Fallback) { '_fallback' })" -Schedule $all -ShotNames $names `
+        -Seconds ([math]::Ceiling($end + 3)) -GameArgs $gameArgs -LogPattern $logPattern -Engine $Engine
     return
 }
 if ($HoledS -le $BeforeS + 9 -or $LowS -le $HoledS + 6 -or $HighS -le 0 -or $FireS -le 0) {

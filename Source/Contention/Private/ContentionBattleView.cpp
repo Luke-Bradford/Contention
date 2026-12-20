@@ -4141,17 +4141,9 @@ AContentionBattleView::FModelWindows* AContentionBattleView::ModelWindowsFor(uin
 	FModelWindows& Table = ModelWindows.Add(Building);
 	Table.Model = Model;
 	Table.MeshName = Mesh->GetName();
-	// The model's panes, from its Window_00.. sockets (tools/unreal/setup_building_windows.py), in world space.
+	// The model's panes, from its Window_00.. sockets, in world space (Map is set: Model came from it).
 	TArray<ContentionGarrisonWindows::FPane> Panes;
-	for (int32 I = 0; I < ContentionGarrisonWindows::MaxSockets; ++I)
-	{
-		const FName Name(*FString::Printf(TEXT("%s%02d"), ContentionGarrisonWindows::SocketPrefix, I));
-		if (!Mesh->FindSocket(Name))
-		{
-			break;
-		}
-		Panes.Add(ContentionGarrisonWindows::PaneFromSocket(Model->GetSocketTransform(Name, RTS_World)));
-	}
+	Map->GetBuildingModelPanes(static_cast<int32>(Building), Panes);
 	if (Panes.IsEmpty())
 	{
 		return nullptr;

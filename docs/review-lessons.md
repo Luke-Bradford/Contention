@@ -368,3 +368,5 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      and test both checkout line endings (#916, PR #1224).
 162. For optional private gallery sets test publication with missing, partial and complete media. Check the
      fallback and complete routes in the viewer as well (#916, PR #1224).
+163. A presenter that bounds a shape in sim metres and draws it in world space builds both through one
+     `ContentionCoords` call, with a test that maps the drawn result back to sim space (#1220, PR #1221).

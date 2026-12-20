@@ -27,6 +27,9 @@ inline constexpr uint8 HalfHigh = 2;
 // A state model with that half down (#616: two state-3 meshes per building, low half down and high half down): SM_<id>_s<N>_low or
 // SM_<id>_s<N>_high, same folder and pivot. HalfNone, any other half, or state 0 give MeshPath(Id, State).
 FString MeshPath(const FString& Id, int32 State, uint8 FallenHalf);
+// The half of Polygon (sim metres) that PointM (sim metres) is in, by the rule above: HalfLow, HalfHigh, or HalfNone on the line (as
+// the sim's halfOf in simcore/src/building.cpp; a point outside the bounding box still gets the side of the line it is on).
+uint8 HalfAt(TConstArrayView<FVector2f> Polygon, FVector2f PointM);
 
 // Whether the intact model draws a building in State with these per-face states (FBuildingSpec::FaceState, empty when the sim has
 // no face damage): state 0, and state 1 when the ruin kit is there to add its soot and debris (bKitRuin), as long as no face is torn

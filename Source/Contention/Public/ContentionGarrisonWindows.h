@@ -29,6 +29,7 @@ struct FPane
 	float BottomCm = 0.f;
 	float WidthM = 1.f;
 	FVector2f OutM = FVector2f(1.f, 0.f);
+	float HeightM = 1.f; // #1226: the glass's height, for the window fire's pane on a half-down model
 };
 
 // A pane from its socket's world transform (the model component's GetSocketTransform): X axis out of the glass, scale X = width and
