@@ -14,9 +14,12 @@ def verify(folder):
     if record != json.loads(Path(__file__).with_name("bank_release.json").read_bytes()):
         raise ValueError("Wrong screening release")
     (row,) = record["effects"]
+    files = (row["texture"], *row["data_linear"])
+    if files != ("screen_smoke.png", "screen_smoke_rlt.png", "screen_smoke_bbf.png"):
+        raise ValueError("Expected sRGB colour, then linear RLT and BBF")
     result = {}
     alpha = None
-    for file in (row["texture"], *row["data_linear"]):
+    for file in files:
         path = folder / "Textures" / file
         if sha256(path.read_bytes()).hexdigest() != record["sha256"][file]:
             raise ValueError("Bad texture " + file)
@@ -38,7 +41,8 @@ def verify(folder):
                 raise ValueError("Check opacity or reach")
             result["alpha"] = float(alpha.mean())
             result["extent"] = [int(v) for v in (x.min(), x.max(), y.min(), y.max())]
-            colour = ((values[..., :3] + 0.055) / 1.055) ** 2.4
+            encoded = values[..., :3]
+            colour = np.where(encoded <= 0.04045, encoded / 12.92, ((encoded + 0.055) / 1.055) ** 2.4)
             result["linear_core_mean"] = colour[core].mean(0, dtype=np.float64).tolist()
             result["linear_core_std"] = colour[core].std(0, dtype=np.float64).tolist()
         else:

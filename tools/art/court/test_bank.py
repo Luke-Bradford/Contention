@@ -2,16 +2,26 @@
 
 import json
 import math
-from pathlib import Path
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
+import bank_smoke
 import numpy as np
-
-from bank_layout import camera_axes, centres, puffs, RADIUS, LEAN, WX, WY
-from bank_smoke import Bank, FRAMES, FOOT, LAYERS, NAME, SECONDS
+from bank_layout import LEAN, RADIUS, WX, WY, camera_axes, centres, puffs
+from bank_smoke import FOOT, FRAMES, LAYERS, NAME, SECONDS, Bank
+from brew import PITCH
 
 
 class Screen(unittest.TestCase):
+    def test_release_resolution(self):
+        with TemporaryDirectory() as td, patch.object(bank_smoke, "Bank", return_value=Bank(32)):
+            folder = Path(td) / "Screen"
+            with self.assertRaisesRegex(ValueError, "112"):
+                bank_smoke.export(folder)
+            self.assertFalse(folder.exists())
+
     def test_period(self):
         b = Bank(32)
         for t in (0.0, 0.125, 0.75):
@@ -49,7 +59,7 @@ class Screen(unittest.TestCase):
             self.assertFalse(np.array_equal(rlt, bbf))
 
     def test_orientation(self):
-        for pitch in (42.17779, 52.78174):
+        for pitch in (PITCH[40], PITCH[150]):
             axes = np.array(camera_axes(pitch))
             np.testing.assert_allclose(axes @ axes.T, np.eye(3), atol=1e-7)
             self.assertAlmostEqual(np.linalg.det(axes), 1.0)

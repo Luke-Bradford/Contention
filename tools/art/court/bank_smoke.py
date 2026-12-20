@@ -127,10 +127,12 @@ class Bank:
 
 
 def export(folder):
+    bank = Bank()
+    if bank.res != 112:
+        raise ValueError("Only 112 samples across the screen are calibrated for export")
     textures = folder / "Textures"
     folder.mkdir()
     textures.mkdir()
-    bank = Bank()
     sheets = [np.empty((8 * N, 8 * N, 4), dtype="uint8") for _ in LAYERS]
     for i in range(FRAMES):
         y, x = divmod(i, 8)

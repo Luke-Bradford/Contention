@@ -370,3 +370,7 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      fallback and complete routes in the viewer as well (#916, PR #1224).
 163. A presenter that bounds a shape in sim metres and draws it in world space builds both through one
      `ContentionCoords` call, with a test that maps the drawn result back to sim space (#1220, PR #1221).
+164. If a volume bake uses calibrated grid spacing, check its resolution before creating any release files.
+     Check the light and colour sheet order separately from the content hashes (#916, PR #1238).
+165. On a failed editor import, unwind only the new assets in the private destination, material before texture.
+     Verify the destination was empty before claiming any path (#916, PR #1238).

@@ -124,12 +124,23 @@ def load(path, linear):
 
 def install(root, folder):
     brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
-    if assets.does_directory_exist(BASE):
+    if assets.does_directory_exist(BASE) and assets.list_assets(BASE):
         raise FileExistsError(BASE)
     groups = [inputs(root.parent / "Combat" / "Followup", "building_smoke"), inputs(folder, "screen_smoke")]
     if not assets.does_asset_exist(import_vale_ground.FOLDER + "/M_ValeGround"):
         import_vale_ground.run()
-    for group in groups:
-        colour, right, below = [load(p, i != 0) for i, p in enumerate(group)]
-        with patch.object(build_vfx, "Mat", Material):
-            build_vfx.flip_material(group[0].stem, colour, False, False, six_way=(right, below))
+    # Only the eight known, fresh study paths belong to this import.
+    # Avoid recursive deletion of unrelated project content on a failed build.
+    created = []
+    try:
+        for group in groups:
+            created.extend(BASE + "/T_" + p.stem for p in group)
+            created.append(BASE + "/M_FxFlip_" + group[0].stem)
+            colour, right, below = [load(p, i != 0) for i, p in enumerate(group)]
+            with patch.object(build_vfx, "Mat", Material):
+                build_vfx.flip_material(group[0].stem, colour, False, False, six_way=(right, below))
+    except Exception:
+        for path in reversed(created):
+            if assets.does_asset_exist(path) and not assets.delete_asset(path):
+                ue.log_warning("Discard the isolated copy after incomplete import of " + path)
+        raise

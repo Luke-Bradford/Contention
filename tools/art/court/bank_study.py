@@ -58,29 +58,36 @@ class Study:
         ue.SystemLibrary.execute_console_command(world, "Editor.AsyncAssetCompilationFinishAll")
         for h in (150, 40):
             frame("Clear", h, -90)
-        for low in (False, True):
-            if low:
-                key.set_actor_rotation(ue.Rotator(yaw=-39, pitch=-12), False)
-            for name, clip in (("Column", "building_smoke"), ("Screen", "screen_smoke")):
-                mat = ue.load_asset(bank_import.BASE + "/M_FxFlip_" + clip)
-                if not mat:
-                    raise ValueError(clip)
-                mid = batch.create_dynamic_material_instance(0, mat)
-                mid.set_scalar_parameter_value("SixWayShadow", 0.7)
-                ue.SystemLibrary.execute_console_command(world, "Editor.AsyncAssetCompilationFinishAll")
-                for param, suffix in (("Atlas", ""), ("SixWayRLT", "_rlt"), ("SixWayBBF", "_bbf")):
-                    tex = mid.get_texture_parameter_value(param)
-                    if not tex or tex.get_name() != "T_" + clip + suffix:
-                        raise ValueError("Unbound screen texture " + param)
-                ue.log("Bank verified " + clip)
-                for h in (150, 40):
-                    self.update(batch, z, h, 16.0)
-                    frame(("Sun" if low else "") + name, h, -90)
-                    if self.movie and name == "Screen" and not low:
-                        # Ten seconds of the running screen with 2 samples per tile.
-                        for k in range(128):
-                            self.update(batch, z, h, 16.0 + k / 12.8)
-                            frame(f"Move{k:03}", h, -90, moving=True)
+        angle = key.get_actor_rotation()
+        try:
+            for low in (False, True):
+                if low:
+                    key.set_actor_rotation(ue.Rotator(yaw=-39, pitch=-12), False)
+                    batch.clear_instances()
+                    for h in (150, 40):
+                        frame("SunClear", h, -90)
+                for name, clip in (("Column", "building_smoke"), ("Screen", "screen_smoke")):
+                    mat = ue.load_asset(bank_import.BASE + "/M_FxFlip_" + clip)
+                    if not mat:
+                        raise ValueError(clip)
+                    mid = batch.create_dynamic_material_instance(0, mat)
+                    mid.set_scalar_parameter_value("SixWayShadow", 0.7)
+                    ue.SystemLibrary.execute_console_command(world, "Editor.AsyncAssetCompilationFinishAll")
+                    for param, suffix in (("Atlas", ""), ("SixWayRLT", "_rlt"), ("SixWayBBF", "_bbf")):
+                        tex = mid.get_texture_parameter_value(param)
+                        if not tex or tex.get_name() != "T_" + clip + suffix:
+                            raise ValueError("Unbound screen texture " + param)
+                    ue.log("Bank verified " + clip)
+                    for h in (150, 40):
+                        self.update(batch, z, h, 16.0)
+                        frame(("Sun" if low else "") + name, h, -90)
+                        if self.movie and name == "Screen" and not low:
+                            # Ten seconds of the running screen with 2 samples per tile.
+                            for k in range(128):
+                                self.update(batch, z, h, 16.0 + k / 12.8)
+                                frame(f"Move{k:03}", h, -90, moving=True)
+        finally:
+            key.set_actor_rotation(angle, False)
 
     def update(self, batch, z, h, now):
         pitch = brew.PITCH[h]
