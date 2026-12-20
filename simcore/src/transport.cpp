@@ -38,10 +38,12 @@ std::uint32_t World::carrierSeats(std::uint32_t s) const {
     return u == kNoUnitType ? 0 : seatsOf_[u];
 }
 
+// |aboard(c)|: every soldier aboard, wounded included (crossing.md 5.5, #1256). Nobody else dead rides: a
+// passenger who dies leaves his seat (8), and so does a wounded man who is lost.
 std::uint32_t World::carrierPassengers(std::uint32_t s) const {
     std::uint32_t n = 0;
     for (std::uint32_t i = 0; i < aboard_.size(); ++i)
-        n += aboard_[i] == s && hp_[i] > 0;
+        n += aboard_[i] == s;
     return n;
 }
 
@@ -117,9 +119,10 @@ void World::orderMount(const Command& cmd) {
     if (c >= squads_.size() || squads_[c].owner != cmd.player || !hasLivingMember(squads_[c]) ||
         carrierSeats(c) == 0)
         return dropOrder(cmd);
-    if (!isRider(s)) return dropOrder(cmd);                      // 2
-    if (livingCount(s) > carrierSeats(c)) return dropOrder(cmd); // 3
-    if (s.broken) return dropOrder(cmd);                         // 4
+    if (!isRider(s)) return dropOrder(cmd); // 2
+    // 3; crossing.md 5.5: n counts the wounded members a bearer has (fetching, lifting or carrying)
+    if (livingCount(s) + carriedWounded(s) > carrierSeats(c)) return dropOrder(cmd);
+    if (s.broken) return dropOrder(cmd); // 4
     if (s.mountCarrier == c && (s.mountState == MountState::Approaching ||
                                 s.mountState == MountState::Boarding || s.mountState == MountState::Aboard))
         return dropOrder(cmd); // 5
@@ -344,7 +347,8 @@ void World::finishDismount(std::uint32_t si) {
 }
 
 // 5.2: refused when the men aboard c, plus the living men not yet aboard of the other squads Boarding c, plus
-// this squad's living men exceed seats(c).
+// this squad's living men exceed seats(c). crossing.md 5.5 (#1256): the men aboard include the wounded, and
+// each squad's count adds its wounded not aboard that have a bearer.
 bool World::firstBoardingRefused(std::uint32_t si) const {
     const std::uint32_t c = squads_[si].mountCarrier;
     std::int64_t need = carrierPassengers(c);
@@ -353,8 +357,9 @@ bool World::firstBoardingRefused(std::uint32_t si) const {
         if (t == si || o.mountState != MountState::Boarding || o.mountCarrier != c) continue;
         for (const auto m : o.members)
             need += hp_[m] > 0 && !aboard(m);
+        need += carriedWounded(o);
     }
-    need += livingCount(squads_[si]);
+    need += livingCount(squads_[si]) + carriedWounded(squads_[si]);
     return need > std::int64_t(carrierSeats(c));
 }
 
@@ -377,6 +382,10 @@ void World::boardStep(std::uint32_t si) {
     for (const auto m : s.members) {
         if (!stopped || tick_ < squads_[c].nextRampTick) break; // nobody more boards this tick
         if (hp_[m] <= 0 || aboard(m) || lengthSq(soldierPosition(m) - r) > radiusSq) continue;
+        // crossing.md 5.5: never a fetching or lifting bearer; he boards once he carries.
+        if (const auto phase = static_cast<CarryPhase>(carryPhase_[m]);
+            phase == CarryPhase::Fetching || phase == CarryPhase::Lifting)
+            continue;
         if (s.mountState == MountState::Approaching) {
             if (firstBoardingRefused(si)) {
                 dropSquadOrder(si, CommandType::Mount);
@@ -405,6 +414,23 @@ void World::boardStep(std::uint32_t si) {
         target_[m] = kNoTarget;
         for (auto& row : spottedUntil_)
             row[m] = kNeverTick;
+        // crossing.md 5.5: a carrying bearer's man boards with him, in the same step, a seat each; the carry
+        // ends (CarryEnded, survived 1).
+        if (static_cast<CarryPhase>(carryPhase_[m]) == CarryPhase::Carrying) {
+            const std::uint32_t w = bearing_[m];
+            aboard_[w] = c;
+            posX_[w] = goalX_[w] = posX_[k];
+            posY_[w] = goalY_[w] = posY_[k];
+            bearing_[m] = kNoSoldier;
+            carriedBy_[w] = kNoSoldier;
+            carryPhase_[m] = static_cast<std::uint8_t>(CarryPhase::None);
+            carryTick_[m] = 0;
+            events_.push_back({.type = CombatEventType::CarryEnded,
+                               .shooter = m,
+                               .target = w,
+                               .weapon = kNoWeapon,
+                               .survived = 1});
+        }
         squads_[c].nextRampTick = tick_ + ticksOf(tr.intervalS, true);
     }
     if (s.mountState != MountState::Boarding) return;
@@ -497,9 +523,24 @@ void World::carrierKilled(std::uint32_t c, VehicleOutcome fate, std::uint32_t ki
     const Vec2 r = rampPoint(cs); // c's position and heading at the start of the apply step
     const bool hasKiller = killer != kNoTarget;
     const Vec2 killerAt = hasKiller ? soldierPosition(killer) : Vec2{};
+    // crossing.md 5.5 (#1256): first every wounded man aboard is lost: he leaves his seat at R(c), stops
+    // being wounded (a plain casualty) and WoundedLost goes out. No draw (he cannot bail out), and no new
+    // death for casualty points (he was already a casualty).
+    for (std::uint32_t j = 0; j < aboard_.size(); ++j) {
+        if (aboard_[j] != cs || !wounded_[j]) continue;
+        aboard_[j] = kNoSquad;
+        wounded_[j] = 0;
+        posX_[j] = goalX_[j] = r.x;
+        posY_[j] = goalY_[j] = r.y;
+        events_.push_back({.type = CombatEventType::WoundedLost,
+                           .shooter = kNoSoldier,
+                           .target = j,
+                           .weapon = kNoWeapon,
+                           .carrier = cs});
+    }
     std::vector<std::uint32_t> killed(squads_.size(), 0), survived(squads_.size(), 0);
     for (std::uint32_t j = 0; j < aboard_.size(); ++j) {
-        if (aboard_[j] != cs) continue; // passengers are alive (the dead ride nothing)
+        if (aboard_[j] != cs) continue; // passengers are alive (the wounded aboard were lost above)
         aboard_[j] = kNoSquad;
         if (!rng_.chance(p)) {
             hp_[j] = 0;

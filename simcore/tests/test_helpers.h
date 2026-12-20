@@ -129,6 +129,32 @@ struct WorldTestAccess {
     static void setWounded(World& w, std::uint32_t i, bool v) { w.wounded_[i] = v ? 1 : 0; }
     static void setDragging(World& w, std::uint32_t i, std::uint32_t target) { w.dragging_[i] = target; }
     static void setLastShotAt(World& w, std::uint32_t squad, Tick t) { w.squads_[squad].lastShotAt = t; }
+    // #1256 (crossing.md 5.5): transport.md 8 alone for carrier soldier `c` (no killer), this tick's deaths
+    // from it, and a carry link alone for the snapshot refusals.
+    static void carrierKilled(World& w, std::uint32_t c, VehicleOutcome fate) {
+        w.events_.clear();
+        w.deaths_.clear();
+        w.carrierKilled(c, fate, kNoTarget, kNoWeapon);
+    }
+    static const std::vector<std::uint32_t>& deaths(const World& w) { return w.deaths_; }
+    static void updateCarries(World& w) {
+        w.events_.clear();
+        w.updateCarries();
+    }
+    static void setAboard(World& w, std::uint32_t i, std::uint32_t carrier) { w.aboard_[i] = carrier; }
+    static void setGarrisonState(World& w, std::uint32_t squad, GarrisonState g) {
+        w.squads_[squad].garrisonState = g;
+    }
+    static void setBearing(World& w, std::uint32_t i, std::uint32_t target, CarryPhase phase, Tick lift) {
+        w.bearing_[i] = target;
+        w.carryPhase_[i] = static_cast<std::uint8_t>(phase);
+        w.carryTick_[i] = lift;
+    }
+    // #1256: a whole carry link (both directions), as an assignment leaves it, in any phase.
+    static void link(World& w, std::uint32_t i, std::uint32_t target, CarryPhase phase, Tick lift) {
+        setBearing(w, i, target, phase, lift);
+        w.carriedBy_[target] = i;
+    }
     // Vehicle damage (#149, vehicles.md 8.9): a hull heading (unit vector), a soldier's weapon (kNoWeapon
     // "removes the shooter's weapon"), and the three damage states directly (hash and snapshot tests).
     static void setHeading(World& w, std::uint32_t i, Vec2 h) {

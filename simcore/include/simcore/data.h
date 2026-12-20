@@ -800,6 +800,17 @@ struct DrillRules {
     std::int32_t casMinFighters = 0;
 };
 
+// combat_rules.json -> casevac (#1248, crossing.md 5; loaded by #1256). Optional: absent = no squad ever
+// carries (SetCarry is still stored). Deliberately not in DataTables::contentHash(): the block shipped before
+// the sim read it, and only a squad with carry on (never the AI) reads it, so the World hashes the three
+// numbers itself while any squad has carry on (World::stateHash), and every reference hash holds.
+struct CasevacRules {
+    bool enabled = false; // the block was loaded
+    Scalar carryMps = 0;  // a bearer's speed with his man; his squad's leader walks no faster (5.4)
+    Scalar pickupS = 0;   // standing still to lift him (5.3)
+    Scalar reachM = 0;    // farthest a bearer goes to fetch a wounded man of his squad (5.3)
+};
+
 // combat_rules.json -> arcs (#912, arcs.md 2; loaded by #928). The block is optional: absent = nothing is
 // directed and every unit fires all round as before. Rows are in file order and keyed by id; the World
 // resolves unit ids to unit indexes. Cosines are computed once at load by cosDegreesSeries() (never std::cos,
@@ -903,6 +914,7 @@ struct CombatRules {
     WeatherRules weather;               // #938 (weather.md 2.1); empty = no presets
     BlastDustRules blastDust;           // #939 (weather.md 2.2); not present = no burst raises dust
     DrillRules drills;                  // #820, #836 (drills.md 2); not enabled = every drill off
+    CasevacRules casevac;               // #1256 (crossing.md 5); not enabled = nobody carries
     ArcRules arcs;                      // #928 (arcs.md 2); not enabled = no unit is directed
     GarrisonRules garrison;             // #225 (buildings.md 2)
     BuildingDamageRules buildingDamage; // #295 (buildings.md 19)

@@ -41,8 +41,9 @@ namespace simcore {
 // gun yaw, guard mode and guard bearing (#928); 29: Squad::packUntil, lay and hasLay, the commander's last
 // re-face tick per squad (#929); 30: wall climb direction, timing and takeoff point (#916); 31: building
 // fire F, t_i and cause per building, and the Fire cloud source (#1036); 32: the commander's garrison record
-// per squad and AiSquadIntent::building (#1061); 33: the dust layer's cells and the Dust cloud source (#939).
-inline constexpr std::uint32_t kSnapshotVersion = 33;
+// per squad and AiSquadIntent::building (#1061); 33: the dust layer's cells and the Dust cloud source (#939);
+// 34: Squad::carry, each soldier's carry link, phase and lift tick, and Command::wounded (#1256).
+inline constexpr std::uint32_t kSnapshotVersion = 34;
 
 // Blob kinds: the first four bytes.
 inline constexpr std::uint32_t kSnapshotMagicWorld = 0x57534E43;      // "CNSW"

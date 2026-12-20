@@ -163,6 +163,7 @@ void writeCommand(SnapshotWriter& out, const Command& c) {
     out.u8(static_cast<std::uint8_t>(c.shell));
     out.boolean(c.on);        // #838 (version 20)
     out.vec2(c.finalHeading); // #910 (version 27)
+    out.u32(c.wounded);       // #1256 (version 34)
 }
 
 // Commands are stored as given: an out-of-range enum is a valid command that the World ignores (orders.md 7),
@@ -184,9 +185,10 @@ Command readCommand(SnapshotReader& in) {
     c.shell = static_cast<Shell>(in.u8());
     c.on = in.boolean();
     c.finalHeading = in.vec2();
+    c.wounded = in.u32();
     return c;
 }
-constexpr std::size_t kCommandBytes = 4 + 1 + 1 + 4 + 8 + 4 + 4 + 8 + 1 + 1 + 1 + 4 + 1 + 1 + 8;
+constexpr std::size_t kCommandBytes = 4 + 1 + 1 + 4 + 8 + 4 + 4 + 8 + 1 + 1 + 1 + 4 + 1 + 1 + 8 + 4;
 
 void writeCommands(SnapshotWriter& out, const std::vector<Command>& v) {
     out.count(v.size());
@@ -283,6 +285,15 @@ std::uint64_t configFingerprint(const WorldConfig& c) {
     // #938: the weather schedule, only when there is one (a snapshot of a world without weather keeps its
     // fingerprint).
     if (c.weather) h.add(c.weather->contentHash());
+    // #1256: the casevac numbers are not in the data's content hash (data.h CasevacRules), so a snapshot
+    // loads only under the same ones.
+    if (c.data && c.data->combat && c.data->combat->casevac.enabled) {
+        const CasevacRules& k = c.data->combat->casevac;
+        h.add(std::uint8_t(0xCA));
+        h.add(k.carryMps);
+        h.add(k.pickupS);
+        h.add(k.reachM);
+    }
     return h.value();
 }
 
@@ -531,6 +542,9 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
     out.array(spotSignature_);
     out.array(wounded_); // #839 (version 21)
     out.array(dragging_);
+    out.array(bearing_); // #1256 (version 34)
+    out.array(carryPhase_);
+    out.array(carryTick_);
     for (const auto* v : {&gunX_, &gunY_, &guardX_, &guardY_}) // #928 (version 28)
         out.array(*v);
     out.array(guardMode_);
@@ -579,6 +593,7 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         out.u32(s.contactTick);
         out.boolean(s.hasContact);
         out.boolean(s.screenMoves); // #838 (version 20)
+        out.boolean(s.carry);       // #1256 (version 34)
         out.u8(s.boundPhase);       // #837 (version 22)
         out.u32(s.boundTick);
         out.vec2(s.boundFrom);
@@ -911,6 +926,9 @@ bool World::readSnapshot(SnapshotReader& in) {
     in.arrayOf(spotSignature_, n);
     in.arrayOf(wounded_, n);
     in.arrayOf(dragging_, n);
+    in.arrayOf(bearing_, n); // #1256
+    in.arrayOf(carryPhase_, n);
+    in.arrayOf(carryTick_, n);
     for (auto* v : {&gunX_, &gunY_, &guardX_, &guardY_}) // #928 (version 28)
         in.arrayOf(*v, n);
     in.arrayOf(guardMode_, n);
@@ -967,6 +985,7 @@ bool World::readSnapshot(SnapshotReader& in) {
         s.contactTick = in.u32();
         s.hasContact = in.boolean();
         s.screenMoves = in.boolean();
+        s.carry = in.boolean(); // #1256
         s.boundPhase = in.u8();
         s.boundTick = in.u32();
         s.boundFrom = in.vec2();
@@ -1105,9 +1124,22 @@ bool World::readSnapshot(SnapshotReader& in) {
         in.require(lastShotSquad_[i] < nSquads || lastShotSquad_[i] == kNoSquad);
         in.require(lastHitBy_[i] < n || lastHitBy_[i] == kNoTarget);
         in.require(lastHitWeapon_[i] < nWeapons || lastHitWeapon_[i] == kNoWeapon);
-        in.require(aboard_[i] == kNoSquad || (aboard_[i] < nSquads && squadOf_[i] < nSquads &&
-                                              squads_[aboard_[i]].members.size() == 1 &&
-                                              squads_[squadOf_[i]].mountCarrier == aboard_[i]));
+        // #1256 (crossing.md 5.5): a wounded man stays aboard after his squad dismounts, so his seat need not
+        // be his squad's mount carrier.
+        in.require(aboard_[i] == kNoSquad ||
+                   (aboard_[i] < nSquads && squadOf_[i] < nSquads &&
+                    squads_[aboard_[i]].members.size() == 1 &&
+                    (wounded_[i] != 0 || squads_[squadOf_[i]].mountCarrier == aboard_[i])));
+        // #1256: a carry links a living man who drags nobody to a wounded man of his own squad on foot, with
+        // a phase (none exactly when there is no link) and a lift tick not in the future (0 unless lifting or
+        // carrying).
+        const auto phase = static_cast<CarryPhase>(carryPhase_[i]);
+        in.require(carryPhase_[i] <= static_cast<std::uint8_t>(CarryPhase::Carrying) &&
+                   (bearing_[i] == kNoSoldier) == (phase == CarryPhase::None) && carryTick_[i] <= tick_ &&
+                   (carryTick_[i] == 0 || phase == CarryPhase::Lifting || phase == CarryPhase::Carrying));
+        in.require(bearing_[i] == kNoSoldier ||
+                   (bearing_[i] < n && hp_[i] > 0 && dragging_[i] == kNoSoldier && wounded_[bearing_[i]] &&
+                    squadOf_[bearing_[i]] == squadOf_[i] && aboard_[bearing_[i]] == kNoSquad));
     }
     for (const auto* v : {&deaths_, &shooters_})
         for (const auto i : *v)
@@ -1121,6 +1153,15 @@ bool World::readSnapshot(SnapshotReader& in) {
         in.require(rules_ && rules_->drills.enabled && config_.grid &&
                    draggedBy_[dragging_[i]] == kNoSoldier);
         if (in.ok()) draggedBy_[dragging_[i]] = i;
+    }
+    // #1256: the reverse carry link, rebuilt. Carries need a casevac block, and no man is carried twice or
+    // carried and dragged at once.
+    carriedBy_.assign(n, kNoSoldier);
+    for (std::uint32_t i = 0; i < n && in.ok(); ++i) {
+        if (bearing_[i] == kNoSoldier) continue;
+        in.require(rules_ && rules_->casevac.enabled && carriedBy_[bearing_[i]] == kNoSoldier &&
+                   draggedBy_[bearing_[i]] == kNoSoldier);
+        if (in.ok()) carriedBy_[bearing_[i]] = i;
     }
     if (!in.ok()) return false;
 

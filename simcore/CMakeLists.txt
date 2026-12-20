@@ -16,6 +16,7 @@ add_library(simcore
     src/arcs.cpp
     src/breach.cpp
     src/building.cpp
+    src/carry.cpp
     src/commander.cpp
     src/data.cpp
     src/delegation.cpp
@@ -117,6 +118,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_grenade.cpp
         tests/test_transport.cpp
         tests/test_building_damage.cpp
+        tests/test_carry.cpp
         tests/test_construction.cpp
         tests/test_fire.cpp
         tests/test_vehicle.cpp
