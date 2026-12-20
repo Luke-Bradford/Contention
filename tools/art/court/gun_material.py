@@ -9,7 +9,7 @@ return Spin + (Anim.x < -.5 ? Slide.xyz : float3(0.,0.,0.));
 
 # The disabled sleeve exposes dark steel and ragged strips of worn metal.
 # This is a state of the mechanism, independent of where the round hit.
-SLEEVE = """
+WEAR = """
 float loadAmount = saturate(Failed);
 float3 p = LP * .01;
 float2 uv = float2(.87*p.x+.51*p.y, .86*p.z-.43*p.x+.68*p.y);
@@ -17,7 +17,8 @@ float3 fines = Texture2DSample(Soil, SoilSampler, uv*.57).rgb;
 float3 dust = Texture2DSample(Soil, SoilSampler, uv*.185+.32).rgb;
 float grit = clamp((fines.r-dust.r)*3.2,-.44,.46);
 float h = p.z + 1.68*Turret;
-float splash = (1.-smoothstep(.44,1.53,h+.31*grit)) * saturate(.47+1.45*grit);
+"""
+COAT = """float splash = (1.-smoothstep(.44,1.53,h+.31*grit)) * saturate(.47+1.45*grit);
 float top = smoothstep(1.08,1.59,h);
 float stain = smoothstep(.084,.36,sin(2.75*p.x+3.1*p.y+.46*p.z)+.57*cos(4.7*p.y)+1.5*grit);
 float3 enamel = Base*lerp(float3(.72,.79,.76),float3(.30,.38,.33),stain*top);
@@ -26,7 +27,8 @@ float3 clay = float3(.075,.047,.027) * (.84+grit);
 enamel = lerp(enamel,clay,splash);
 float blue = smoothstep(.025,.1,Base.b-Base.r);
 enamel = lerp(enamel,Base*.55,blue);
-if (Anim.x >= -.5) return enamel;
+"""
+BARREL = """if (Anim.x >= -.5) return enamel;
 float3 sleeve = lerp(enamel,Base*.91,.78);
 float u = length(p.xz - Pivot.xy);
 float a = p.y * 19. + p.z * 31.;
@@ -39,6 +41,7 @@ float3 bare = float3(.025,.022,.018) + Base * .075 + .016 * b;
 bare += (ring * .26 + torn * (.09 + .045 * b)) * float3(.96,.91,.82);
 return lerp(sleeve, bare, strip * loadAmount);
 """
+SLEEVE = WEAR + COAT + BARREL
 
 
 def connect(mat):

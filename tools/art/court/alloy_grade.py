@@ -1,6 +1,7 @@
 """Subdivide only touched two-metre cells. Stitch their neighbours to the same edge vertices."""
 
 from hashlib import sha256
+from math import cos, radians, sin
 
 from tread_grade import on_mesh
 
@@ -9,6 +10,19 @@ WIDTH = (EAST - WEST) * RATE + 1
 SIDE = 2 * RATE
 EMPTY = (0, 0, 0, 0)
 PIN = "ee7f14a32d5cf019e73a739c91e214b930b8b9270070ebd4d988ea2863d49e57"
+
+
+PARK = 376., 789.45, radians(11.4)
+
+
+def belt(x, y):
+    """Static sample of two 64 cm belts at the one parked pose, with a soft edge."""
+    east, north, angle = PARK
+    dx, dy = x - east, y - north
+    u = dx * cos(angle) + dy * sin(angle)
+    v = dy * cos(angle) - dx * sin(angle)
+    pad = max(abs(u + .095) - 2.885, abs(abs(v) - 1.49) - .32)
+    return min(1., max(0., .59 - pad / .17))
 
 
 class Grade:
@@ -28,7 +42,7 @@ class Grade:
         if not (WEST * RATE <= i <= EAST * RATE and SOUTH * RATE <= j <= NORTH * RATE):
             return EMPTY
         k = 4 * (i - WEST * RATE + WIDTH * (j - SOUTH * RATE))
-        return self.raw[k] - 128, self.raw[k + 1], self.raw[k + 2], self.raw[k + 3]
+        return self.raw[k] - 128 - round(26 * belt(i / RATE, j / RATE)), self.raw[k + 1], self.raw[k + 2], self.raw[k + 3]
 
     def height(self, x, y):
         # Interpolate over the same SW to NE diagonal as the refined triangles.

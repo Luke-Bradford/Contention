@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import unittest
 
-from alloy_grade import EAST, Grade, NORTH, RATE, SOUTH, WEST, fringe
+from alloy_grade import EAST, Grade, NORTH, PARK, RATE, SOUTH, WEST, belt, fringe
 from alloy_inputs import inputs, SCANS
 from alloy_lane import section
 
@@ -44,6 +44,15 @@ class Terrain(unittest.TestCase):
                 height = sum(self.grade.z(i / RATE, j / RATE) + .001 * self.grade.node(i, j)[0]
                              for i, j in tri) / 3
                 self.assertAlmostEqual(height, self.grade.height(x, y), places=7)
+
+    def test_parked_belts(self):
+        from math import cos, sin
+        x, y, a = PARK
+        for side in (-1, 1):
+            self.assertEqual(belt(x - side*1.49*sin(a), y + side*1.49*cos(a)), 1.)
+            self.assertEqual(belt(x - side*2.*sin(a), y + side*2.*cos(a)), 0.)
+            self.assertEqual(belt(x + 4.*side*cos(a), y + 4.*side*sin(a)), 0.)
+        self.assertEqual(belt(x, y), 0.)
 
     def test_verge(self):
         stems = list(fringe(self.grade))

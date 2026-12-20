@@ -17,7 +17,7 @@ from vale_map_digest import map_digests
 E, N = 381, 786
 
 
-def record(root, organic, dest, *, travel=None, spacing=2, survey=None):
+def record(root, organic, dest, *, travel=None, spacing=2, survey=None, prepare=None):
     if spacing not in (1, 2):
         raise ValueError("Expected one or two metre triangles")
     brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
@@ -50,6 +50,9 @@ def record(root, organic, dest, *, travel=None, spacing=2, survey=None):
         return struct.unpack_from("<f", raw, 8 * (round(2 * x) + 2049 * round(2 * y)))[0]
 
     z = target_height if survey is None else survey(plan, raw)
+
+    if prepare is not None:
+        prepare(z)
 
     def yard(component):
         pts, faces, normals, uv = [], [], [], []
