@@ -1,0 +1,62 @@
+// Local to the model. X east, Y north. Only the original tile and
+// soffit slots use this material. Preserve all timber below the pitch.
+uint rows[8] = { (uint)South.x, (uint)South.y, (uint)South.z, (uint)South.w,
+                 (uint)North.x, (uint)North.y, (uint)North.z, 0u };
+// The companion mesh reuses this material for clay caught on the
+// wall head, gutter and porch. Its UV1 addresses the source cell.
+if (Code.x > 1.5) {
+    uint cell = (uint)clamp(round(Code.x) - 2., 0., 69.);
+    uint size = (rows[cell / 10u] >> (2u * (cell % 10u))) & 3u;
+    return float3(step(round(Code.y), (float)size), .27, .55);
+}
+float2 p = Local.xy * float2(.01, -.01) + Pivot.xy;
+bool farm = Pivot.x < 8.;
+bool wing = farm ? p.y < 6. : p.x < 8.;
+float halfSpan = wing ? 3. : 4.;
+float south = farm && !wing ? 6. : 0.;
+float run = halfSpan - abs(p.y - south - halfSpan);
+float z = (wing ? (farm ? 3.5 : 3.) : 6.) + run * (2.812 / halfSpan);
+if (Local.z < (z - .045) * 100.) return float3(1., 0., 0.);
+
+// Stagger the broken courses. A facet can break part-way through a
+// tile. Seed is constant across promotions, loads and camera changes.
+float2 tile = float2(.171, wing ? .093 : .104);
+float2 grid = p / tile;
+float2 offset = float2(frac(floor(grid.y) * .5), 0.);
+float2 id = floor(grid + offset);
+float2 centre = (id + .5 - offset) * tile;
+float3 r = frac(float3(id, North.w) * float3(.1031, .11369, .13787));
+r += dot(r, r.yzx + 33.33);
+float3 noise = frac((r.xxy + r.yzz) * r.zyx);
+float2 chip = lerp(centre, p, .26 + .53 * noise.z);
+float stress = 0.;
+float scorch = 0.;
+int2 first = (int2)floor((p - 1.) * .5);
+[unroll] for (int j = 0; j < 2; ++j) {
+    int y = first.y + j;
+    uint bits = rows[clamp(y, 0, 7)];
+    [unroll] for (int i = 0; i < 2; ++i) {
+        int x = first.x + i;
+        uint state = (bits >> (2 * clamp(x, 0, 9))) & 3u;
+        if (x < 0 || y < 0 || x > 9 || state == 0u) continue;
+        float2 c = float2(x, y) * 2. + 1.;
+        float2 salt = frac(float2(x * .319 + y * .718, y * .569 + x * .671) + North.w * float2(.137,.279));
+        float2 d = chip - c + .49 * (salt - .5);
+        d.x += d.y * (salt.x - .5) * .8;
+        d.y *= .79 + .42 * salt.y;
+        float rad = state == 1u ? .49 : .97;
+        // Where neighbouring holes meet, tear away the strip between
+        // them. Fade the contribution to zero at the lookup boundary.
+        float2 localP = p - c;
+        float edge = max(abs(localP.x), abs(localP.y));
+        float fall = 1. - smoothstep(1.55, 2., edge);
+        float dist = length(d) - rad;
+        stress += pow(max(0., 1. - dist * .745), 2.) * fall;
+        float2 plume = localP - .36 * (salt - .5) - float2(.13, .07);
+        float stain = length(plume * float2(.88, 1.03)) - rad + .27 * (noise.y - .5);
+        scorch += (1. - smoothstep(-.15, 1.34, stain)) * fall;
+    }
+}
+float cut = 1. - stress - .42 * (noise.x - .5) - .17 * (noise.z - .5);
+float lip = 1. - smoothstep(.03, .31, cut);
+return float3(step(0., cut), saturate(scorch * .82), lip * step(.61, noise.y));

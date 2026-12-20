@@ -875,6 +875,10 @@ window.artNow=({template,data,revision})=>{
   const houseFile=(kind,side,h)=>'playback/Course'+kind+side.split(' ')[0]+h+'.webp';
   const hasHouses=['House','Farm'].every(kind=>houseStates.every(side=>
    treeHeights.every(h=>reviews.includes(houseFile(kind,side,h)))));
+  const roofStates=['Roof hit','Boxes'];
+  const roofFile=(kind,side,h)=>'playback/Spall'+kind+(side==='Boxes'?'Boxes':'Hit')+h+'.webp';
+  const hasRoofs=hasHouses&&['House','Farm'].every(kind=>roofStates.every(side=>
+   treeHeights.every(h=>reviews.includes(roofFile(kind,side,h)))));
   const hedges='Hedges', hedgeStates=['Original','Standing','Cut'];
   const hedgeFile=(key,h)=>'playback/Wattle'+key+h+'.webp';
   const hasHedges=hedgeStates.every(key=>treeHeights.every(h=>reviews.includes(hedgeFile(key,h))));
@@ -1028,7 +1032,8 @@ window.artNow=({template,data,revision})=>{
   function showHouses(){
    stopClip(false,houses);
    const heights=$('#heights');
-   let height=40, kind='House', side='South down';
+   const choices=hasRoofs?[...roofStates,...houseStates]:houseStates;
+   let height=40, kind='House', side=hasRoofs?'Roof hit':'South down';
    match.hidden=heights.hidden=state.hidden=false;
    match.disabled=false;
    function update(){
@@ -1038,13 +1043,17 @@ window.artNow=({template,data,revision})=>{
     match.textContent=farm?'View village house':'View farmhouse';
     caption.textContent=intact?'Intact reference. South down and North down show two possible outcomes.':
      'The '+(side==='South down'?'south':'north')+' side has fallen. One floor remains opposite. Both outcomes use the same camera.';
-    photo.href=houseFile(kind,side,height);
+    const roof=roofStates.includes(side);
+    if(roof)caption.textContent=side==='Boxes'?
+     'Reconstructed roof markers on the same six cells. Select Roof hit for the cut tiles and timbers.':
+     'Six test cells expose the attic. Compare Boxes under the same light. Intact and the two collapses use the earlier lighting.';
+    photo.href=(roof?roofFile:houseFile)(kind,side,height);
     const img=photo.querySelector('img');
     img.alt=heading.textContent+' · '+side+' · '+height+' m. Open the full frame.';
     img.src=photo.href;
    }
    match.onclick=()=>{kind=kind==='House'?'Farm':'House';update()};
-   menu(state,houseStates,value=>{side=value;update()},side);
+   menu(state,choices,value=>{side=value;update()},side);
    menu(heights,treeHeights.map(v=>v+' m'),label=>{height=parseInt(label,10);update()});
   }
   const planting={
