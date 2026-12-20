@@ -1,5 +1,6 @@
 #include "ContentionMapView.h"
 
+#include "Algo/AllOf.h"
 #include "Components/StaticMeshComponent.h"
 #include "Contention.h"
 #include "ContentionBuildingFire.h"
@@ -35,6 +36,8 @@ constexpr float WallInsetM = 0.3f;
 constexpr float ModelSlackM = 0.05f;
 constexpr float WallHitSlackM = 0.5f;
 constexpr float WallTopClearM = 0.3f;
+// A wall hit's dust and debris start this far over the floor of the storey it hit (window-high on the shell's storey).
+constexpr float WallHitUpM = 1.2f;
 
 const FLinearColor OpeningColour(0.015f, 0.013f, 0.012f);
 
@@ -142,19 +145,31 @@ void AContentionMapView::DrawSection(const FSectionDraw& Draw)
 	float UpM = O.UpM, HeightM = O.HeightM;
 	if (DrawnByModel(Draw.Building))
 	{
-		// On a model the wall stops at its part's eaves (#1199: a 3 m wing under the sim's 9 m prism), or at the gable's slope: an
-		// opening centred over that top has no wall to sit in (it would float on the roof), and one under it is cut at the top.
+		// On a model the opening is on the model's storey (#1228): its bottom and top on the sim's 3.5 m storey map onto the model's
+		// floor and window band (its 2.84 m storeys), so an upper-floor opening sits on the upper windows. A model that draws no such
+		// storey (a half-down model keeps only its ground floor's windows) has no wall there; a model without Window_ sockets keeps the
+		// sim's heights.
+		float BottomM = 0.f, TopM = 0.f;
+		const ContentionModelStoreys::ESpan Span = ContentionModelStoreys::MapSpan(B.Storeys, Draw.Storey, O.UpM - O.HeightM * 0.5f,
+			O.UpM + O.HeightM * 0.5f, B.Spec.StoreyM, BottomM, TopM);
+		if (Span == ContentionModelStoreys::ESpan::Dropped)
+		{
+			++SectionPiecesOffModel;
+			return;
+		}
+		// The wall stops at its part's eaves (#1199: a 3 m wing under the sim's 9 m prism), or at the gable's slope: an opening
+		// centred over that top has no wall to sit in (it would float on the roof), and one under it is cut at the top.
 		float WallTopM = 0.f;
-		const float CentreM = F.BaseHeightM + O.UpM;
+		const float CentreM = (BottomM + TopM) * 0.5f;
 		if (!ModelWallTopAt(Draw.Building, F.OriginM + F.TangentM * O.AlongM, F.NormalM, WallTopM) || CentreM >= WallTopM)
 		{
 			++SectionPiecesOffModel;
 			return;
 		}
-		const float TopM = FMath::Min(CentreM + O.HeightM * 0.5f, WallTopM);
-		const float BottomM = CentreM - O.HeightM * 0.5f;
+		TopM = FMath::Min(TopM, WallTopM);
 		HeightM = TopM - BottomM;
 		UpM = (TopM + BottomM) * 0.5f - F.BaseHeightM;
+		SectionPiecesOnStoreys += Span == ContentionModelStoreys::ESpan::Mapped ? 1 : 0;
 	}
 	const FVector2f At = F.OriginM + F.TangentM * O.AlongM + F.NormalM * (OutsetM + BoxThicknessM * 0.5f - 0.05f);
 	const float ZCm = (B.Spec.BaseM + F.BaseHeightM + UpM) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
@@ -251,7 +266,9 @@ bool AContentionMapView::BuildingSurfacePoint(uint32 Building, bool bRoof, FVect
 			{
 				return false;
 			}
-			HeightM = FMath::Max(0.5f, FMath::Min(static_cast<float>(Storey) * B.Spec.StoreyM + 1.2f, TopM - WallTopClearM));
+			float OnStoreyM = static_cast<float>(Storey) * B.Spec.StoreyM + WallHitUpM;
+			ContentionModelStoreys::MapHeight(B.Storeys, Storey, WallHitUpM, B.Spec.StoreyM, OnStoreyM); // #1228: on the model's storey, if it has it
+			HeightM = FMath::Max(0.5f, FMath::Min(OnStoreyM, TopM - WallTopClearM));
 		}
 	}
 	else if (bRoof)
@@ -260,7 +277,7 @@ bool AContentionMapView::BuildingSurfacePoint(uint32 Building, bool bRoof, FVect
 	}
 	else
 	{
-		HeightM = static_cast<float>(Storey) * B.Spec.StoreyM + 1.2f; // window-high on the storey
+		HeightM = static_cast<float>(Storey) * B.Spec.StoreyM + WallHitUpM; // window-high on the storey
 	}
 	OutWorld = ContentionCoords::ToWorld(AtM, (B.Spec.BaseM + HeightM) * CmPerMetre + ContentionMapMesh::GroundLiftCm);
 	return true;
@@ -499,7 +516,7 @@ void AContentionMapView::SyncSections()
 	// already drawn as the read says is kept, so a missed or reordered event is repaired by the sim's own answer, not lost.
 }
 
-void AContentionMapView::DemoSections(uint32 Building)
+void AContentionMapView::DemoSections(uint32 Building, int32 OnStorey)
 {
 	const UContentionSimSubsystem* Subsystem = SimSubsystem();
 	const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
@@ -509,7 +526,8 @@ void AContentionMapView::DemoSections(uint32 Building)
 	}
 	const simcore::BuildingInfo& Info = Sim->buildingInfo(Building);
 	// Every facade cell of the first two faces that have bays gets a state by its bay: 0 holed (u 2), 1 holed (u 10), 2 holed (u 18),
-	// 3 breached on the ground floor, 4 breached on the first floor; the first cells of the roof are holed, then open.
+	// 3 breached on the ground floor, 4 breached on the first floor; the first cells of the roof are holed, then open. With OnStorey
+	// (#1228: a holed upper floor on a model), every one of those sections is on that storey, if the building has it.
 	int32 Drawn = 0;
 	for (size_t I = 0; I < Info.facade.size(); ++I)
 	{
@@ -524,7 +542,11 @@ void AContentionMapView::DemoSections(uint32 Building)
 		R.CellY = static_cast<int32>(Info.facade[I].y);
 		R.Face = Face;
 		R.Bay = Bay;
-		R.Storey = Bay == 4 && Info.floors > 1 ? 1 : 0;
+		R.Storey = OnStorey >= 0 ? OnStorey : (Bay == 4 && Info.floors > 1 ? 1 : 0);
+		if (R.Storey >= static_cast<int32>(Info.floors))
+		{
+			continue;
+		}
 		R.State = Bay >= 3 ? ESectionState::Breached : ESectionState::Holed;
 		R.U = Bay == 0 ? 2 : (Bay == 1 ? 10 : 18);
 		FSectionDraw D;
@@ -561,20 +583,24 @@ void AContentionMapView::DemoSections(uint32 Building)
 
 namespace
 {
-// Contention.SectionDemo <building index>: look-dev only. Draws grey-box openings on the first faces and the roof of a building the
-// way the sim's events would, without a fight, to check the frames and sizes at any camera height. Not sim state; nothing reads it.
+// Contention.SectionDemo <building index> [storey]: look-dev only. Draws grey-box openings on the first faces and the roof of a
+// building the way the sim's events would, without a fight, to check the frames and sizes at any camera height (with a storey, all
+// on that storey: #1228's holed upper floor). Not sim state; nothing reads it.
 FAutoConsoleCommandWithWorldAndArgs SectionDemoCommand(TEXT("Contention.SectionDemo"),
-	TEXT("Contention.SectionDemo <building index>: draw demo section openings and roof holes on a building (look-dev)."),
+	TEXT("Contention.SectionDemo <building index> [storey]: draw demo section openings and roof holes on a building (look-dev); with a storey, every demo section is on it."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
-		int32 Building = 0;
-		if (!World || Args.Num() != 1 || !LexTryParseString(Building, *Args[0]) || Building < 0)
+		int32 Building = 0, Storey = INDEX_NONE;
+		// The storey: one or two digits, checked before LexTryParseString, which is lenient (review lesson 74).
+		const auto Digits = [](const FString& Text) { return Text.Len() >= 1 && Text.Len() <= 2 && Algo::AllOf(Text, [](TCHAR C) { return FChar::IsDigit(C); }); };
+		if (!World || Args.Num() < 1 || Args.Num() > 2 || !LexTryParseString(Building, *Args[0]) || Building < 0
+			|| (Args.Num() == 2 && (!Digits(Args[1]) || !LexTryParseString(Storey, *Args[1]))))
 		{
-			UE_LOG(LogContention, Warning, TEXT("Contention.SectionDemo <building index>"));
+			UE_LOG(LogContention, Warning, TEXT("Contention.SectionDemo <building index> [storey]"));
 			return;
 		}
 		for (TActorIterator<AContentionMapView> It(World); It; ++It)
 		{
-			It->DemoSections(static_cast<uint32>(Building));
+			It->DemoSections(static_cast<uint32>(Building), Storey);
 		}
 	}));
 } // namespace

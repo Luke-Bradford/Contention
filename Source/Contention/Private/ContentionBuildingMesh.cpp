@@ -552,7 +552,7 @@ void BuildKitBase(const FBuildingSpec& Spec, TConstArrayView<FEdge> Edges, float
 		{
 			for (int32 Slot = 0; Slot < Slots && E.Length >= 2.2f; ++Slot)
 			{
-				F.Window((Slot + 0.5f) * E.Length / Slots, Floor * Spec.StoreyM + 0.9f, 1.2f, 1.4f, true, false);
+				F.Window((Slot + 0.5f) * E.Length / Slots, Floor * Spec.StoreyM + ShellWindowSillM, 1.2f, ShellWindowHeightM, true, false);
 				++Out.Windows;
 			}
 		}
@@ -620,15 +620,15 @@ void BuildDamaged(const FBuildingSpec& Spec, TConstArrayView<FVector2f> Poly, TC
 			const int32 Slots = FMath::Max(1, FMath::RoundToInt(E.Length / WindowSpacingM));
 			for (int32 Floor = 0; Floor < FMath::Max(1, Spec.FloorsKept); ++Floor)
 			{
-				const float Sill = Floor * Spec.StoreyM + 0.9f;
+				const float Sill = Floor * Spec.StoreyM + ShellWindowSillM;
 				for (int32 Slot = 0; Slot < Slots; ++Slot)
 				{
 					const float Along = (Slot + 0.5f) * E.Length / Slots;
 					const float ColH = Heights[FMath::Min(Cols - 1, FMath::FloorToInt(Along / W))];
-					if (ColH >= Sill + 1.4f + 0.3f && E.Length >= 2.2f)
+					if (ColH >= Sill + ShellWindowHeightM + 0.3f && E.Length >= 2.2f)
 					{
 						FFacadeWriter F(S, E, Base, &Log, ColH); // its wall's top: the torn column it stands in
-						F.Window(Along, Sill, 1.2f, 1.4f, true, false);
+						F.Window(Along, Sill, 1.2f, ShellWindowHeightM, true, false);
 						++Out.Windows;
 					}
 				}
@@ -929,10 +929,10 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 		{
 			for (int32 Floor = 0; Floor < Spec.Floors; ++Floor)
 			{
-				const float Sill = Floor * Spec.StoreyM + 0.9f;
-				if (Sill + 1.4f <= H - 0.25f)
+				const float Sill = Floor * Spec.StoreyM + ShellWindowSillM;
+				if (Sill + ShellWindowHeightM <= H - 0.25f)
 				{
-					Tiers.Add({Sill, 1.4f, 1.2f});
+					Tiers.Add({Sill, ShellWindowHeightM, 1.2f});
 				}
 			}
 		}

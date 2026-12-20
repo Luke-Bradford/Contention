@@ -662,6 +662,24 @@ bool AContentionMapView::DrawBuildingModel(int32 Index, int32 State, uint8 Falle
 		ContentionAppearance::SetPlacementData(*Component, UTF8_TO_TCHAR(Sim->GetMap()->id.c_str()), Draw.Spec.Id);
 	}
 	Draw.Model = Component;
+	// Its storeys (#1228), from the same Window_ sockets garrisoned men stand at (#708): marks placed by the sim's 3.5 m storeys are
+	// drawn on the model's own floors and windows. Heights over the ground the marks are drawn from (BaseM, GroundLiftCm over it).
+	TArray<ContentionGarrisonWindows::FPane> Panes;
+	GetBuildingModelPanes(Index, Panes);
+	float EavesM = 0.f;
+	for (const ContentionBuildingParts::FPart& Part : Draw.Massing.Parts)
+	{
+		EavesM = FMath::Max(EavesM, Part.EavesM);
+	}
+	Draw.Storeys = ContentionModelStoreys::FromPanes(Panes, Draw.Spec.BaseM * CmPerMetre + ContentionMapMesh::GroundLiftCm, Draw.Spec.StoreyM,
+		EavesM - ContentionBuildingModel::GroundSinkM - ContentionMapMesh::GroundLiftCm / CmPerMetre);
+	FString Bands;
+	for (const ContentionModelStoreys::FStorey& S : Draw.Storeys.Storeys)
+	{
+		Bands += FString::Printf(TEXT(" [%.2f %.2f-%.2f %.2f]"), S.FloorM, S.SillM, S.HeadM, S.CeilingM);
+	}
+	UE_LOG(LogContention, Display, TEXT("Map view: building %s model storeys (state %d, %d panes) [floor sill-head ceiling]:%s"), *Draw.Spec.Id, State,
+		Panes.Num(), Draw.Storeys.IsEmpty() ? TEXT(" none (marks keep the sim's storeys)") : *Bands);
 	return true;
 }
 
@@ -691,6 +709,7 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 		OldModel->DestroyComponent();
 	}
 	Draw.Model.Reset();
+	Draw.Storeys = {};
 	const simcore::DataTables& Data = *GetWorld()->GetSubsystem<UContentionSimSubsystem>()->GetData();
 	ContentionBuildingMesh::FBuildingSpec& Spec = Draw.Spec;
 	Spec.State = State;
@@ -1060,6 +1079,8 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 			// over the wall's top there has no wall to sit on (projected onto the roof it smears into a dark slab); one that only
 			// reaches past the top is lowered under it.
 			const float HalfM = static_cast<float>(Extent.Y) * D.Scale / CmPerMetre;
+			// #1228: on the model's storey (the soot over a window stays over the model's window), when its sockets give its storeys.
+			ContentionModelStoreys::MapSimHeight(Draw.Storeys, ZM, Spec.StoreyM, ZM);
 			float TopM = 0.f;
 			if (!ModelWallTopAt(static_cast<uint32>(Index), D.AtM, FVector2f(-U.Y, U.X), TopM) || ZM >= TopM)
 			{
