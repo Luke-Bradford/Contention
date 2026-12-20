@@ -356,3 +356,9 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      (#1188, PR #1194).
 156. A test that reads a number out of a script compares it as text (e.g. against `FString::SanitizeFloat`), not
      through `Atof`, which depends on the locale (#1188, PR #1194).
+157. A test spec that reuses another test's setup is checked against that test's code, not its prose: positions
+     in the text drift from the code (#1208, PR #1213).
+158. A test that needs a narrow blocker between watcher and target places single soldiers
+     (`WorldTestAccess::place`); a whole squad spreads its men about ±6 m round the blocker (#1208, PR #1213).
+159. A rule keyed on which building or prop owns a cell is tested with buildings and props given as map entries;
+     hand-set feature cells belong to no entry and silently skip the rule (#1208, PR #1213).
