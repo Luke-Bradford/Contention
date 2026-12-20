@@ -602,15 +602,9 @@ void AContentionMapView::GetBuildingModelPanes(int32 Index, TArray<ContentionGar
 {
 	Out.Reset();
 	const UStaticMeshComponent* Model = GetBuildingModel(Index);
-	const UStaticMesh* Mesh = Model ? Model->GetStaticMesh().Get() : nullptr;
-	for (int32 I = 0; Mesh && I < ContentionGarrisonWindows::MaxSockets; ++I)
+	if (const UStaticMesh* Mesh = Model ? Model->GetStaticMesh().Get() : nullptr)
 	{
-		const FName Name(*FString::Printf(TEXT("%s%02d"), ContentionGarrisonWindows::SocketPrefix, I));
-		if (!Mesh->FindSocket(Name))
-		{
-			break;
-		}
-		Out.Add(ContentionGarrisonWindows::PaneFromSocket(Model->GetSocketTransform(Name, RTS_World)));
+		ContentionGarrisonWindows::MeshPanes(*Mesh, Model->GetComponentTransform(), Out); // as GetSocketTransform(RTS_World) places them
 	}
 }
 
