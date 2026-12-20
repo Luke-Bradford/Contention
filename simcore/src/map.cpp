@@ -252,6 +252,8 @@ bool isPolygonShape(Feature f) {
     return f == Feature::Building || isPolygonProp(f);
 }
 
+} // namespace
+
 // Rule P (maps.md 1): is the point (px, py) inside the polygon? Even-odd, half-open, no division.
 bool insidePolygon(const std::vector<MapPoint>& poly, std::int64_t px, std::int64_t py) {
     bool inside = false;
@@ -266,6 +268,8 @@ bool insidePolygon(const std::vector<MapPoint>& poly, std::int64_t px, std::int6
     }
     return inside;
 }
+
+namespace {
 
 // One feature per cell (combat.md "Map features", props.md 2.1 item 3):
 // building > shed > vehicle > pile > bales > wall > hedge > fence. Hulk is never placed by a map.
@@ -981,6 +985,139 @@ void parseWeather(Reader& r, const JsonValue& v, const DataTables& data, LoadedS
     s.weather = std::move(cfg);
 }
 
+// The `crossing` block (#1255, crossing.md 4.1, 10). Ranges are the schema's (the file is untrusted); then
+// crossing.md 10's checks 1-6, which the data validator also runs. Needs the sides and forces parsed first.
+void parseCrossing(Reader& r, const JsonValue& v, const DataTables& data, LoadedScenario& s,
+                   bool hasVictory) {
+    const std::string path = "crossing";
+    if (v.kind != JsonValue::Kind::Object) {
+        r.fail(path, "must be an object");
+        return;
+    }
+    for (const auto& member : v.members)
+        if (member.first != "side" && member.first != "exit_zone" && member.first != "vehicles" &&
+            member.first != "deadlines_s" && member.first != "wounded_needed" &&
+            member.first != "time_limit_s")
+            r.fail(path, "unknown key '" + member.first + "'");
+    if (hasVictory) r.fail(path, "a scenario has crossing or victory, never both");
+    CrossingConfig cfg;
+    if (s.sides.size() != 2)
+        r.fail(path, "needs exactly two sides (the other one wins if the crossing fails), found " +
+                         std::to_string(s.sides.size()));
+    if (auto side = r.integer(v, "side", path, 0, 7)) {
+        cfg.side = PlayerId(*side);
+        const bool known = std::any_of(s.sides.begin(), s.sides.end(),
+                                       [&](const ScenarioSide& sd) { return sd.player == cfg.side; });
+        if (!known)
+            r.fail(Reader::join(path, "side"), "player " + std::to_string(*side) + " is not a side"); // 1
+        else if (s.sides.size() == 2)
+            cfg.other = s.sides[0].player == cfg.side ? s.sides[1].player : s.sides[0].player;
+    }
+    if (auto zone = r.points(v, "exit_zone", path, 3, kMaxMapSizeM)) {
+        if (zone->size() > 64) r.fail(Reader::join(path, "exit_zone"), "has more than 64 points");
+        cfg.exitZone = std::move(*zone);
+    }
+    // A list of whole numbers within [lo, hi], with `minItems` to `maxItems` entries.
+    const auto integers = [&](std::string_view key, std::size_t minItems, std::size_t maxItems,
+                              std::int64_t lo, std::int64_t hi) -> std::optional<std::vector<std::int64_t>> {
+        const JsonValue* arr = r.array(v, key, path);
+        if (!arr) return std::nullopt;
+        const std::string here = Reader::join(path, key);
+        if (arr->items.size() < minItems || arr->items.size() > maxItems) {
+            r.fail(here,
+                   "needs " + std::to_string(minItems) + " to " + std::to_string(maxItems) + " entries");
+            return std::nullopt;
+        }
+        std::vector<std::int64_t> out;
+        for (std::size_t i = 0; i < arr->items.size(); ++i) {
+            const std::string at = Reader::index(here, i);
+            const auto n = r.integer(arr->items[i], at);
+            if (!n) return std::nullopt;
+            if (*n < lo || *n > hi) {
+                r.fail(at, "must be between " + std::to_string(lo) + " and " + std::to_string(hi));
+                return std::nullopt;
+            }
+            out.push_back(*n);
+        }
+        return out;
+    };
+    if (auto vehicles = integers("vehicles", 1, 8, 0, std::int64_t(kMaxEntries))) { // 2
+        for (std::size_t i = 0; i < vehicles->size(); ++i) {
+            const std::string at = Reader::index(Reader::join(path, "vehicles"), i);
+            const auto k = std::uint32_t((*vehicles)[i]);
+            if (k >= s.forces.size()) {
+                r.fail(at, "force " + std::to_string(k) + " does not exist (there are " +
+                               std::to_string(s.forces.size()) + " forces)");
+                continue;
+            }
+            if (std::find(cfg.vehicles.begin(), cfg.vehicles.end(), k) != cfg.vehicles.end()) {
+                r.fail(at, "force " + std::to_string(k) + " is listed twice");
+                continue;
+            }
+            const ScenarioForce& f = s.forces[k];
+            bool good = true;
+            if (f.player != cfg.side) {
+                good = false;
+                r.fail(at, "force " + std::to_string(k) + " is player " + std::to_string(f.player) +
+                               "'s, not the crossing side's");
+            }
+            if (f.unitType < data.units.size() && !data.units[f.unitType].drives()) {
+                good = false;
+                r.fail(at, "force " + std::to_string(k) + " (" + data.units[f.unitType].id +
+                               ") is not a wheeled or tracked vehicle");
+            }
+            if (good) cfg.vehicles.push_back(k); // check 5 below reads only the listed vehicles that passed
+        }
+    }
+    std::vector<std::int64_t> deadlines;
+    if (auto d = integers("deadlines_s", 1, 64, 0, 14400)) deadlines = std::move(*d);
+    if (auto n = r.integer(v, "wounded_needed", path, 0, 64)) {
+        cfg.woundedNeeded = std::uint32_t(*n);
+        if (!deadlines.empty() && *n > std::int64_t(deadlines.size())) // 4
+            r.fail(Reader::join(path, "wounded_needed"), std::to_string(*n) + " is more than the " +
+                                                             std::to_string(deadlines.size()) +
+                                                             " listed wounded");
+    }
+    if (auto t = r.integer(v, "time_limit_s", path, 60, 14400))
+        cfg.timeLimitTicks = Tick(*t) * kTicksPerSecond;
+    // 3, 6, and the listed wounded W1 .. Wn: each force of the side in file order, its last k members.
+    std::size_t sideWounded = 0;
+    for (std::size_t i = 0; i < s.forces.size(); ++i) {
+        const ScenarioForce& f = s.forces[i];
+        if (f.wounded == 0) continue;
+        const std::string at = Reader::join(Reader::index("forces", i), "wounded");
+        if (f.player != cfg.side) {
+            r.fail(at, "only the crossing side's forces may have wounded"); // 3
+            continue;
+        }
+        sideWounded += f.wounded;
+        if (f.unitType >= data.units.size()) continue; // an unknown unit already failed the load
+        const UnitDef& u = data.units[f.unitType];
+        if (u.unitClass != UnitClass::Infantry && u.unitClass != UnitClass::Engineer) { // 6
+            r.fail(at, "unit '" + u.id + "' is not infantry or engineers");
+            continue;
+        }
+        if (std::int64_t(f.wounded) >= u.size) {
+            r.fail(at, std::to_string(f.wounded) + " is not below unit '" + u.id + "''s size " +
+                           std::to_string(u.size) + " (the leader is fit)");
+            continue;
+        }
+        for (std::uint32_t m = std::uint32_t(u.size) - f.wounded; m < std::uint32_t(u.size); ++m)
+            cfg.wounded.push_back({.squad = std::uint32_t(i), .member = m});
+    }
+    if (!deadlines.empty() && sideWounded != deadlines.size()) // 3
+        r.fail(Reader::join(path, "deadlines_s"), "lists " + std::to_string(deadlines.size()) +
+                                                      " deadlines but the side's forces have " +
+                                                      std::to_string(sideWounded) + " wounded");
+    for (const std::int64_t d : deadlines)
+        cfg.deadlineTicks.push_back(Tick(d) * kTicksPerSecond);
+    for (const std::uint32_t k : cfg.vehicles) // 5
+        if (!cfg.exitZone.empty() && insidePolygon(cfg.exitZone, s.forces[k].at.x, s.forces[k].at.y))
+            r.fail(Reader::join(path, "vehicles"), "force " + std::to_string(k) + " starts in the exit zone");
+    s.crossing =
+        std::move(cfg); // kept only when the whole file loads (parseScenarioJson drops it on any error)
+}
+
 } // namespace
 
 ScenarioLoadResult parseScenarioJson(std::string_view text, std::string_view file, const DataTables& data) {
@@ -1040,11 +1177,19 @@ ScenarioLoadResult parseScenarioJson(std::string_view text, std::string_view fil
                 if (auto p = r.point(*at, Reader::join(path, "at"), kMaxMapSizeM)) f.at = *p;
             if (const JsonValue* face = e.find("face")) // optional (vehicles.md 10.7, #406)
                 if (auto p = r.point(*face, Reader::join(path, "face"), kMaxMapSizeM)) f.face = *p;
+            if (e.find("wounded")) // optional (crossing.md 5.1, #1255); the schema's range
+                if (auto k = r.integer(e, "wounded", path, 1, 11)) f.wounded = std::uint32_t(*k);
             s.forces.push_back(f);
         }
     }
     if (const JsonValue* v = doc->find("victory")) parseVictory(r, *v, s);
     if (const JsonValue* v = doc->find("weather")) parseWeather(r, *v, data, s); // #938
+    if (const JsonValue* v = doc->find("crossing"))                              // #1255
+        parseCrossing(r, *v, data, s, doc->find("victory") != nullptr);
+    else
+        for (std::size_t i = 0; i < s.forces.size(); ++i)
+            if (s.forces[i].wounded > 0)
+                r.fail(Reader::index("forces", i), "has wounded but the scenario has no crossing block");
     if (out.errors.empty()) out.scenario = std::move(s);
     return out;
 }
@@ -1100,6 +1245,7 @@ void submitScenario(World& world, const LoadedScenario& scenario) {
         spawn.target = {Scalar(f.at.x), Scalar(f.at.y)};
         spawn.unitType = f.unitType;
         spawn.heading = scenarioSpawnHeading(scenario, f);
+        spawn.wounded = f.wounded; // crossing.md 5.1 (#1255): its last `wounded` members spawn wounded
         world.submit(spawn);
     }
 }

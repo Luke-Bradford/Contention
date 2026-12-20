@@ -285,6 +285,11 @@ std::uint64_t configFingerprint(const WorldConfig& c) {
     // #938: the weather schedule, only when there is one (a snapshot of a world without weather keeps its
     // fingerprint).
     if (c.weather) h.add(c.weather->contentHash());
+    // #1255: the crossing objective, only when there is one (worlds without keep their fingerprint).
+    if (c.crossing) {
+        h.add(std::uint8_t(0xC5));
+        h.add(c.crossing->contentHash());
+    }
     // #1256: the casevac numbers are not in the data's content hash (data.h CasevacRules), so a snapshot
     // loads only under the same ones.
     if (c.data && c.data->combat && c.data->combat->casevac.enabled) {
@@ -783,6 +788,11 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
     out.u8(outcome_.winner);
     out.u8(static_cast<std::uint8_t>(outcome_.reason));
     out.u32(outcome_.endTick);
+    out.count(crossingWounded_.size()); // #1255 (version 35)
+    for (const CrossingWoundedStatus& w : crossingWounded_) {
+        out.u8(static_cast<std::uint8_t>(w.state));
+        out.u32(w.tick);
+    }
 
     out.u32(nextRoundId_);
     out.count(rounds_.size());
@@ -1544,8 +1554,27 @@ bool World::readSnapshot(SnapshotReader& in) {
     tickets_[1] = in.u32();
     outcome_.state = in.enumU8<MatchState>(static_cast<std::uint8_t>(MatchState::Draw));
     outcome_.winner = in.u8();
-    outcome_.reason = in.enumU8<MatchEndReason>(static_cast<std::uint8_t>(MatchEndReason::Time));
+    outcome_.reason = in.enumU8<MatchEndReason>(static_cast<std::uint8_t>(MatchEndReason::WoundedLost));
     outcome_.endTick = in.u32();
+    // #1255 (PR #1274 review): a reason only its own mode can set. Annihilation and tickets end a victory
+    // match; crossed, vehicle_lost and wounded_lost end a crossing; time ends either.
+    {
+        const MatchEndReason why = outcome_.reason;
+        const bool crossingReason = why == MatchEndReason::Crossed || why == MatchEndReason::VehicleLost ||
+                                    why == MatchEndReason::WoundedLost;
+        const bool victoryReason = why == MatchEndReason::Annihilation || why == MatchEndReason::Tickets;
+        if (!in.require(!(crossingReason && !config_.crossing) && !(victoryReason && !config_.victory)))
+            return false;
+    }
+    // #1255: one entry per listed wounded man of the config this World was built with. A state is set after
+    // the tick counter moves (tick() >= 1), never later than the saved tick, and a pending man has tick 0.
+    if (!in.require(in.count(5) == crossingWounded_.size())) return false;
+    for (CrossingWoundedStatus& w : crossingWounded_) {
+        w.state = in.enumU8<CrossingWoundedState>(static_cast<std::uint8_t>(CrossingWoundedState::Lost));
+        w.tick = in.u32();
+        if (!in.require((w.state == CrossingWoundedState::Pending) == (w.tick == 0) && w.tick <= tick_))
+            return false;
+    }
 
     nextRoundId_ = in.u32();
     const std::size_t nRounds = in.count(38);

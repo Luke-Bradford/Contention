@@ -247,6 +247,34 @@ std::string worldConfigError(const WorldConfig& c) {
                        std::to_string(ch[i].at) + ", before change " + std::to_string(i - 1) +
                        " has finished";
     }
+    // #1255 (crossing.md 4.1): a scenario has crossing or victory, never both. The loader keeps the rest
+    // (map.h); a config built in code is checked here, and so is the exit zone against the grid, which the
+    // scenario loader does not have (crossing.md 10 check 5: every point inside the map).
+    if (c.crossing) {
+        const CrossingConfig& x = *c.crossing;
+        if (c.victory) return "WorldConfig has both victory and crossing: a scenario has one or the other";
+        if (x.side == x.other) return "WorldConfig::crossing: side and other must be different players";
+        if (x.exitZone.size() < 3) return "WorldConfig::crossing: the exit zone needs at least 3 points";
+        if (x.deadlineTicks.size() != x.wounded.size())
+            return "WorldConfig::crossing: deadlineTicks needs one entry per listed wounded man";
+        if (x.woundedNeeded > x.wounded.size())
+            return "WorldConfig::crossing: woundedNeeded is more than the listed wounded";
+        // Each listed man and vehicle once: a man listed twice would be treated or lost twice.
+        for (std::size_t i = 0; i < x.wounded.size(); ++i)
+            for (std::size_t j = 0; j < i; ++j)
+                if (x.wounded[i].squad == x.wounded[j].squad && x.wounded[i].member == x.wounded[j].member)
+                    return "WorldConfig::crossing: a listed wounded man is listed twice";
+        for (std::size_t i = 0; i < x.vehicles.size(); ++i)
+            if (std::find(x.vehicles.begin(), x.vehicles.begin() + std::ptrdiff_t(i), x.vehicles[i]) !=
+                x.vehicles.begin() + std::ptrdiff_t(i))
+                return "WorldConfig::crossing: a listed vehicle is listed twice";
+        if (c.grid)
+            for (const MapPoint& p : x.exitZone)
+                if (p.x < 0 || p.y < 0 || p.x >= std::int64_t(c.grid->width()) * 2 ||
+                    p.y >= std::int64_t(c.grid->height()) * 2)
+                    return "WorldConfig::crossing: exit zone point (" + std::to_string(p.x) + ", " +
+                           std::to_string(p.y) + ") is outside the map";
+    }
     // #712 (construction.md 5.5): with constructions.json every map building must resolve (the map loader
     // checks this too, when it is given the table; a World built from a map loaded without it is checked
     // here).
@@ -503,6 +531,10 @@ World::World(const WorldConfig& config)
     initBuildingDamage(); // #295 (buildings.md 19.3, 19.10), after the table
     initFire();           // #1036 (building-fire.md 4, 9, 10), after the constructions and damage
     if (config.weather) weatherHash_ = config.weather->contentHash(); // #938
+    if (config.crossing) {                                            // #1255 (crossing.md 4.2)
+        crossingHash_ = config.crossing->contentHash();
+        crossingWounded_.assign(config.crossing->wounded.size(), CrossingWoundedStatus{});
+    }
     if (config.victory) {
         // scenarios.md 2: the starting owner sets the meter to +C (A), -C (B) or 0 (none).
         const VictoryConfig& v = *config.victory;
@@ -562,7 +594,8 @@ void World::step() {
         groundDirty_ = false;
     }
     ++tick_;
-    updateVictory(); // steps 9-11 (scenarios.md 6) read the new tick()
+    updateVictory();  // steps 9-11 (scenarios.md 6) read the new tick()
+    updateCrossing(); // crossing.md 4.2, in its place: a World has one or the other (worldConfigError())
     // destruction-v2.md 11.2: every event carries (tick, seq), its index in this step's list.
     for (std::size_t i = 0; i < events_.size(); ++i) {
         events_[i].tick = eventTick;
@@ -4226,6 +4259,19 @@ std::uint64_t World::stateHash() const {
         }
         h.add(tickets_[0]);
         h.add(tickets_[1]);
+        h.add(static_cast<std::uint8_t>(outcome_.state));
+        h.add(outcome_.winner);
+        h.add(static_cast<std::uint8_t>(outcome_.reason));
+        h.add(outcome_.endTick);
+    }
+    if (config_.crossing) {
+        // Crossing (#1255, crossing.md 4.2) exists only with a crossing config, so worlds without one keep
+        // their hashes. Never with victory (worldConfigError()), so the outcome is hashed once.
+        h.add(crossingHash_);
+        for (const CrossingWoundedStatus& w : crossingWounded_) {
+            h.add(static_cast<std::uint8_t>(w.state));
+            h.add(w.tick);
+        }
         h.add(static_cast<std::uint8_t>(outcome_.state));
         h.add(outcome_.winner);
         h.add(static_cast<std::uint8_t>(outcome_.reason));

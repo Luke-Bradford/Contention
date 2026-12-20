@@ -119,6 +119,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_transport.cpp
         tests/test_building_damage.cpp
         tests/test_carry.cpp
+        tests/test_crossing.cpp
         tests/test_construction.cpp
         tests/test_fire.cpp
         tests/test_vehicle.cpp
@@ -199,6 +200,19 @@ if(SIMCORE_BUILD_TESTS)
         add_test(NAME simcli_snapshot_delegate COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|6000|--ai|1|--delegate|0:1,2,4,6:village" -DAT=2410
             -P ${SIMCLI_SNAPSHOT_CHECK})
+        # Crossing (#1255, crossing.md 4.3, 9): with no orders nobody moves, so W1 dies of wounds at 2:00 (tick
+        # 2,400), W2 and W3 at 6:00, and EDP wins wounded_lost on tick 7,200. A save loaded back at tick 3,000
+        # (W1 lost, the rest pending) ends on the same hash after the end. No commander runs for it.
+        set(SIMCLI_CROSSING_ARGS "${SIMCLI_MAP01_ARGS}|--scenario|crossing")
+        add_test(NAME simcli_crossing COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_CROSSING_ARGS}|--ticks|18000" -DEXPECT_EXIT=0
+            "-DEXPECT=crossing won player 1 reason wounded_lost tick 7200 wounded W1:lost@2400 W2:lost@7200 W3:lost@7200 W4:pending vehicles 3:enroute"
+            -P ${SIMCLI_CHECK})
+        add_test(NAME simcli_snapshot_crossing COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_CROSSING_ARGS}|--ticks|8000" -DAT=3000 -P ${SIMCLI_SNAPSHOT_CHECK})
+        add_test(NAME simcli_crossing_rejects_ai COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_CROSSING_ARGS}|--ticks|1|--ai|1" -DEXPECT_EXIT=2
+            "-DEXPECT=a crossing scenario runs no commander" -P ${SIMCLI_CHECK})
         add_test(NAME simcli_smoke_needs_advance COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--smoke-at|600" -DEXPECT_EXIT=2
             "-DEXPECT=--smoke-at needs --advance-to" -P ${SIMCLI_CHECK})

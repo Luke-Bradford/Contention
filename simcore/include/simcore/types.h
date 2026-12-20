@@ -29,6 +29,14 @@ struct Vec2 {
     friend constexpr bool operator==(Vec2 a, Vec2 b) = default;
 };
 
+// A map point in whole metres, x east, y north (the same frame as world positions). Here rather than in
+// map.h so victory.h's crossing exit zone can use it (#1255).
+struct MapPoint {
+    std::int64_t x = 0;
+    std::int64_t y = 0;
+    friend constexpr bool operator==(MapPoint, MapPoint) = default;
+};
+
 inline Scalar lengthSq(Vec2 v) {
     return v.x * v.x + v.y * v.y;
 }
