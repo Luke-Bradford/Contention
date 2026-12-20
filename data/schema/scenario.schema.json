@@ -4,6 +4,7 @@
   "type": "object",
   "required": ["version", "id", "map", "doc", "sides", "forces"],
   "additionalProperties": false,
+  "allOf": [{"if": {"required": ["crossing"]}, "then": {"not": {"required": ["victory"]}}}],
   "$defs": {
     "point": {
       "type": "array",
@@ -61,6 +62,20 @@
         }
       }
     },
+    "crossing": {
+      "type": "object",
+      "description": "Optional crossing objective (#1248). Rules: docs/design/crossing.md sections 3 and 4; read by the sim from S-CROSS (crossing.md section 9), inert until then. A scenario has `crossing` or `victory`, never both (the allOf below). Cross-file checks (validator issue, crossing.md section 10): side is a sides player; every vehicles entry is the index of a force of that side whose unit drives; the side's forces' wounded add up to the length of deadlines_s; wounded_needed is at most that length; exit_zone lies inside the map and holds no listed vehicle's start; wounded only on infantry or engineers, below the unit's size. The sim loader repeats these checks and refuses the scenario.",
+      "required": ["side", "exit_zone", "vehicles", "deadlines_s", "wounded_needed", "time_limit_s"],
+      "additionalProperties": false,
+      "properties": {
+        "side": {"type": "integer", "minimum": 0, "maximum": 7, "description": "PlayerId of the side that must cross; the other side has no objective."},
+        "exit_zone": {"type": "array", "items": {"$ref": "#/$defs/point"}, "minItems": 3, "maxItems": 64, "description": "Polygon in map metres (rule P on the position): the friendly lines. A wounded man inside it is treated; a listed vehicle inside it is across."},
+        "vehicles": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 1, "maxItems": 8, "uniqueItems": true, "description": "Force indices (positions in forces) of the vehicles that must be across. Lost if one dies, or is immobilised outside the exit zone."},
+        "deadlines_s": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 14400}, "minItems": 1, "maxItems": 64, "description": "One per wounded man of the side, in force order then member order: seconds from the start at which he dies of wounds unless he is treated by then; 0 = never."},
+        "wounded_needed": {"type": "integer", "minimum": 0, "maximum": 64, "description": "Fewest treated wounded for a win."},
+        "time_limit_s": {"type": "integer", "minimum": 60, "maximum": 14400, "description": "The match ends here at the latest; the result is judged then (crossing.md section 4)."}
+      }
+    },
     "weather": {
       "type": "object",
       "description": "Optional weather schedule (#913). Rules: docs/design/weather.md sections 2.3 and 3. Absent = no weather (no sight limit, smoke and dust lives as in data). Cross-file and order checks (validator L-WX): start and every to are combat_rules.json weather.presets keys; at_s[i] + over_s[i] <= at_s[i+1]; the sim also checks it on rounded 0.05 s ticks, and so does the validator (#1087), so write every at_s and over_s as a whole number of ticks (weather.md 2.3). Read by the sim from S-WX1 (#938). The slice uses it (#1066).",
@@ -97,7 +112,8 @@
           "player": {"type": "integer", "minimum": 0, "maximum": 7},
           "unit": {"type": "string", "description": "id in data/units.csv whose faction is the side's faction."},
           "at": {"$ref": "#/$defs/point", "description": "SpawnSquad target in map metres; inside the side's start zone."},
-          "face": {"$ref": "#/$defs/point", "description": "Optional point in map metres the squad spawns facing: heading = normalise(face - at) (docs/design/vehicles.md section 10.7, sim #386). Absent: it faces the centre of the nearest other side's start zone. Inside the map and not equal to at (validator)."}
+          "face": {"$ref": "#/$defs/point", "description": "Optional point in map metres the squad spawns facing: heading = normalise(face - at) (docs/design/vehicles.md section 10.7, sim #386). Absent: it faces the centre of the nearest other side's start zone. Inside the map and not equal to at (validator)."},
+          "wounded": {"type": "integer", "minimum": 1, "maximum": 11, "description": "Optional (#1248, docs/design/crossing.md section 5.1): this many of the squad's members, the highest-index ones, spawn wounded (drills.md section 6) and the squad spawns with carry on. Read by the sim from S-CROSS (the spawn) and S-CARRY (carry on, only when combat_rules.json has `casevac`); inert until then. Infantry or engineer units only, and fewer than the unit's size so the leader is fit (validator)."}
         }
       }
     }

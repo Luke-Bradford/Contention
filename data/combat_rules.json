@@ -340,6 +340,12 @@
     },
     "smoke": {"margin_m": 6, "build_s": 30, "fade_s": 60}
   },
+  "casevac": {
+    "doc": "docs/design/crossing.md section 5 (#1248): a squad with carry on picks up its wounded (one bearer each, never the leader) and carries them at carry_mps; carried wounded board a carrier with their bearers and use a seat each. Read by the sim from S-CARRY; inert until then.",
+    "carry_mps": 1.2,
+    "pickup_s": 2,
+    "reach_m": 25
+  },
   "destruction": {
     "doc": "Destruction (#610, PO direction 2026-12-10): every weapon against every scenery class. Rules, worked examples and tests: docs/design/destruction.md. Built: props (#612), cells (#613), buildings (#614) and lone trees (#617: the matrix column `tree`, classes.tree; its snapped and felled rows are the trunk, the one row that stops wheels on a passable cell). matrix = points per struck round (direct fire) or per impact (HE); splash_cells = how far round cell(I) an impact also gives half points.",
     "max_points": 10000,

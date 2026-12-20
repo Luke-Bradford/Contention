@@ -283,6 +283,11 @@ squads never land in a hedge.
 The M5 vertical-slice battle: ten unit types a side, three neutral points. Forces, objectives and why:
 `docs/design/slice.md`.
 
+### Crossing scenario (`scenario_crossing.json`, #1248)
+A small test, not a battle: a cut-off ADC platoon in the north copses must get its Bulwark and four wounded into
+the village past one EDP tank at (900, 680) that watches about 110 m of the main road. No `victory` block (no AI
+commander); its own `crossing` block instead. Rules, routes and measurements: `docs/design/crossing.md`.
+
 ## Map 02: Brodek Vale (`brodek_vale`, #914)
 A second 1024 × 1024 m layout of the same village kit: a curving north–south road village with a
 churchyard and shop at the bend, an orchard farm, a mill and a dairy on a west lane, a pond and water
