@@ -1,0 +1,14 @@
+{
+  "Road": {
+    "mask.rgba": "6baabbba3e7580e5b88d0a946885a0b880537de2322e934265d15eadeba01bc6",
+    "poses.txt": "5cf8b71aa0540b963f8374c6e882fdd8edaaa93bbb66e9c01a50e93e0de4d5f7",
+    "sward.json": "e8268e4e759cc3154cb41f7b71f203785ef8cb78c22800f26a4ce78ae07b423a",
+    "Tread.png": "6e0397e990cbd9f72f045401ec3c865af2ea507e894ae7037f0af2ec3f22b525"
+  },
+  "Field": {
+    "mask.rgba": "0b4ab94356c82b7633d9d3e77427ebedc67640dacb6fed78df79322c73d9bc26",
+    "poses.txt": "0c3e8aa1cdc8343d70b5f259b142cd86d2281f29ff86b0530c1a3c9fd100f156",
+    "sward.json": "e8268e4e759cc3154cb41f7b71f203785ef8cb78c22800f26a4ce78ae07b423a",
+    "Tread.png": "24c7a2236bbdd61d9e9076454ae071dd493b6abf78312223b67bacbcc49d00ba"
+  }
+}

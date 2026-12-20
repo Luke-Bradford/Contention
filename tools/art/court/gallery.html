@@ -1087,14 +1087,30 @@ window.artNow=({template,data,revision})=>{
    if(hasLeaves)return foliage;
    return hasKit?tankKit:planting;
   }
-  function showVerge(study=latestLane(),height=40){
+  function showVerge(study=latestLane(),height=40,key=study.initial){
    stopClip(false,margin);
    const heights=$('#heights');
-   let key=study.initial;
    heading.textContent=study.title;
    match.hidden=heights.hidden=state.hidden=false;
    match.textContent=study.link;
    match.onclick=()=>study.open(height);
+   const drive='playback/RideBank.mp4';
+   if(study===cultivation&&reviews.includes(drive)){
+    match.textContent='Watch drive · 5 s';
+    match.onclick=()=>{
+     state.hidden=heights.hidden=photo.hidden=true;
+     heading.textContent='Over the bank';
+     date.textContent='20 Dec 2026 · Unreal staging · 40 m · Silent';
+     caption.textContent='Recorded movement on the lane. Watch the near track cross the bank. The plants are already pressed down and the ground marks are off.';
+     match.textContent='Back to fields';
+     match.onclick=()=>showVerge(study,height,key);
+     playback.setAttribute('aria-label','Tank crossing the bank at 40 m · Unreal staging');
+     playback.hidden=false;playback.src=drive;
+     playback.play().catch(()=>{
+      if(playback.error&&playback.getAttribute('src')===drive)caption.textContent='Drive unavailable. Choose Back to fields to return.';
+     });
+    };
+   }
    function update(){
     date.textContent='20 Dec 2026 · Unreal staging · '+height+' m';
     caption.textContent=study.frames[key];
