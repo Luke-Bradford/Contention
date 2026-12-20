@@ -602,10 +602,14 @@ enum class CombatEventType : std::uint8_t {
     // wounded man) when the lift ends and the carry begins; CarryEnded (same fields) when it ends: `survived`
     // 1 when the pair boarded a carrier (5.5), 0 for a drop (5.4). WoundedLost (`target`, `carrier` = the
     // carrier squad, or kNoSquad) when a wounded man dies of his wounds: aboard a carrier that is killed
-    // (5.5), or, from S-CROSS, on his deadline. Output only, never read by the sim.
+    // (5.5), or, from S-CROSS (#1255, 4.2 step 2), on his deadline. Output only, never read by the sim.
     CarryStarted,
     CarryEnded,
-    WoundedLost
+    WoundedLost,
+    // Crossing (#1255, crossing.md 4.2 step 1), only with WorldConfig::crossing: WoundedTreated (`target` =
+    // the listed wounded man) on the step he is first in the exit zone. MatchEnded, as for victory, ends it.
+    // Output only, never read by the sim.
+    WoundedTreated
 };
 
 enum class HitKind : std::uint8_t { Wall = 0, Roof = 1 };
@@ -717,6 +721,10 @@ struct WorldConfig {
     // The win condition (#128, scenarios.md): capture points, tickets, match end. Not owned: must outlive
     // the World. Null = a sandbox with no win condition (tests, benchmarks), hashed as before.
     const VictoryConfig* victory = nullptr;
+    // The crossing objective (#1255, crossing.md 4): the scenario's `crossing` block. Not owned: must outlive
+    // the World. Null = none, hashed as before. A World given both this and `victory` is refused
+    // (worldConfigError()).
+    const CrossingConfig* crossing = nullptr;
     // The weather schedule (#938, weather.md 3): the scenario's `weather` block, or simcli --weather's one
     // preset. Not owned: must outlive the World. Null = no weather (no sight limit, smoke lives as in data),
     // hashed as before.
@@ -1081,9 +1089,22 @@ class World {
     // The owning player of point p, or nullopt if none.
     std::optional<PlayerId> pointOwnerPlayer(std::uint32_t p) const;
     std::uint32_t sideTickets(std::uint32_t side) const { return tickets_[side]; }
-    // time_limit - tick() while the match runs; 0 once it is over (matchOutcome().endTick has when).
+    // time_limit - tick() while the match runs (the victory's or, #1255, the crossing's time limit); 0 once
+    // it is over (matchOutcome().endTick has when) or without either.
     Tick ticksRemaining() const;
     const MatchOutcome& matchOutcome() const { return outcome_; }
+    // Crossing (#1255, crossing.md 4), read-only, for the HUD and simcli. crossing() is WorldConfig::crossing
+    // (null = none; then crossingWounded() is empty). crossingWounded()[i] is W(i+1)'s state and the tick it
+    // was set; crossingSoldier(i) is his soldier index (kNoSoldier until his squad exists).
+    // crossingVehicleState(k): listed vehicle k (crossing()->vehicles[k]) as the end check reads it now:
+    // across (alive and in the exit zone), lost (dead, or immobilised outside it) or neither. inExitZone(p):
+    // rule P on p's 2 m cell (false without a crossing).
+    const CrossingConfig* crossing() const { return config_.crossing; }
+    std::span<const CrossingWoundedStatus> crossingWounded() const { return crossingWounded_; }
+    std::uint32_t crossingSoldier(std::uint32_t i) const;
+    enum class CrossingVehicle : std::uint8_t { EnRoute = 0, Across = 1, Lost = 2 };
+    CrossingVehicle crossingVehicleState(std::uint32_t k) const;
+    bool inExitZone(Vec2 p) const;
 
     // Indirect fire (#186, indirect-fire.md 7), pure reads for the HUD. The mission fields are on squads().
     // missionSpread(s): the scatter s (metres) the squad's next launch would use now (3.3), 0 if the squad is
@@ -1866,6 +1887,9 @@ class World {
     // Victory (#128, scenarios.md 6, steps 9-11): points, tickets, end check, after movement and the tick
     // counter. In victory.cpp; a no-op without WorldConfig::victory or once the outcome is set.
     void updateVictory();
+    // Crossing (#1255, crossing.md 4.2): in updateVictory()'s place, after the tick counter: treated,
+    // deadlines, end check. In victory.cpp; a no-op without WorldConfig::crossing or once the outcome is set.
+    void updateCrossing();
     // Indirect fire (#186, indirect-fire.md 3, 5); in indirect.cpp.
     void orderFireMission(const Command& cmd); // 3.1, after the ownership check
     void endMission(Squad& s, bool resetRanging);
@@ -2088,6 +2112,11 @@ class World {
     std::vector<PointStatus> points_;
     std::uint32_t tickets_[2] = {0, 0}; // side A, side B
     MatchOutcome outcome_;
+    // Crossing (#1255); hashed only with WorldConfig::crossing (with outcome_), so worlds without it keep
+    // their hashes. crossingHash_ is config_.crossing->contentHash(), taken once at construction;
+    // crossingWounded_ has one entry per listed wounded man.
+    std::uint64_t crossingHash_ = 0;
+    std::vector<CrossingWoundedStatus> crossingWounded_;
 
     // Start zones (#233, formations.md 11.8): per scenario side with a zone, its player and its zone cells
     // (maps.md rule P, row order), sorted by player (stable, so file order breaks ties). Derived once at

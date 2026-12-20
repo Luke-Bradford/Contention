@@ -150,6 +150,15 @@ struct WorldTestAccess {
         w.carryPhase_[i] = static_cast<std::uint8_t>(phase);
         w.carryTick_[i] = lift;
     }
+    // #1255 (crossing.md 4.2): one listed wounded man's crossing state alone (the hash test), and a whole
+    // drag link (both directions), as the drag assignment leaves it.
+    static void setCrossingWounded(World& w, std::uint32_t i, CrossingWoundedState st, Tick t) {
+        w.crossingWounded_[i] = {st, t};
+    }
+    static void drag(World& w, std::uint32_t dragger, std::uint32_t target) {
+        w.dragging_[dragger] = target;
+        w.draggedBy_[target] = dragger;
+    }
     // #1256: a whole carry link (both directions), as an assignment leaves it, in any phase.
     static void link(World& w, std::uint32_t i, std::uint32_t target, CarryPhase phase, Tick lift) {
         setBearing(w, i, target, phase, lift);

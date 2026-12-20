@@ -85,6 +85,11 @@
 // A scenario with a `victory` block plays it (#128): a "victory ..." line gives the outcome, both sides'
 // tickets, the point captures and neutralisations over the run, and each point as id:owner:meter:a/b
 // (owner "-" = none; a/b = soldiers of side A/B present on the last tick).
+// A scenario with a `crossing` block plays it (#1255, docs/design/crossing.md 4): its forces' wounded spawn
+// wounded, and a "crossing ..." line gives the outcome (running, or won by a player with the reason and
+// tick), each listed wounded man Wi as treated@TICK, lost@TICK or pending, and each listed vehicle (by force
+// index) as across, lost or enroute on the last tick. No commander runs for it: --ai and --delegate are
+// refused.
 // --ai P[,P] (with --data) runs an opponent commander (#207, docs/design/opponent-ai.md) for each listed
 // player, in ascending player order after any scripted commands of the tick and before the step;
 // --ai-level NAME picks combat_rules.json ai.levels entry (default: ai.default_level). Prints "ai commands"
@@ -767,6 +772,12 @@ int main(int argc, char** argv) {
         }
     }
     const VictoryConfig* victory = scenario && scenario->victory ? &*scenario->victory : nullptr;
+    // #1255 (crossing.md 3): nothing starts a commander for a crossing scenario.
+    const CrossingConfig* crossing = scenario && scenario->crossing ? &*scenario->crossing : nullptr;
+    if (crossing && (aiArg || !delegateArgs.empty())) {
+        std::fprintf(stderr, "--ai and --delegate: a crossing scenario runs no commander\n");
+        return 2;
+    }
     // #938 (weather.md 3.3): --weather replaces the scenario's schedule with its one preset.
     std::optional<WeatherConfig> weatherOverride;
     if (weatherArg) {
@@ -810,6 +821,7 @@ int main(int argc, char** argv) {
         .data = tables,
         .grid = loadedMap.map ? &loadedMap.map->grid : (openGrid ? &*openGrid : nullptr),
         .victory = victory,
+        .crossing = crossing,
         .weather = weather,
         .sides = scenario ? &scenario->sides : nullptr,
         .buildings = loadedMap.map ? &loadedMap.map->buildings : nullptr,
@@ -1418,7 +1430,8 @@ int main(int argc, char** argv) {
     }
     if (victory) {
         static constexpr const char* kState[] = {"running", "won", "draw"};
-        static constexpr const char* kReason[] = {"none", "annihilation", "tickets", "time"};
+        static constexpr const char* kReason[] = {"none",    "annihilation", "tickets",     "time",
+                                                  "crossed", "vehicle_lost", "wounded_lost"};
         const MatchOutcome& o = w.matchOutcome();
         std::printf("victory %s", kState[std::size_t(o.state)]);
         if (o.state == MatchState::Won) std::printf(" player %u", unsigned(o.winner));
@@ -1432,6 +1445,34 @@ int main(int argc, char** argv) {
             const PointStatus& st = w.pointStatus()[p];
             std::printf(" %s:%s:%d:%u/%u", victory->points[p].id.c_str(), who.c_str(), int(st.meter),
                         st.presentA, st.presentB);
+        }
+        std::printf("\n");
+    }
+    if (crossing) { // #1255
+        static constexpr const char* kState[] = {"running", "won", "draw"};
+        static constexpr const char* kReason[] = {"none",    "annihilation", "tickets",     "time",
+                                                  "crossed", "vehicle_lost", "wounded_lost"};
+        const MatchOutcome& o = w.matchOutcome();
+        std::printf("crossing %s", kState[std::size_t(o.state)]);
+        if (o.state == MatchState::Won)
+            std::printf(" player %u reason %s tick %u", unsigned(o.winner), kReason[std::size_t(o.reason)],
+                        o.endTick);
+        std::printf(" wounded");
+        for (std::size_t i = 0; i < w.crossingWounded().size(); ++i) {
+            const CrossingWoundedStatus& st = w.crossingWounded()[i];
+            if (st.state == CrossingWoundedState::Pending)
+                std::printf(" W%zu:pending", i + 1);
+            else
+                std::printf(" W%zu:%s@%u", i + 1,
+                            st.state == CrossingWoundedState::Treated ? "treated" : "lost", st.tick);
+        }
+        std::printf(" vehicles");
+        for (std::uint32_t k = 0; k < crossing->vehicles.size(); ++k) {
+            const World::CrossingVehicle v = w.crossingVehicleState(k);
+            std::printf(" %u:%s", crossing->vehicles[k],
+                        v == World::CrossingVehicle::Across ? "across"
+                        : v == World::CrossingVehicle::Lost ? "lost"
+                                                            : "enroute");
         }
         std::printf("\n");
     }

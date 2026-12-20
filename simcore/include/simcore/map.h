@@ -30,13 +30,6 @@ namespace simcore {
 
 class World;
 
-// A map point in whole metres, x east, y north (the same frame as world positions).
-struct MapPoint {
-    std::int64_t x = 0;
-    std::int64_t y = 0;
-    friend constexpr bool operator==(MapPoint, MapPoint) = default;
-};
-
 // A building as the map file gives it: the cells it blocks are in the grid's feature layer; the polygon,
 // height and kind are kept for drawing it as one extruded block (maps.md 3.4). No rule reads them yet.
 struct MapBuilding {
@@ -117,6 +110,9 @@ MapLoadResult loadMapFile(const std::filesystem::path& file, const TerrainRules&
 // --- Rasterisation primitives (maps.md 1-2), exposed for tests and tools ---------------------------
 // `cells` is the grid's edge in cells; results are clipped to [0, cells).
 
+// Rule P (maps.md 1): is the point (px, py), in whole metres, inside the polygon? Even-odd, half-open, exact
+// integer maths. A cell is inside when its centre (2x + 1, 2y + 1) is.
+bool insidePolygon(const std::vector<MapPoint>& poly, std::int64_t px, std::int64_t py);
 // Rule P: every cell whose centre is inside the polygon, in row order (y outer, x inner).
 std::vector<CellXY> polygonCells(const std::vector<MapPoint>& polygon, std::uint32_t cells);
 // A polyline's cells: the walk of combat.md 1.1 from each point's cell to the next, both ends included,
@@ -141,6 +137,10 @@ struct ScenarioForce {
     MapPoint at;
     // vehicles.md 10.7 (#406): the optional point the squad spawns facing; same point rules as `at`.
     std::optional<MapPoint> face;
+    // crossing.md 5.1 (#1255): the optional `wounded` count, 0 = none. Its SpawnSquad carries it
+    // (Command::wounded): the squad's last `wounded` members spawn wounded and the squad spawns with carry
+    // on.
+    std::uint32_t wounded = 0;
 };
 
 struct LoadedScenario {
@@ -154,6 +154,10 @@ struct LoadedScenario {
     // The optional `weather` block (#938, weather.md 2.3), its presets resolved against combat_rules.json ->
     // weather; nullopt = no weather. Feed it to the World through WorldConfig::weather.
     std::optional<WeatherConfig> weather;
+    // The optional `crossing` block (#1255, crossing.md 4.1), with its listed wounded resolved from the
+    // forces' `wounded` counts and the units' sizes; nullopt = none. Never set together with `victory`. Feed
+    // it to the World through WorldConfig::crossing.
+    std::optional<CrossingConfig> crossing;
 };
 
 struct ScenarioLoadResult {
@@ -170,6 +174,15 @@ struct ScenarioLoadResult {
 // zone). A `weather` block (#938, weather.md 2.3) fails the load unless it has exactly `start` and the
 // optional `changes` (at most 16, each exactly at_s, to, over_s), every name is a key of data's weather
 // presets, the seconds are 0 to 10,000,000 and each change starts no earlier than the one before it ends.
+// A `crossing` block (#1255, crossing.md 4.1) fails the load with a `victory` block, without exactly two
+// sides (the other side is the one that wins when the crossing fails), outside the schema's keys and ranges,
+// or when one of crossing.md 10's checks fails: 1 side is a side's player; 2 each `vehicles` entry is a
+// distinct force index of a force of that side whose unit drives; 3 the side's forces' `wounded` add up to
+// the length of `deadlines_s` and no other force has any; 4 `wounded_needed` is at most that length; 5 no
+// listed vehicle's `at` is in the exit zone (rule P on the point; the zone's "inside the map" half is the
+// World's, worldConfigError(), as this loader has no map); 6 a force's `wounded` k needs an infantry or
+// engineer unit with k below its size. A force's `wounded` (1 to 11) without a `crossing` block fails the
+// load too.
 ScenarioLoadResult parseScenarioJson(std::string_view text, std::string_view fileLabel,
                                      const DataTables& data);
 ScenarioLoadResult loadScenarioFile(const std::filesystem::path& file, const DataTables& data);
@@ -183,7 +196,7 @@ Vec2 scenarioSpawnHeading(const LoadedScenario& scenario, const ScenarioForce& f
 
 // Queues one SpawnSquad per force on tick 0, in file order (maps.md "Scenarios"): squad index = position
 // in the list, counting from the squads that exist when it is called. Gives no orders. Each spawn faces
-// scenarioSpawnHeading().
+// scenarioSpawnHeading() and carries the force's `wounded` count (crossing.md 5.1, #1255).
 void submitScenario(World& world, const LoadedScenario& scenario);
 
 // A scripted advance for reference runs (#131): queues one tick-0 Move per force, in file order, every
