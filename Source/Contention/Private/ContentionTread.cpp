@@ -254,7 +254,10 @@ struct FLayer::FImpl
 			return;
 		}
 		const int32 X = static_cast<int32>(Key & 0xffffffff), Y = static_cast<int32>(Key >> 32);
-		const bool bNewPage = !Resident.Contains(FIntPoint(X - X % PageTexels, Y - Y % PageTexels));
+		// The field's own page corner (tread_field.h: "p.x = x - x % pageSide;", PageTexels == pageSide by the static_assert above);
+		// it takes no page off the map ("x >= 0 && y >= 0 && x < side && y < side"), so a write there never needs NoteReuse.
+		const bool bNewPage = X >= 0 && Y >= 0 && X < MapTexels && Y < MapTexels
+			&& !Resident.Contains(FIntPoint(X - X % PageTexels, Y - Y % PageTexels));
 		Field->Write(X, Y, Kept); // the field keeps the strongest per channel: a later, better supported write only adds
 		if (bNewPage)
 		{
