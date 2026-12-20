@@ -546,8 +546,9 @@ void World::step() {
     updateSpotting();
     updateCombat(); // steps 3-6: cooldowns, targets, shots, damage and suppression gains
     updateSuppression();
-    updateDrills(); // step 7b (drills.md 7): after the suppression states and breaks, before movement
-    noteCrushers(); // destruction.md 12 step 8: the crushers' cells before they move
+    updateDrills();  // step 7b (drills.md 7): after the suppression states and breaks, before movement
+    updateCarries(); // crossing.md 5.3-5.4 (#1256): after the drag assignment, before movement
+    noteCrushers();  // destruction.md 12 step 8: the crushers' cells before they move
     updateMovement();
     crushStep();           // then the props they entered
     ramStep();             // destruction-v2.md 8: a tank within reach of its approach cell queues its ram
@@ -637,12 +638,13 @@ void World::applyFiltered(const Command& cmd) {
             break;
         }
     switch (cmd.type) {
-    case CommandType::SpawnSquad:
+    case CommandType::SpawnSquad: {
         // A unit type the data does not have is ignored, like an order for another player's squad. So is a
         // centre that is not finite (#95): it would give every man a non-finite position.
         if (!std::isfinite(cmd.target.x) || !std::isfinite(cmd.target.y)) break;
         // #96: so is a count above kMaxSquadSize (a unit row's size is within it: worldConfigError()), and a
         // spawn that would pass kMaxSoldiers or kMaxSquads. Ignored whole, never clamped.
+        const std::size_t before = squads_.size();
         if (cmd.unitType == kNoUnitType) {
             if (cmd.count <= std::uint32_t(kMaxSquadSize) && spawnFits(cmd.count))
                 spawnSquad(cmd.player, cmd.target, cmd.count, kNoUnitType, spawnHeading(cmd.heading));
@@ -651,7 +653,10 @@ void World::applyFiltered(const Command& cmd) {
             if (spawnFits(size))
                 spawnSquad(cmd.player, cmd.target, size, cmd.unitType, spawnHeading(cmd.heading));
         }
+        // crossing.md 5.1 (#1256): the new squad's last `wounded` members spawn wounded, carry on.
+        if (cmd.wounded > 0 && squads_.size() > before) spawnWounded(std::uint32_t(before), cmd.wounded);
         break;
+    }
     case CommandType::Move:
         // orders.md 7: an out-of-range pace is ignored silently, like an unknown unit type. The pace is the
         // player's choice and sticks even if orderMove() then halts the squad (no path: MoveFailed); it only
@@ -717,6 +722,10 @@ void World::applyFiltered(const Command& cmd) {
     case CommandType::SetScreen: // drills.md 5: stored even while broken or without smoke
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player)
             squads_[cmd.squad].screenMoves = cmd.on;
+        break;
+    case CommandType::SetCarry: // crossing.md 5.2: as SetScreen; off drops the carries in updateCarries()
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player)
+            squads_[cmd.squad].carry = cmd.on;
         break;
     case CommandType::Engage:
         // orders.md 4.3: the target must be another player's squad with a living member, else OrderDropped.
@@ -1126,6 +1135,10 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         wounded_.push_back(0);
         dragging_.push_back(kNoSoldier);
         draggedBy_.push_back(kNoSoldier);
+        bearing_.push_back(kNoSoldier); // #1256
+        carriedBy_.push_back(kNoSoldier);
+        carryPhase_.push_back(0);
+        carryTick_.push_back(0);
         owner_.push_back(player);
         squadOf_.push_back(squadIndex);
         unitType_.push_back(unitType);
@@ -2012,8 +2025,9 @@ void World::takeCover(std::uint32_t si, const std::vector<CellXY>& offsets) {
         // buildings.md 7.3: a man inside (an Exiting squad's) is never a cover seeker.
         // engineers.md 5 step 2: nor is the placer (his cover cell was cleared when he became it).
         if (hp_[m] <= 0 || inside(m) || aboard(m) || m == s.breachPlacer || dragging_[m] != kNoSoldier ||
-            !rules.classSight(classOf(m)).usesCover)
-            continue; // drills.md 6: a dragger's goal and cover cell are the drag's
+            bearing_[m] != kNoSoldier || !rules.classSight(classOf(m)).usesCover)
+            continue; // drills.md 6: a dragger's goal and cover cell are the drag's; crossing.md 5.3: a
+                      // bearer's
         // m is alive, so its own cover cell was collected above. Two men may share a cell (one who stays on a
         // cell someone else reserved); each holder put in one copy and takes out one, so m's is still there.
         // Checked anyway: erasing end() or a different key would be undefined or wrong.
@@ -2160,7 +2174,7 @@ std::vector<HaltPlan> World::planHalts(std::span<const HaltPlanRequest> requests
             pm.slotCell = pm.coverCell = cellOf(pm.slot);
             if (!q) continue;
             const bool usesCover = rules_->classSight(classOf(m)).usesCover;
-            pm.seeker = usesCover && dragging_[m] == kNoSoldier;
+            pm.seeker = usesCover && dragging_[m] == kNoSoldier && bearing_[m] == kNoSoldier; // #1256
             if (pm.seeker) {
                 pm.coverCell = chooseCoverCell(pm.slotCell, *q, guessed, coverOffsets_, reserved);
                 const std::uint64_t key = cellKey(pm.coverCell);
@@ -2337,6 +2351,7 @@ void World::updateFormations() {
 void World::updateMovement() {
     if (paths_) takePaths();
     updateFormations();
+    holdBearers(); // crossing.md 5.3: nothing else moves a fetching or lifting bearer
     const Scalar baseStep = walkSpeed() * kTickSeconds;
     const Scalar arriveSq = config_.arriveRadius * config_.arriveRadius;
     const std::size_t n = posX_.size();
@@ -2359,8 +2374,11 @@ void World::updateMovement() {
             posX_[dragging_[i]] = posX_[i];
             posY_[dragging_[i]] = posY_[i];
         }
+        // crossing.md 5.4: a carried man's position follows his bearer's after every step, moved or not.
+        if (static_cast<CarryPhase>(carryPhase_[i]) == CarryPhase::Carrying) carryAfterMove(i);
     }
-    crawlWounded(); // drills.md 6: the wounded who crawl, after the walkers
+    advanceCarries(); // crossing.md 5.3: fetching ends within arriveRadius, then the lift, then the carry
+    crawlWounded();   // drills.md 6: the wounded who crawl, after the walkers
     // A move ends when every living member is at its goal. With a grid (#143) it also needs the path
     // found and its last waypoint reached, and a follower that blockedStep() kept from moving at all this
     // tick (stuck against a wall short of its goal) counts as there once the leader is.
@@ -2652,6 +2670,14 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
         step *= st->speedMult;
     // drills.md 6: a dragger with his man in tow goes at drag_mps, whatever his suppression or pace.
     if (dragging_[i] != kNoSoldier && dragCarrying(i)) step = rules_->drills.casDragMps * kTickSeconds;
+    // crossing.md 5.3: a fetching bearer walks at the walk speed x his suppression speed_mult (no pace, no
+    // follower factor); 5.4: a carrying bearer, and the leader of a squad with a bearer at work, at most
+    // carry_mps.
+    if (static_cast<CarryPhase>(carryPhase_[i]) == CarryPhase::Fetching) {
+        const SuppressionStateRule* st = stateRule(i);
+        step = baseStep * (st ? st->speedMult : Scalar(1));
+    }
+    if (const Scalar cap = carryStepCap(i); cap > 0) step = std::min(step, cap);
     const Scalar dx = goalX_[i] - posX_[i];
     const Scalar dy = goalY_[i] - posY_[i];
     const Scalar distSq = dx * dx + dy * dy;
@@ -2816,7 +2842,8 @@ void World::updateCombat() {
         // Hands on a wall cannot aim or fire until the man has landed.
         if (climbs_[i].active() || directedHold || (s.moving && pace && !pace->fireOnMove) ||
             (rules_ && s.fireMode == FireMode::HoldFire) || s.fallingBack || dragging_[i] != kNoSoldier ||
-            soldierRushing(i)) { // drills.md 6: a dragger picks no target
+            bearing_[i] != kNoSoldier || // crossing.md 5.4: nor a bearer
+            soldierRushing(i)) {         // drills.md 6: a dragger picks no target
             target_[i] = kNoTarget;
             if (cooldown_[i] > 0) --cooldown_[i];
             if (isTurret(i))
@@ -3406,7 +3433,9 @@ void World::crawlWounded() {
     const Scalar step = rules_->drills.casCrawlMps * kTickSeconds;
     const Scalar arriveSq = config_.arriveRadius * config_.arriveRadius;
     for (std::uint32_t i = 0; i < posX_.size(); ++i) {
-        if (!wounded_[i] || draggedBy_[i] != kNoSoldier) continue;
+        // crossing.md 5.3: a man with a bearer stops crawling. (One aboard has his goal at his position: the
+        // ride sets both, updateTransport().)
+        if (!wounded_[i] || draggedBy_[i] != kNoSoldier || carriedBy_[i] != kNoSoldier) continue;
         const Scalar dx = goalX_[i] - posX_[i], dy = goalY_[i] - posY_[i];
         const Scalar distSq = dx * dx + dy * dy;
         if (distSq <= arriveSq) continue;
@@ -3488,14 +3517,17 @@ void World::updateDrags() {
 void World::drillDrag(std::uint32_t si, bool shotNow) {
     const DrillRules& d = rules_->drills;
     Squad& s = squads_[si];
-    if (!config_.grid || dragOffsets_.empty() || s.moving || s.broken ||
+    // crossing.md 5.2: a squad with carry on never drags; its bearers do that job.
+    if (!config_.grid || dragOffsets_.empty() || s.carry || s.moving || s.broken ||
         s.garrisonState != GarrisonState::None || s.mountState != MountState::None || shotNow ||
         (s.lastShotAt != kNeverTick && tick_ - s.lastShotAt < secondsToTicks(d.casDragQuietS)))
         return;
     const Scalar reachSq = d.casDragReachM * d.casDragReachM;
     const Scalar arriveSq = config_.arriveRadius * config_.arriveRadius;
     for (const auto w : s.members) {
-        if (!wounded_[w] || draggedBy_[w] != kNoSoldier) continue;
+        // crossing.md 5: a man aboard rides; one still carried this tick (carry just turned off: the drop is
+        // in updateCarries(), after this) waits for the next second.
+        if (!wounded_[w] || draggedBy_[w] != kNoSoldier || carriedBy_[w] != kNoSoldier || aboard(w)) continue;
         // Exposed: not crawling (more than arriveRadius from a goal) and his cell ranks below 2 against Q.
         if (lengthSq(Vec2{goalX_[w], goalY_[w]} - soldierPosition(w)) > arriveSq) continue;
         Vec2 q = s.coverThreat;
@@ -3510,7 +3542,8 @@ void World::drillDrag(std::uint32_t si, bool shotNow) {
         Scalar bestD2 = 0;
         for (const auto m : s.members) {
             if (hp_[m] <= 0 || m == s.leader || inside(m) || aboard(m) || m == s.breachPlacer ||
-                dragging_[m] != kNoSoldier || !rules_->classSight(classOf(m)).usesCover ||
+                dragging_[m] != kNoSoldier || bearing_[m] != kNoSoldier ||
+                !rules_->classSight(classOf(m)).usesCover ||
                 static_cast<SuppressionState>(suppState_[m]) == SuppressionState::Pinned ||
                 soldierWalkingToCover(m))
                 continue;
@@ -4153,6 +4186,29 @@ std::uint64_t World::stateHash() const {
             h.add(wounded_[i]);
             h.add(dragging_[i]);
         }
+    // Casualty carry (#1256, crossing.md 5): hashed only where set, so every world without a carry keeps its
+    // hash. The casevac numbers are not in the data hash (data.h CasevacRules), so they are hashed here while
+    // any squad has carry on: that is when they can change a result.
+    {
+        bool anyCarry = false;
+        for (std::uint32_t si = 0; si < squads_.size(); ++si)
+            if (squads_[si].carry) {
+                anyCarry = true;
+                h.add(si);
+            }
+        if (anyCarry && rules_ && rules_->casevac.enabled) {
+            h.add(rules_->casevac.carryMps);
+            h.add(rules_->casevac.pickupS);
+            h.add(rules_->casevac.reachM);
+        }
+        for (std::uint32_t i = 0; i < bearing_.size(); ++i)
+            if (bearing_[i] != kNoSoldier) {
+                h.add(i);
+                h.add(bearing_[i]);
+                h.add(carryPhase_[i]);
+                h.add(carryTick_[i]);
+            }
+    }
     // Start zones (#233) are fixed input that changes taking cover: hashed only when present, so worlds
     // without a scenario keep their hashes.
     if (hasZones_) h.add(zonesHash_);

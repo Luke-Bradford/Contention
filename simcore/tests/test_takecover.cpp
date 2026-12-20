@@ -2007,6 +2007,186 @@ TEST_CASE("casualty: T-DRL-12 a quiet halted squad drags its wounded man to the 
     }
 }
 
+// #1256 (crossing.md 5.2, T-CARRY-6's drag half): the same quiet halted squad with carry on never drags: a
+// bearer carries W instead. Carry off drops the carry, and the drag of drills.md 6 runs again.
+TEST_CASE("casualty: T-CARRY-6 a squad with carry on never drags; with carry off it drags again") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = casTables();
+    REQUIRE(d.combat->casevac.enabled);
+    DragRun r(g, d);
+    World& w = r.w;
+    w.submit({.tick = w.tick(), .player = 0, .type = CommandType::SetCarry, .squad = 0, .on = true});
+    bool dragged = false, carried = false;
+    while (w.tick() < 400) {
+        w.step();
+        dragged = dragged || countEvents(w, CombatEventType::DragStarted) > 0;
+        carried = carried || countEvents(w, CombatEventType::CarryStarted) > 0;
+    }
+    CHECK_FALSE(dragged); // the drag alone would have started on tick 100
+    CHECK(carried);
+    CHECK(w.soldierCarriedBy(3) == 1); // nearest non-leader (ties the lower index)
+    w.submit({.tick = w.tick(), .player = 0, .type = CommandType::SetCarry, .squad = 0, .on = false});
+    w.step();
+    CHECK(countEvents(w, CombatEventType::CarryEnded) == 1);
+    const Tick dropped = w.tick() - 1;
+    Tick started = kNeverTick;
+    while (w.tick() < 600 && started == kNeverTick) {
+        w.step();
+        if (countEvents(w, CombatEventType::DragStarted) > 0) started = w.tick() - 1;
+    }
+    REQUIRE(started != kNeverTick);
+    CHECK(started <= dropped + 20); // the next drag second
+    CHECK(w.soldierDraggedBy(3) == 1);
+}
+
+namespace {
+
+void setCarry(World& w, bool on) {
+    w.submit({.tick = w.tick(), .player = 0, .type = CommandType::SetCarry, .squad = 0, .on = on});
+}
+
+} // namespace
+
+TEST_CASE("casualty: with carry on the squad never drags, even with no casevac block (#1256)") {
+    const GameplayGrid g = testGrid();
+    DataTables d = casTables();
+    d.combat->casevac = {};
+    DragRun r(g, d);
+    World& w = r.w;
+    setCarry(w, true);
+    bool dragged = false;
+    while (w.tick() < 400) {
+        w.step();
+        dragged = dragged || countEvents(w, CombatEventType::DragStarted) > 0;
+    }
+    CHECK_FALSE(dragged); // the drag alone would have started on tick 100
+    CHECK(w.soldierCarriedBy(3) == kNoSoldier);
+}
+
+TEST_CASE("casualty: a drag begun before carry on runs on; neither its man nor its dragger is sent (#1256)") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = casTables();
+    SUBCASE("the dragged man waits though B is free") {
+        DragRun r(g, d);
+        World& w = r.w;
+        w.stepN(150);
+        REQUIRE(w.soldierDragging(1) == 3);
+        setCarry(w, true);
+        w.stepN(30); // through the assignment second at tick 160
+        CHECK(w.soldierDragging(1) == 3);
+        CHECK(w.soldierCarriedBy(3) == kNoSoldier);
+        CHECK(w.soldierBearing(2) == kNoSoldier);
+    }
+    SUBCASE("a second wounded man (B) waits: the only other fit man is the dragger") {
+        DragRun r(g, d);
+        World& w = r.w;
+        w.stepN(150);
+        REQUIRE(w.soldierDragging(1) == 3);
+        WorldTestAccess::wound(w, 2);
+        setCarry(w, true);
+        w.stepN(30);
+        CHECK(w.soldierDragging(1) == 3);
+        CHECK(w.soldierCarriedBy(2) == kNoSoldier);
+        CHECK(w.soldierBearing(1) == kNoSoldier);
+        bool sent = false; // the drag ends, and on a later second he is sent
+        for (int k = 0; k < 400 && !sent; ++k) {
+            w.step();
+            sent = w.soldierBearing(1) != kNoSoldier;
+        }
+        CHECK(sent);
+    }
+}
+
+TEST_CASE("casualty: a wounded man aboard is never dragged (#1256)") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = casTables();
+    DragRun r(g, d);
+    World& w = r.w;
+    // A stand-in carrier beside W (a one-man squad, soldier 5): W rides it, his position its.
+    w.submit(spawnGeneric({101, 133}));
+    w.step();
+    pin(w, 5, {101, 133});
+    WorldTestAccess::setAboard(w, 3, 2);
+    bool dragged = false;
+    while (w.tick() < 400) {
+        w.step();
+        dragged = dragged || countEvents(w, CombatEventType::DragStarted) > 0;
+    }
+    CHECK_FALSE(dragged); // on foot he is dragged on tick 100 (T-DRL-12)
+}
+
+TEST_CASE("casualty: on the step carry goes off, a bearer is no dragger yet (#1256)") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = casTables([](DrillRules& x) { x.casMinFighters = 1; });
+    DragRun r(g, d);
+    World& w = r.w;
+    WorldTestAccess::wound(w, 2); // B: A is sent to him (member order), W (soldier 3) has nobody
+    setCarry(w, true);
+    while (w.tick() < 200)
+        w.step();
+    REQUIRE(w.soldierBearing(1) == 2);
+    REQUIRE(w.soldierCarriedBy(3) == kNoSoldier);
+    setCarry(w, false);
+    w.step(); // tick 200, a drag second: A still bears B when the drag looks (the drop comes after)
+    CHECK(countEvents(w, CombatEventType::DragStarted) == 0);
+    CHECK(countEvents(w, CombatEventType::CarryEnded) == 1);
+    Tick started = kNeverTick;
+    while (w.tick() < 400 && started == kNeverTick) {
+        w.step();
+        if (countEvents(w, CombatEventType::DragStarted) > 0) started = w.tick() - 1;
+    }
+    CHECK(started == 220); // the next second, A is free
+}
+
+TEST_CASE("casualty: a carrying bearer takes no cover cell when his squad halts, as planHalt says (#1256)") {
+    const GameplayGrid g = testGrid();
+    World w({.seed = 173, .data = &realData(), .grid = &g});
+    w.submit(spawnGeneric(kHome, 4));
+    w.step();
+    WorldTestAccess::wound(w, 3);
+    setCarry(w, true);
+    std::uint32_t bearer = kNoSoldier;
+    for (int k = 0; k < 400; ++k) {
+        w.step();
+        bearer = w.soldierCarriedBy(3);
+        if (bearer != kNoSoldier && w.soldierCarryPhase(bearer) == CarryPhase::Carrying) break;
+    }
+    REQUIRE(bearer != kNoSoldier);
+    REQUIRE(w.soldierCarryPhase(bearer) == CarryPhase::Carrying);
+    const HaltPlan plan = w.planHalt(0, {101, 111}, {0, 1});
+    bool someSeeker = false;
+    for (const HaltPlanMember& pm : plan.members) {
+        if (pm.soldier == bearer) CHECK_FALSE(pm.seeker);
+        someSeeker = someSeeker || pm.seeker;
+    }
+    CHECK(someSeeker);
+    w.submit(move(0, {101, 111}, w.tick()));
+    runToHalt(w, 0);
+    CHECK(w.soldierCarryPhase(bearer) == CarryPhase::Carrying);
+    CHECK_FALSE(w.soldierCoverCell(bearer));
+    CHECK(w.soldierCoverCell(0)); // the leader takes cover as built
+}
+
+TEST_CASE("casualty: a man sent to carry gives his cover cell up (#1256, crossing.md 5.3)") {
+    const GameplayGrid g = testGrid();
+    World w({.seed = 173, .data = &realData(), .grid = &g});
+    w.submit(spawnGeneric(kHome, 4));
+    w.step();
+    w.submit(move(0, {101, 111}, w.tick()));
+    runToHalt(w, 0);
+    for (std::uint32_t i = 0; i < 4; ++i)
+        REQUIRE(w.soldierCoverCell(i)); // the halted squad holds its cover cells
+    WorldTestAccess::wound(w, 3);
+    setCarry(w, true);
+    for (int k = 0; k < 21 && w.soldierCarriedBy(3) == kNoSoldier; ++k)
+        w.step();
+    const std::uint32_t d = w.soldierCarriedBy(3);
+    REQUIRE(d != kNoSoldier);
+    CHECK_FALSE(w.soldierCoverCell(d));
+    for (std::uint32_t i = 0; i < 3; ++i)
+        if (i != d) CHECK(w.soldierCoverCell(i)); // the others keep theirs
+}
+
 TEST_CASE("casualty: T-DRL-12 a drag goes on when the squad is shot at, and a Move order drops it") {
     const GameplayGrid g = testGrid();
     const DataTables d = casTables();

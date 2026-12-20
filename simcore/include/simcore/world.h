@@ -66,6 +66,14 @@ enum class MountState : std::uint8_t {
     Dismounting = 4, // leaving by the ramp, one man per ramp interval
 };
 
+// A bearer's phase (crossing.md 5.3-5.4, #1256). Stored value; append only.
+enum class CarryPhase : std::uint8_t {
+    None = 0,
+    Fetching = 1, // walking to his wounded man
+    Lifting = 2,  // within arriveRadius of him, standing still for pickup_s
+    Carrying = 3, // the man on his back: his position follows the bearer's
+};
+
 // A squad's breach state (engineers.md 1). Stored value; append only.
 enum class BreachState : std::uint8_t {
     None = 0,
@@ -172,6 +180,10 @@ struct Squad {
     // drills.md 5 (#838): the player's option to screen the squad's own crossings with hand smoke. Set by
     // SetScreen, stored even while broken or without smoke; the slice AI never sets it.
     bool screenMoves = false;
+    // crossing.md 5.2 (#1256): the player's carry option: its fit men carry its wounded. Set by SetCarry
+    // (stored even while broken or without a casevac block) and by spawnWounded(); the AI never sets it in
+    // M5.
+    bool carry = false;
     // Bounding (#837, drills.md 4, 8): boundPhase 0 None, 1 A (the leader and side-0 followers rush), 2 B
     // (side-1 followers rush); boundTick: the tick the phase began; boundFrom: the leader's position then.
     std::uint8_t boundPhase = 0;
@@ -295,7 +307,7 @@ struct HaltPlanMember {
     CellXY coverCell{};     // the cover cell 11.4 picks (the slot's cell when he stays or seeks none)
     std::uint32_t rank = 0; // 11.1 rank of coverCell against the plan's Q: 2 heavy or hidden, 1 light, 0 none
     bool hidden = false;    // rank 2 because Q cannot see the cell, not because of heavy cover
-    bool seeker = false;    // takes cover at all (class uses cover, not the breach placer or a dragger)
+    bool seeker = false;    // takes cover at all (class uses cover, not the placer, a dragger or a bearer)
 };
 
 // A squad's planned halt. `members` are the living men that walk to a slot (not the ones inside a building or
@@ -585,7 +597,15 @@ enum class CombatEventType : std::uint8_t {
     // Building fire (#1036, building-fire.md 11): BuildingFire (`building`, `fireStage` 1..4, and on stage 1
     // `fireCause`: -1 = HE, else the building it spread from) once on the tick b reaches each stage, in the
     // fire step (step 6, before BuildingDamaged). Output only, never read by the sim.
-    BuildingFire
+    BuildingFire,
+    // Casualty carry (#1256, crossing.md 5.3-5.5). CarryStarted (`shooter` = the bearer, `target` = the
+    // wounded man) when the lift ends and the carry begins; CarryEnded (same fields) when it ends: `survived`
+    // 1 when the pair boarded a carrier (5.5), 0 for a drop (5.4). WoundedLost (`target`, `carrier` = the
+    // carrier squad, or kNoSquad) when a wounded man dies of his wounds: aboard a carrier that is killed
+    // (5.5), or, from S-CROSS, on his deadline. Output only, never read by the sim.
+    CarryStarted,
+    CarryEnded,
+    WoundedLost
 };
 
 enum class HitKind : std::uint8_t { Wall = 0, Roof = 1 };
@@ -994,6 +1014,12 @@ class World {
     bool soldierWounded(std::uint32_t i) const { return wounded_[i] != 0; }
     std::uint32_t soldierDragging(std::uint32_t i) const { return dragging_[i]; }
     std::uint32_t soldierDraggedBy(std::uint32_t i) const { return draggedBy_[i]; }
+    // Casualty carry (#1256, crossing.md 5): squad `s` has carry on; the wounded man bearer `i` fetches,
+    // lifts or carries, and the bearer of wounded man `i` (kNoSoldier = none); bearer `i`'s phase.
+    bool squadCarry(std::uint32_t s) const { return squads_[s].carry; }
+    std::uint32_t soldierBearing(std::uint32_t i) const { return bearing_[i]; }
+    std::uint32_t soldierCarriedBy(std::uint32_t i) const { return carriedBy_[i]; }
+    CarryPhase soldierCarryPhase(std::uint32_t i) const { return static_cast<CarryPhase>(carryPhase_[i]); }
     // Firing arcs (#928, arcs.md 4, 9): a vehicle listed in arcs.turrets has a gun with its own yaw: a world
     // bearing (unit vector) that the hull's turn does not drag, set from the spawn heading and turned toward
     // the target or the guard by the gun step. soldierGunYaw() is nullopt for any other soldier. The guard is
@@ -1225,9 +1251,9 @@ class World {
     }
     // Infantry transport (#400, transport.md 11), pure reads. carrierSeats(s): seats of squad s if it is a
     // carrier (a one-soldier squad whose unit has transport.seats; 0 otherwise, and without combat rules);
-    // carrierPassengers(s): living soldiers aboard it; squadMount(s): mount state and carrier;
-    // soldierAboard(i): the carrier squad soldier i rides in, nullopt when not aboard (the dead ride
-    // nothing).
+    // carrierPassengers(s): soldiers aboard it, wounded included (crossing.md 5.5, #1256); squadMount(s):
+    // mount state and carrier; soldierAboard(i): the carrier squad soldier i rides in, nullopt when not
+    // aboard (the dead ride nothing; the wounded do).
     std::uint32_t carrierSeats(std::uint32_t s) const;
     std::uint32_t carrierPassengers(std::uint32_t s) const;
     // squadIsRider(s): every living member is infantry or engineer class, or generic (1 "rider"; the
@@ -1510,7 +1536,22 @@ class World {
     void dropDrag(std::uint32_t dragger);                       // link cleared, DragEnded, W stays
     bool dragCarrying(std::uint32_t dragger) const;             // the dragger has reached his man
     void crawlWounded();                                        // step 8: the wounded crawl
-    void takeCoverAfterHalts(); // end of movement: halted squads, in index order
+    // Casualty carry (#1256, crossing.md 5.1-5.5); in carry.cpp.
+    // 5.1, a SpawnSquad's `wounded`: the last `count` members of the new squad `s` become wounded where they
+    // stand, as drills.md 6 makes a man wounded (hp 0, goal = position) but with no Kill, no Wounded event
+    // and no casualty points, and the squad gets carry on. Nothing happens unless 0 < count < its size and
+    // every member is alive and of a class that uses cover.
+    void spawnWounded(std::uint32_t s, std::uint32_t count);
+    void updateCarries();                    // step 7b, after the drills: drops, then (once a second) bearers
+    void assignBearers(std::uint32_t squad); // 5.3, one squad
+    void dropCarry(std::uint32_t bearer);    // 5.4: link cleared, CarryEnded (survived 0), W stays
+    void holdBearers();                      // step 8, before the walk: 5.3's goals for fetching and lifting
+    void carryAfterMove(std::uint32_t bearer);  // step 8, after bearer's walk: W follows a carrying bearer
+    void advanceCarries();                      // step 8, after the walk: fetching -> lifting -> carrying
+    bool squadHasBearer(const Squad& s) const;  // 5.4: any member fetching, lifting or carrying
+    Scalar carryStepCap(std::uint32_t i) const; // 5.4: metres a tick for a carrier or his leader, else 0
+    std::uint32_t carriedWounded(const Squad& s) const; // 5.5: its wounded not aboard that have a bearer
+    void takeCoverAfterHalts();                         // end of movement: halted squads, in index order
     void takeCover(std::uint32_t squad, const std::vector<CellXY>& offsets); // 11.3 Q, then 11.4 per seeker
     // 11.4 steps 2-5 for one man standing in cell `at`: the cell he takes (`at` when he stays). `reserved` is
     // the sorted cell keys of the other men's cover cells. Shared by takeCover() and planHalts().
@@ -1921,6 +1962,13 @@ class World {
     // draggedBy_ is the reverse link, rebuilt from dragging_ (not hashed, not saved).
     std::vector<std::uint8_t> wounded_;
     std::vector<std::uint32_t> dragging_, draggedBy_;
+    // Casualty carry (#1256, crossing.md 5): bearing_ is the wounded man this soldier fetches, lifts or
+    // carries (kNoSoldier = none), carryPhase_ his CarryPhase and carryTick_ the tick his lift began
+    // (fetching: 0). Hashed only where a link exists, and saved. carriedBy_ is the reverse link, rebuilt (not
+    // hashed, not saved).
+    std::vector<std::uint32_t> bearing_, carriedBy_;
+    std::vector<std::uint8_t> carryPhase_;
+    std::vector<Tick> carryTick_;
     // Scratch of one apply step: the deaths that draw for wounded, in ascending index (not hashed).
     std::vector<std::uint32_t> woundCandidates_;
     std::vector<CellXY> crawlOffsets_, dragOffsets_; // #839: radius lists, same tie order

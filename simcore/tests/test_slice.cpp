@@ -6,6 +6,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -280,6 +281,17 @@ TEST_CASE("T-SLICE-2: AI vs AI on seed 1 reaches an outcome and captures the vil
     CHECK(r.outcome.endTick < kTicks); // decided by the battle, not the clock
     CHECK(r.outcome.reason != MatchEndReason::Time);
     CHECK(r.villageCaptures >= 1);
+}
+
+// #1256 (crossing.md 5.2, 12 T-CARRY-7): the AI never sets carry, and no slice force spawns wounded, so the
+// carry rules never run in an AI battle (the reference hashes hold; see the PR's simcli table).
+TEST_CASE("T-CARRY-7: no commander sends SetCarry and nobody spawns wounded in the slice") {
+    const SliceRun& r = seed1();
+    const auto carry =
+        std::count_if(r.replay.commands.begin(), r.replay.commands.end(),
+                      [](const Command& c) { return c.type == CommandType::SetCarry || c.wounded != 0; });
+    CHECK(carry == 0);
+    CHECK(r.replay.commands.size() > 100); // the commanders did send orders
 }
 
 TEST_CASE("T-SLICE-3: the seed 1 AI vs AI run is deterministic") {

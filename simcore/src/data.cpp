@@ -2676,6 +2676,32 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
             }
         }
     }
+    // casevac (#1248, #1256, crossing.md 5): exactly the keys doc, carry_mps, pickup_s and reach_m, ranges as
+    // the schema's. Not hashed into contentHash() (see CasevacRules in data.h).
+    if (const JsonValue* cv = doc->find("casevac")) {
+        constexpr std::string_view p = "casevac";
+        if (cv->kind != JsonValue::Kind::Object) {
+            r.fail(p, "must be an object");
+        } else {
+            CasevacRules& k = c.casevac;
+            k.enabled = true;
+            constexpr std::array<std::string_view, 4> kKeys = {"doc", "carry_mps", "pickup_s", "reach_m"};
+            for (const auto& member : cv->members)
+                if (std::find(kKeys.begin(), kKeys.end(), member.first) == kKeys.end())
+                    r.fail(std::string(p), "unknown key '" + member.first + "'");
+            if (const JsonValue* d = r.member(*cv, "doc", p); d && d->kind != JsonValue::Kind::String)
+                r.fail("casevac.doc", "must be a string");
+            k.carryMps = r.number(*cv, "carry_mps", p);
+            k.pickupS = r.number(*cv, "pickup_s", p);
+            k.reachM = r.number(*cv, "reach_m", p);
+            if (!(k.carryMps > 0 && k.carryMps <= 2))
+                r.fail("casevac.carry_mps", "must be greater than 0 and at most 2");
+            if (!(k.pickupS >= 0 && k.pickupS <= 10))
+                r.fail("casevac.pickup_s", "must be at least 0 and at most 10");
+            if (!(k.reachM > 0 && k.reachM <= 50))
+                r.fail("casevac.reach_m", "must be greater than 0 and at most 50");
+        }
+    }
     // building_fire (#1036, building-fire.md 3): exactly the keys doc, classes (exactly shell, upper, whole,
     // each with exactly its six keys) and smoke (exactly margin_m, build_s, fade_s), ranges as the schema's.
     // The schema cannot compare two keys: untenable_s < fall_s < burn_s per class and build_s + fade_s <=
