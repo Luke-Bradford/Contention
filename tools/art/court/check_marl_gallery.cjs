@@ -46,11 +46,25 @@ async function film(browser, width) {
     const errors = []
     page.on('pageerror', err => errors.push(err.message))
     const click = (id, name) => page.locator('#' + id).getByRole('button', {name, exact: true}).click()
-    const frame = (height, n) => page.waitForFunction(([h, number]) => {
+    const frame = (height, n, filmName = 'Brew') => page.waitForFunction(([h, number, file]) => {
       const v = document.querySelector('#gamePlayback')
       return v.paused && !v.seeking && v.readyState >= 2 && v.videoWidth === 1920 &&
-        v.currentSrc.endsWith('/Brew' + h + '.mp4') && Math.abs(v.currentTime - number / 30) < .025
-    }, [height, n])
+        v.currentSrc.endsWith('/' + file + h + '.mp4') && Math.abs(v.currentTime - number / 30) < .025
+    }, [height, n, filmName])
+    await page.goto(home + '?bursts')
+    await frame(40, 0, 'Strata')
+    await click('switches', 'Bank')
+    await frame(40, 14, 'Strata')
+    await click('heights', '150 m')
+    await frame(150, 14, 'Strata')
+    await click('switches', 'Settled')
+    await frame(150, 108, 'Strata')
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await page.locator('#matchView').click()
+    await page.waitForFunction(() => document.querySelector('#gamePhoto img').currentSrc.endsWith('/GunNow150.webp'))
+    await page.locator('#earlierClips').selectOption('Ground bursts')
+    await click('switches', 'Field')
+    await frame(40, 26, 'Strata')
     await page.goto(home + '?armour')
     await click('switches', 'Plate down')
     await frame(40, 45)
@@ -261,6 +275,7 @@ async function run() {
   const browser = await chromium.launch({channel: process.env.COURT_BROWSER || undefined})
   try {
     const latest = 'GunNow40.webp'
+    for (const h of [40, 150]) await check(browser, 'Strata' + h + '.mp4', '?bursts', latest)
     await check(browser, '', '?ruts', 'SiltAfter40.webp')
     for (const key of ['Before', 'After']) {
       for (const h of [40, 150]) await check(browser, 'Silt' + key + h + '.webp', '?ruts', latest)

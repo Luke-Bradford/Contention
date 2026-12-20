@@ -121,7 +121,7 @@ class Study(tread_study.Passage):
             if p["kind"] == "scrub" and 254 < p["x"] < 480 and 710 < p["y"] < 866
         ]
 
-    def meadow(self, data, z):
+    def meadow(self, data, z, *, height_at=on_mesh):
         mesh = {}
         counts = {}
         # The seeded draw order is part of the paired study. Keep the
@@ -149,7 +149,7 @@ class Study(tread_study.Passage):
                 if kind in ("Bent", "Straw"):
                     h *= 0.77
                     w *= 0.94
-            mesh[name].add_instance(transform(x, -y, on_mesh(z, x, y) - 0.038 * load, (w, w, h), -a))
+            mesh[name].add_instance(transform(x, -y, height_at(z, x, y) - 0.038 * load, (w, w, h), -a))
             counts[kind] = counts.get(kind, 0) + 1
 
         for k, x, y, a, w, h in data["instances"]:
