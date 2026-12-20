@@ -2,6 +2,7 @@
 
 from math import hypot
 
+YAW = 108
 FPS = 30
 FRAMES = 120
 HZ = 120

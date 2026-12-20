@@ -70,10 +70,11 @@ def path(side):
     return ROOT+'/M_Patina_'+side
 
 
-def build(side):
+def build(side, *, destination=None, coat=None):
     char = side=='char'
-    mat = LIB.duplicate_asset(source(side), path(side))
-    if not mat or mat.get_path_name().split('.')[0]!=path(side):
+    dest = destination or path(side)
+    mat = LIB.duplicate_asset(source(side), dest)
+    if not mat or mat.get_path_name().split('.')[0]!=dest:
         raise ValueError(side)
 
     def original(prop):
@@ -135,7 +136,10 @@ float3 ash = lerp(Paint, float3(.013,.009,.006), Wear.x);
 float3 scraped = lerp(ash, {edge}, Wear.y);
 return lerp(scraped, float3(.002,.001,.001), Wear.z);
 """
-    inputs = dict(Paint=original(PROP.MP_BASE_COLOR), Wear=mask)
+    base = original(PROP.MP_BASE_COLOR)
+    if coat:
+        base = coat(code, base, rest, sources)
+    inputs = dict(Paint=base, Wear=mask)
     output(code('Paint loss', formula, -460, -200, inputs), PROP.MP_BASE_COLOR)
     for label, prop, y, steel, soot in (
             ('Roughness', PROP.MP_ROUGHNESS, 360, .42 if char else .31, .93),
@@ -144,7 +148,7 @@ return lerp(scraped, float3(.002,.001,.001), Wear.z);
         output(code(label, body, -410, y, dict(Original=original(prop), Wear=mask), TYPE.CMOT_FLOAT1), prop)
     MEL.recompile_material(mat)
     if not LIB.save_loaded_asset(mat, False):
-        raise ValueError(path(side))
+        raise ValueError(dest)
 
 
 def run():

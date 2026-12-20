@@ -5,8 +5,16 @@
 #include "plate_scuff.h"
 #include "spur_sides.h"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <iomanip>
 #include <iostream>
 #include <locale>
+#include <stdexcept>
+#include <vector>
 
 using namespace CourtDoor;
 using namespace CourtDoor::Capture;
@@ -91,7 +99,8 @@ int main()
         if (!bursts[i].start(entry,d,{},Verdict::penetration,{145.,.16,{1.,.5,.12}},
                              173u+unsigned(i),false,[](Vec,Vec){return true;})) return 5;
     }
-    if (!wear.advance(Scars::State::burnt)) return 6;
+    // A cold knockout retains the driving surface and its original scar coordinates.
+    // Move to the charred mesh only when an actual fire warrants that transition.
     std::cout << "paint";
     for (float v : wear.pack(Scars::Piece::lower)) std::cout << ' ' << v;
     std::cout << "\nplate";

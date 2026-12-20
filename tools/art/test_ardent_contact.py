@@ -52,7 +52,7 @@ class ArdentContact(unittest.TestCase):
 
     def replay(self, root, court, tables, kit, compiler, msvc):
         # A stationary flat carrier under the real generated side panels, with both
-        # triangles retained through the wreck swap. No proprietary mesh tables.
+        # hits retained on the unburned hull. No proprietary mesh tables.
         (tables / "patina_map.h").write_text("""
 #include "tank_scars.h"
 namespace CourtDoor::Steel::Scars {

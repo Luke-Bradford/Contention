@@ -13,10 +13,17 @@ from strike_ground import compression, verify
 from tread_grade import fit
 
 HERE = Path(__file__).resolve().parent
-DIGEST = "0f9fd9452cc41e5f606b71a72c2f1ad5f154834d528ceeb77813ae08f1923726"
+RELEASE = json.loads((HERE / "rivet_release.json").read_bytes())
+DIGEST = RELEASE["sha256"]["rivet.txt"]
 # #1235, mode1_40/tread.log. Displayed launch XY in map metres and
 # Ardent contact relative to the carrier, in cm. The log rounds both.
 OBSERVED = ((108, 359.7, 940.3, -15, -198, 118), (111, 398.5, 939.1, 33, -180, 118))
+
+
+def check_models(content):
+    for key, value in RELEASE["source_content_sha256"].items():
+        if sha256((content / key).read_bytes()).hexdigest() != value:
+            raise ValueError("Changed carrier " + key)
 
 
 def check_sources(folder):
@@ -72,9 +79,13 @@ def read(text):
     if sha256(text.encode("ascii")).hexdigest() != DIGEST:
         raise ValueError("Recheck the landing against both battle hits")
     frames, sparks, soil, hits = {}, {}, {}, []
-    paint = plate = rest = None
+    paint = plate = ()
+    rest = -1
     for line in text.splitlines():
         key, *data = line.split()
+        if len(data) != {"hit": 7, "paint": 32, "plate": 6, "frame": 41,
+                         "rest": 1, "spark": 20, "soil": 14}.get(key):
+            raise ValueError("Unexpected field count for " + key)
         parts = tuple(map(float, data))
         if not all(map(isfinite, parts)):
             raise ValueError("Non-finite sample")
@@ -91,11 +102,9 @@ def read(text):
         elif key in ("spark", "soil"):
             group = sparks if key == "spark" else soil
             group.setdefault(int(data[0]), []).append(parts[1:])
-        else:
-            raise ValueError(key)
-    if ([h[0] for h in hits] != [3, -1] or len(paint) != 32 or min(paint[3], paint[11]) <= 0
+    if (rest < 0 or [h[0] for h in hits] != [3, -1] or len(paint) != 32 or min(paint[3], paint[11]) <= 0
             or len(plate) != 6 or plate[1] != 2 or list(frames) != list(range(rest+1))
-            or any(len(f) != 40 for f in frames.values()) or len(sparks[0]) != 2
+            or len(sparks.get(0, ())) != 2 or not (sparks.keys() | soil.keys()) <= frames.keys()
             or any(frames[t][36] <= 75 for t in soil)):
         raise ValueError("Unexpected replay state")
     return frames, sparks, soil, paint, plate, hits

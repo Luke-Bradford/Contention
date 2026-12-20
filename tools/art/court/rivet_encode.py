@@ -12,7 +12,7 @@ from armour_audio import bank, BEDS, MOTOR, WEIGHT, cue_start
 from brew_encode import frame_bytes
 from exchange_audio import RATE, stereo
 from rivet_bake import read
-from rivet_clock import ARRIVAL, contacts, FPS, FRAMES, HZ
+from rivet_clock import ARRIVAL, contacts, FPS, FRAMES, HZ, YAW
 from vale_break_film import add_clip
 
 
@@ -68,7 +68,7 @@ def encode(root, src, output, work, ffmpeg):
                     "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(target)]
             with subprocess.Popen(args, stdin=subprocess.PIPE) as proc:
                 for i in range(FRAMES):
-                    png = frame_bytes(src/f"Shot{i:03d}_{h}_90.png")
+                    png = frame_bytes(src/f"Shot{i:03d}_{h}_{YAW}.png")
                     if png[16:24] != (1920).to_bytes(4, "big")+(1080).to_bytes(4, "big"):
                         raise ValueError("Expected the native 1080p review camera")
                     proc.stdin.write(png)
