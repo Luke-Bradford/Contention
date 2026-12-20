@@ -378,7 +378,13 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      followed by a corrected event with the same number (#916, PR #1240).
 167. Put a compile-and-run check for a C++ art fixture in the test directory discovered by validate.
      Check the emitted values as well as the exit code (#916, PR #1240).
-168. Put `#undef NDEBUG` before all includes in an assertion-based C++ test and exercise it in a release
+168. A presenter that places things at a model's sockets reads them through the shared helper
+     (`AContentionMapView::GetBuildingModelPanes`), never its own copy of the socket loop (#1226, PR #1232).
+169. After any `git reset --soft` onto a newer `origin/main`, read `git status --short` before committing: a
+     squash can silently revert files that main changed since the branch point (#1227, PR #1239).
+170. After switching an art kit between Nanite and non-Nanite, A/B the frame time and also look at 150 m and a far
+     low angle: Nanite thins foliage into broken lines unless area preservation is set (#1230, PR #1246).
+171. Put `#undef NDEBUG` before all includes in an assertion-based C++ test and exercise it in a release
      build so the checks still run with the production flags (#916, PR #1247).
-169. Check the platform and compiler before building a helper that produces hash-pinned art. Exercise
+172. Check the platform and compiler before building a helper that produces hash-pinned art. Exercise
      its release flags in the reader test and verify output bytes separately (#916, PR #1247).
