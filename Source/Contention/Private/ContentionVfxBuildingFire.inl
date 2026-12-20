@@ -154,6 +154,25 @@ bool UContentionVfxComponent::BuildingFireAnchors(FBuildingFireFx& F) const
 		const simcore::Vec2 C = simcore::GameplayGrid::cellCentre(static_cast<uint32>(Cells[I].x), static_cast<uint32>(Cells[I].y));
 		F.RoofPoints.Add(ContentionCoords::ToWorld(FVector2f(C.x, C.y), RoofZCm));
 	}
+	// #1207: the fire's body from the sim's cells, never the drawn roof pieces: in the roof under the eaves while it stands, a metre
+	// under the tops of the walls left standing once it is in (the walls hide the flames' foot), on the rubble of a ruin.
+	TArray<FVector2f> CellsM;
+	CellsM.Reserve(static_cast<int32>(Cells.size()));
+	for (const simcore::CellXY& Cell : Cells)
+	{
+		const simcore::Vec2 C = simcore::GameplayGrid::cellCentre(static_cast<uint32>(Cell.x), static_cast<uint32>(Cell.y));
+		CellsM.Add(FVector2f(C.x, C.y));
+	}
+	const float BodyZCm = bRuin ? RoofZCm
+		: bRoofGone ? FMath::Max(RoofZCm - 100.f, (Spec->BaseM + 0.3f) * CmPerMetre + LiftCm)
+					: (Spec->BaseM + Spec->HeightM) * CmPerMetre + LiftCm;
+	F.FlamePoints.Reset();
+	for (const int32 I : ContentionBuildingFire::FlamePoints(CellsM, FireLook.FlamePointSpacingM, FireLook.MaxFlamePoints))
+	{
+		F.FlamePoints.Add(ContentionCoords::ToWorld(CellsM[I], BodyZCm));
+	}
+	UE_LOG(LogContention, Display, TEXT("Fire: building %u flame points at stage %d: %d over %d cells, %.0f cm high"), F.Building, F.Stage,
+		F.FlamePoints.Num(), CellsM.Num(), BodyZCm);
 	F.CloudCell = ContentionBuildingFire::CloudCentreCell(Spec->Polygon);
 	const simcore::Vec2 Centre = simcore::GameplayGrid::cellCentre(static_cast<uint32>(FMath::Max(0, F.CloudCell.X)),
 		static_cast<uint32>(FMath::Max(0, F.CloudCell.Y)));
@@ -201,6 +220,80 @@ ContentionBuildingFire::FLevels UContentionVfxComponent::BuildingFireLevels(uint
 	const float AgeS = static_cast<float>(static_cast<int64>(Sim.tick()) - Sim.buildingFireTick(Building)) / simcore::kTicksPerSecond;
 	const float StageAgeS = AgeS - ContentionBuildingFire::StageStartS(Stage, Rule.untenableS, Rule.fallS, Rule.burnS);
 	return ContentionBuildingFire::LevelsAt(Stage, StageAgeS, FireLook);
+}
+
+ContentionBuildingFire::FFlameCover UContentionVfxComponent::BuildingFlameCover(const FBuildingFireFx& F, int32 Stage, float& OutAgeS,
+	float& OutUntenableS, float& OutFallS) const
+{
+	OutAgeS = 0.f;
+	OutUntenableS = 0.f;
+	OutFallS = 0.f;
+	if (!BuildingFireClock(F.Building, OutAgeS, OutUntenableS)) // the class is valid past this (and Data, its combat rules)
+	{
+		return {};
+	}
+	const simcore::FireClassRule& Rule = Subsystem->GetData()->combat->buildingFire.cls(
+		static_cast<simcore::FireClass>(Subsystem->GetSim()->buildingFireClass(F.Building)));
+	OutFallS = static_cast<float>(Rule.fallS);
+	return ContentionBuildingFire::FlameCoverAt(Stage, OutAgeS, OutUntenableS, OutFallS, static_cast<float>(Rule.burnS), FireLook);
+}
+
+bool UContentionVfxComponent::AddBodyFire(FBuildingFireFx& F, int32 Stage, const ContentionBuildingFire::FFlameCover& Cover, float AgeS,
+	float UntenableS, float FallS)
+{
+	using namespace ContentionBuildingFire;
+	const bool bOn = CVarBuildingFlames.GetValueOnGameThread() != 0;
+	const bool bVolume = HullFire != nullptr && CVarHullFire.GetValueOnGameThread() != 0;
+	const int32 N = F.FlamePoints.Num();
+	const FIntPoint Level = DrawnLevel(Cover, N);
+	if (Level != F.DrawnLevel)
+	{
+		UE_LOG(LogContention, Display, TEXT("Fire: building %u flames: %d of %d points alight at heat %.1f (stage %d, %.1f s after ignition), %s"),
+			F.Building, Level.X, N, static_cast<float>(Level.Y) / 10.f, Stage, AgeS,
+			!bOn ? TEXT("not drawn (Contention.BuildingFlames 0)") : bVolume ? TEXT("hull fire volumes") : TEXT("flame clips"));
+		F.DrawnLevel = Level;
+	}
+	if (!bOn)
+	{
+		return true; // nothing drawn, and no flame clips either
+	}
+	if (!bVolume || Level.X == 0)
+	{
+		return bVolume;
+	}
+	// HULL_FIRE.md's presenter contract per point: the flame at the point's own heat; on the first SmokePoints points the black smoke
+	// at BodySmoke of it, rising from when the point lit (a loaded game draws the same: every age is from the sim's t_i); the phase
+	// fixed per building and point.
+	const FBrewUp& Look = Config.BrewUp;
+	const FVector Wind = WindCmps() / CmPerMetre;
+	const FVector2f Sun = HullSunXY();
+	for (int32 K = 0; K < N; ++K)
+	{
+		const float Heat = FMath::Min(1.f, PointHeat(Cover, K, N));
+		if (!(Heat > 0.f))
+		{
+			continue;
+		}
+		ContentionHullFire::FLevels Gas;
+		Gas.Heat = Heat;
+		if (K < FireLook.SmokePoints)
+		{
+			Gas.Oil = FMath::Clamp(Heat * FireLook.BodySmoke, 0.f, 1.f);
+			Gas.TopM = FMath::Clamp(Look.SmokeRiseMps * (AgeS - PointLitAtS(K, N, UntenableS, FallS, FireLook)), 0.f, ContentionHullFire::HeightM);
+		}
+		ContentionHullFire::FCue Placed;
+		if (ContentionHullFire::Cue(F.FlamePoints[K], AgeS, WindowRank(HashCombine(F.Seed, 0xB0D7u), K), Gas, FVector2f(Wind.X, Wind.Y),
+				Look.SmokeRiseMps, Sun, Placed))
+		{
+			// Scaled about the fuel point, so the flame keeps its foot there (the shader works in the cube's own unit space: OPEN_RAY).
+			const float Scale = FMath::Max(0.1f, FireLook.BodyVolumeScale);
+			Placed.CentreCm = F.FlamePoints[K] + (Placed.CentreCm - F.FlamePoints[K]) * Scale;
+			Placed.Scale *= Scale;
+			HullXf.Add(ContentionHullFire::CubeTransform(Placed));
+			ContentionHullFire::Pack(Placed, HullData);
+		}
+	}
+	return true;
 }
 
 bool UContentionVfxComponent::BuildingFireClock(uint32 Building, float& OutAgeS, float& OutUntenableS) const
@@ -489,6 +582,7 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 	}
 	BuildingFires = MoveTemp(Next);
 	PeakBuildingFires = FMath::Max(PeakBuildingFires, BuildingFires.Num());
+	const int32 HullBefore = HullXf.Num(); // EmitHullFires' wreck cubes; the buildings' are appended after them
 	const bool bFlips = FlipsReady();
 	const FVector Wind = WindCmps();
 	const bool bColumnVolume = RoofColumnMaterial() != nullptr; // #1106: the volume column instead of the column puffs, never both
@@ -515,10 +609,29 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 		}
 		const float Dt = F.LastNow < 0.f ? 0.f : FMath::Clamp(Now - F.LastNow, 0.f, FireMaxDtS);
 		F.LastNow = Now;
-		const FLevels L = BuildingFireLevels(F.Building, Stage);
+		// #1207: how much flame the building shows is FlameCoverAt's, from the sim's fire state alone. Once the roof is in, the
+		// windows', the gable bays' and the ground light's flames die down with it, whatever roof, shell or model is drawn.
+		float AgeS = 0.f, UntenableS = 0.f, FallS = 0.f;
+		const FFlameCover Cover = BuildingFlameCover(F, Stage, AgeS, UntenableS, FallS);
+		FLevels L = BuildingFireLevels(F.Building, Stage);
+		if (Stage == StageFallen)
+		{
+			L.WindowFlame *= Cover.Heat;
+			L.RoofFlame *= Cover.Heat;
+			L.Light *= Cover.Heat;
+		}
 		F.Light = L.Light;
 		AddHearth(F, Stage, L); // #1105: Codex's panes, opening volumes, kit soot and gable bays (it may set F.Light from the gas)
-		const bool bGable = GableDraws(F);
+		const bool bBodyVolume = AddBodyFire(F, Stage, Cover, AgeS, UntenableS, FallS);
+		const int32 Points = F.FlamePoints.Num();
+		TArray<int32, TInlineAllocator<8>> Alight; // the flame points alight, in rank order (none with Contention.BuildingFlames 0)
+		for (int32 K = 0; K < Points && CVarBuildingFlames.GetValueOnGameThread() != 0; ++K)
+		{
+			if (PointHeat(Cover, K, Points) > 0.f)
+			{
+				Alight.Add(K);
+			}
+		}
 		FRandomStream& R = F.Random;
 		auto Due = [&](EFirePart Part, float Rate) {
 			F.Carry[Part] += FMath::Max(0.f, Rate) * Dt;
@@ -620,6 +733,17 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 				}
 			}
 		}
+		// #1207: the fire's body over the footprint: the hull fire volumes (AddBodyFire), else the flame clips at the points alight, each
+		// at its own heat. The gable bays' fire (#1105) draws on top where the drawn kit has fallen roof pieces; it changes nothing here.
+		if (!bBodyVolume && !Alight.IsEmpty())
+		{
+			++NumBodyClipFrames;
+			for (int32 K = Due(PartRoofFlame, FlameRate * static_cast<float>(Alight.Num()) * 0.6f); K > 0; --K)
+			{
+				const int32 P = Alight[R.RandRange(0, Alight.Num() - 1)];
+				Flame(F.FlamePoints[P], FVector::ZeroVector, FireLook.FlameM * FireLook.RoofFlameScale, PointHeat(Cover, P, Points));
+			}
+		}
 		if (F.RoofPoints.Num() > 0)
 		{
 			// Smoke through the roof (1, 2), flames through it once it is in (3), embers rising off them.
@@ -628,17 +752,13 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 				Smoke(F.RoofPoints[R.RandRange(0, F.RoofPoints.Num() - 1)], FVector::ZeroVector, FireLook.SmokeM, FireLook.SmokeColour, 0.55f,
 					FireLook.SmokeRiseMps * 1.3f);
 			}
-			// The roof's flames are the gable bays' when there are any (#1105, GABLE.md: PartRoofFlame suppressed there); the embers and
-			// the smoulder then rise from the bays' fuel points, else from the roof points.
-			for (int32 K = bGable ? 0 : Due(PartRoofFlame, FlameRate * F.RoofPoints.Num() * 0.6f * (L.RoofFlame > 0.f ? 1.f : 0.f)); K > 0; --K)
-			{
-				Flame(F.RoofPoints[R.RandRange(0, F.RoofPoints.Num() - 1)], FVector::ZeroVector, FireLook.FlameM * FireLook.RoofFlameScale, L.RoofFlame);
-			}
-			const TArray<FVector>& Fuel = bGable && !F.BaySources.IsEmpty() ? F.BaySources : F.RoofPoints; // non-empty either way (the if above)
+			// The embers rise off the flame points alight (#1207: the fire's body, not the drawn roof), else the roof points; the smoulder
+			// off the flame points, else the roof points.
+			const TArray<FVector>& Fuel = F.FlamePoints.IsEmpty() ? F.RoofPoints : F.FlamePoints; // non-empty either way (the if above)
 			for (int32 K = Due(PartEmbers, 8.f * L.RoofFlame); K > 0; --K)
 			{
-				FParticle& P = Add(EKind::Glow, Fuel[R.RandRange(0, Fuel.Num() - 1)], Now, R.FRandRange(1.5f, 3.f), 14.f, 6.f,
-					SparkColour * SparkGlow, 0);
+				const FVector& From = Alight.IsEmpty() ? Fuel[R.RandRange(0, Fuel.Num() - 1)] : F.FlamePoints[Alight[R.RandRange(0, Alight.Num() - 1)]];
+				FParticle& P = Add(EKind::Glow, From, Now, R.FRandRange(1.5f, 3.f), 14.f, 6.f, SparkColour * SparkGlow, 0);
 				P.Vel = Wind * 0.5f + FVector(R.FRandRange(-60.f, 60.f), R.FRandRange(-60.f, 60.f), R.FRandRange(250.f, 550.f));
 				P.Drag = 0.4f;
 				P.MinPx = 1.f;
@@ -682,6 +802,7 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 			}
 		}
 	}
+	PeakBodyVolumes = FMath::Max(PeakBodyVolumes, HullXf.Num() - HullBefore);
 	PeakColumns = FMath::Max(PeakColumns, Columns);
 	PeakColumnsMeasured = FMath::Max(PeakColumnsMeasured, Measured);
 }

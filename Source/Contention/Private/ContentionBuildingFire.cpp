@@ -53,6 +53,116 @@ FLevels LevelsAt(int32 Stage, float StageAgeS, const FLook& Look)
 	return L;
 }
 
+FFlameCover FlameCoverAt(int32 Stage, float AgeS, float UntenableS, float FallS, float BurnS, const FLook& Look)
+{
+	FFlameCover C;
+	if (!FMath::IsFinite(AgeS) || !FMath::IsFinite(UntenableS) || !FMath::IsFinite(FallS) || !FMath::IsFinite(BurnS) || !(UntenableS >= 0.f)
+		|| !(FallS > UntenableS) || !(BurnS > FallS))
+	{
+		return C;
+	}
+	switch (Stage)
+	{
+	case StageUntenable:
+		// The fire vents through the standing roof, a point at a time.
+		C.Heat = FMath::Clamp(Look.VentHeat, 0.f, 1.f);
+		C.Share = FMath::Clamp(Look.VentShare, 0.f, 1.f) * FMath::Clamp((AgeS - UntenableS) / (FallS - UntenableS), 0.f, 1.f);
+		break;
+	case StageFallen:
+	{
+		// The roof is in: the whole footprint burns, then dies down before it goes out.
+		const float DieS = FMath::Min(FMath::Max(0.f, Look.DieDownS), 0.5f * (BurnS - FallS));
+		const float Left = DieS > 0.f ? FMath::Clamp((BurnS - AgeS) / DieS, 0.f, 1.f) : 1.f;
+		C.Heat = Left;
+		C.Share = FMath::Lerp(FMath::Clamp(Look.DieDownShare, 0.f, 1.f), 1.f, Left);
+		break;
+	}
+	default:
+		break; // 1: inside, 4: out (the smoulder), anything else: no fire
+	}
+	return C;
+}
+
+float PointHeat(const FFlameCover& Cover, int32 Rank, int32 Points)
+{
+	if (Cover.IsEmpty() || Points < 1 || Rank < 0 || Rank >= Points)
+	{
+		return 0.f;
+	}
+	return Cover.Heat * FMath::Clamp(Cover.Share * static_cast<float>(Points) - static_cast<float>(Rank), 0.f, 1.f);
+}
+
+float PointLitAtS(int32 Rank, int32 Points, float UntenableS, float FallS, const FLook& Look)
+{
+	// FlameCoverAt's stage 2 share x Points passes Rank at this share of the stage; past VentShare it waits for the fall.
+	const float Vents = FMath::Clamp(Look.VentShare, 0.f, 1.f) * static_cast<float>(Points);
+	if (Points < 1 || Rank < 0 || !(static_cast<float>(Rank) < Vents) || !(FallS > UntenableS))
+	{
+		return FallS;
+	}
+	return UntenableS + (FallS - UntenableS) * static_cast<float>(Rank) / Vents;
+}
+
+TArray<int32> FlamePoints(TConstArrayView<FVector2f> CellsM, float SpacingM, int32 MaxPoints)
+{
+	TArray<int32> Kept;
+	const int32 N = CellsM.Num();
+	if (N == 0 || MaxPoints < 1)
+	{
+		return Kept;
+	}
+	FVector2f Centroid = FVector2f::ZeroVector;
+	for (const FVector2f& P : CellsM)
+	{
+		Centroid += P;
+	}
+	Centroid /= static_cast<float>(N);
+	int32 First = 0;
+	for (int32 I = 1; I < N; ++I)
+	{
+		if (FVector2f::DistSquared(CellsM[I], Centroid) < FVector2f::DistSquared(CellsM[First], Centroid))
+		{
+			First = I;
+		}
+	}
+	Kept.Add(First);
+	TArray<float> Nearest; // each cell's squared distance to the nearest point kept
+	Nearest.SetNumUninitialized(N);
+	for (int32 I = 0; I < N; ++I)
+	{
+		Nearest[I] = FVector2f::DistSquared(CellsM[I], CellsM[First]);
+	}
+	const float MinD2 = FMath::Square(FMath::Max(0.f, SpacingM));
+	while (Kept.Num() < MaxPoints)
+	{
+		int32 Far = 0;
+		for (int32 I = 1; I < N; ++I)
+		{
+			Far = Nearest[I] > Nearest[Far] ? I : Far; // strictly farther: the lowest index on a tie
+		}
+		if (!(Nearest[Far] > 0.f) || Nearest[Far] < MinD2)
+		{
+			break;
+		}
+		Kept.Add(Far);
+		for (int32 I = 0; I < N; ++I)
+		{
+			Nearest[I] = FMath::Min(Nearest[I], FVector2f::DistSquared(CellsM[I], CellsM[Far]));
+		}
+	}
+	return Kept;
+}
+
+FIntPoint DrawnLevel(const FFlameCover& Cover, int32 Points)
+{
+	int32 Alight = 0;
+	for (int32 R = 0; R < Points; ++R)
+	{
+		Alight += PointHeat(Cover, R, Points) > 0.f ? 1 : 0;
+	}
+	return FIntPoint(Alight, Alight > 0 ? FMath::RoundToInt(Cover.Heat * 10.f) : 0);
+}
+
 float StageStartS(int32 Stage, int32 UntenableS, int32 FallS, int32 BurnS)
 {
 	switch (Stage)
