@@ -293,8 +293,10 @@ bool FThrow::Release(const FTransform& Mesh, const FVector& VelocityCmps, const 
 {
 	FState& S = *Impl;
 	S.bReleased = false;
+	// Every cache of an earlier release goes first, so a refused release leaves none of it behind.
 	S.Nodes.Reset();
 	S.Roofs.Reset();
+	S.RoofNear.Reset();
 	S.Height = MoveTemp(Height);
 	S.Mesh = Mesh;
 	S.Velocity = VelocityCmps;

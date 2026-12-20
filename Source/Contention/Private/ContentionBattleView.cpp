@@ -3876,12 +3876,15 @@ void AContentionBattleView::KeelContact(FSoldierView& V, const ContentionKeel::F
 		// From whole centimetres and the tick, not GetTypeHash(FVector): the same seed on every build and platform.
 		const uint32 Seed = HashCombine(HashCombine(GetTypeHash(FMath::RoundToInt32(C.Point.X)), GetTypeHash(FMath::RoundToInt32(C.Point.Y))),
 			HashCombine(GetTypeHash(FMath::RoundToInt32(C.Point.Z)), GetTypeHash(C.Tick)));
-		if (!Surface.IsEmpty())
+		if (Vfx && !Surface.IsEmpty())
 		{
 			Vfx->GroundContact(Surface, FMath::Lerp(ContentionKeel::DustMinM, ContentionKeel::DustMaxM, static_cast<float>(C.Force())),
 				C.Point, At, Seed);
 		}
-		Audio->GroundContact(AtM, static_cast<float>(C.Gain()), At, Seed);
+		if (Audio)
+		{
+			Audio->GroundContact(AtM, static_cast<float>(C.Gain()), At, Seed);
+		}
 		// The mark, through the plates' pool (#1229): with the vehicle's plate history, Contention.PlateMarks and Codex's material.
 		if (V.Plates && GPlateMarks && EnsurePlateMarkMaterial())
 		{
