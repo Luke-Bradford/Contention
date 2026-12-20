@@ -71,7 +71,9 @@ def daylight(world):
             light.set_intensity(5.84)
             light.set_light_color(ue.LinearColor(1.0, 0.935, 0.849, 1.0), True)
             light.set_editor_property("light_source_angle", 1.34)
-            light.set_editor_property("contact_shadow_length", 0.004)
+            # Screen-space contact rays self-shadow the steep road cut in a
+            # crosshatch. Keep the sun's cast shadows and ambient occlusion.
+            light.set_editor_property("contact_shadow_length", 0.0)
         else:
             light.set_intensity(intensity * 0.655)
             light.set_light_color(ue.LinearColor(0.60, 0.765, 1.0, 1.0), True)

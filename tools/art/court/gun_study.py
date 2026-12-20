@@ -149,6 +149,8 @@ class Study:
                     frame(f"Move{row.seed}_{row.tick:03}", 40, yaw, moving=True)
             compare("Loss" if end.lost else "After", yaw)
             frame("Back" + str(end.seed), 40, 26)
+            if end.lost:
+                frame("Reverse", 40, 153)
             for batch in gear + batches:
                 batch.clear_instances()
             turret.set_visibility(False, False)

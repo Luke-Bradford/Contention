@@ -97,6 +97,11 @@ study folder below `Saved/Court` and the normal editor lock and quiet gap.
 
 ## Limits
 
+In a matched reverse control the diagonal hatching on the road bank
+disappeared with contact shadows off and returned after restoration.
+The final pass keeps ordinary cast shadows and ambient occlusion.
+Recheck with the live sky and the material on the battle terrain.
+
 The front field still reads as a soft, mottled surface. The two isolated
 crowns and the hard far parcel edges still need work. The rigid hull fits
 a plane through fourteen belt stations. It sinks on the high part of the
