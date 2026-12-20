@@ -33,6 +33,13 @@ class ArdentContact(unittest.TestCase):
             result = subprocess.run([test, tables/"plate.raw"], cwd=root, check=True, stdout=subprocess.PIPE)
             self.assertIn(b"14 synthetic positions passed", result.stdout)
 
+            # Exercise the private trace reader's toolchain without private input.
+            trace = root / ("throw.exe" if msvc else "throw")
+            build = [compiler, "/nologo", "/EHsc", "/std:c++20", f"/Fe{trace}"] if msvc else [
+                compiler, "-std=c++20", "-o", trace]
+            subprocess.run([*build, court/"keel_trace.cpp"], check=True, cwd=root)
+            self.assertEqual(subprocess.run([trace], cwd=root).returncode, 1)
+
             kit = root / "spur"
             subprocess.run([sys.executable, "-B", court/"spur_export.py", "--tables", kit],
                            check=True, cwd=root)

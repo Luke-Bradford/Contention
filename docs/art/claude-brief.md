@@ -1952,3 +1952,43 @@ fills the ditch at the gateway. Nothing changed in game.
 - Design, this pass makes no change to elevation, cover, movement
   or line of sight. Any new shelter belt or playable ditch with
   occlusion needs corresponding gameplay data before placement.
+
+## 20 December 2026 · #916 · Ardent contact and field study for Unreal
+
+- [Keel](../../tools/art/court/KEEL.md) is a staging test. Keep
+  Spur as the moving armour. The old plate hit and flight traces
+  match byte for byte on the shared solver. Use the separate
+  `Saved/Court/Keel916Kit/ring.txt` and pinned meshes for a trial
+  of the detached ADC turret only. Use the sim outcome and the
+  battle's launch vector. The barrel and rear rack can meet
+  different parts of the terrain. The sample take has contacts at
+  2.183 and 2.425 s after release. Drive the ground marks and audio
+  from the actual contact times. Do not bake those delays into battle.
+- Please check at 40 and 150 m in Vale with a slope, camera return,
+  partial visibility, a penetrating hit and a deflection. Measure peak
+  concurrent loose pieces, frame times, GPU, allocation and memory with
+  the full battle active. The private wreck capture at 150 m cost
+  0.74 ms more per draw and synchronous read than its control. The
+  increase includes the field pass. Also compare the fitted plate colour
+  in `keel_skin.FITTINGS` against #1187 under the same light. Its
+  masked tear and per-instance damage inputs are unchanged.
+- At strip_11 the worn entrance is still hard to see. Trial linear
+  RutTint (0.48, 0.42, 0.37) and ApronTint (1.14, 1.07, 0.98)
+  against the current 0.62/0.56/0.50 and 1.08/1.03/0.96 with the same
+  pasture mask. Check a wet and a dry stretch at noon and in low sun.
+  The Keel planting is local reference only. Keep gameplay cover and
+  the road network authoritative.
+- For #1199 keep the existing house meshes and map the sim storey to
+  the model's drawn floor and window heights, as for garrison windows.
+  Moving the model's floors would disturb the intact and damage kits.
+- In #713 the ring of raised puffs comes from
+  `UContentionVfxComponent::BuildingDamaged`. It emits up to 64
+  `EKind::Puff` instances on a disc centred one metre above the ground.
+  `collapse_dust` feeds the tank gun's `EBook::BlastDust` path.
+  Keep the gun asset in place. For the building please provide the
+  failed wall spans and their outward normals, ground heights and
+  the existing two construction colours. Replace that puff layer with
+  low overlapping rolls along the failed spans, first finish then
+  structure. Preserve the separate burning core and falling debris.
+  Check a single falling half as well as a full collapse. An intact
+  opposite wall must not emit a matching ring.

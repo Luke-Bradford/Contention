@@ -8,7 +8,7 @@ from brew_track import axis, bed, wheel
 from bough_field import margin_trees
 
 
-def deposit(*, height=bed, trees=None):
+def deposit(*, height=bed, trees=None, broken=False):
     rng = Random(9044)
     r = rng.uniform
     m = Metal()
@@ -35,9 +35,17 @@ def deposit(*, height=bed, trees=None):
                 a = x + r(-0.39, 0.39)
                 b = wheel(a, side) + out * r(0.33, 0.77)
                 reach = r(0.042, 0.178)
+                if broken:
+                    # Darker, lower mud in the contact patch. Torn lips in
+                    # the churned corners give way to isolated ejected clods.
+                    patch = (.55 + .23*sin(2.79*x-side) + .21*cos(1.22*x+side))
+                    reach *= .51+.56*patch
+                    b += .29*out*(1.-patch)
                 point = (a, b, height(a, b) + reach * r(0.27, 0.77))
                 rim = []
                 tint = mul((0.164, 0.106, 0.057), r(0.53, 1.38))
+                if broken:
+                    tint = mul((.104, .078, .049), .52+.84*patch)
                 for j in range(5):
                     angle = j * tau / 5
                     u = a + cos(angle) * reach * r(0.63, 1.51)

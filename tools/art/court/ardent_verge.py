@@ -14,7 +14,7 @@ float fresh=smoothstep(-4.8,-2.9,flow.x)*(1.-smoothstep(5.5,10.,flow.x));
 float trackPrint=fresh*shoes*(1.-smoothstep(.042,.12,fwidth(flow.x)));"""
 
 
-def contact(tread):
+def contact(tread, scar=None):
     return """
 float2 flow=float2(.961*x-.276*y,.276*x+.961*y);
 float2 furrow=float2(.81*flow.x,.96*flow.y)+float2(.17,.34);
@@ -44,6 +44,10 @@ float mass=smoothstep(-.37,.56,band+.14*bits+.17*sin(.52*turn));
 float remnants=(1.-smoothstep(.05,.51+.22*mass+aa,windrow))*(1.-smoothstep(.17,.68,aa));
 float residue=mass*(.13+.87*remnants)*head*endPass;
 field=lerp(field,lerp(dry*float3(.83,.62,.37),float3(.38,.295,.148),mulch),.52*residue);
+""" + (FIXED_SKID if scar is None else scar)
+
+
+FIXED_SKID = """
 // The first rim bite, then a short skid across grass. Same timing as throw().
 float2 bite=p+float2(8.851,2.699);
 float2 skid=p+float2(9.69+.43*Slide,2.53+.11*Slide);

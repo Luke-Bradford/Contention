@@ -2,10 +2,9 @@
 
 19 December 2026 · #916 · Unreal staging
 
-Use **Field edge** on `Saved/Art/index.html?trees` to compare the old
-and short skirts under the same light. **Now** and the film also use
-the [updated pasture](PASTURE.md). For the isolated comparison use
-the commands below with the original Marl field. Use **Tank film** or
+The current [field comparison](KEEL.md) uses short plates on both
+sides. For the isolated skirt comparison use the commands below
+with the original Marl field. Use **Tank film** or
 `Saved/Art/index.html?armour` for the six-second sequence. **Battle tank**
 is a separate game capture. Only the local study uses this kit.
 

@@ -108,6 +108,12 @@ def finish(actor, point, vent, stripped, *, under_plate=False, retain_paint=Fals
     elif stripped and under_plate:
         colour += SPALL
     rim = CHIP.replace("gate*metal", "gate*metal*stain*.35") if under_plate else CHIP
+    if weather and hasattr(weather, "TURRET"):
+        links["OnTurret"] = node(ue.MaterialExpressionScalarParameter, -1850, 2910,
+                                parameter_name="OnTurret", default_value=0.)
+        # Both meshes share the hull master. The turret has a different
+        # pivot and no side penetration. Do not duplicate the hull scar.
+        colour += weather.TURRET[bool(stripped)]
     code = SCAR + colour + rim
     layer = node(
         ue.MaterialExpressionCustom,
