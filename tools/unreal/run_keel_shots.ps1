@@ -8,7 +8,8 @@
 #
 # -Set shots (fixed 1/60 s step): the same schedule once per Contention.Keel mode (0: the older arc, the before; 1: the ring) and
 #   per viewer (-Viewers 1 plays as player 1 with -ini LocalPlayer=1: the ADC tank is the enemy, and a contact the viewer does not
-#   see makes no dust, sound or mark). Every run logs its Battle tick hash lines: they must match across all runs (presentation only).
+#   see makes no dust, sound or mark). Every run lasts to sim tick 2400 (121 s; the sim logs its hash at ticks 1200 and 2400, the
+#   second after the top has come to rest): one viewer's runs must log the same hashes in every mode (presentation only).
 #   Two parts:
 #   slope   Contention.LookDevColumn adc_mbt 1 0 1 and Contention.LookDev 246 438: its brewed-up wreck stands at (262, 472) on the
 #           mill terrace's south flank (7-9 deg, #1187); Contention.KeelReplay throws its top live at 9 s. Views at 40 m on the
@@ -50,6 +51,9 @@ function View([double]$t, [double]$x, [double]$y, [int]$height) {
 }
 # The look-dev column: its brewed-up wreck (the third, 16 m east and 34 m north of the point) at (262, 472).
 $SX = 262; $SY = 472
+# The sim logs its hash at fixed ticks (ContentionSimSubsystem.cpp: "if (T == 1200 || T == 2400 || T == 4800)"; 20 ticks a second):
+# a shots run lasts past tick 2400.
+$HashSeconds = 121
 $column = @("5=Contention.LookDevColumn adc_mbt 1 0 1", "5.5=Contention.LookDev $($SX - 16) $($SY - 34)")
 function Summary($log) {
     Get-Content $log | Select-String "Battle tick [0-9]+ hash|Keel turret|KeelReplay|Vehicle damage: soldier [0-9]+ \(player 0\)|fps" |
@@ -73,7 +77,7 @@ if ($Set -eq "shots") {
             $game = $vale + @("-UseFixedTimeStep", "-FPS=60")
             if ($viewer -eq 1) { $game += "-ini:Game:[/Script/Contention.ContentionOrderSettings]:LocalPlayer=1" }
             $run = Invoke-ContentionCapture -Out (Join-Path $Out "keel$($mode)_viewer$viewer") -Name "keel" -Schedule $s -ShotNames $names `
-                -Seconds ([int][math]::Ceiling($BrewAt + 10)) -GameArgs $game -LogPattern $pattern -Engine $Engine
+                -Seconds ([int][math]::Max($HashSeconds, [math]::Ceiling($BrewAt + 10))) -GameArgs $game -LogPattern $pattern -Engine $Engine
             Write-Output "== Contention.Keel $mode, viewer $($viewer): $($run.Stills.Count) stills, peak $([math]::Round($run.PeakMemoryMB)) MB"
             Summary $run.Log
         }

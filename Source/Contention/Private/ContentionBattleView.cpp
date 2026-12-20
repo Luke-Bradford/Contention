@@ -3756,7 +3756,9 @@ void AContentionBattleView::UpdateThrownTurret(FSoldierView& V, float Now)
 		ContentionKeel::FThrow& K = *V.Keel;
 		const double Age = static_cast<double>(Now) - V.ThrownAt;
 		KeelScratch.Reset();
+		const double Solved = K.Stats().SolverSeconds;
 		K.Advance(Age, KeelScratch);
+		KeelFrameSeconds += K.Stats().SolverSeconds - Solved; // this frame's, summed over every throw in Tick
 		V.Thrown->SetWorldTransform(K.MeshAt(Age));
 		for (const ContentionKeel::FContact& C : KeelScratch)
 		{
@@ -5131,6 +5133,9 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		}
 	}
 	PeakKeelLive = FMath::Max(PeakKeelLive, KeelLive);
+	// The solver's time this frame, every throw's (UpdateThrownTurret runs above: the KeelReplay and look-dev loops, UpdateSoldier).
+	KeelWorstFrameMs = FMath::Max(KeelWorstFrameMs, KeelFrameSeconds * 1000.0);
+	KeelFrameSeconds = 0.0;
 	MaxHidden = FMath::Max(MaxHidden, Hidden);
 	FadeCrowns(DeltaSeconds);
 	if (GSoldierTint != bSideTintOn) // Contention.SoldierTint
@@ -5205,11 +5210,11 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 			PeakPlateMarkBytes / 1024.0, Ms.SurfaceQueries, Ms.HeightQueries, Ms.RecordSeconds * 1000.0, PlateMarkSectionUpdates,
 			PlateMarkUploadSeconds * 1000.0, PlateMarkUploadWorstMs, PlateMarkTiles.Num());
 		UE_LOG(LogContention, Display, TEXT("Track contact (#1235): %s"), *TreadSummary());
-		UE_LOG(LogContention, Display, TEXT("Keel turret (#1236, Contention.Keel %d): %d thrown on Codex's ring, %d refused (the arc drawn); "
+		UE_LOG(LogContention, Display, TEXT("Keel turret (#1236, Contention.Keel %d at the end): %d thrown on Codex's ring, %d refused (the arc drawn); "
 			"%d in flight at most, %d at the end; contacts: %d seen (each heard; dust where there is ground; %d marked), %d hidden by fog, %d stale; finished "
-			"throws: %lld ticks, %lld ground nodes, %.2f ms in the solver (worst throw %.2f ms), %.1f KiB per throw at most"), GKeel,
-			KeelThrows, KeelRefused, PeakKeelLive, KeelLive, KeelShown, KeelMarks, KeelHidden, KeelStale, KeelTicks, KeelGroundNodes,
-			KeelSolverSeconds * 1000.0, KeelWorstMs, PeakKeelBytes / 1024.0);
+			"throws: %lld ticks, %lld ground nodes, %.2f ms in the solver (worst throw %.2f ms; worst frame %.2f ms over every throw), %.1f KiB per throw at most"),
+			GKeel, KeelThrows, KeelRefused, PeakKeelLive, KeelLive, KeelShown, KeelMarks, KeelHidden, KeelStale, KeelTicks, KeelGroundNodes,
+			KeelSolverSeconds * 1000.0, KeelWorstMs, KeelWorstFrameMs, PeakKeelBytes / 1024.0);
 		UE_LOG(LogContention, Display, TEXT("%s"), *Vfx->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *Audio->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *DestructionFx->Summary());
