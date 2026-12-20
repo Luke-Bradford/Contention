@@ -389,12 +389,17 @@ bool FContentionBuildingFireGlassTest::RunTest(const FString&)
 		const FVector Out = FVector(Fwd.X, Fwd.Y, 0.0).GetSafeNormal();
 		TestTrue(*FString::Printf(TEXT("%s: the pane's glass is the socket's"), S.Key), PaneCentre(P).Equals(S.Value.GetLocation(), 0.1)
 			&& PaneOut(P).Equals(Out, 1e-3));
+		// GlassFire normalises the direction it is given; a socket's comes unit already (PaneFromSocket: OutSim.GetSafeNormal()).
+		TestTrue(*FString::Printf(TEXT("%s: the pane faces a unit direction"), S.Key), FMath::IsNearlyEqual(P.OutM.Size(), 1.f, 1e-5f));
 		CheckGlassFire(*this, S.Key, P, S.Value.GetLocation(), Out, Look.WindowOutsetM, 60.f, false);
 	}
 	// A drawn frame (#1105) keeps its wall margins: the pane is wider and taller than the glass.
 	const FGlassFire Framed = GlassFire(FVector2f(3.f, 4.f), 150.f, FVector2f(0.f, -1.f), 1.f, 1.2f, 0.3f, 0.2f, Look.WindowOutsetM, 60.f);
 	TestTrue(TEXT("a frame's margins: the glass is less than the pane"), Framed.Ratio.X < 1.f && Framed.Ratio.Y < 1.f);
 	TestTrue(TEXT("a frame's out: sim south is world +Y"), Framed.Out.Equals(FVector(0.0, 1.0, 0.0), 1e-4));
+	// A direction that is not unit is normalised: the foot is still OutsetM out of the glass, not three times it.
+	const FGlassFire Long = GlassFire(FVector2f(3.f, 4.f), 150.f, FVector2f(0.f, -3.f), 1.f, 1.2f, 0.3f, 0.2f, Look.WindowOutsetM, 60.f);
+	TestTrue(TEXT("a long out vector: the foot is OutsetM out"), Long.Foot.Equals(Framed.Foot, 0.01) && Long.Out.Equals(Framed.Out, 1e-4));
 
 	// The models the B2 replay burns (#1231 done-when), intact and half-down, in the mesh's own frame (the placement is a turn and a
 	// shift, which the checks do not depend on), read by the map view's own socket loop. Skipped where they are not imported.
@@ -417,6 +422,11 @@ bool FContentionBuildingFireGlassTest::RunTest(const FString&)
 				const FString What = FString::Printf(TEXT("%s pane %d"), *FPaths::GetBaseFilename(Path), I);
 				Good += CheckGlassFire(*this, What, Found[I], PaneCentre(Found[I]), PaneOut(Found[I]), Look.WindowOutsetM, 60.f, true) ? 1 : 0;
 			}
+			if (Mesh && Found.IsEmpty())
+			{
+				AddWarning(FString::Printf(TEXT("%s has no Window_ sockets: its window fire is not checked (re-run setup_building_windows.py)"),
+					*FPaths::GetBaseFilename(Path)));
+			}
 			if (!Found.IsEmpty())
 			{
 				++Meshes;
@@ -425,8 +435,11 @@ bool FContentionBuildingFireGlassTest::RunTest(const FString&)
 			}
 		}
 	}
-	AddInfo(FString::Printf(TEXT("%d models, %d sockets checked%s"), Meshes, Panes,
-		Meshes == 0 ? TEXT(" (skipped: models not imported here)") : TEXT("")));
+	AddInfo(FString::Printf(TEXT("%d models, %d sockets checked"), Meshes, Panes));
+	if (Meshes == 0)
+	{
+		AddWarning(TEXT("no B2 model with Window_ sockets (Content/ not linked): only the synthetic sockets were checked"));
+	}
 	return true;
 }
 

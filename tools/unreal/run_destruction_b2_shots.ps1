@@ -129,8 +129,11 @@ if ($Halves) {
     Add-Still ($LowS + 2.5) $house1 90 40 "house1_low_down_40m_from_north"
     # #1231: the intact models burning (forced draws, 3 s before the first view; the sim's state again 1.5 s after the last). The
     # stills are listed in time order (the shot names follow it).
-    if ($House1IntactS -lt $LowS + 10 -or $FarmIntactS -lt $House1IntactS + 10 -or $FarmIntactS + 10 -gt $HighS - 2) {
-        throw "-House1IntactS needs 10 s after -LowS, -FarmIntactS 10 s after it and its views done 2 s before -HighS"
+    # -LowS and -HighS were checked above. Each forced draw starts after the views before it (house 1's at -House1IntactS - 3 after
+    # its low-half view at -LowS + 2.5; the farmhouse's at -FarmIntactS - 3 after house 1's restore at -House1IntactS + 6.5) and the
+    # farmhouse's restore (-FarmIntactS + 9) comes before the first -HighS camera move (-HighS - 2).
+    if ($House1IntactS - 3 -le $LowS + 2.5 -or $FarmIntactS - 3 -le $House1IntactS + 6.5 -or $FarmIntactS + 9 -ge $HighS - 2) {
+        throw "-House1IntactS must be over -LowS + 5.5, -FarmIntactS over -House1IntactS + 9.5 and under -HighS - 11"
     }
     $schedule += @("$(F ($House1IntactS - 3))=Contention.BuildingState 3 0", "$(F ($House1IntactS + 6.5))=Contention.BuildingState 3 -1",
         "$(F ($FarmIntactS - 3))=Contention.BuildingState 0 0", "$(F ($FarmIntactS + 9))=Contention.BuildingState 0 -1")
