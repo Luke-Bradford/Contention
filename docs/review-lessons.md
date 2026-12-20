@@ -414,3 +414,11 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 184. For every new `World` member, grep `stateHash()` and `saveSnapshot()` for it in the same diff (#1255, PR #1274).
 185. When adding enum values, tie each snapshot check on that enum's maximum to the config that can produce the new
      values, so a save from one mode can't load another mode's value (#1255, PR #1274).
+186. A bounded LRU cache that frees entries inside a write updates any data derived from it right after that write,
+     not on the next read (#1235, PR #1270).
+187. A guard that relies on another file's layout quotes the line it relies on, so a change there is caught in review
+     (#1235, PR #1270).
+188. The sim logs its hash only at ticks 1200, 2400 and 4800: a hash comparison for an event runs past the next logged
+     tick after that event (#1236, PR #1277).
+189. A solver that catches up in one call is checked at every caller that passes an "already landed" age, so none
+     solves a whole flight in one frame (#1236, PR #1277).
