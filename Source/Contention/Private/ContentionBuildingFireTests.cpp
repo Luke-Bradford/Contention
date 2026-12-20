@@ -3,6 +3,7 @@
 #include "ContentionSections.h"
 #include "Misc/AutomationTest.h"
 #include "simcore/world.h"
+#include <limits>
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -101,6 +102,77 @@ bool FContentionBuildingFireWindowsTest::RunTest(const FString&)
 	const TArray<FVector2f> Tiny = {{1.f, 1.f}, {4.f, 1.f}, {4.f, 4.f}};
 	TestEqual(TEXT("cloud centre cell"), CloudCentreCell(House), FIntPoint(244, 233));
 	TestEqual(TEXT("rounded down"), CloudCentreCell(Tiny), FIntPoint(1, 1));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionBuildingFireCoverTest, "Contention.BuildingFire.FlameCover",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionBuildingFireCoverTest::RunTest(const FString&)
+{
+	// #1207: how much flame a burning building shows comes from the sim's stage and age alone (building_fire.shell: 30, 240, 480).
+	const FLook Look;
+	const float U = 30.f, Fall = 240.f, Burn = 480.f;
+	TestTrue(TEXT("stage 0 shows none"), FlameCoverAt(StageNone, 10.f, U, Fall, Burn, Look).IsEmpty());
+	TestTrue(TEXT("stage 1 shows none (inside: smoke and the windows)"), FlameCoverAt(StageBurning, 20.f, U, Fall, Burn, Look).IsEmpty());
+	TestTrue(TEXT("stage 4 shows none (the smoulder)"), FlameCoverAt(StageOut, 490.f, U, Fall, Burn, Look).IsEmpty());
+	TestTrue(TEXT("bad ages show none"), FlameCoverAt(StageFallen, 300.f, U, U, Burn, Look).IsEmpty()
+		&& FlameCoverAt(StageFallen, std::numeric_limits<float>::quiet_NaN(), U, Fall, Burn, Look).IsEmpty());
+	// 2: venting through the roof, the share growing over the stage to VentShare.
+	TestTrue(TEXT("2: nothing the instant it begins"), FlameCoverAt(StageUntenable, U, U, Fall, Burn, Look).IsEmpty());
+	const FFlameCover Mid = FlameCoverAt(StageUntenable, 0.5f * (U + Fall), U, Fall, Burn, Look);
+	TestEqual(TEXT("2: half way, half the vents"), Mid.Share, 0.5f * Look.VentShare, 1e-5f);
+	TestEqual(TEXT("2: at the vent heat"), Mid.Heat, Look.VentHeat);
+	// 3: the whole footprint at full heat, then dying down before burn_s.
+	const FFlameCover Full = FlameCoverAt(StageFallen, Fall, U, Fall, Burn, Look);
+	TestTrue(TEXT("3: the fall sets the whole footprint alight"), Full.Heat == 1.f && Full.Share == 1.f);
+	TestTrue(TEXT("3: still full before the die-down"), FlameCoverAt(StageFallen, Burn - Look.DieDownS - 1.f, U, Fall, Burn, Look).Heat == 1.f);
+	const FFlameCover Dying = FlameCoverAt(StageFallen, Burn - 0.5f * Look.DieDownS, U, Fall, Burn, Look);
+	TestTrue(TEXT("3: dying down, less heat and less of the footprint"), Dying.Heat == 0.5f && Dying.Share < 1.f && Dying.Share > Look.DieDownShare);
+	TestTrue(TEXT("3: nothing left at burn_s"), FlameCoverAt(StageFallen, Burn, U, Fall, Burn, Look).IsEmpty());
+	const FFlameCover Short = FlameCoverAt(StageFallen, 60.f + 30.f, 10.f, 60.f, 120.f, Look); // whole: 60 s of stage 3
+	TestEqual(TEXT("3: a short stage 3 dies down over its second half only"), Short.Heat, 1.f);
+	// Points light and go dark one by one, in rank order.
+	const int32 N = 6;
+	TestTrue(TEXT("full: every point at full heat"), PointHeat(Full, 0, N) == 1.f && PointHeat(Full, N - 1, N) == 1.f);
+	TestEqual(TEXT("out of range: dark"), PointHeat(Full, N, N), 0.f);
+	TestTrue(TEXT("half way through 2: the first vent lit, the last point dark"), PointHeat(Mid, 0, N) > 0.f && PointHeat(Mid, N - 1, N) == 0.f);
+	TestEqual(TEXT("the drawn level: points alight, heat in tenths"), DrawnLevel(Full, N), FIntPoint(N, 10));
+	TestEqual(TEXT("no fire: level 0"), DrawnLevel(FFlameCover(), N), FIntPoint(0, 0));
+	TestTrue(TEXT("dying: fewer points alight"), DrawnLevel(Dying, N).X < N && DrawnLevel(Dying, N).X > 0);
+	// When each lights: the vents through stage 2 (rank 0 at once), the rest at the fall; and the cover agrees.
+	TestEqual(TEXT("rank 0 lights at untenable_s"), PointLitAtS(0, N, U, Fall, Look), U);
+	TestEqual(TEXT("rank 5 waits for the fall"), PointLitAtS(5, N, U, Fall, Look), Fall);
+	const float Lit1 = PointLitAtS(1, N, U, Fall, Look);
+	TestTrue(TEXT("rank 1 lights during stage 2"), Lit1 > U && Lit1 < Fall);
+	TestTrue(TEXT("dark just before, alight just after"), PointHeat(FlameCoverAt(StageUntenable, Lit1 - 0.5f, U, Fall, Burn, Look), 1, N) == 0.f
+		&& PointHeat(FlameCoverAt(StageUntenable, Lit1 + 0.5f, U, Fall, Burn, Look), 1, N) > 0.f);
+	// The points: a 12 x 8 m footprint of 2 m cells (6 x 4), from the middle out, at least 4 m apart, at most 6.
+	TArray<FVector2f> Cells;
+	for (int32 Y = 0; Y < 4; ++Y)
+	{
+		for (int32 X = 0; X < 6; ++X)
+		{
+			Cells.Add(FVector2f(1.f + 2.f * X, 1.f + 2.f * Y));
+		}
+	}
+	const TArray<int32> P = FlamePoints(Cells, 4.f, 6);
+	TestEqual(TEXT("six points"), P.Num(), 6);
+	bool bApart = true;
+	for (int32 I = 0; I < P.Num(); ++I)
+	{
+		for (int32 J = I + 1; J < P.Num(); ++J)
+		{
+			bApart &= FVector2f::Distance(Cells[P[I]], Cells[P[J]]) >= 4.f - 1e-4f;
+		}
+	}
+	TestTrue(TEXT("at least the spacing apart"), bApart);
+	TestTrue(TEXT("the first is a middle cell"), P.Num() > 0 && FVector2f::Distance(Cells[P[0]], FVector2f(6.f, 4.f)) < 1.5f);
+	TestTrue(TEXT("the next is a far end"), P.Num() > 1 && FVector2f::Distance(Cells[P[1]], Cells[P[0]]) > 5.f);
+	TestEqual(TEXT("the same cells give the same points"), FlamePoints(Cells, 4.f, 6), P);
+	TestEqual(TEXT("a shed of two cells: one point"), FlamePoints({FVector2f(1.f, 1.f), FVector2f(3.f, 1.f)}, 4.f, 6).Num(), 1);
+	TestEqual(TEXT("capped"), FlamePoints(Cells, 2.f, 3).Num(), 3);
+	TestEqual(TEXT("no cells: none"), FlamePoints({}, 4.f, 6).Num(), 0);
 	return true;
 }
 

@@ -350,6 +350,11 @@ private:
 		TArray<uint8> BayMirror;
 		TArray<FVector> BaySources;
 		TArray<FVector> RoofPoints; // world cm: over the roof (on the wall tops once the roof is in)
+		// #1207: the fire's body, from the sim's cells (ContentionBuildingFire::FlamePoints, in the order they light), world cm at the
+		// height the flames stand at this stage: in the roof under the eaves while it stands (2), a metre under the tops of the walls
+		// left standing once it is in (3), on the rubble of a ruin. Never from the drawn roof pieces, shell or model.
+		TArray<FVector> FlamePoints;
+		FIntPoint DrawnLevel = FIntPoint(-1, -1); // ContentionBuildingFire::DrawnLevel logged last (points alight, heat in tenths)
 		FVector Column = FVector::ZeroVector; // world cm: the fire cloud's centre at the roof's height
 		FIntPoint CloudCell = FIntPoint::ZeroValue; // building-fire.md 9: the fire cloud's centre cell
 		// #1106: where Codex's volume column rises (world cm). Measured (ContentionRoofColumn::RootOf) while a listed model stands
@@ -381,6 +386,19 @@ private:
 	bool HearthDraws(const FBuildingFireFx& F, int32 W) const;
 	// True from stage 3 (the roof's fall) for a building whose drawn kit has fallen roof pieces in its footprint (GableBays).
 	bool GableDraws(const FBuildingFireFx& F) const;
+	// #1207: how much flame F's building shows now (ContentionBuildingFire::FlameCoverAt from the sim's stage, t_i and class), and
+	// its age in seconds since ignition (between ticks, as BuildingFireClock) and its class's untenable_s and fall_s; empty without a
+	// fire clock, and then bOutClock is false (the caller must not read the empty cover as a fire gone out).
+	ContentionBuildingFire::FFlameCover BuildingFlameCover(const FBuildingFireFx& F, int32 Stage, bool& bOutClock, float& OutAgeS,
+		float& OutUntenableS, float& OutFallS) const;
+	// #1207: the fire's body as Codex's hull fire volumes (ContentionHullFire's Coal-shaded flame; its black smoke on the first
+	// FLook::SmokePoints points only), one cube per flame point alight, appended to HullXf / HullData. False (nothing appended) when
+	// the volume is not built or Contention.HullFire is 0, and the flame clips then draw the body instead; true with nothing drawn when
+	// Contention.BuildingFlames is 0. Logs a line when the drawn level changes.
+	bool AddBodyFire(FBuildingFireFx& F, int32 Stage, const ContentionBuildingFire::FFlameCover& Cover, float AgeS, float UntenableS,
+		float FallS);
+	// The world unit vector toward the sun in UE XY, dimmed to nothing as the weather dims the sun (the hull fire's SunX, SunY).
+	FVector2f HullSunXY();
 	// How much each part of b's fire shows now (ContentionBuildingFire::LevelsAt from the sim's tick and t_i).
 	ContentionBuildingFire::FLevels BuildingFireLevels(uint32 Building, int32 Stage) const;
 	// A wreck from now: its fire, smoke and light (look-dev, and the sim's VehicleDamaged events).
@@ -583,6 +601,8 @@ private:
 	int32 PeakWake = 0; // #1104: most trail segments drawn with the wake strip in one frame
 	// #1035: buildings drawn burning at once (peak), and roofs seen falling in (the spark burst).
 	int32 PeakBuildingFires = 0, NumRoofFalls = 0;
+	// #1207: most hull fire volumes drawn over burning buildings in one frame, and the building-frames the flame clips drew instead.
+	int32 PeakBodyVolumes = 0, NumBodyClipFrames = 0;
 	// #1106: most volume columns drawn in one frame, and of them on a measured root.
 	int32 PeakColumns = 0, PeakColumnsMeasured = 0;
 	// #907 step 6: wrecks bound to the hull fire volume when their death played, and the most cubes drawn in one frame.
