@@ -392,3 +392,5 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      delivery bytes on the import host (#916, PR #1265).
 174. Test the maximum row and column of a packed shader mask, plus both overflows. Reserve seed and
      padding slots explicitly (#916, PR #1265).
+175. Exercise geometry pins on both sides of rounding ties by perturbing every generated vertex
+     channel within the stated tolerance (#916, PR #1265).

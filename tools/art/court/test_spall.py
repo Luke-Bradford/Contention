@@ -62,10 +62,15 @@ class SpallTests(unittest.TestCase):
         }
         for name, parts in GABLES.items():
             m = build(name)
-            digest = sha256()
-            for batch in m.rows.values():
-                digest.update(np.rint(np.round(batch, 9) * 10000).astype("<i4").tobytes())
-            self.assertEqual(digest.hexdigest(), pins[name])
+            # Check both sides of every channel, including exact ties.
+            # A change inside this interval must land on the same grid.
+            for epsilon in (0., -1.e-10, 1.e-10):
+                digest = sha256()
+                for batch in m.rows.values():
+                    values = np.asarray(batch) + epsilon
+                    grid = np.rint(np.round(values, 9) * 10000)
+                    digest.update(grid.astype("<i4").tobytes())
+                self.assertEqual(digest.hexdigest(), pins[name], (name, epsilon))
             self.assertEqual(list(m.rows), [BOARD, BRICK, TILE])
             shards = np.asarray(m.rows[TILE])
             self.assertLess(len(shards) // 3, 1800)

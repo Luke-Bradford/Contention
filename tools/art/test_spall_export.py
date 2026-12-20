@@ -9,8 +9,14 @@ import unittest
 class RoofExport(unittest.TestCase):
     def test_public_build(self):
         # Court exporters use sibling imports. Isolate their search path.
-        subprocess.run(
-            [sys.executable, "-B", "-m", "unittest", "test_spall"],
-            cwd=Path(__file__).resolve().parent / "court",
-            check=True,
+        folder = Path(__file__).resolve().parent / "court"
+        self.assertTrue((folder / "test_spall.py").is_file())
+        run = subprocess.run(
+            [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(folder), "-p", "test_spall.py"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
         )
+        self.assertEqual(run.returncode, 0, run.stdout)
+        self.assertNotIn("Ran 0 tests", run.stdout)

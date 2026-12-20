@@ -123,6 +123,7 @@ def run(root, folder, *, reopen=False):
     inputs = MEL.get_inputs_for_material_expression(master, mask)
     if len(inputs) != 1 or not isinstance(inputs[0], ue.MaterialExpressionCustom):
         raise ValueError("Unexpected spall mask")
+    # Accept CRLF/LF and a terminal newline. Spaces on each line still count.
     if inputs[0].get_editor_property("code").splitlines() != (HERE / "spall_mask.ush").read_text("ascii").splitlines():
         raise ValueError("Stale spall mask")
     for row in rows:
