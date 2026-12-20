@@ -57,8 +57,13 @@ running gear and which parts of the route can receive pressure.
    build the alternate mesh or use the verified kit as `$kit`.
    Blender assigns fresh object IDs and times. Compare the vertex
    layout and triangle counts on rebuild. The importer pins the
-   delivered FBX bytes. Each bake compiles this checkout’s trace
-   reader in a temporary directory and uses it for both outputs.
+   delivered FBX bytes. The release bake requires Windows and the
+   MSVC 19.52.37029 x64 compiler pinned in `ride_bake.py`. It compiles
+   this checkout's reader in a temporary directory for both outputs.
+   The release machine used Python 3.14.4, NumPy 2.5.5 and Pillow 13.0.
+   Keep the output hash checks when updating tools. Portable C++ tests
+   exercise the geometry without claiming byte equivalence across
+   math libraries or PNG encoders.
 
    ```powershell
    $kit = "Saved/Court/Ride916Kit"

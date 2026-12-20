@@ -9,11 +9,23 @@ from unittest import TestCase
 
 import numpy as np
 
-from ride_bake import pack, unpack, triangles, contact_mask
+from ride_bake import pack, unpack, triangles, contact_mask, run_trace
 from ride_bind import bind, rest
 
 
 class RunningGear(TestCase):
+    def test_release_compiler_before_build(self):
+        with patch("ride_bake.subprocess.run") as build:
+            with patch("ride_bake.sys.platform", "linux"), self.assertRaisesRegex(RuntimeError, "Windows"):
+                run_trace("")
+            with (
+                patch("ride_bake.sys.platform", "win32"),
+                patch("ride_bake.shutil.which", return_value=__file__),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "release compiler"):
+                    run_trace("")
+            build.assert_not_called()
+
     def test_rigid_link_on_each_side(self):
         for sign, start in [(-1, 1), (1, 87)]:
             vertices = []

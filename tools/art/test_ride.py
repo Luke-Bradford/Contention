@@ -21,11 +21,16 @@ class Ride(unittest.TestCase):
             def build(name):
                 exe = str(Path(tmp) / (name + (".exe" if sys.platform == "win32" else "")))
                 source = str(COURT / (name + ".cpp"))
-                cmd = (
-                    [cc, "/nologo", "/EHsc", "/std:c++20", "/DNDEBUG", source, "/Fe:" + exe]
-                    if cl
-                    else [cc, "-std=c++20", "-DNDEBUG", source, "-o", exe]
-                )
+                if cl:
+                    flags = ["/nologo", "/std:c++20", "/O2", "/MD", "/EHsc", "/fp:precise"]
+                    if name == "test_ride":
+                        flags.append("/DNDEBUG")
+                    cmd = [cc, *flags, source, "/Fe:" + exe]
+                else:
+                    flags = ["-std=c++20", "-O2", "-fno-fast-math", "-ffp-contract=off"]
+                    if name == "test_ride":
+                        flags.append("-DNDEBUG")
+                    cmd = [cc, *flags, source, "-o", exe]
                 subprocess.run(cmd, cwd=tmp, check=True)
                 return exe
 

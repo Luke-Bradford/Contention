@@ -115,25 +115,32 @@ def contact_mask(mask, coverage):
     return data.astype("uint8").tobytes()
 
 
+# The release table includes libm results. Use the same compiler for the private byte checks.
+RELEASE_CL = "87b094e4fb3c646247b8eb515b5daa4fd73f991fe7cc42e98c0c9e3d3805d6fb"
+
+
 def run_trace(values):
     """Build the reader from this checkout once for both outputs."""
-    msvc = sys.platform == "win32"
-    compiler = shutil.which("cl" if msvc else "c++")
+    if sys.platform != "win32":
+        raise RuntimeError("The release bake requires Windows x64 and MSVC 19.52.37029")
+    compiler = shutil.which("cl.exe")
     if not compiler:
-        raise RuntimeError("Use an MSVC developer shell or a C++20 compiler")
+        raise RuntimeError("Use an MSVC x64 developer shell")
+    if sha256(Path(compiler).read_bytes()).hexdigest() != RELEASE_CL:
+        raise RuntimeError("Expected the MSVC 19.52.37029 x64 release compiler")
     source = str(Path(__file__).resolve().with_name("ride_trace.cpp"))
     with TemporaryDirectory() as tmp:
-        exe = str(Path(tmp).resolve() / ("ride.exe" if msvc else "ride"))
-        cmd = (
-            [compiler, "/nologo", "/std:c++20", "/O2", "/MD", "/EHsc", "/fp:precise", source, "/Fe:" + exe]
-            if msvc
-            else [compiler, "-std=c++20", "-O2", "-ffp-contract=off", source, "-o", exe]
-        )
-        subprocess.run(cmd, cwd=tmp, check=True)
+        exe = str(Path(tmp).resolve() / "ride.exe")
+        cmd = [compiler, "/nologo", "/std:c++20", "/O2", "/MD", "/EHsc", "/fp:precise", source, "/Fe:" + exe]
+        build = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True, errors="replace")
+        if build.returncode:
+            raise RuntimeError(f"Trace build failed\n{build.stdout}{build.stderr}")
         data = values.encode("ascii")
 
         def read(*args):
-            return subprocess.run([exe, *args], cwd=tmp, input=data, stdout=subprocess.PIPE, check=True).stdout
+            return subprocess.run(
+                [exe, *args], cwd=tmp, input=data, stdout=subprocess.PIPE, check=True
+            ).stdout
 
         return read(), read("--contacts")
 
