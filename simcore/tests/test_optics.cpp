@@ -582,14 +582,18 @@ GuidedRun guidedAtGarage(const DataTables& data, Vec2 p, const std::vector<Vec2>
     return run;
 }
 
-// indirect-fire.md 4: I = P + u x tri(s) + v x tri(s x deflection_ratio), u along the line of fire.
+// indirect-fire.md 4: I = P + u x tri(s) + v x tri(s x deflection_ratio), u along the line of fire. A tri(s)
+// draw is strictly inside -s..s, but projecting I back onto u and v rounds: 1 mm of slack, far below the 4 m
+// and 60 m spreads the checks tell apart.
+constexpr Scalar kScatterSlackM = Scalar(0.001);
+
 bool withinScatter(const GuidedRun& run, Vec2 i, Scalar s, Scalar deflectionRatio) {
     const Vec2 d = run.point - run.tube;
     const Vec2 u = d * (Scalar(1) / length(d));
     const Vec2 v{-u.y, u.x};
     const Vec2 off = i - run.point;
     const Scalar along = off.x * u.x + off.y * u.y, across = off.x * v.x + off.y * v.y;
-    return std::abs(along) <= s && std::abs(across) <= s * deflectionRatio;
+    return std::abs(along) <= s + kScatterSlackM && std::abs(across) <= s * deflectionRatio + kScatterSlackM;
 }
 
 } // namespace
@@ -655,6 +659,7 @@ TEST_CASE(
     const GuidedRun twoSides = guidedAtGarage(data, centre, {{533, 438}, {533, 478}});
     CHECK(twoSides.observed);
     CHECK(twoSides.spread == rule->spreadFinalM);
+    REQUIRE(twoSides.impacts.size() == std::size_t(rule->missionRounds));
     for (const Vec2 i : twoSides.impacts)
         CHECK(withinScatter(twoSides, i, rule->spreadFinalM, ratio));
 }
