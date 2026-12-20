@@ -43,7 +43,7 @@ class Lens(coal_study.Comparison):
 
 
 def record(root, dest, trace, *, before=False, fallen=False, samples=(0, 41, 97, 160),
-           views=(150, 40), fittings=ardent_study.Sides, weather=None, field=marl_field):
+           views=(150, 40), fittings=ardent_study.Sides, weather=None, field=marl_field, landing=None):
     if before and fallen:
         raise ValueError("Choose a single study")
     coal_import.build(root, verify=True)
@@ -63,7 +63,8 @@ def record(root, dest, trace, *, before=False, fallen=False, samples=(0, 41, 97,
         views=views,
         samples=samples,
         woodland=place,
-        margin=field.Edge(woody=(trees, shrubs)),
+        margin=field.Edge(woody=(trees, shrubs), **({"landing": landing} if landing else {})),
+        landing=landing,
         equipment=fittings(trace),
         track=field,
         trees=trees,

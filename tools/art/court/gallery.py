@@ -49,10 +49,11 @@ def check_viewer(page):
 
 
 # Keep the dated diagnostic discoverable on every build of this collection.
-# 19 Dec 00:00 UTC, #1159 battle capture. Keep the art stage separate.
-SNAPSHOT = 'battle-8a4086aa51aaf996.png'
-SNAPSHOT_SHA256 = '8a4086aa51aaf9967aafdde2ea9f82ad9a43e0d328044b6022a4a355e8931129'
-RETIRED = {'battle-f1fa9218d6bd6e59.png',
+# 19 Dec 15:24 UTC, #1187 Vale battle capture. Keep the art stage separate.
+SNAPSHOT = 'battle-761e7b9203d99b54.png'
+SNAPSHOT_SHA256 = '761e7b9203d99b5464c69f03c448a04400283b986977a42ec6a3fcc7ea53456f'
+RETIRED = {'battle-8a4086aa51aaf996.png', 'battle-293fa0737f6c9666.png',
+           'battle-f1fa9218d6bd6e59.png',
            'battle-ab2415083c88e1db.png', 'battle-df88fac6e3106050.png', 'playback/ClimbSide2.mp4',
            'battle-e879ba572a560fa9.png', 'playback/Crossing40.mp4', 'playback/Crossing150.mp4',
            'battle-ff966945e54d417f.png', 'playback/Pace40.mp4', 'playback/Pace150.mp4',
@@ -75,22 +76,22 @@ PLAYBACK = (
     ('playback/CoalLowBefore150.webp', '8ce2a6db379c03cbdc4d92ae5e095c7207c32b41edac725ffec8274ed0e14327'),
     ('playback/CoalLowAfter40.webp', '6aef520620b4096400d204164f2f1be363dd34d139179bfbaa532b4ceb6588a0'),
     ('playback/CoalLowAfter150.webp', '106e89662cceee1180dc5076cfbb56feb43f681a88d2ff1de9286ae8a7a9c869'),
-    ('playback/MarlBefore40.webp', '7f6acf916840efff1135f5ce55ca59ea5f753806ff82fddd781ec5280fe1dc57'),
-    ('playback/MarlBefore150.webp', '2ef1192c585ea6944908ce1f7ee24bd6de3fca8345af596d158d2bf77c1c9217'),
-    ('playback/MarlNow40.webp', 'db2fd28261e10fa2db31c37e8a883518e2e811fcefb6d2b728b5cafd2318c1a4'),
-    ('playback/MarlNow150.webp', '3255c32b9be1023231fe7f3e916857cb01783b798c387d60e47ce9f62d168737'),
-    ('playback/MarlHit40.webp', '1c13cbe1dd264ce00733f1533bdde8ac2a97dc70aa62d50fd32af1c4b743e743'),
-    ('playback/MarlHit150.webp', 'ff741fe2676bd56fe2d1acb47fa9d9503ead524bc3631d2281fc6546c9d90335'),
-    ('playback/MarlWreck40.webp', '9b1cdcca02d000a661503e1b6e4a45cec3084ff4d90dbbdc437136a969a26baf'),
-    ('playback/MarlWreck150.webp', '9ce33a2aa96b6a4cc266a52f0df3f4e82429f0418c4bf9a2576f5c154ca55404'),
-    ('playback/MarlFallen40.webp', 'f15161abe385739a184841197d076700b1b6c74b6749919b182baa9a773f464f'),
-    ('playback/MarlFallen150.webp', 'd4dd057bd53e1abd6e9d6a016458cfa3fdccdfdd7a5b8acb2e233b4a389fc240'),
-    ('playback/Brew150.mp4', '02adb3b7f606052045b64af7f47caace007d39ebb43218c20e6ca2d98a43ea39'),
-    ('playback/Brew18.mp4', '693bce5fd5c266ec251d1a1c2675c1a254d92c4eca3fa04f22e10db7e9af0e92'),
-    ('playback/Brew40.mp4', '3c095cc37be41fa81b2d27a87be01ab3e8452a541b7d204bf3cc302cbedaf19e'),
+    ('playback/MarlBefore40.webp', '87f3554fb393daba7255e5c6b144f3263925d20c33eb9e564fb109951404f0d0'),
+    ('playback/MarlBefore150.webp', '589bc0ac73c95c8705b11bab8b5e2669b2161da9b06eac409800059c8ea28877'),
+    ('playback/MarlNow40.webp', '6bf1240c3ba4a94dcf945e1f5ae8722377453b0c5073f51772c3e467aa35eb3a'),
+    ('playback/MarlNow150.webp', '4e75193b2d442cddf81344e9aa4cc6c1aa9295ba4f6bb5ccfba05b53f56e4832'),
+    ('playback/MarlHit40.webp', '7c0239f99174d9fb1603e31b1ccc68e43bfc93ffa4cb777bf56fb0a65b8cccf9'),
+    ('playback/MarlHit150.webp', 'a82d98818d1c08243a84cf946124c8192c7b085828c991c00dbdc34d1a5392c9'),
+    ('playback/MarlWreck40.webp', '23e3981d06454f6365188897ed226604f95b517d52e518feab7c5f526fae32f2'),
+    ('playback/MarlWreck150.webp', 'd9ff6c5baa1240967a7d4264dea93d57d8ee955ae9f365326627779a9924e2d5'),
+    ('playback/MarlFallen40.webp', '91becb74bbd89dd4fe45981a347574dddf4ecda82948cef40ab2e033f1b77a25'),
+    ('playback/MarlFallen150.webp', '806d22fde9c91de1b03d47ea4acb7ebd1451b08a8835c2178978b92e4baa5d1f'),
+    ('playback/Brew150.mp4', 'e1d87169e4c5bd71f657c25b4ae69b4f0678ba48bf0d587756030259341df0c7'),
+    ('playback/Brew18.mp4', '585ef0711c61a5dfe97e3ae972d4326cb596928736da13c5403d948769a2fe35'),
+    ('playback/Brew40.mp4', 'dbd3aff20b6b9f507d704e413d23e8046db6d43d4540b95014943806deb28a55'),
     ('battle-34f89560a5949f4b.png', '34f89560a5949f4b622c984cd58d8c123f3eec595cc133b782f0cbf0af06d613'),
     ('battle-7ee4aec2324c566f.png', '7ee4aec2324c566f49ae810d02bde20a02646556a6a0ab41d33c406b13303fdc'),
-    ('battle-293fa0737f6c9666.png', '293fa0737f6c9666c58a1db4fb2e377c7c311977cb78cc2d14331197b3d93c49'),
+    ('battle-c150a2f40c5e82e1.png', 'c150a2f40c5e82e170fa254db7d4af164af6ea78f7076f47d22505343d905d64'),
     ('battle-6de708bf9ce75518.png', '6de708bf9ce755180c3ad61ed3c9cb414687584c524191b7ed1dfdd72e46a610'),
     ('battle-34332769d8875fa3.png', '34332769d8875fa3dc2cb883623fe03142cce116c15483f205b3e65ccd7e8978'),
     ('playback/Plant40.mp4', 'cf9f2910621c82f6670d231a19a189ce3aaf5c415341863d98709b3b5cb1b0e4'),

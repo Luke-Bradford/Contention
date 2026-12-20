@@ -92,7 +92,7 @@ def track_material(margin, landing=False):
 
 def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), *,
            woodland=None, margin=None, equipment=None, comparison=None, track=brew_track, trees=None,
-           retain_paint=False, weather=None):
+           retain_paint=False, weather=None, landing=None):
     brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
     if dest.exists() or not set(views).issubset(VIEWS):
         raise ValueError("Select new output and known views")
@@ -349,7 +349,10 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
     if equipment:
         from ardent_verge import shoulder, contact_grass
         fit((shoulder if track is brew_track else track.shoulder)(vertices))
-        upright, flattened = [fit(g) for g in contact_grass(vertices)]
+        if landing:
+            landing.prepare(vertices, fit)
+        else:
+            upright, flattened = [fit(g) for g in contact_grass(vertices)]
     else:
         fit(brew_field.straw(gateway=margin is not None))
     if margin:
@@ -359,7 +362,7 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
             fit(bough_deposit.deposit())
         else:
             from bough_field import Surface
-            fit(bough_deposit.deposit(height=Surface(vertices).height, trees=trees))
+            fit(bough_deposit.deposit(height=Surface(vertices).height, trees=trees, broken=bool(landing)))
     fire = component(cube, len(brew.SLOTS[brew.NAME]))
     fire.set_cast_shadow(False)
     fire.set_material(0, asset(kit.ROOT + "/M_Brew"))
@@ -414,6 +417,12 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
     coats = [brew_finish.finish(a, origin + V(*under), origin + socket, a == h1,
                                 under_plate=bool(equipment), retain_paint=retain_paint, weather=weather)
              for a in (h0, h1)]
+    if weather and hasattr(weather, "TURRET"):
+        for actor in (t0, t1):
+            part = actor.static_mesh_component
+            coat = part.create_dynamic_material_instance(0, part.get_material(0))
+            coat.set_scalar_parameter_value("OnTurret", 1.)
+            coats.append(coat)
     direction = trace[0][3:]
     incoming = math.degrees(math.atan2(direction[1], direction[0]))
 
@@ -510,7 +519,8 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
         dust.clear_instances()
         earth(hit[0] * 0.01, hit[1] * 0.01 + 0.21, t + 5.0 / 30.0, 0.43, 0.48, 0.73, lift=0.72)
         if t >= 0:
-            earth(-8.851, -2.699, t - FLIGHT, 0.71, 0.89, 0.23, fallout=0.99)
+            if not landing:
+                earth(-8.851, -2.699, t - FLIGHT, 0.71, 0.89, 0.23, fallout=0.99)
             # The pressure throws loose matter sideways before the heavy
             # parts land. Keep the dust low against the ruts.
             for i, (x, y, delay, seed) in enumerate(
@@ -521,10 +531,10 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
                 if shard.length > 0.212:
                     x, y, _ = shard.position(shard.landing)
                     earth(x, y, 1.74 * (t - shard.release - shard.landing), 0.21, 0.47, j / len(shards))
-            centre, angles = throw(t)
+            centre, angles = landing.pose(t) if landing else throw(t)
             yaw, pitch, roll = angles
             orient = Rot(yaw=yaw, pitch=pitch, roll=roll)
-            location = V(*centre) * 100 - (V(*PIVOT) * 100).rotate(orient)
+            location = V(*centre) if landing else V(*centre) * 100 - (V(*PIVOT) * 100).rotate(orient)
             move(t1, location, yaw, pitch, roll)
             pivot = t1.static_mesh_component.get_socket_location("Turret")
             fitting_angle = Rot(yaw=90.0).combine(orient)
@@ -555,10 +565,13 @@ def record(root: Path, hull: Path, dest: Path, views=VIEWS, samples=range(180), 
             bulb.set_intensity((31 * gain + 235 * math.exp(-t * 4)) * (.59 if equipment else 1.)
                                * (comparison.factor if comparison else 1.))
         if equipment:
-            slide = min(1., max(0., (t - FLIGHT)/.285))
-            skid.set_scalar_parameter_value("Skid", slide)
-            upright.set_visibility(t < FLIGHT, False)
-            flattened.set_visibility(t >= FLIGHT, False)
+            if landing:
+                landing.draw(t, skid, earth)
+            else:
+                slide = min(1., max(0., (t - FLIGHT)/.285))
+                skid.set_scalar_parameter_value("Skid", slide)
+                upright.set_visibility(t < FLIGHT, False)
+                flattened.set_visibility(t >= FLIGHT, False)
             if t < 0:
                 pivot, fitting_angle = t0.get_actor_location(), t0.get_actor_rotation()
             equipment.draw(t, pivot, fitting_angle, earth)

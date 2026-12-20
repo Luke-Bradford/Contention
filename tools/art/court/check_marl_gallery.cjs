@@ -58,6 +58,10 @@ async function film(browser, width) {
       await click('heights', h + ' m')
       await frame(h, 45)
     }
+    await click('switches', 'Turret down')
+    await frame(40, 96)
+    await click('switches', 'Gun down')
+    await frame(40, 103)
     await click('switches', 'Rest')
     await frame(40, 84)
     await page.locator('#resumeSquad').click()
@@ -76,6 +80,12 @@ async function film(browser, width) {
         }, '/Marl' + key + h + '.webp')
       }
     }
+    await click('gameClips', 'Battle tank')
+    await page.locator('#matchView').click()
+    await page.waitForFunction(() => {
+      const img = document.querySelector('#gamePhoto img')
+      return img.currentSrc.endsWith('/battle-c150a2f40c5e82e1.png') && img.complete && img.naturalWidth === 1920
+    })
     await click('gameClips', 'Tank film')
     await click('switches', 'Hit')
     await frame(40, 25)
@@ -90,6 +100,7 @@ async function run() {
   try {
     await check(browser, '', '', field)
     await check(browser, '', '?trees', field)
+    await check(browser, '', '?battle', 'battle-761e7b9203d99b54.png')
     await check(browser, '', '?smoke', smoke)
     await check(browser, 'MarlFallen150.webp', '', smoke)
     await check(browser, 'Marl', '', smoke)
