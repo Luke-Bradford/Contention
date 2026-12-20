@@ -3875,12 +3875,20 @@ void AContentionBattleView::PresentBuildingDamaged(uint32 Building, int32 State,
 	{
 		SpanFaces += FString::Printf(TEXT("%s%d:%.1fm"), SpanFaces.IsEmpty() ? TEXT("") : TEXT(" "), S.Face, S.LengthM());
 	}
-	static const TCHAR* const Halves[] = {TEXT("none"), TEXT("low"), TEXT("high")};
+	const TCHAR* HalfName = TEXT("none");
+	if (FallenHalf == ContentionBuildingModel::HalfLow)
+	{
+		HalfName = TEXT("low");
+	}
+	else if (FallenHalf == ContentionBuildingModel::HalfHigh)
+	{
+		HalfName = TEXT("high");
+	}
 	const IConsoleVariable* Mode = IConsoleManager::Get().FindConsoleVariable(TEXT("Contention.CollapseDust"));
 	UE_LOG(LogContention, Display,
 		TEXT("Collapse dust: building %s state %d (fallen half %s): %d spans emitted on %d faces [face:length %s], %d roll sites %.2f m "
 			 "apart, %d dust particles laid (Contention.CollapseDust %d: 1 or 2 the rolls, 0 the old ring's puffs)"),
-		UTF8_TO_TCHAR(Map->buildings[Building].id.c_str()), State, Halves[FMath::Min<int32>(FallenHalf, 2)], Spans.Num(), Faces, *SpanFaces,
+		UTF8_TO_TCHAR(Map->buildings[Building].id.c_str()), State, HalfName, Spans.Num(), Faces, *SpanFaces,
 		Sites.Num(), StepM, Laid, Mode ? Mode->GetInt() : -1);
 }
 
