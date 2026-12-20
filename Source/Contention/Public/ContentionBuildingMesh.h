@@ -41,6 +41,8 @@ inline const FName Opening(TEXT("Opening"));
 inline constexpr float EavesOverhangM = 0.4f;  // past the polygon, above 2.5 m (map01-dressing.md 2.4: up to 0.5)
 inline constexpr float GroundOverhangMaxM = 0.3f; // steps and sills
 inline constexpr float WindowSpacingM = 4.f;   // about every 2 cells
+inline constexpr float ShellWindowSillM = 0.9f;   // a house window's sill over its storey's floor (#1228: ContentionModelStoreys maps it)
+inline constexpr float ShellWindowHeightM = 1.4f; // and its height
 inline constexpr float SinkM = 0.3f;           // walls start this far below the ground so slopes never show a gap
 
 // One material's triangles. Positions are Unreal world space (cm, lifted by ContentionMapMesh::GroundLiftCm);

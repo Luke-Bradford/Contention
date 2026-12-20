@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "ContentionBuildingHud.h"
+#include "ContentionBuildingMesh.h"
 #include "simcore/grid.h"
 
 // Garrisoned men at a model's drawn windows (#708, buildings.md 13). Presentation only (CLAUDE.md rule 3): the sim keeps every man at
@@ -77,8 +78,8 @@ inline constexpr float ModelPaneInsetM = 0.28f;
 // The man stands this far out from the glass: as deep in the wall as the shell draws him (his cell's centre, half a cell from the
 // wall line, moved WindowInsetM toward it), so he shows in the model's window as he did in the shell's.
 inline constexpr float StandOutM = ModelPaneInsetM - (0.5f * static_cast<float>(simcore::kCellSizeM) - ContentionBuildingHud::WindowInsetM);
-// The shell's window sill over its floor (ContentionBuildingMesh.cpp's house windows: `Floor * Spec.StoreyM + 0.9f`).
-inline constexpr float ShellSillM = 0.9f;
+// The shell's window sill over its floor (ContentionBuildingMesh.cpp's house windows: `Floor * Spec.StoreyM + ShellWindowSillM`).
+inline constexpr float ShellSillM = ContentionBuildingMesh::ShellWindowSillM;
 // His feet this far under the bottom of the glass: under the shell's sill by as much as the shell stands him (WindowSillM over the
 // floor) under it.
 inline constexpr float FeetUnderSillM = ShellSillM - ContentionBuildingHud::WindowSillM;

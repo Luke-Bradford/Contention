@@ -8,6 +8,7 @@
 #include "ContentionDestructionFx.h"
 #include "ContentionDressing.h"
 #include "ContentionGarrisonWindows.h"
+#include "ContentionModelStoreys.h"
 #include "ContentionSections.h"
 #include "ContentionStartZones.h"
 #include "ContentionTerrainMesh.h"
@@ -149,13 +150,15 @@ public:
 	int32 GetSectionPiecesDrawn() const { return SectionPiecesDrawn; }
 	int32 GetSectionRebuilds() const { return SectionRebuilds; }
 	int32 GetSectionPiecesOffModel() const { return SectionPiecesOffModel; }
+	int32 GetSectionPiecesOnStoreys() const { return SectionPiecesOnStoreys; }
 	// ContentionSections::IPresenter, the grey box: a dark opening box per holed or breached section, a dark square per holed
 	// or open roof cell; a fallen section is hidden; state 4 keeps the ruin.
 	virtual void DrawSection(const ContentionSections::FSectionDraw& Draw) override;
 	virtual void DrawRoofCell(const ContentionSections::FRoofDraw& Draw) override;
 	virtual void ClearBuilding(uint32 Building) override;
-	// Look-dev (Contention.SectionDemo): draws demo openings on a building without a fight. Not sim state.
-	void DemoSections(uint32 Building);
+	// Look-dev (Contention.SectionDemo): draws demo openings on a building without a fight. Not sim state. With a storey (0 or more,
+	// #1228) every demo section is on that storey instead of the default mix.
+	void DemoSections(uint32 Building, int32 OnStorey = INDEX_NONE);
 	// A world-space decal on the scenery: a wall decal of the ruin kit ("soot_plume", "shell_pocks_small") facing In (a world
 	// direction, from the surface into it), scaled; owned by this actor. Null when the kit's decal is not imported.
 	class UDecalComponent* AddMarkDecal(FName Id, const FVector& WorldAt, const FVector& Into, float Scale, float Opacity, float FadeAfterS);
@@ -311,6 +314,7 @@ private:
 		uint8 DrawnHalf = ContentionBuildingModel::HalfNone; // FallenHalfOf when it was drawn (#1226: a forced half's change redraws it)
 		TWeakObjectPtr<UStaticMeshComponent> Model; // the run-20 model drawn instead of the procedural mesh at state 0 (#683)
 		ContentionBuildingParts::FMassing Massing;  // the dressing plan's parts the model was built from: its roof (#1199)
+		ContentionModelStoreys::FStoreys Storeys;   // the drawn model's storeys from its Window_ sockets (#1228; empty with no model or no sockets)
 		TArray<TWeakObjectPtr<UActorComponent>> KitParts; // the ruin kit's instanced pieces and decals (DrawRuinKit)
 		// Destruction B (#616): the sections the war has marked, and what is drawn for them in the drawn state.
 		ContentionDestructionFx::FSectionMarks Marks;
@@ -342,6 +346,7 @@ private:
 	uint64 SectionsLastTick = 0;
 	int32 SectionPiecesDrawn = 0, SectionRebuilds = 0;
 	int32 SectionPiecesOffModel = 0; // #1199: openings and roof cells not drawn because the model has no wall or roof there
+	int32 SectionPiecesOnStoreys = 0; // #1228: openings drawn on a model's own storey (its window band), not the sim's 3.5 m one
 	UStaticMeshComponent* AddSectionBox(uint32 Building, uint64 Key, const FVector& CentreWorld, const FRotator& Rotation, const FVector& SizeM);
 	// Whether a building's marks follow its model (#1199): it is drawn by a model now. Its roof is then the model's, from the dressing
 	// plan's parts (FBuildingDraw::Massing), never the procedural shell's.
