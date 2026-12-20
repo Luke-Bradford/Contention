@@ -1250,6 +1250,7 @@ def main() -> int:
     # Maps and their scenarios (#73, #92): data/maps/<id>/map.json + scenario_<name>.json.
     map_count = scenario_count = battle_count = 0
     unit_faction = {u["id"]: u.get("faction") for u in units}
+    unit_rows = {u["id"]: u for u in units}
     for folder in sorted(p for p in (DATA / "maps").iterdir() if p.is_dir()) if (DATA / "maps").is_dir() else []:
         map_count += 1
         m = load_json(folder / "map.json", errors)
@@ -1299,6 +1300,8 @@ def main() -> int:
                 errors.extend(map_checks.spawn_feature_errors(s, sfile.stem.removeprefix("scenario_"), folder.name,
                                                               cells))
                 errors.extend(scenario_weather_errors(s, f"maps/{folder.name}/{sfile.name}", weather_presets))
+                errors.extend(map_checks.crossing_errors(s, sfile.stem.removeprefix("scenario_"), folder.name, m,
+                                                         unit_rows))  # #1254, crossing.md §10
         # Campaign battle files (#270): the schema, then of the cross-checks only buildings[] so far (#296);
         # the other battle-file cross-checks (campaign-battles.md §12.2) are #281. `m` is loaded and
         # schema-valid here: a bad map.json `continue`s above, before its scenarios and battles.

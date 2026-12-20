@@ -1276,6 +1276,98 @@ class MapChecks(unittest.TestCase):
         self.assertFalse(self.mc.inside((2, 4), square))  # north edge is out
 
 
+class Crossing(unittest.TestCase):
+    """#1254: crossing.md §10 checks, on mutated copies of data/maps/greybox_01/scenario_crossing.json."""
+
+    def setUp(self):
+        import copy
+        import json
+        import map_checks
+        self.mc = map_checks
+        folder = Path(__file__).resolve().parents[2] / "data" / "maps" / "greybox_01"
+        self.map = json.loads((folder / "map.json").read_text(encoding="utf-8"))
+        self.scn = copy.deepcopy(json.loads((folder / "scenario_crossing.json").read_text(encoding="utf-8")))
+        # The four units.csv rows the scenario uses (class, mobility, size as on main), plus one EDP squad.
+        self.units = {
+            "adc_rifle_squad": {"class": "infantry", "mobility": "foot", "size": 9},
+            "adc_at_team": {"class": "infantry", "mobility": "foot", "size": 3},
+            "adc_apc": {"class": "apc", "mobility": "wheeled", "size": 1},
+            "edp_mbt": {"class": "mbt", "mobility": "tracked", "size": 1},
+            "edp_rifle_squad": {"class": "infantry", "mobility": "foot", "size": 9},
+        }
+
+    def errors(self):
+        return self.mc.crossing_errors(self.scn, "crossing", "greybox_01", self.map, self.units)
+
+    def assertOneError(self, fragment):
+        errs = self.errors()
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn(fragment, errs[0])
+
+    def test_repository_scenario_is_clean(self):
+        self.assertEqual(self.errors(), [])
+
+    def test_side_not_a_player(self):                                   # 1
+        self.scn["crossing"]["side"] = 5
+        errs = self.errors()
+        self.assertTrue(any("side 5 is not a sides player" in e for e in errs), errs)
+
+    def test_vehicle_index_out_of_range(self):                          # 2
+        self.scn["crossing"]["vehicles"] = [9]
+        self.assertOneError("is not a force index")
+
+    def test_vehicle_of_other_player(self):                             # 2
+        self.scn["crossing"]["vehicles"] = [4]  # the EDP tank
+        self.assertOneError("is player 1's, not side 0's")
+
+    def test_vehicle_on_foot(self):                                     # 2
+        self.scn["crossing"]["vehicles"] = [2]  # the AT team
+        self.assertOneError("has mobility 'foot'")
+
+    def test_wounded_count_differs_from_deadlines(self):                # 3
+        self.scn["crossing"]["deadlines_s"] = [120, 360, 360]
+        self.assertOneError("have 4 wounded but deadlines_s lists 3")
+
+    def test_wounded_on_other_player(self):                             # 3
+        self.scn["forces"].append({"player": 1, "unit": "edp_rifle_squad", "at": [900, 700], "wounded": 1})
+        self.assertOneError("wounded on player 1, not the crossing side 0")
+
+    def test_wounded_needed_above_listed(self):                         # 4
+        self.scn["crossing"]["wounded_needed"] = 5
+        self.assertOneError("wounded_needed 5 is more than the 4 listed wounded")
+
+    def test_exit_zone_point_outside_map(self):                         # 5
+        self.scn["crossing"]["exit_zone"][1] = [self.map["size_m"], 440]
+        self.assertOneError("is outside the map")
+
+    def test_vehicle_starts_in_exit_zone(self):                         # 5
+        self.scn["forces"][3]["at"] = [500, 500]
+        self.assertOneError("starts inside the exit zone")
+
+    def test_wounded_on_vehicle_class(self):                            # 6
+        del self.scn["forces"][0]["wounded"]
+        self.scn["forces"][3]["wounded"] = 1
+        self.scn["crossing"]["deadlines_s"] = [120]
+        self.scn["crossing"]["wounded_needed"] = 1
+        errs = self.errors()  # a size-1 APC also fails the size check; this test is about the class
+        self.assertTrue(any("wounded on class 'apc'" in e for e in errs), errs)
+
+    def test_wounded_not_below_size(self):                              # 6
+        del self.scn["forces"][0]["wounded"]
+        self.scn["forces"][2]["wounded"] = 3  # AT team of 3: no fit leader left
+        self.scn["crossing"]["deadlines_s"] = [120, 360, 360]
+        self.assertOneError("wounded 3 is not below the unit's size 3")
+
+    def test_wounded_without_crossing(self):
+        del self.scn["crossing"]
+        self.assertOneError("wounded without a crossing block")
+
+    def test_no_crossing_no_wounded_is_clean(self):
+        del self.scn["crossing"]
+        del self.scn["forces"][0]["wounded"]
+        self.assertEqual(self.errors(), [])
+
+
 class Georeference(unittest.TestCase):
     """#303: map.json `geo` checks the schema cannot make (maps.md "Georeference"). Fixture map dicts, plus the
     committed map 01 and one validate.main() run. Needs pyproj (pinned in .github/workflows/data.yml)."""
