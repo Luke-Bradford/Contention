@@ -113,6 +113,18 @@ async function film(browser, width) {
     await page.locator('#earlierClips').selectOption('Door hits')
     assert.ok(await page.locator('#doorPair').isVisible())
     await click('gameClips', 'Fields')
+    for (const height of [40, 150]) {
+      await click('heights', height + ' m')
+      for (const key of ['Before', 'Growth', 'After']) {
+        await click('treeState', key)
+        await page.waitForFunction(name => {
+          const img = document.querySelector('#gamePhoto img')
+          return img.currentSrc.endsWith(name) && img.complete && img.naturalWidth === 1920 &&
+            img.parentElement.href === img.currentSrc && document.documentElement.scrollWidth <= innerWidth
+        }, '/' + (key === 'Before' ? 'TreadAfter' : 'Reed' + key) + height + '.webp')
+      }
+    }
+    await page.locator('#matchView').click()
     for (const h of [40, 150]) {
       await click('heights', h + ' m')
       for (const key of ['Before', 'After']) {
@@ -167,15 +179,22 @@ async function film(browser, width) {
 async function run() {
   const browser = await chromium.launch({channel: process.env.COURT_BROWSER || undefined})
   try {
-    const latest = 'TreadAfter40.webp'
+    const latest = 'ReedAfter40.webp'
+    const tread = 'TreadAfter40.webp'
     const crops = 'FurrowRevised150.webp'
     const hedges = 'WattleStanding40.webp'
     const house = 'CourseHouseSouth40.webp'
     await check(browser, '', '', latest)
-    await check(browser, '', '?treads', latest)
+    await check(browser, '', '?verge', latest)
+    await check(browser, '', '?treads', tread)
+    await check(browser, 'Reed', '?verge', tread)
+    for (const key of ['Growth', 'After']) {
+      for (const h of [40, 150]) await check(browser, 'Reed' + key + h + '.webp', '', tread)
+    }
     await check(browser, '', '?fields', crops)
     await check(browser, 'Tread', '', crops)
     await check(browser, 'Tread', '?treads', crops)
+    await check(browser, 'Tread', '?verge', crops)
     for (const key of ['Before', 'After']) {
       for (const h of [40, 150]) await check(browser, 'Tread' + key + h + '.webp', '', crops)
     }
