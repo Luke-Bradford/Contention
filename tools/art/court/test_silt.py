@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from silt import apply, measure, publish, surfaces, wheel_paths
+from silt import apply, export, measure, publish, surfaces, wheel_paths
 from silt_inputs import HERE, pair, textures
 
 
@@ -30,6 +30,37 @@ class WetTracks(unittest.TestCase):
                 self.assertEqual(sha256((dest / row["file"]).read_bytes()).hexdigest(), row["sha256"])
             with self.assertRaises(FileExistsError):
                 publish(dest, {}, good, good)
+
+    def test_export_record(self):
+        with TemporaryDirectory() as name:
+            root = Path(name)
+            source = root / "map.json"
+            plan = b'{"terrain":[{"class":"track","id":"test_lane","line":[[0,3],[6,3]]}]}\n'
+            source.write_bytes(plan)
+            map_pin = sha256(plan.replace(b"\n", b"\r\n")).hexdigest()
+            image = np.full((24, 24, 3), 103, dtype="uint8")
+            original, edge_kit, result = root / "prior", root / "masks", root / "result"
+            publish(edge_kit, {}, image, image)
+            marks = json.loads((edge_kit / "ground.json").read_bytes())["albedo"]
+            edges = edge_kit / "edges.json"
+            edges.write_bytes(json.dumps({"edges": marks}).encode())
+            edge_pin = sha256(edges.read_bytes()).hexdigest()
+            publish(original, {"edge_sha256": edge_pin, "map_sha256": map_pin}, image, image)
+            (root / "furrow_release.json").write_bytes((original / "ground.json").read_bytes())
+            with patch("silt.__file__", str(root / "silt.py")), patch("silt.SIZE", 24):
+                export(edge_kit, original, source, result)
+                record = json.loads((result / "ground.json").read_bytes())
+                self.assertEqual(record["map_sha256"], map_pin)
+                self.assertEqual(record["edge_sha256"], edge_pin)
+                self.assertEqual(record["channels"], ["roughness", "soil", "moisture"])
+                self.assertEqual((record["origin"], record["pixels_per_m"]), ("southwest", 4))
+                source.write_bytes(b"{}")
+                with self.assertRaises(ValueError):
+                    export(edge_kit, original, source, root / "wrong_map")
+                source.write_bytes(plan)
+                edges.write_bytes(b"{}")
+                with self.assertRaises(ValueError):
+                    export(edge_kit, original, source, root / "wrong_edges")
 
     def test_worktree_and_recipe(self):
         # Simulate an external asset store and compare with an explicitly selected source root.

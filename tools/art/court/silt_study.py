@@ -79,7 +79,10 @@ class Study:
 
 def record(root, folder, dest, *, reopen=False):
     brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
-    repo = Path(os.environ["CONTENTION_REPO"]).resolve(strict=True)
+    source = os.environ.get("CONTENTION_REPO")
+    if not source:
+        raise ValueError("Set CONTENTION_REPO to the source worktree before rendering")
+    repo = Path(source).resolve(strict=True)
     before, after = pair(root.parent / "Furrow916Kit", folder, repo=repo)
     original = maps(before, reopen)
     revised = maps(after, reopen)

@@ -170,7 +170,7 @@ def export(organic, furrow, source, dest):
     colour, mix = (read(furrow, prior[k]) for k in ("albedo", "substrate"))
     print(apply(json.loads(data), marks, colour, mix))
     # Keep the #1234 schema and Furrow's map line-ending convention.
-    record = dict(map_sha256=next(pin for pin in maps if pin == prior["map_sha256"]),
+    record = dict(map_sha256=prior["map_sha256"],
                   edge_sha256=edge_pin, pixels_per_m=PPM, origin="southwest",
                   channels=["roughness", "soil", "moisture"])
     publish(dest, record, colour, mix)
