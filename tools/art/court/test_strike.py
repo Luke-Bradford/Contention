@@ -1,0 +1,85 @@
+"""One recorded drive. No commandlet, installed content or writable game assets."""
+
+import json
+from math import pi
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from alloy_grade import Grade, fringe
+from alloy_lane import section
+from strike_ground import compression, read, verify
+
+
+def fixture():
+    # Minimal records in observer order. verify() separately pins every byte
+    # of the real trace, including optional bounce events, for UE imports.
+    rows = []
+    for i in range(600, 1321):
+        if i == 1200:
+            rows.append("hash 1200 5138713ac28a86d2")
+        rows.append(f"pose {i} 352 775 -90 -90 {int(i < 1216)} {int(i >= 617)}")
+        if i == 600:
+            rows.extend(("launch 600 108 9 359 941 617", "damage 600 1"))
+        if i == 617:
+            rows.extend(("pierce 617 108 9 1 0 0", "damage 617 3"))
+        if i == 618:
+            rows.append("damage 618 1")
+        if i == 1200:
+            rows.extend(("launch 1200 108 9 359 941 1216", "launch 1200 111 9 399 940 1216"))
+        if i == 1216:
+            rows.extend(("pierce 1216 108 9 1 1 1", "pierce 1216 111 9 1 1 1", "damage 1216 4"))
+    return "\n".join(rows)
+
+
+class Replay(unittest.TestCase):
+    def test_same_tick_hits(self):
+        states, shots = read(fixture())
+        self.assertEqual(states[600].heading, pi / 2)
+        self.assertEqual(states[1215].aim, -90)
+        self.assertTrue(states[1200].disarmed)
+        self.assertFalse(states[1216].alive)
+        self.assertEqual(shots[1216, 108, 9], (1200, 359., 941.))
+        self.assertEqual(shots[1216, 111, 9], (1200, 399., 940.))
+
+    def test_changed_run(self):
+        text = fixture()
+        for old, new in (("5138713a", "5139713a"), ("352 775", "nan 775"), ("pose 715", "pose 716"),
+                         ("pierce 1216 111", "pierce 1216 108"), ("launch 1200 111", "launch 1201 111"),
+                         ("damage 1216 4", "damage 1216 5"), ("damage 617 3", "damage 617 2")):
+            with self.subTest(key=old), self.assertRaises(ValueError):
+                read(text.replace(old, new))
+
+    def test_bad_pair(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            (path / "take.txt").write_text(fixture())
+            (path / "mask.rgba").write_bytes(b"changed")
+            (path / "Tread.png").write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                verify(path)
+
+
+class Relief(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        root = Path(__file__).resolve().parents[3]
+        plan = json.loads((root / "data/maps/brodek_vale/map.json").read_bytes())
+        lane, = (k for k in plan["terrain"] if k["id"] == "west_lane" and k["class"] == "track")
+        cls.raw = section(lane["line"]).tobytes()
+
+    def test_ground_and_sward_use_the_same_contact(self):
+        mask = bytearray((255, 0, 0, 255)) * 1024**2
+        # 0.5 m square under one shoe run. Nothing under the old parked tank.
+        for j in range(364, 372):
+            for i in range(252, 260):
+                mask[4 * (i + j * 1024)] = 0
+        bare = Grade(self.raw, lambda x, y: 0., contact=lambda x, y: 0.)
+        grade = Grade(self.raw, bare.z, contact=lambda x, y: compression(mask, x, y))
+        self.assertEqual(grade.contact(352., 775.), 1.)
+        self.assertAlmostEqual(grade.height(352., 775.), bare.height(352., 775.) - .026)
+        self.assertEqual(grade.height(352., 775.5), bare.height(352., 775.5))
+        self.assertEqual(grade.height(376., 791.), bare.height(376., 791.))
+        self.assertGreater(len(grade.cells), len(bare.cells))
+        self.assertTrue(any(abs(x - 376.) < 4.2 and abs(y - 789.45) < 3.1
+                            for _, x, y, *_ in fringe(bare, parked=False)))

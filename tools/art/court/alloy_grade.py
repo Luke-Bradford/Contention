@@ -26,10 +26,11 @@ def belt(x, y):
 
 
 class Grade:
-    def __init__(self, raw, z):
+    def __init__(self, raw, z, *, contact=belt):
         if len(raw) != WIDTH * ((NORTH - SOUTH) * RATE + 1) * 4 or sha256(raw).hexdigest() != PIN:
             raise ValueError("Wrong lane profile")
         self.z = z
+        self.contact = contact
         self.raw = raw
         self.cells = set()
         for y in range(SOUTH, NORTH, 2):
@@ -42,7 +43,7 @@ class Grade:
         if not (WEST * RATE <= i <= EAST * RATE and SOUTH * RATE <= j <= NORTH * RATE):
             return EMPTY
         k = 4 * (i - WEST * RATE + WIDTH * (j - SOUTH * RATE))
-        return self.raw[k] - 128 - round(26 * belt(i / RATE, j / RATE)), self.raw[k + 1], self.raw[k + 2], self.raw[k + 3]
+        return self.raw[k] - 128 - round(26 * self.contact(i / RATE, j / RATE)), self.raw[k + 1], self.raw[k + 2], self.raw[k + 3]
 
     def height(self, x, y):
         # Interpolate over the same SW to NE diagonal as the refined triangles.
@@ -77,7 +78,7 @@ class Grade:
                 yield centre, (i + dx * k, j + dy * k), (i + dx * (k + step), j + dy * (k + step))
 
 
-def fringe(grade):
+def fringe(grade, *, parked=True):
     """Small tufts on raised dry ground. Avoid wheel depressions and shoulders under the parked hull."""
     from random import Random
     rng = Random(816)
@@ -91,7 +92,7 @@ def fringe(grade):
             if rng.random() > (.37 * lip + .29 * crown) / 255.:
                 continue
             x, y = i / RATE, j / RATE
-            if abs(x - 376) < 4.2 and abs(y - 789.45) < 3.1:
+            if parked and abs(x - 376) < 4.2 and abs(y - 789.45) < 3.1:
                 continue
             key = rng.choice(("Seed", "Trash")) if crown else rng.choice(("Bent", "Straw"))
             width = rng.uniform(.32, .72)
