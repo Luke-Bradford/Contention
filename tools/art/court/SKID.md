@@ -58,7 +58,7 @@ if (strike.impulse>75 && trail.record(tick, strike, surface, wetness, seed, heig
    bounded pool and retire marks with the owning evidence. One piece
    can contribute at most 276 triangles. Each current patch is 92
    triangles, 123 height evaluations and 9,992 bytes of reusable
-   scratch on MSVC x64. A simple plane averaged about 1 microsecond
+   scratch on MSVC x64. A simple plane averaged 0.58 microseconds
    per patch over four 20,000-patch trials with /O2. Terrain lookup,
    mesh upload, game frame and GPU costs remain to be measured.
 
@@ -84,9 +84,34 @@ Use absolute Path objects. Compare bare and contact at each height.
 Both passes rewarm the same scene. The only switch is mark visibility.
 
 The original contact and flight files matched byte for byte. The first
-cut is about 53 by 99 cm in world XY. A second contact at tick 80 is
-suppressed. The next two cuts measure about 52 by 53 and 32 by 47 cm.
+cut is about 52 by 95 cm in world XY. A second contact at tick 80 is
+suppressed. The next two cuts measure about 54 by 50 and 31 by 58 cm.
 Ticks 78, 117 and 163 correspond to the existing plate guide cues.
-First visible frames are 45, 55 and 66 at 30 Hz. Frame 44 is a control.
+The three visibility changes are at frames 45, 55 and 66 at 30 Hz.
+Frame 44 is a control.
 Check a fast camera return, overlapping hits and elevation changes in
 Vale before making any claims about game cost or visibility.
+
+## What showed in staging
+
+In the 20 December comparison I first saw bars across a dark rectangle
+at 18 m. I broke the lip into the soil, offset the two sides and reduced
+the abrupt change of value. Kept the second version. At 40 m the first
+scrape shows a torn path in the grass. The second is small. The loose
+plate settles over most of the last one. At 150 m the tank and smoke
+dominate. Do not enlarge the scrapes to force visibility there.
+
+At 1920 by 1080 I counted pixels differing by more than 8 in any
+8-bit RGB channel within each projected patch bounding box plus
+two pixels. For the three boxes in order, frame 44 gave 5, 1, 0 at
+40 m. Frame 66 gave 192, 81, 26. Frame 97 gave 187, 86, 3. At 150 m
+frame 97 gave 20, 6, 0. Vegetation and render history also change
+between draws. These counts are local visibility checks only.
+
+Median draw plus synchronous pixel read with the burning wreck in
+the second run went from 14.025 to 12.988 ms at 40 m and from 13.793
+to 14.389 ms at 150 m. Even before contact the 40 m value shifted
+by 1.226 ms between passes. No savings inferred. Test a distance
+cutoff, retain the evidence through camera changes and measure with
+real ground sampling and multiple losses. The staging comparison used
+soil. Paving and wetness have synthetic coverage only.

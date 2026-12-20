@@ -78,21 +78,30 @@ public:
         };
 
         // Taper both ends of the cut. Narrow rubs expose lighter aggregate on paving.
-        const Vec dark = earth ? Vec{.063,.042,.023} : Vec{.037,.035,.033};
+        const Vec dark = earth ? Vec{.087,.057,.030} : Vec{.037,.035,.033};
         const Vec rim = earth ? Vec{.153,.098,.046} : Vec{.216,.201,.172};
         Vec previous[3]{};
         const double rough = (earth ? .94 : .71)-wet*.31;
+        // Offset the flanks along the run. A shared shear preserves triangle winding.
+        const double shear = (uniform()-.5)*.84;
+        const double grain = .88+.22*uniform();
         for (int i=0; i<=8; ++i)
         {
-            const double x = (i*.16-.18)*run, y = width*(uniform()-.5)*.25;
-            const double edge = width*(i==0 || i==8 ? .14 : .54+.36*uniform());
-            const double lift = earth ? .86 : .48;
-            const Vec row[]{point(x,y-edge,lift),point(x,y,lift+.21),point(x,y+edge,lift)};
+            const double x = (i*.16-.18+.08*(uniform()-.5))*run;
+            auto lip = [&](double side)
+            {
+                const double y = side*width*(i==0 || i==8 ? .09 : .25+.78*uniform());
+                // Let the underlying ground break through a torn edge and both ends.
+                const double lift = earth ? -.39+1.08*uniform() : .42;
+                return point(x+shear*y,y,lift);
+            };
+            const double lift = earth ? (i==0 || i==8 ? -.16 : .42+.63*uniform()) : .54;
+            const Vec row[]{lip(-1.),point(x,0.,lift),lip(1.)};
             for (int k=0; i && k<2; ++k)
             {
-                const Vec tint = dark*((.64+.49*uniform())*(1.-.4*wet));
+                const Vec tint = dark*(grain*(.84+.21*uniform())*(1.-.4*wet));
                 add(previous[k],row[k],row[k+1],tint,rough);
-                add(previous[k],row[k+1],previous[k+1],tint*.83,rough);
+                add(previous[k],row[k+1],previous[k+1],tint*.98,rough);
             }
             for (int k=0; k<3; ++k) previous[k] = row[k];
         }
@@ -101,7 +110,7 @@ public:
         {
             const double x = run*(1.41*uniform()-.18);
             const double side = j%2 ? 1. : -1.;
-            const double y = side*width*(.52+uniform()*.95);
+            const double y = side*width*(.26+uniform()*1.12);
             const double a = (earth ? 3.+6.*uniform() : 1.+2.*uniform())*(.59+.55*force);
             const double b = a*(.37+.38*uniform());
             const double high = earth ? 1.4+a*(.26+.42*uniform()) : .83;
