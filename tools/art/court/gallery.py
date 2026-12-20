@@ -68,6 +68,14 @@ RETIRED = {'battle-8a4086aa51aaf996.png', 'battle-293fa0737f6c9666.png',
            'playback/06_casualty.mp4', 'playback/09_armour.mp4', 'playback/12_destruction.mp4'}
 RETIRED.update(f'playback/Bough{key}{h}.webp' for key in ('Before', 'Standing', 'Down') for h in (40, 150))
 PLAYBACK = (
+    ('playback/SpallHouseBoxes40.webp', 'f5ee8a450c9922f1f2e1aacdcd33220e9ba089dc9ccb529b46b946055f56e103'),
+    ('playback/SpallHouseBoxes150.webp', '539a73f11dac9762c2156a3353a6c7411ae2c145c3a6538ca243505643032bae'),
+    ('playback/SpallHouseHit40.webp', '403acf09dbbd384ecb43a3343b503dc1f1fb49e28ce32610a2d127088f423a4c'),
+    ('playback/SpallHouseHit150.webp', 'ffbf3c717fe48227201e6f1b53b466df89fb30b31a0be746b4fad62edcf7cf9f'),
+    ('playback/SpallFarmBoxes40.webp', 'dbca488b0f603ff6266d7f7d1ceba9c71c1dc0fc7d6533c7c068de22a5937a80'),
+    ('playback/SpallFarmBoxes150.webp', '3ed8b8e1a3b30f199c10f1398bf786630f1a77804f1dd084856ca8500b900199'),
+    ('playback/SpallFarmHit40.webp', 'c7904cf9bcb006b64361b6ae2d94a85a54fd3b31bb603daf587db59c7700b9ed'),
+    ('playback/SpallFarmHit150.webp', '827c373b7c3ba36d930c16ea254e1a4384f507b46d73b3797a552a853e7c79e8'),
     ('playback/GunBefore40.webp', '5cb29c89995d807d41df6dadfa8f15bf41fcf0a1e1feab31861700d63a07f77e'),
     ('playback/GunBefore150.webp', 'c299430f2682584a815e085925c5c7c5eb979801637e8b55bff4902efdd764c6'),
     ('playback/GunNow40.webp', 'dcbe18396be94a7544618cce22365e5becdd6c2313c77ce51d2bd71202389a5d'),

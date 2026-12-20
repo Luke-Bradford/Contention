@@ -388,3 +388,9 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      build so the checks still run with the production flags (#916, PR #1247).
 172. Check the platform and compiler before building a helper that produces hash-pinned art. Exercise
      its release flags in the reader test and verify output bytes separately (#916, PR #1247).
+173. Check exported geometry against pins in CI. Document any cross-platform tolerance and verify exact
+     delivery bytes on the import host (#916, PR #1265).
+174. Test the maximum row and column of a packed shader mask, plus both overflows. Reserve seed and
+     padding slots explicitly (#916, PR #1265).
+175. Exercise geometry pins on both sides of rounding ties by perturbing every generated vertex
+     channel within the stated tolerance (#916, PR #1265).

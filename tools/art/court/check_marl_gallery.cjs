@@ -93,14 +93,14 @@ async function film(browser, width) {
       if (kind === 'Farm') await page.locator('#matchView').click()
       for (const h of [150, 40]) {
         await click('heights', h + ' m')
-        const states = {'Intact': 'Intact', 'South down': 'South', 'North down': 'North'}
+        const states = {'Roof hit': 'Hit', Boxes: 'Boxes', Intact: 'Intact', 'South down': 'South', 'North down': 'North'}
         for (const [key, suffix] of Object.entries(states)) {
           await click('treeState', key)
           await page.waitForFunction(name => {
             const image = document.querySelector('#gamePhoto img')
             return image.currentSrc.endsWith(name) && image.complete && image.naturalWidth === 1920 &&
               image.getBoundingClientRect().width > 0 && image.parentElement.href === image.currentSrc
-          }, '/Course' + kind + suffix + h + '.webp')
+          }, (suffix === 'Hit' || suffix === 'Boxes' ? '/Spall' : '/Course') + kind + suffix + h + '.webp')
         }
       }
     }
@@ -257,7 +257,8 @@ async function run() {
     const tread = 'TreadAfter40.webp'
     const crops = 'FurrowRevised150.webp'
     const hedges = 'WattleStanding40.webp'
-    const house = 'CourseHouseSouth40.webp'
+    const house = 'SpallHouseHit40.webp'
+    await check(browser, 'SpallFarmBoxes150.webp', '?houses', 'CourseHouseSouth40.webp')
     await check(browser, '', '', latest)
     await check(browser, '', '?leaves', leaves)
     await check(browser, 'Alder', '?leaves', kit)
