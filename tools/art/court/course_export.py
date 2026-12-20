@@ -33,7 +33,7 @@ def wall(mesh, rng, start, end, standing):
         else:
             base = .24
             mesh.block(STONE,(a,b,.095),(step,.36,.29),.54,angle)
-            height += .28*crest
+            height += .28*crest+.31*max(0.,sin(.85*t+phase))
         if height > .04:
             mesh.block(BRICK,(a,b,base+height*.5),(step+.005,.354,height),
                        r(.47,.85),angle,bite=r(.01,.22))
@@ -94,6 +94,15 @@ def rooms(mesh, rng, left, right, depth):
                 continue
             start = -r(.09,.69)
             stop = depth-.16
+            # One end of a group has slipped off the split-side beam.
+            # The other still bears on the far masonry.
+            if i != deck and j in (1,2) and depth>1.8:
+                start = .36
+                drop = r(.72,1.65)
+                mesh.block(BOARD, at(x,(start+stop)*.5,2.67-.5*drop),
+                           (hypot(stop-start,drop),.116,.21),r(.38,.63),pi*.5*p.sign,
+                           atan2(drop,stop-start),r(-.42,.42),bite=.09)
+                continue
             mesh.block(BOARD, at(x,(start+stop)*.5,2.67),
                        (stop-start,.116,.21),r(.42,.83),pi*.5*p.sign,r(-.023,.023),bite=.045)
         # Partial floor boards over one room only. Expose joist ends.
@@ -108,7 +117,7 @@ def rooms(mesh, rng, left, right, depth):
         else:
             # Furniture-sized debris sits in the rooms rather than a bare floor plane.
             for _ in range(9):
-                mesh.block(rng.choice((BOARD,STONE,BRICK)),at(r(lo+.36,hi-.36),r(.36,depth-.5),.19),
+                mesh.block(rng.choice((BOARD,STONE,BRICK)),at(r(lo+.36,hi-.36),r(.36,depth-.5),.146),
                            (r(.14,.7),r(.12,.29),r(.13,.27)),r(.33,.76),r(-pi,pi),bite=.45)
 
 
@@ -125,7 +134,7 @@ class Heap:
             for j,v in enumerate(self.v):
                 zone = max(0.,min(1.,(v+.48)*1.22,(depth+.24-v)*1.41))
                 ridge = .42+.19*sin(.92*x+seed)+.12*cos(1.45*v-.48*x)
-                ridge += .63*exp(-((v-.56*depth-.64*sin(.7*x))**2)/1.68)
+                ridge += .54*exp(-((v-.56*depth-.64*sin(.7*x))**2)/1.68)
                 self.z[i,j] = .13+zone*max(.18,ridge+rng.uniform(-.19,.24))
                 if i and j:
                     a,b,c,d = [self.corner(k,l) for k,l in ((i-1,j-1),(i,j-1),(i-1,j),(i,j))]
@@ -170,7 +179,7 @@ def scatter(mesh, rng, bed):
             dims = (.32,.205,.067)
         elif mat == BOARD:
             dims = (scale*1.83,.14,.108)
-        mesh.block(mat,a,dims,r(.36,.89),r(-pi,pi),r(-.66,.66),r(-.72,.72),r(.12,.89))
+        mesh.block(mat,a,dims,r(.28,.72),r(-pi,pi),r(-.66,.66),r(-.72,.72),r(.12,.89))
     # Two contact points on the exact heap locate each slumped rafter.
     for j in range(round(.22*area)):
         x = r(left+.5,right-.5)
@@ -213,6 +222,59 @@ def scatter(mesh, rng, bed):
                        atan2(side[1],side[0]),atan2(side[2],hypot(*side[:2])))
 
 
+def spill(mesh, rng, bed):
+    # Rubble overtops the footing in lobes, then runs out to individual
+    # fragments on the ground. Keep the occupied footprint sockets unchanged.
+    r = rng.uniform
+    left,right,depth = bed.x[0],bed.x[-1],bed.v[-1]
+    sign = mesh.plan.sign
+    centre = r(left+1.72,right-1.72)
+    phase = r(-pi,pi)
+    last = None
+    for x in bed.x:
+        burst = exp(-((x-centre)/1.74)**2)
+        width = .14+.51*(.5+.5*sin(1.74*x+phase))+1.39*burst
+        width *= min(1.,(x-left+.02)*1.5,(right-x+.02)*1.5)
+        back = bed.at(x,depth-.39)
+        base = bed.at(x,depth)
+        lip = base+np.array((0.,sign*.095,0.))
+        lip[2] = .15+.48*width+r(-.07,.05)
+        foot = base+np.array((0.,-sign*width,0.))
+        foot[2] = .055
+        row = (back,lip,foot)
+        if last is not None:
+            for a,b,c,d in zip(last,last[1:],row,row[1:]):
+                for tri in ((a,c,b),(d,b,c)):
+                    mesh.face(STONE,tri[::-1] if sign>0 else tri,
+                              np.array((.44,.36,.31))*r(.76,1.04),.8)
+        last = row
+        for _ in range(int(1.+3.2*width)):
+            t = r(.14,1.)
+            point = lip*(1.-t)+foot*t
+            point[0] += r(-.22,.22)
+            span = r(.14,.54)+.26*burst
+            mesh.block(rng.choice((BRICK,BRICK,LIME,STONE,TILE)),point,
+                       (span,.56*span,.36*span),r(.28,.66),
+                       r(-2.,2.),r(-.53,.53),r(-.55,.55),bite=r(.15,.71))
+        # Grade is 10 cm up the plinth. Embed the small outliers at grade.
+        for _ in range(rng.randint(0,3)):
+            span = r(.1,.37)
+            mesh.block(rng.choice((BRICK,TILE,STONE)),(x+r(-.21,.21),foot[1]-sign*r(0.,.73),.108),
+                       (span,.59*span,.116),r(.36,.66),r(-pi,pi),r(-.3,.3),bite=.38)
+    # A slab of the outside wall fell outward. Its brick core and the
+    # remnant lime face are bonded, tilted as one and buried at the toe.
+    yaw = r(-.32,.32)
+    along = np.array((cos(yaw),sin(yaw),0.))
+    roll = sign*.53
+    side = np.array((-sin(yaw)*cos(roll),cos(yaw)*cos(roll),sin(roll)))
+    top = np.cross(along,side)
+    mid = bed.at(centre,depth)
+    mid[1] -= sign*.96
+    mid[2] = .49
+    mesh.block(BRICK,mid,(2.43,1.58,.335),.52,yaw,roll=roll,bite=.53)
+    mesh.block(LIME,mid+.167*top-.13*along,(1.97,1.48,.035),.48,yaw,roll=roll,bite=.81)
+
+
 def damage(mesh):
     p = mesh.plan
     rng = Random((81 if p.name=="village_house_1" else 47)*100+p.sign)
@@ -220,7 +282,9 @@ def damage(mesh):
     for left,right,south,north in p.strips():
         heights = sorted([p.kept(south),p.kept(north)])
         rooms(mesh,rng,left,right,heights[1])
-        scatter(mesh,rng,Heap(mesh,rng,left,right,-heights[0]))
+        bed = Heap(mesh,rng,left,right,-heights[0])
+        scatter(mesh,rng,bed)
+        spill(mesh,Random(rng.getrandbits(32)),bed)
 
 
 def export(source, dest):
@@ -237,7 +301,7 @@ def export(source, dest):
             (dest/(p.asset+".glb")).write_bytes(binary)
             rows.append(dict(asset=p.asset, source=name, fall=fall, sockets_cm=p.sockets(),
                              windows=windows, slots=list(mesh.rows),
-                             triangles=sum(len(rows)//3 for rows in mesh.rows.values()),
+                             triangles=sum(len(tris)//3 for tris in mesh.rows.values()),
                              sha256=sha256(binary).hexdigest()))
             print(p.asset,rows[-1]["triangles"],"triangles",len(windows),"window sockets")
     (dest/"parts.json").write_bytes((json.dumps(rows,indent=2)+"\n").encode("ascii"))

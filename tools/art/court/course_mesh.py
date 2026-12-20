@@ -108,6 +108,17 @@ def clip(poly, axis, bound, sign):
     return out
 
 
+def repair_uv(tri):
+    # Some original reveals project to a line or a single texel. Use a
+    # planar metre repeat there so the normal map has a valid tangent.
+    uv = tri[:,6:8]
+    a,b = uv[1:]-uv[0]
+    if abs(a[0]*b[1]-a[1]*b[0]) < 1.e-8:
+        c,d = tri[1:,:3]-tri[0,:3]
+        axis = np.argmax(np.abs(np.cross(c,d)))
+        uv[:] = np.delete(tri[:,:3],axis,axis=1)
+
+
 def retain(mesh, data):
     plan = mesh.plan
     if sha256(data).hexdigest() != SOURCE[plan.name]:
@@ -126,6 +137,7 @@ def retain(mesh, data):
         for tri in table[ids]:
             if tri[:, 1].min() >= HEIGHT:
                 continue
+            repair_uv(tri)
             poly = clip(list(tri), 1, HEIGHT, -1)
             poly = clip(poly, 2, plan.cy-plan.split, -plan.sign)
             for v in poly:

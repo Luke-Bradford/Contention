@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from course_export import Heap, damage
-from course_mesh import GLASS, Mesh, SOURCE, clip, r20, retain, survey
+from course_mesh import GLASS, Mesh, SOURCE, clip, r20, repair_uv, retain, survey
 
 
 class CourseTests(unittest.TestCase):
@@ -46,6 +46,20 @@ class CourseTests(unittest.TestCase):
         np.testing.assert_allclose(clipped[1],[0.,0.,0.,.6])
         np.testing.assert_allclose(clipped[2],[1.5,0.,0.,.65])
         self.assertTrue(all(v[2]<=0. for v in clipped))
+
+    def test_repair_collapsed_uv_only(self):
+        tri = np.zeros((3,13))
+        tri[:,:3] = [[7.,0.,1.],[7.,0.,2.],[7.,1.,1.]]
+        tri[:,6:8] = [[.2,.1],[.2,.7],[.2,.6]]
+        tri[:,8:] = .82
+        original = tri.copy()
+        repair_uv(tri)
+        np.testing.assert_allclose(tri[:,6:8],tri[:,1:3])
+        np.testing.assert_array_equal(tri[:,8:],original[:,8:])
+        tri[:,6] *= .7
+        before = tri.copy()
+        repair_uv(tri)
+        np.testing.assert_array_equal(tri,before)
 
     def test_rubble_bearing(self):
         for side in ("low","high"):
@@ -84,6 +98,9 @@ class CourseTests(unittest.TestCase):
                 xyz = np.asarray([v[:3] for vs in m.rows.values() for v in vs])
                 d = plan.kept(plan.cy-xyz[:,2])
                 self.assertLess(xyz[d<-.85,1].max(),2.1)
+                self.assertGreater(-d.min(),plan.split+1.)
+                self.assertLess(-d.min(),plan.split+3.)
+                self.assertLess(d.max(),plan.split+.45)
                 self.assertGreater(xyz[d>.85,1].max(),2.68)
                 self.assertLess(xyz[:,1].max(),3.25)
 
