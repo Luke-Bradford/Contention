@@ -1,6 +1,12 @@
 #include "ContentionBuildingFire.h"
 #include "ContentionBuildingHud.h"
+#include "ContentionBuildingMesh.h"
+#include "ContentionBuildingModel.h"
+#include "ContentionCoords.h"
+#include "ContentionGarrisonWindows.h"
+#include "ContentionHearth.h"
 #include "ContentionSections.h"
+#include "Engine/StaticMesh.h"
 #include "Misc/AutomationTest.h"
 #include "simcore/world.h"
 #include <limits>
@@ -297,6 +303,143 @@ bool FContentionBuildingFireNewsTest::RunTest(const FString&)
 	TestTrue(TEXT("out and alive: driven out"), DrivenOut(false, true));
 	TestFalse(TEXT("still holding: not driven out"), DrivenOut(true, true));
 	TestFalse(TEXT("all dead: not driven out"), DrivenOut(false, false));
+	return true;
+}
+
+namespace
+{
+// A window fire's anchors against the pane of glass they came from (#1231), in the pane's own wall frame (cm): along the wall, out
+// of the glass, up from its centre. Centre and Out are where the pane's glass is (world cm) and the way it faces (world, horizontal),
+// worked out by the caller. Every check that the fire stands in that opening; the failures are named for What.
+bool CheckGlassFire(FAutomationTestBase& Test, const FString& What, const ContentionGarrisonWindows::FPane& P, const FVector& Centre,
+	const FVector& Out, float OutsetM, float LiftCm, bool bQuiet)
+{
+	const FGlassFire G = GlassFire(P.AtM, P.BottomCm, P.OutM, P.WidthM, P.HeightM, 0.f, 0.f, OutsetM, LiftCm);
+	const FVector Along = FVector::CrossProduct(Out, FVector::UpVector);
+	const auto Local = [&](const FVector& At) {
+		const FVector D = At - Centre;
+		return FVector(FVector::DotProduct(D, Along), FVector::DotProduct(D, Out), D.Z);
+	};
+	const double WidthCm = P.WidthM * 100.0, HeightCm = P.HeightM * 100.0;
+	const FVector Foot = Local(G.Foot);
+	bool bOk = true;
+	const auto Check = [&](const TCHAR* Claim, bool bTrue) {
+		bOk &= bTrue;
+		if (!bTrue || !bQuiet)
+		{
+			Test.TestTrue(*FString::Printf(TEXT("%s: %s"), *What, Claim), bTrue);
+		}
+	};
+	Check(TEXT("out is the way the glass faces"), G.Out.Equals(Out, 1e-3));
+	// The #1073 flame: on the pane's centre line, a quarter up the glass, OutsetM in front of it.
+	Check(TEXT("the flame's foot is on the opening's centre line"), FMath::Abs(Foot.X) < 0.5);
+	Check(TEXT("the flame's foot is OutsetM out of the glass"), FMath::IsNearlyEqual(Foot.Y, OutsetM * 100.0, 0.5));
+	Check(TEXT("the flame's foot is a quarter up the glass"), FMath::IsNearlyEqual(Foot.Z, -0.25 * HeightCm, 0.5));
+	Check(TEXT("the smoke starts over the foot"), G.Smoke.Equals(G.Foot + FVector(0.0, 0.0, LiftCm), 0.01));
+	// Codex's pane: centred on the glass along the wall and up, its depth's centre where Panel puts it, the glass's size.
+	ContentionHearth::FPane Pane;
+	if (P.WidthM > 0.f && P.HeightM > 0.f && ContentionHearth::Panel(P.WidthM, P.HeightM, 0.f, 0.f, Pane))
+	{
+		const FVector Cube = Local(G.Cube.GetLocation());
+		Check(TEXT("the pane is centred on the glass along the wall"), FMath::Abs(Cube.X) < 0.5);
+		Check(TEXT("the pane is centred on the glass's height"), FMath::Abs(Cube.Z) < 0.5);
+		Check(TEXT("the pane's depth is Panel's"), FMath::IsNearlyEqual(Cube.Y, Pane.Cube.CentreM.Y * 100.0, 0.5));
+		Check(TEXT("the pane is the glass's width and height"),
+			G.Cube.GetScale3D().Equals(FVector(P.WidthM, Pane.Cube.SizeM.Y, P.HeightM), 1e-3));
+		Check(TEXT("the pane's +X runs along the wall, +Y out"),
+			G.Cube.GetUnitAxis(EAxis::X).Equals(Along, 1e-3) && G.Cube.GetUnitAxis(EAxis::Y).Equals(Out, 1e-3));
+		Check(TEXT("the glass is the whole pane (no wall margin)"), G.Ratio.Equals(FVector2f::UnitVector, 1e-4f));
+		Check(TEXT("the flame stands inside the opening"), FMath::Abs(Foot.X) <= 0.5 * WidthCm && FMath::Abs(Foot.Z) <= 0.5 * HeightCm);
+	}
+	else
+	{
+		Check(TEXT("no pane: the identity (the flame is drawn instead)"), G.Cube.Equals(FTransform::Identity, 0.0));
+	}
+	return bOk;
+}
+
+// A pane's glass centre (world cm) and the way it faces (world), from the pane alone (ContentionCoords, not GlassFire).
+FVector PaneCentre(const ContentionGarrisonWindows::FPane& P)
+{
+	return ContentionCoords::ToWorld(P.AtM, P.BottomCm + P.HeightM * 50.0);
+}
+FVector PaneOut(const ContentionGarrisonWindows::FPane& P)
+{
+	return (ContentionCoords::ToWorld(P.AtM + P.OutM, 0.0) - ContentionCoords::ToWorld(P.AtM, 0.0)).GetSafeNormal();
+}
+} // namespace
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionBuildingFireGlassTest, "Contention.BuildingFire.GlassFire",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionBuildingFireGlassTest::RunTest(const FString&)
+{
+	// #1231: a run-20 model's window fire stands at its Window_ sockets (X out of the glass, scale X width, Z height, in metres).
+	const FLook Look;
+	const TPair<const TCHAR*, FTransform> Sockets[] = {
+		{TEXT("socket facing world +Y"), FTransform(FRotator(0.f, 90.f, 0.f), FVector(100.f, -200.f, 300.f), FVector(1.1f, 1.f, 1.f))},
+		{TEXT("socket at 33 degrees, tall"), FTransform(FRotator(0.f, 33.f, 0.f), FVector(-450.f, 720.f, 412.f), FVector(0.9f, 1.f, 1.4f))},
+		{TEXT("zero-width socket"), FTransform(FRotator(0.f, -120.f, 0.f), FVector(10.f, 20.f, 250.f), FVector(0.f, 1.f, 1.f))},
+	};
+	for (const TPair<const TCHAR*, FTransform>& S : Sockets)
+	{
+		const ContentionGarrisonWindows::FPane P = ContentionGarrisonWindows::PaneFromSocket(S.Value);
+		// The frame the checks use is the socket's own: its location and its X axis on the ground plane.
+		const FVector Fwd = S.Value.GetRotation().GetForwardVector();
+		const FVector Out = FVector(Fwd.X, Fwd.Y, 0.0).GetSafeNormal();
+		TestTrue(*FString::Printf(TEXT("%s: the pane's glass is the socket's"), S.Key), PaneCentre(P).Equals(S.Value.GetLocation(), 0.1)
+			&& PaneOut(P).Equals(Out, 1e-3));
+		// GlassFire normalises the direction it is given; a socket's comes unit already (PaneFromSocket: OutSim.GetSafeNormal()).
+		TestTrue(*FString::Printf(TEXT("%s: the pane faces a unit direction"), S.Key), FMath::IsNearlyEqual(P.OutM.Size(), 1.f, 1e-5f));
+		CheckGlassFire(*this, S.Key, P, S.Value.GetLocation(), Out, Look.WindowOutsetM, 60.f, false);
+	}
+	// A drawn frame (#1105) keeps its wall margins: the pane is wider and taller than the glass.
+	const FGlassFire Framed = GlassFire(FVector2f(3.f, 4.f), 150.f, FVector2f(0.f, -1.f), 1.f, 1.2f, 0.3f, 0.2f, Look.WindowOutsetM, 60.f);
+	TestTrue(TEXT("a frame's margins: the glass is less than the pane"), Framed.Ratio.X < 1.f && Framed.Ratio.Y < 1.f);
+	TestTrue(TEXT("a frame's out: sim south is world +Y"), Framed.Out.Equals(FVector(0.0, 1.0, 0.0), 1e-4));
+	// A direction that is not unit is normalised: the foot is still OutsetM out of the glass, not three times it.
+	const FGlassFire Long = GlassFire(FVector2f(3.f, 4.f), 150.f, FVector2f(0.f, -3.f), 1.f, 1.2f, 0.3f, 0.2f, Look.WindowOutsetM, 60.f);
+	TestTrue(TEXT("a long out vector: the foot is OutsetM out"), Long.Foot.Equals(Framed.Foot, 0.01) && Long.Out.Equals(Framed.Out, 1e-4));
+
+	// The models the B2 replay burns (#1231 done-when), intact and half-down, in the mesh's own frame (the placement is a turn and a
+	// shift, which the checks do not depend on), read by the map view's own socket loop. Skipped where they are not imported.
+	int32 Meshes = 0, Panes = 0;
+	for (const TCHAR* Id : {TEXT("farmhouse"), TEXT("village_house_1")})
+	{
+		for (const FString& Path : {ContentionBuildingModel::MeshPath(Id),
+				 ContentionBuildingModel::MeshPath(Id, ContentionBuildingMesh::StatePartial, ContentionBuildingModel::HalfLow),
+				 ContentionBuildingModel::MeshPath(Id, ContentionBuildingMesh::StatePartial, ContentionBuildingModel::HalfHigh)})
+		{
+			const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			TArray<ContentionGarrisonWindows::FPane> Found;
+			if (Mesh)
+			{
+				ContentionGarrisonWindows::MeshPanes(*Mesh, FTransform::Identity, Found);
+			}
+			int32 Good = 0;
+			for (int32 I = 0; I < Found.Num(); ++I)
+			{
+				const FString What = FString::Printf(TEXT("%s pane %d"), *FPaths::GetBaseFilename(Path), I);
+				Good += CheckGlassFire(*this, What, Found[I], PaneCentre(Found[I]), PaneOut(Found[I]), Look.WindowOutsetM, 60.f, true) ? 1 : 0;
+			}
+			if (Mesh && Found.IsEmpty())
+			{
+				AddWarning(FString::Printf(TEXT("%s has no Window_ sockets: its window fire is not checked (re-run setup_building_windows.py)"),
+					*FPaths::GetBaseFilename(Path)));
+			}
+			if (!Found.IsEmpty())
+			{
+				++Meshes;
+				Panes += Found.Num();
+				AddInfo(FString::Printf(TEXT("%s: %d of %d window fires in their sockets"), *FPaths::GetBaseFilename(Path), Good, Found.Num()));
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("%d models, %d sockets checked"), Meshes, Panes));
+	if (Meshes == 0)
+	{
+		AddWarning(TEXT("no B2 model with Window_ sockets (Content/ not linked): only the synthetic sockets were checked"));
+	}
 	return true;
 }
 

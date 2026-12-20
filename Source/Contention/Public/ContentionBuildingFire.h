@@ -146,6 +146,24 @@ struct FWindow
 // outward normal. Fewer than 3 points or SpacingM <= 0: none.
 CONTENTION_API TArray<FWindow> WindowPoints(TConstArrayView<FVector2f> Polygon, float SpacingM, float OutsetM);
 
+// A window's fire at a pane of glass the building draws (#1231): a procedural window's frame (#1105) or a run-20 model's Window_
+// socket (#1226, #1231; ContentionGarrisonWindows::PaneFromSocket). The #1073 flame's foot is a quarter up the glass and OutsetM out
+// of it (world cm), its smoke starts SmokeLiftCm over the foot, Out is the glass's outward unit normal (world). Cube and Ratio are
+// Codex's M_HearthPane (ContentionHearth::Panel over the glass, its frame +X along the wall, +Y out, +Z up from the bottom of the
+// glass's midpoint); Cube stays the identity when Panel has none (a non-positive size), so HearthDraws falls back to the flame.
+struct FGlassFire
+{
+	FVector Foot = FVector::ZeroVector;
+	FVector Smoke = FVector::ZeroVector;
+	FVector Out = FVector::ZeroVector;
+	FTransform Cube = FTransform::Identity;
+	FVector2f Ratio = FVector2f::UnitVector;
+};
+// Glass: the pane's centre on the wall (sim metres), its bottom (world cm), width, height (m) and outward direction (sim; normalised
+// here). SideM and AboveM are a frame's free wall margins (Panel's); a model's socket is the glass alone (0, 0).
+CONTENTION_API FGlassFire GlassFire(FVector2f AtM, float BottomCm, FVector2f OutM, float WidthM, float HeightM, float SideM, float AboveM,
+	float OutsetM, float SmokeLiftCm);
+
 // Whether window I of a building (stable cosmetic Seed) is alight when Share of its windows are: a fixed order per building, so
 // the same windows burn first and the set only grows as the share does.
 CONTENTION_API bool WindowAlight(uint32 Seed, int32 Window, float Share);

@@ -347,7 +347,8 @@ private:
 		// together); a kit opening's count after them, in ContentionRuinFire::KitAnchors' order.
 		TArray<int32> WindowIndex;
 		// 1: a ruin kit opening (no jitter, lift, outset or camera pull: RUIN_FIRE.md step 4); 2 (#1105): a window the procedural mesh
-		// draws (its real frame); 0: a footprint point (an intact model or the grey box).
+		// draws (its real frame) or (#1226, #1231) a run-20 model's Window_ socket; 0: a footprint point (the grey box, a model without
+		// sockets).
 		TArray<uint8> WindowKit;
 		// #1105, parallel to Windows: Codex's fire volume (world; a kit opening's M_Hearth box, a frame's M_HearthPane), a frame's
 		// WidthRatio and HeightRatio, and a kit opening's group, instance and slot (FAnchor's). KitInstances: by group, its instances.
