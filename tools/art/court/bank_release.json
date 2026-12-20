@@ -1,0 +1,32 @@
+{
+  "effects": [
+    {
+      "name": "screen_smoke",
+      "duration_s": 5.0,
+      "loop": true,
+      "frames": 64,
+      "grid": [
+        8,
+        8
+      ],
+      "tile_px": 256,
+      "pivot_uv": [
+        0.5,
+        0.9609375
+      ],
+      "alpha": "straight",
+      "order": "row-major top left",
+      "colour": "sRGB",
+      "data_linear": [
+        "screen_smoke_rlt.png",
+        "screen_smoke_bbf.png"
+      ],
+      "texture": "screen_smoke.png"
+    }
+  ],
+  "sha256": {
+    "screen_smoke.png": "71112fca525dacb6563cd609c8bf54fcad807ddb54c31a22bc706aae1b01ca4a",
+    "screen_smoke_rlt.png": "74ae95d0a517c0cc9d4661521c2925cf72b3799e04c329aa8496cf80a6d320b4",
+    "screen_smoke_bbf.png": "4b4a24ed30617f8515b5e68f7e01d40c4ec89a663a657cf6d70fbb464f58ee85"
+  }
+}

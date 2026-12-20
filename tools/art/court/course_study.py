@@ -229,7 +229,7 @@ def scene(dest, *, hedge=False, surface=None, origin=(0.0, 0.0, 0.0)):
         post.set_editor_property(k, v)
     capture.set_editor_property("post_process_settings", post)
 
-    def frame(path, h, yaw, offset_y=0.0):
+    def frame(path, h, yaw, offset_y=0.0, *, moving=False):
         pitch = brew.PITCH[h]
         d = (100 * h - 145.0) / tan(radians(pitch))
         ox, oy, oz = origin
@@ -239,10 +239,12 @@ def scene(dest, *, hedge=False, surface=None, origin=(0.0, 0.0, 0.0)):
             False,
             True,
         )
-        for _ in range(60):
+        for _ in range(1 if moving else 60):
             capture.capture_scene()
         key = f"{path}_{h}_{yaw}"
         R.export_render_target(world, target, str(dest), key + ".png")
+        if moving:
+            return
         times = []
         for _ in range(22):
             start = perf_counter_ns()
