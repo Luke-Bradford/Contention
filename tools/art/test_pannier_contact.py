@@ -13,9 +13,13 @@ COURT = Path(__file__).resolve().parent / "court"
 
 class Contact(unittest.TestCase):
     def test_oblique_roof_hit(self):
+        msvc = shutil.which("cl") if sys.platform == "win32" else None
+        compiler = msvc or shutil.which("c++")
+        if not compiler:
+            self.skipTest("Requires a C++20 compiler (cl or c++)")
         with TemporaryDirectory() as tmp:
             surface = Path(tmp) / "load.raw"
-            exe = Path(tmp) / "contact.exe"
+            exe = Path(tmp) / ("contact.exe" if sys.platform == "win32" else "contact")
             source = str(COURT / "pannier_check.cpp")
             # Generate the same triangle stream as the FBX batch, without Blender.
             subprocess.run([sys.executable, "-B", "-c",
@@ -23,21 +27,22 @@ class Contact(unittest.TestCase):
                             "from pathlib import Path; import sys; "
                             "Path(sys.argv[1]).write_bytes(raw(load()))", str(surface)],
                            cwd=COURT, check=True)
-            if sys.platform == "win32" and shutil.which("cl"):
-                command = ["cl", "/nologo", "/std:c++20", "/EHsc", source, "/Fe:" + str(exe)]
-            elif sys.platform == "win32" and not shutil.which("c++"):
-                self.skipTest("Use the Visual Studio developer shell for the C++ fixture")
+            if msvc:
+                command = [compiler, "/nologo", "/std:c++20", "/EHsc", source, "/Fe:" + str(exe)]
             else:
-                command = ["c++", "-std=c++20", source, "-o", str(exe)]
+                command = [compiler, "-std=c++20", source, "-o", str(exe)]
             subprocess.run(command, cwd=tmp, check=True)
             result = subprocess.run([str(exe), str(surface)], cwd=tmp, check=True,
                                     text=True, stdout=subprocess.PIPE)
             # Seed, penetration, local X and Z, heat, lateral coordinate in cm.
-            expected = [0.35, 2, -169.388, 115.084, 0, 20]
-            actual = json.loads(result.stdout)
-            self.assertIsInstance(actual, list)
-            for value, pin in zip(actual, expected, strict=True):
-                self.assertAlmostEqual(value, pin, delta=.002)
+            values = json.loads(result.stdout)
+            self.assertIsInstance(values, list)
+            seed, damage, x, z, heat, y = values
+            self.assertEqual((seed, damage, heat), (0.35, 2, 0))
+            # The material resolves a 9 cm tear. Allow 1 mm for platform
+            # differences in the generated vertices and intersection math.
+            for value, pin in ((x, -169.388), (z, 115.084), (y, 20)):
+                self.assertAlmostEqual(value, pin, delta=0.1)
 
 
 if __name__ == "__main__":
