@@ -1127,6 +1127,19 @@ TEST_CASE("carry: hashed, saved and replayed") {
         CHECK(refused([](World& w, std::uint32_t man, std::uint32_t free) {
             WorldTestAccess::setBearing(w, free, man, CarryPhase::Fetching, 0);
         }));
+        // A link to a soldier that does not exist.
+        CHECK(refused([](World& w, std::uint32_t man, std::uint32_t) {
+            WorldTestAccess::setBearing(w, w.soldierCarriedBy(man), w.soldierCount(), CarryPhase::Fetching,
+                                        0);
+        }));
+        // A man carried and dragged at once (the leader drags him); the same drag of a man not carried loads.
+        CHECK(refused([](World& w, std::uint32_t man, std::uint32_t free) {
+            WorldTestAccess::setDragging(w, free, man);
+        }));
+        CHECK_FALSE(refused([](World& w, std::uint32_t man, std::uint32_t free) {
+            WorldTestAccess::setBearing(w, w.soldierCarriedBy(man), kNoSoldier, CarryPhase::None, 0);
+            WorldTestAccess::setDragging(w, free, man);
+        }));
         // A link in a world with no casevac block.
         DataTables none = tables();
         none.combat->casevac = {};
