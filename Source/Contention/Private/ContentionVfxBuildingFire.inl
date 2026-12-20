@@ -70,7 +70,22 @@ bool UContentionVfxComponent::BuildingFireAnchors(FBuildingFireFx& F) const
 	// guessed window; a full ruin burns low on its rubble with no window fire at all.
 	TArray<ContentionRuinFire::FAnchor> Kit;
 	const bool bKitWalls = !bRuin && MapView->GetKitOpenings(Index, Kit);
+	// #1226: at state 3 the half that fell is rubble (its half-down model, or the shell's ruined faces): no footprint window stands
+	// there, and the body and roof fire over its cells burn low on the rubble as a ruin's does. The sim's cells and cloud are not moved.
+	const uint8 Fallen = MapView->GetBuildingFallenHalfDrawn(Index);
+	const auto OnFallenHalf = [&](FVector2f AtM) {
+		return Fallen != ContentionBuildingModel::HalfNone && ContentionBuildingModel::HalfAt(Spec->Polygon, AtM) == Fallen;
+	};
+	const float RubbleZCm = (Spec->BaseM + 0.6f) * CmPerMetre + LiftCm; // a ruin's fire height (TopM below)
+	int32 FallenSkipped = 0;
+	// #1226: a half-down model's standing openings are its Window_ sockets (the garrison's panes, #1202): the window fire stands in them
+	// as Codex's panes, as in the shell's drawn frames, not at footprint points out on the walls.
 	const TArray<ContentionBuildingMesh::FWindowFrame>* Frames = MapView->GetWindowFrames(Index);
+	TArray<ContentionGarrisonWindows::FPane> SocketPanes;
+	if (!Frames && Fallen != ContentionBuildingModel::HalfNone)
+	{
+		MapView->GetBuildingModelPanes(Index, SocketPanes); // empty when the shell and ruin kit draw it
+	}
 	int32 Points = 0;
 	if (Frames)
 	{
@@ -95,6 +110,26 @@ bool UContentionVfxComponent::BuildingFireAnchors(FBuildingFireFx& F) const
 			}
 		}
 	}
+	else if (!bRuin && !SocketPanes.IsEmpty())
+	{
+		for (int32 K = 0; K < SocketPanes.Num(); ++K)
+		{
+			const ContentionGarrisonWindows::FPane& P = SocketPanes[K];
+			const FVector Out = (ContentionCoords::ToWorld(P.AtM + P.OutM, 0.f) - ContentionCoords::ToWorld(P.AtM, 0.f)).GetSafeNormal();
+			// As a drawn frame's: the #1073 flame a quarter up the glass and out of the wall, smoke from its head.
+			const FVector Foot = ContentionCoords::ToWorld(P.AtM + P.OutM * FireLook.WindowOutsetM, P.BottomCm + 0.25f * P.HeightM * CmPerMetre);
+			AddWindow(Foot, Foot + FVector(0.f, 0.f, WindowSmokeLiftCm), Out, K, 2);
+			ContentionHearth::FPane Pane;
+			if (ContentionHearth::Panel(P.WidthM, P.HeightM, 0.f, 0.f, Pane)) // the socket is the glass: no wall margin is known
+			{
+				const FVector Along = FVector::CrossProduct(Out, FVector::UpVector).GetSafeNormal();
+				const FMatrix Basis(Along, Out, FVector::UpVector, ContentionCoords::ToWorld(P.AtM, P.BottomCm));
+				F.WindowCube.Last() = ContentionHearth::CubeToWorld(Pane.Cube, FTransform(Basis));
+				F.WindowRatio.Last() = FVector2f(Pane.WidthRatio, Pane.HeightRatio);
+			}
+		}
+		Points = SocketPanes.Num();
+	}
 	else
 	{
 		const int32 Storeys = bRuin ? 0 : FMath::Clamp(Spec->FloorsKept, 1, FMath::Max(1, Spec->Floors));
@@ -110,6 +145,11 @@ bool UContentionVfxComponent::BuildingFireAnchors(FBuildingFireFx& F) const
 			}
 			for (int32 W = 0; W < Windows.Num(); ++W)
 			{
+				if (OnFallenHalf(Windows[W].AtM))
+				{
+					++FallenSkipped;
+					continue;
+				}
 				const FVector At = ContentionCoords::ToWorld(Windows[W].AtM, ZCm);
 				AddWindow(At, At + FVector(0.f, 0.f, WindowSmokeLiftCm),
 					(ContentionCoords::ToWorld(Windows[W].AtM + Windows[W].Normal, 0.f) - ContentionCoords::ToWorld(Windows[W].AtM, 0.f)).GetSafeNormal(),
@@ -135,9 +175,13 @@ bool UContentionVfxComponent::BuildingFireAnchors(FBuildingFireFx& F) const
 		}
 		F.KitInstances[Kit[K].Group] = FMath::Max(F.KitInstances[Kit[K].Group], Kit[K].Instance + 1);
 	}
-	UE_LOG(LogContention, Display, TEXT("Fire: building %u anchors at stage %d (draw %d): %d kit openings, %d %s%s"), F.Building,
-		F.Stage, F.DrawSerial, Kit.Num(), Before, Frames ? TEXT("drawn window frames") : TEXT("footprint windows"),
-		bKitWalls ? TEXT(", kit walls") : TEXT(""));
+	UE_LOG(LogContention, Display, TEXT("Fire: building %u anchors at stage %d (draw %d): %d kit openings, %d %s%s%s"), F.Building,
+		F.Stage, F.DrawSerial, Kit.Num(), Before,
+		Frames ? TEXT("drawn window frames") : !bRuin && !SocketPanes.IsEmpty() ? TEXT("model window sockets") : TEXT("footprint windows"),
+		bKitWalls ? TEXT(", kit walls") : TEXT(""),
+		Fallen != ContentionBuildingModel::HalfNone
+			? *FString::Printf(TEXT(", %s half fallen (%d footprint windows there skipped)"), Fallen == ContentionBuildingModel::HalfLow ? TEXT("low") : TEXT("high"), FallenSkipped)
+			: TEXT(""));
 	GableBays(F, *Spec);
 	const int32 Storeys = bRuin ? 0 : FMath::Clamp(Spec->FloorsKept, 1, FMath::Max(1, Spec->Floors));
 	// Over the roof, or once the roof is in (stage 3) on the top of the walls left standing; a ruin burns low on its rubble.
@@ -152,7 +196,8 @@ bool UContentionVfxComponent::BuildingFireAnchors(FBuildingFireFx& F) const
 	for (int32 I = 0; I < static_cast<int32>(Cells.size()); I += Step)
 	{
 		const simcore::Vec2 C = simcore::GameplayGrid::cellCentre(static_cast<uint32>(Cells[I].x), static_cast<uint32>(Cells[I].y));
-		F.RoofPoints.Add(ContentionCoords::ToWorld(FVector2f(C.x, C.y), RoofZCm));
+		const FVector2f AtM(C.x, C.y);
+		F.RoofPoints.Add(ContentionCoords::ToWorld(AtM, OnFallenHalf(AtM) ? FMath::Min(RoofZCm, RubbleZCm) : RoofZCm));
 	}
 	// #1207: the fire's body from the sim's cells, never the drawn roof pieces: in the roof under the eaves while it stands, a metre
 	// under the tops of the walls left standing once it is in (the walls hide the flames' foot), on the rubble of a ruin.
@@ -167,12 +212,15 @@ bool UContentionVfxComponent::BuildingFireAnchors(FBuildingFireFx& F) const
 		: bRoofGone ? FMath::Max(RoofZCm - 100.f, (Spec->BaseM + 0.3f) * CmPerMetre + LiftCm)
 					: (Spec->BaseM + Spec->HeightM) * CmPerMetre + LiftCm;
 	F.FlamePoints.Reset();
+	int32 FlamesOnRubble = 0;
 	for (const int32 I : ContentionBuildingFire::FlamePoints(CellsM, FireLook.FlamePointSpacingM, FireLook.MaxFlamePoints))
 	{
-		F.FlamePoints.Add(ContentionCoords::ToWorld(CellsM[I], BodyZCm));
+		const bool bRubble = OnFallenHalf(CellsM[I]);
+		FlamesOnRubble += bRubble ? 1 : 0;
+		F.FlamePoints.Add(ContentionCoords::ToWorld(CellsM[I], bRubble ? FMath::Min(BodyZCm, RubbleZCm) : BodyZCm));
 	}
-	UE_LOG(LogContention, Display, TEXT("Fire: building %u flame points at stage %d: %d over %d cells, %.0f cm high"), F.Building, F.Stage,
-		F.FlamePoints.Num(), CellsM.Num(), BodyZCm);
+	UE_LOG(LogContention, Display, TEXT("Fire: building %u flame points at stage %d: %d over %d cells, %.0f cm high (%d on the fallen half's rubble)"),
+		F.Building, F.Stage, F.FlamePoints.Num(), CellsM.Num(), BodyZCm, FlamesOnRubble);
 	F.CloudCell = ContentionBuildingFire::CloudCentreCell(Spec->Polygon);
 	const simcore::Vec2 Centre = simcore::GameplayGrid::cellCentre(static_cast<uint32>(FMath::Max(0, F.CloudCell.X)),
 		static_cast<uint32>(FMath::Max(0, F.CloudCell.Y)));

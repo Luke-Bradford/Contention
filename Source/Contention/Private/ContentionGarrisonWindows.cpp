@@ -31,6 +31,7 @@ FPane PaneFromSocket(const FTransform& SocketWorld)
 	const FVector Out = SocketWorld.GetRotation().GetForwardVector();
 	P.AtM = ContentionCoords::ToSim(Centre);
 	P.WidthM = static_cast<float>(FMath::Abs(Scale.X));
+	P.HeightM = static_cast<float>(FMath::Abs(Scale.Z));
 	P.BottomCm = static_cast<float>(Centre.Z - FMath::Abs(Scale.Z) * ContentionCoords::CmPerMetre * 0.5);
 	const FVector2f OutSim = ContentionCoords::ToSim(Out * ContentionCoords::CmPerMetre); // a direction: same axes, no offset
 	P.OutM = OutSim.GetSafeNormal();

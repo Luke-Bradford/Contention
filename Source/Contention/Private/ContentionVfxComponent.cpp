@@ -15,6 +15,7 @@
 #include "ContentionEject.h"
 #include "ContentionFactions.h"
 #include "ContentionFog.h"
+#include "ContentionGarrisonWindows.h"
 #include "ContentionGroundDamage.h"
 #include "ContentionHudSettings.h"
 #include "ContentionMapMesh.h"
