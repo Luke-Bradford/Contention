@@ -61,7 +61,7 @@ async function film(browser, width) {
     await frame(150, 108, 'Strata')
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await page.locator('#matchView').click()
-    await page.waitForFunction(() => document.querySelector('#gamePhoto img').currentSrc.endsWith('/AlloyAfter150.webp'))
+    await page.waitForFunction(() => document.querySelector('#gamePhoto img').currentSrc.endsWith('/PassageOn150.webp'))
     await page.locator('#earlierClips').selectOption('Ground bursts')
     await click('switches', 'Field')
     await frame(40, 26, 'Strata')
@@ -142,8 +142,20 @@ async function film(browser, width) {
       }
     }
     await page.locator('#matchView').click()
-    await page.waitForFunction(() => document.querySelector('#gamePhoto img').currentSrc.endsWith('/AlloyAfter150.webp'))
+    await page.waitForFunction(() => document.querySelector('#gamePhoto img').currentSrc.endsWith('/PassageOn150.webp'))
     await click('gameClips', 'West lane')
+    for (const h of [40, 150]) {
+      await click('heights', h + ' m')
+      for (const state of ['Off', 'On']) {
+        await click('treeState', 'Tracks ' + state.toLowerCase())
+        await page.waitForFunction(name => {
+          const img = document.querySelector('#gamePhoto img')
+          return img.currentSrc.endsWith(name) && img.complete && img.naturalWidth === 1920 &&
+            img.parentElement.href === img.currentSrc && document.documentElement.scrollWidth <= innerWidth
+        }, '/Passage' + state + h + '.webp')
+      }
+    }
+    await page.locator('#earlierClips').selectOption('Parked tank')
     for (const h of [40, 150]) {
       await click('heights', h + ' m')
       for (const state of ['Before', 'After']) {
@@ -288,9 +300,12 @@ async function film(browser, width) {
 async function run() {
   const browser = await chromium.launch({channel: process.env.COURT_BROWSER || undefined})
   try {
-    const latest = 'AlloyAfter40.webp'
+    const latest = 'PassageOn40.webp'
+    for (const state of ['Off', 'On']) {
+      for (const h of [40, 150]) await check(browser, 'Passage' + state + h + '.webp', '', 'AlloyAfter40.webp')
+    }
     for (const state of ['Before', 'After']) {
-      for (const h of [40, 150]) await check(browser, 'Alloy' + state + h + '.webp', '', 'GunNow40.webp')
+      for (const h of [40, 150]) await check(browser, ['Passage', 'Alloy' + state + h + '.webp'], '', 'GunNow40.webp')
     }
     for (const h of [40, 150]) await check(browser, 'Strata' + h + '.mp4', '?bursts', latest)
     await check(browser, '', '?fallow', 'Fallow40.webp')

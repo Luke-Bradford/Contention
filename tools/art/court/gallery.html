@@ -1098,6 +1098,15 @@ window.artNow=({template,data,revision})=>{
   };
   const alloyFile=(key,h)=>'playback/Alloy'+key+h+'.webp';
   const hasAlloy=hasGun&&['Before','After'].every(key=>treeHeights.every(h=>reviews.includes(alloyFile(key,h))));
+  const passageFile=(key,h)=>'playback/Passage'+(key==='Tracks on'?'On':'Off')+h+'.webp';
+  const hasPassage=hasGun&&['Tracks off','Tracks on'].every(key=>treeHeights.every(h=>reviews.includes(passageFile(key,h))));
+  const passage={
+   title:'Brodek Vale · Tank tracks',file:passageFile,initial:'Tracks on',link:'Earlier gun test',open:h=>showVerge(gunnery,h),
+   frames:{
+    'Tracks off':'The tank is in position. Only the old farm ruts and crop rows mark the ground.',
+    'Tracks on':'Follow the turn in the grass up onto the farm lane. The route comes from a replay of the battle orders. Toggle the tank marks at the same camera angle.'
+   }
+  };
   const alloy={
    title:'Brodek Vale · West lane',file:alloyFile,initial:'After',link:'Earlier gun test',open:h=>showVerge(gunnery,h),
    frames:{
@@ -1128,12 +1137,13 @@ window.artNow=({template,data,revision})=>{
    }
   };
   const laneHistory=new Map();
-  for(const [available,label,study] of [[hasSilt,fieldLabel,wetTracks],[hasGun,'Fields and drive',cultivation],[hasLeaves,'Foliage',foliage],[hasKit,'Tank fittings',tankKit],[hasVerge,'Planting',planting]]){
+  for(const [available,label,study] of [[hasPassage&&hasAlloy,'Parked tank',alloy],[hasSilt,fieldLabel,wetTracks],[hasGun,'Fields and drive',cultivation],[hasLeaves,'Foliage',foliage],[hasKit,'Tank fittings',tankKit],[hasVerge,'Planting',planting]]){
    if(!available)continue;
    laneHistory.set(label,study);
    earlier.add(new Option(label,label));
   }
   function latestLane(){
+   if(hasPassage)return passage;
    if(hasAlloy)return alloy;
    if(hasGun)return gunnery;
    if(hasTill)return cultivation;
