@@ -378,3 +378,9 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      followed by a corrected event with the same number (#916, PR #1240).
 167. Put a compile-and-run check for a C++ art fixture in the test directory discovered by validate.
      Check the emitted values as well as the exit code (#916, PR #1240).
+168. A presenter that places things at a model's sockets reads them through the shared helper
+     (`AContentionMapView::GetBuildingModelPanes`), never its own copy of the socket loop (#1226, PR #1232).
+169. After any `git reset --soft` onto a newer `origin/main`, read `git status --short` before committing: a
+     squash can silently revert files that main changed since the branch point (#1227, PR #1239).
+170. After switching an art kit between Nanite and non-Nanite, A/B the frame time and also look at 150 m and a far
+     low angle: Nanite thins foliage into broken lines unless area preservation is set (#1230, PR #1246).
