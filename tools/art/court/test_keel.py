@@ -59,6 +59,13 @@ class TurretContact(unittest.TestCase):
         row = Landing(trace()).rows[0]
         row[1:4] = [2, -1, 1]
         np.testing.assert_equal(mesh_points(file, row), [[5, 6, 7], [2, 3, 4]])
+        # Yaw with a tilt. Rotating (1, 2, 3) gives (.76, .68, 3.6).
+        row[4:13] = [.6, .8, 0, -.64, .48, .6, .48, -.36, .8]
+        row[1:4] = [-.76, -.68, .4]
+        np.testing.assert_equal(mesh_points(file, row), [[5, 6, 7], [2, 3, 4]])
+        row[4:13] = np.array(row[4:13]).reshape(3, 3).T.ravel().tolist()
+        with self.assertRaisesRegex(ValueError, "origin"):
+            mesh_points(file, row)
         row[1:4] = [0, 0, 4]
         with self.assertRaisesRegex(ValueError, "origin"):
             mesh_points(file, row)

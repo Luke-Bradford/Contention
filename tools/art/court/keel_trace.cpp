@@ -2,12 +2,13 @@
 #include "keel_flight.h"
 
 #include <algorithm>
-#include <charconv>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <locale>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -108,10 +109,10 @@ int main(int argc, char** argv)
     const Pose start{Frame{}.turn({0,0,74*rad}).world(hull),Frame{}.turn({0,0,94*rad})};
     auto number = [](const std::string& value)
     {
+        std::istringstream input(value);
+        input.imbue(std::locale::classic());
         double n{};
-        const char* end = value.data()+value.size();
-        const auto result = std::from_chars(value.data(),end,n);
-        if (result.ec!=std::errc{} || result.ptr!=end || !std::isfinite(n))
+        if (!(input >> std::noskipws >> n) || !input.eof() || !std::isfinite(n))
             throw std::runtime_error("Invalid launch");
         return n;
     };
