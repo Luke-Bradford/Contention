@@ -117,6 +117,18 @@ async function film(browser, width) {
     await click('gameClips', 'West lane')
     for (const h of [40, 150]) {
       await click('heights', h + ' m')
+      for (const label of ['Now', 'Before', 'Return fire', 'Gun down']) {
+        await click('treeState', label)
+        await page.waitForFunction(name => {
+          const img = document.querySelector('#gamePhoto img')
+          return img.currentSrc.endsWith(name) && img.complete && img.naturalWidth === 1920 &&
+            img.parentElement.href === img.currentSrc && document.documentElement.scrollWidth <= innerWidth
+        }, '/Gun' + label.replaceAll(' ', '') + h + '.webp')
+      }
+    }
+    await page.locator('#matchView').click()
+    for (const h of [40, 150]) {
+      await click('heights', h + ' m')
       for (const [label, stem] of [['Before', 'AlderAcross'], ['Fields', 'TillWorked'], ['Tank pass', 'TillDrive']]) {
         await click('treeState', label)
         await page.waitForFunction(name => {
@@ -234,7 +246,11 @@ async function film(browser, width) {
 async function run() {
   const browser = await chromium.launch({channel: process.env.COURT_BROWSER || undefined})
   try {
-    const latest = 'TillDrive40.webp'
+    const latest = 'GunNow40.webp'
+    for (const key of ['Before', 'Now', 'Returnfire', 'Gundown']) {
+      for (const h of [40, 150]) await check(browser, 'Gun' + key + h + '.webp', '', 'TillDrive40.webp')
+    }
+    await check(browser, 'Gun', '', 'TillDrive40.webp')
     const leaves = 'AlderAcross40.webp'
     const kit = 'PannierFitted40.webp'
     const planting = 'ReedAfter40.webp'

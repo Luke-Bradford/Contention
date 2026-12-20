@@ -866,6 +866,9 @@ window.artNow=({template,data,revision})=>{
   const hasLeaves=hasKit&&['Leaves','Across'].every(key=>treeHeights.every(h=>reviews.includes(leafFile(key,h))));
   const tillFile=(key,h)=>key==='Before'?leafFile('Across',h):'playback/Till'+(key==='Fields'?'Worked':'Drive')+h+'.webp';
   const hasTill=hasLeaves&&['Fields','Tank pass'].every(key=>treeHeights.every(h=>reviews.includes(tillFile(key,h))));
+  const gunFile=(key,h)=>'playback/Gun'+key.replaceAll(' ','')+h+'.webp';
+  const gunKeys=['Before','Now','Return fire','Gun down'];
+  const hasGun=hasTill&&gunKeys.every(key=>treeHeights.every(h=>reviews.includes(gunFile(key,h))));
   const hasFields=['Original','Revised'].every(key=>treeHeights.every(h=>reviews.includes(fieldFile(key,h))));
   const hasTrees=treeKeys.every(key=>treeHeights.every(h=>reviews.includes(treeFile(key,h))));
   const houses='Houses', houseStates=['Intact','South down','North down'];
@@ -1076,13 +1079,23 @@ window.artNow=({template,data,revision})=>{
     'Tank pass':'Second drive across the fallow field. The recorded tracks press down the stems. Choose Fields for the untracked ground.'
    }
   };
+  const gunnery={
+   title:'Brodek Vale · West lane',file:gunFile,initial:'Now',link:'Fields and drive',open:h=>showVerge(cultivation,h),
+   frames:{
+    Before:'First gun test today. Same camera and aim, with the plain tank, earlier lighting and sparse verge.',
+    Now:'The tank has lost mobility and can still fire. Compare the canvas, wet ruts and broken verge with Before.',
+    'Return fire':'0.30 s after the tank fired back. The turret is already turning away. The dust stays where the gun fired.',
+    'Gun down':'Second simulation run, side view. The gun is disabled. The lowered barrel and exposed sleeve are an artist’s interpretation.'
+   }
+  };
   const laneHistory=new Map();
-  for(const [available,label,study] of [[hasLeaves,'Foliage',foliage],[hasKit,'Tank fittings',tankKit],[hasVerge,'Planting',planting]]){
+  for(const [available,label,study] of [[hasGun,'Fields and drive',cultivation],[hasLeaves,'Foliage',foliage],[hasKit,'Tank fittings',tankKit],[hasVerge,'Planting',planting]]){
    if(!available)continue;
    laneHistory.set(label,study);
    earlier.add(new Option(label,label));
   }
   function latestLane(){
+   if(hasGun)return gunnery;
    if(hasTill)return cultivation;
    if(hasLeaves)return foliage;
    return hasKit?tankKit:planting;
