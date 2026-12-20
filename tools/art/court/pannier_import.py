@@ -16,7 +16,8 @@ DEST = "/Game/Bench/Court/Pannier"
 def install(root, kit):
     stage = Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir())).resolve(strict=True)
     private_stage(root, stage)
-    if (stage / "Content/Bench/Court/Pannier").exists():
+    assets = ue.EditorAssetLibrary
+    if (stage / "Content/Bench/Court/Pannier").exists() or assets.does_directory_exist(DEST):
         raise FileExistsError("Use a fresh Pannier destination")
     release = json.loads(Path(__file__).with_name("pannier_release.json").read_bytes())
     if (release != json.loads((kit / "pannier.json").read_bytes())
@@ -30,12 +31,34 @@ def install(root, kit):
                 or sha256(path.read_bytes()).hexdigest() != row["sha256"]):
             raise ValueError(name)
         tasks.append((kind, path, rules.check_record(row)))
-    for kind, path, row in tasks:
-        cloth = kind == "Load"
-        code = {"Cage": CAGE, "Load": LOAD, "Carrier": FITTINGS}[kind]
-        mat = finish("M_Pannier_" + kind, 0.0 if kind == "Carrier" else 1.87,
-                     dest=DEST, code=code, cutout=(CUT, PINS) if cloth else None,
-                     displacement=(SAG, PINS) if cloth else None)
-        report = import_part(path, row, mat, DEST)
-        if report["triangles"] != row["triangles"] or report["materials"] != [mat.get_path_name()]:
-            raise ValueError(path)
+    create(tasks, assets)
+
+
+def create(tasks, assets):
+    # An editor-only asset can exist even before the package directory is on disk.
+    for kind, _, _ in tasks:
+        for prefix in ("M_", "SM_"):
+            target = DEST + "/" + prefix + "Pannier_" + kind
+            if assets.does_asset_exist(target):
+                raise FileExistsError(target)
+    pending = []
+    try:
+        for kind, path, row in tasks:
+            cloth = kind == "Load"
+            code = {"Cage": CAGE, "Load": LOAD, "Carrier": FITTINGS}[kind]
+            pending.append(DEST + "/M_Pannier_" + kind)
+            mat = finish("M_Pannier_" + kind, 0.0 if kind == "Carrier" else 1.87,
+                         dest=DEST, code=code, cutout=(CUT, PINS) if cloth else None,
+                         displacement=(SAG, PINS) if cloth else None)
+            pending.append(DEST + "/SM_Pannier_" + kind)
+            report = import_part(path, row, mat, DEST)
+            if report["triangles"] != row["triangles"] or report["materials"] != [mat.get_path_name()]:
+                raise ValueError(path)
+    except Exception:
+        for target in reversed(pending):
+            try:
+                if assets.does_asset_exist(target) and not assets.delete_asset(target):
+                    ue.log_warning("Discard this private stage after failed cleanup of " + target)
+            except Exception as error:
+                ue.log_warning(f"Could not unwind {target}: {error}")
+        raise

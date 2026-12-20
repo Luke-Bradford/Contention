@@ -4,6 +4,8 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import MagicMock, patch
+import runpy
 
 import numpy as np
 
@@ -44,6 +46,30 @@ class Pannier(unittest.TestCase):
         for y in (-.645, .437):
             distance = np.linalg.norm(p-[-1.949, y, .923], axis=1)
             self.assertLess(distance.min(), .026)
+
+    def test_failed_import(self):
+        helpers = {name: MagicMock() for name in ("unreal", "ardent_import", "brew", "vale_hauler_import")}
+        with patch.dict("sys.modules", helpers):
+            module = runpy.run_path(str(Path(__file__).with_name("pannier_import.py")))
+        create = module["create"]
+        root = module["DEST"] + "/"
+        tasks = [(k, k, {"triangles": 3}) for k in ("Cage", "Load", "Carrier")]
+        assets = MagicMock()
+        assets.does_asset_exist.side_effect = lambda path: path.endswith("SM_Pannier_Carrier")
+        with self.assertRaises(FileExistsError):
+            create(tasks, assets)
+        helpers["ardent_import"].finish.assert_not_called()
+        assets.delete_asset.assert_not_called()
+        assets.does_asset_exist.side_effect = [False]*6 + [True]*4
+        assets.delete_asset.side_effect = [RuntimeError("locked"), True, True, True]
+        helpers["ardent_import"].finish.return_value.get_path_name.return_value = "ok"
+        helpers["vale_hauler_import"].import_part.side_effect = [
+            {"triangles": 3, "materials": ["ok"]}, ValueError("failed FBX")]
+        with self.assertRaisesRegex(ValueError, "failed FBX"):
+            create(tasks, assets)
+        self.assertEqual([c.args[0] for c in assets.delete_asset.call_args_list],
+                         [root + prefix + "Pannier_" + kind for kind in ("Load", "Cage")
+                          for prefix in ("SM_", "M_")])
 
     def test_cut_and_stain_share_position(self):
         self.assertIn(EDGE, SAG)
