@@ -1096,6 +1096,15 @@ window.artNow=({template,data,revision})=>{
     'Tank pass':'Second drive across the fallow field. The recorded tracks press down the stems. Choose Fields for the untracked ground.'
    }
   };
+  const alloyFile=(key,h)=>'playback/Alloy'+key+h+'.webp';
+  const hasAlloy=hasGun&&['Before','After'].every(key=>treeHeights.every(h=>reviews.includes(alloyFile(key,h))));
+  const alloy={
+   title:'Brodek Vale · West lane',file:alloyFile,initial:'After',link:'Earlier gun test',open:h=>showVerge(gunnery,h),
+   frames:{
+    Before:'Parked tank. The earlier surface shows two dark wheel marks on a broad strip of dirt.',
+    After:'Parked tank. Follow the raised centre strip and the broken banks beside the wheel ruts. Compare the deck plates and grilles.'
+   }
+  };
   const gunnery={
    title:'Brodek Vale · West lane',file:gunFile,initial:'Now',link:'Fields and drive',open:h=>showVerge(cultivation,h),
    frames:{
@@ -1125,6 +1134,7 @@ window.artNow=({template,data,revision})=>{
    earlier.add(new Option(label,label));
   }
   function latestLane(){
+   if(hasAlloy)return alloy;
    if(hasGun)return gunnery;
    if(hasTill)return cultivation;
    if(hasLeaves)return foliage;
