@@ -68,6 +68,14 @@ RETIRED = {'battle-8a4086aa51aaf996.png', 'battle-293fa0737f6c9666.png',
            'playback/06_casualty.mp4', 'playback/09_armour.mp4', 'playback/12_destruction.mp4'}
 RETIRED.update(f'playback/Bough{key}{h}.webp' for key in ('Before', 'Standing', 'Down') for h in (40, 150))
 PLAYBACK = (
+    ('playback/GunBefore40.webp', '5cb29c89995d807d41df6dadfa8f15bf41fcf0a1e1feab31861700d63a07f77e'),
+    ('playback/GunBefore150.webp', 'c299430f2682584a815e085925c5c7c5eb979801637e8b55bff4902efdd764c6'),
+    ('playback/GunNow40.webp', '5c8304b7d2353f5d24faa65721e39107e6d7611c6d3bb27b19b0841590ef9e75'),
+    ('playback/GunNow150.webp', 'bfcbb2305d1752112fdde1f4c01dc10c5c8d1c09ea5b3c6eead5f3026a80a86e'),
+    ('playback/GunReturnfire40.webp', '316d3f2283f1d134cb8d27407a67a130351db8a09b9a4ccd93f503b2030ae5e6'),
+    ('playback/GunReturnfire150.webp', 'fa16f1588a03fcf48eaa173cb9c17ed47deaf5114dbf12e44e4e342527fce442'),
+    ('playback/GunGundown40.webp', '45fb7f6a5f6ab4be085fa483296a7fcdfa7a74be0bfa84fae643a65c313d7b01'),
+    ('playback/GunGundown150.webp', '99ffcf6e543ef7c52bd4f58afe49c02c72545a8b66d110ce22c09f8164016fe8'),
     ('playback/RideBank.mp4', 'eae279c52f4eeb77afb07c7eac6ef0c214946af4f23a140a89e3adea79caab30'),
     ('playback/TillWorked40.webp', '5c02a943b088ee17130a65b301b04046d6538c5dd71475bb123adc3a010b5631'),
     ('playback/TillWorked150.webp', 'aa8523412b9f9ac99ef1256cce76ce1c8e04d0300a385ac3e1f13e0175475ef7'),
