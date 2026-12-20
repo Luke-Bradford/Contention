@@ -862,6 +862,8 @@ window.artNow=({template,data,revision})=>{
   const hasVerge=hasTreads&&['Growth','After'].every(key=>treeHeights.every(h=>reviews.includes(vergeFile(key,h))));
   const kitFile=(key,h)=>key==='Before'?vergeFile('After',h):'playback/Pannier'+key+h+'.webp';
   const hasKit=hasVerge&&['Fitted','Hit'].every(key=>treeHeights.every(h=>reviews.includes(kitFile(key,h))));
+  const leafFile=(key,h)=>key==='Before'?kitFile('Fitted',h):'playback/Alder'+key+h+'.webp';
+  const hasLeaves=hasKit&&['Leaves','Across'].every(key=>treeHeights.every(h=>reviews.includes(leafFile(key,h))));
   const hasFields=['Original','Revised'].every(key=>treeHeights.every(h=>reviews.includes(fieldFile(key,h))));
   const hasTrees=treeKeys.every(key=>treeHeights.every(h=>reviews.includes(treeFile(key,h))));
   const houses='Houses', houseStates=['Intact','South down','North down'];
@@ -1036,29 +1038,47 @@ window.artNow=({template,data,revision})=>{
    menu(state,houseStates,value=>{side=value;update()},side);
    menu(heights,treeHeights.map(v=>v+' m'),label=>{height=parseInt(label,10);update()});
   }
-  function showVerge(kit=false){
+  const planting={
+   title:'Brodek Vale · West lane',file:vergeFile,initial:'After',link:'Compare tracks',open:showTreads,
+   frames:{
+    Before:'Earlier field and verge. Watch the tank’s tracks where they cross the grass.',
+    Growth:'Same light and tank. Look at the crop rows, worn bank and the scrub beneath the oaks.',
+    After:'Lower sun over the new planting. Choose Growth to check the same view under the earlier light.'
+   }
+  };
+  const tankKit={
+   title:'Ardent on the west lane',file:kitFile,initial:'Fitted',link:'Compare planting',open:h=>showVerge(planting,h),
+   frames:{
+    Before:'Previous basket and deck at the same stop.',
+    Fitted:'Look behind the hatches for the strapped canvas. Compare the gun sleeve and the track guards.',
+    Hit:'Staged roof hit. The tan bundle tears and sags where the test shot crossed it. Open the frame for full size.'
+   }
+  };
+  const foliage={
+   title:'Brodek Vale · West lane',file:leafFile,initial:'Across',link:'Compare tank',open:h=>showVerge(tankKit,h),
+   frames:{
+    Before:'Previous oak, shrubs and grass. Choose Leaves to compare under the same sun.',
+    Leaves:'Same light and camera. Look at the oak above the tank and the straw on the bank.',
+    Across:'Sun across the lane. Compare Before and Leaves to isolate the change to the plants.'
+   }
+  };
+  function showVerge(study=hasLeaves?foliage:hasKit?tankKit:planting,height=40){
    stopClip(false,margin);
    const heights=$('#heights');
-   let height=40,key=kit?'Fitted':'After';
-   heading.textContent=kit?'Ardent on the west lane':'Brodek Vale · West lane';
+   let key=study.initial;
+   heading.textContent=study.title;
    match.hidden=heights.hidden=state.hidden=false;
-   match.textContent=kit?'Compare planting':'Compare tracks';
-   match.onclick=()=>kit?showVerge():showTreads();
+   match.textContent=study.link;
+   match.onclick=()=>study.open(height);
    function update(){
     date.textContent='20 Dec 2026 · Unreal staging · '+height+' m';
-    if(kit){
-     caption.textContent=key==='Before'?'Previous basket and deck at the same stop.':
-       key==='Fitted'?'Look behind the hatches for the strapped canvas. Compare the gun sleeve and the track guards.':
-       'Staged roof hit. The tan bundle tears and sags where the test shot crossed it. Open the frame for full size.';
-    }else caption.textContent=key==='Before'?'Earlier field and verge. Watch the tank’s tracks where they cross the grass.':
-      key==='Growth'?'Same light and tank. Look at the crop rows, worn bank and the scrub beneath the oaks.':
-      'Lower sun over the new planting. Choose Growth to check the same view under the earlier light.';
-    photo.href=(kit?kitFile:vergeFile)(key,height);
+    caption.textContent=study.frames[key];
+    photo.href=study.file(key,height);
     const img=photo.querySelector('img');
     img.alt=key+' · Brodek Vale west lane at '+height+' m. Open the full frame.';
     img.src=photo.href;
    }
-   menu(state,kit?['Before','Fitted','Hit']:['Before','Growth','After'],value=>{key=value;update()},key);
+   menu(state,Object.keys(study.frames),value=>{key=value;update()},key);
    menu(heights,treeHeights.map(v=>v+' m'),label=>{height=parseInt(label,10);update()},height+' m');
   }
   function showTreads(){
@@ -1152,7 +1172,7 @@ window.artNow=({template,data,revision})=>{
    state.hidden=true;
    if(name===hedges){showHedges();return}
    if(name===houses){showHouses();return}
-   if(name===margin){if(hasVerge)showVerge(hasKit);else if(hasTreads)showTreads();else if(hasFields)showFields();else showTrees();return}
+   if(name===margin){if(hasVerge)showVerge();else if(hasTreads)showTreads();else if(hasFields)showFields();else showTrees();return}
    if(name===doors){showDoors();return}
    if(name===battle||name===house){stopClip(false,name);return}
    if(name==='Packs'){stopClip();showPacks(true);match.onclick=()=>stopClip()}
@@ -1252,9 +1272,12 @@ window.artNow=({template,data,revision})=>{
    lead.hidden=name!==studies;
    if(!shot.hidden){
     stop();request++;panel.hidden=true;$('main').hidden=true;
-    if(hasVerge&&(location.search==='?verge'||!location.search))showVerge(hasKit&&!location.search);
-    else if(hasTreads&&(location.search==='?treads'||location.search==='?verge'||!location.search))showTreads();
-    else if(hasFields&&(location.search==='?fields'||location.search==='?treads'||location.search==='?verge'||!location.search))showFields();
+    const olderLane=['?kit','?verge'].includes(location.search);
+    if(hasKit&&location.search==='?kit')showVerge(tankKit);
+    else if(hasVerge&&olderLane)showVerge(planting);
+    else if(hasVerge&&!location.search)showVerge();
+    else if(hasTreads&&(location.search==='?treads'||olderLane||!location.search))showTreads();
+    else if(hasFields&&(location.search==='?fields'||location.search==='?treads'||olderLane||!location.search))showFields();
     else if(hasHedges&&(location.search==='?hedges'||!location.search))showHedges();
     else if(hasHouses&&(location.search==='?houses'||!location.search))showHouses();
     else if(hasSmoke&&(location.search==='?smoke'||(!hasTrees&&!location.search)))showSmoke();

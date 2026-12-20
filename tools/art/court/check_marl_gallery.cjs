@@ -113,6 +113,19 @@ async function film(browser, width) {
     await page.locator('#earlierClips').selectOption('Door hits')
     assert.ok(await page.locator('#doorPair').isVisible())
     await click('gameClips', 'West lane')
+    for (const h of [40, 150]) {
+      await click('heights', h + ' m')
+      for (const key of ['Before', 'Leaves', 'Across']) {
+        await click('treeState', key)
+        await page.waitForFunction(name => {
+          const img = document.querySelector('#gamePhoto img')
+          return img.currentSrc.endsWith(name) && img.complete && img.naturalWidth === 1920 &&
+            img.parentElement.href === img.currentSrc && document.documentElement.scrollWidth <= innerWidth
+        }, '/' + (key === 'Before' ? 'PannierFitted' : 'Alder' + key) + h + '.webp')
+      }
+    }
+    await page.locator('#matchView').click()
+    await page.waitForFunction(() => document.querySelector('#gamePhoto img').currentSrc.endsWith('/PannierFitted150.webp'))
     for (const h of [150, 40]) {
       await click('heights', h + ' m')
       for (const key of ['Before', 'Fitted', 'Hit']) {
@@ -191,13 +204,19 @@ async function film(browser, width) {
 async function run() {
   const browser = await chromium.launch({channel: process.env.COURT_BROWSER || undefined})
   try {
-    const latest = 'PannierFitted40.webp'
+    const latest = 'AlderAcross40.webp'
+    const kit = 'PannierFitted40.webp'
     const planting = 'ReedAfter40.webp'
     const tread = 'TreadAfter40.webp'
     const crops = 'FurrowRevised150.webp'
     const hedges = 'WattleStanding40.webp'
     const house = 'CourseHouseSouth40.webp'
     await check(browser, '', '', latest)
+    await check(browser, '', '?kit', kit)
+    await check(browser, 'Pannier', '?kit', planting)
+    for (const key of ['Leaves', 'Across']) {
+      for (const h of [40, 150]) await check(browser, 'Alder' + key + h + '.webp', '', kit)
+    }
     await check(browser, '', '?verge', planting)
     for (const key of ['Fitted', 'Hit']) {
       for (const h of [40, 150]) await check(browser, 'Pannier' + key + h + '.webp', '', planting)
