@@ -936,9 +936,10 @@ FAutoConsoleCommandWithWorldAndArgs BattleCommand(TEXT("Contention.Battle"),
 // Developer orders the HUD has no button for yet (fire missions #188, smoke #197), for unattended checks of what they
 // look like (#223). Each is a Command through SubmitOrder, so it is recorded in the replay like any order.
 FAutoConsoleCommandWithWorldAndArgs OrderCommand(TEXT("Contention.Order"),
-	TEXT("Contention.Order smoke <squad> <dx> <dy> | mission <squad> <x> <y> | garrison <squad> <x> <y> | spawn <unit id> "
-		 "<player> <x> <y>: a smoke grenade or discharger toward the squad's first member + (dx, dy), a fire mission at (x, y), "
-		 "the squad garrisons the building at (x, y) (any side: for the enemy marker's captures), or a new squad (metres)."),
+	TEXT("Contention.Order smoke <squad> <dx> <dy> | mission <squad> <x> <y> | smokemission <squad> <x> <y> | garrison <squad> <x> <y> "
+		 "| spawn <unit id> <player> <x> <y>: a smoke grenade or discharger toward the squad's first member + (dx, dy), a fire mission "
+		 "at (x, y) (HE, or smoke rounds: #1220), the squad garrisons the building at (x, y) (any side: for the enemy marker's "
+		 "captures), or a new squad (metres)."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 		UContentionSimSubsystem* Subsystem = World ? World->GetSubsystem<UContentionSimSubsystem>() : nullptr;
 		const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
@@ -967,7 +968,7 @@ FAutoConsoleCommandWithWorldAndArgs OrderCommand(TEXT("Contention.Order"),
 		}
 		else if (bOk && Args.Num() == 4 && LexTryParseString(Index, *Args[1]) && Index >= 0
 			&& static_cast<size_t>(Index) < Sim->squads().size() && !Sim->squads()[Index].members.empty()
-			&& (Args[0] == TEXT("smoke") || Args[0] == TEXT("mission") || Args[0] == TEXT("garrison")))
+			&& (Args[0] == TEXT("smoke") || Args[0] == TEXT("mission") || Args[0] == TEXT("smokemission") || Args[0] == TEXT("garrison")))
 		{
 			const simcore::Squad& Squad = Sim->squads()[Index];
 			Cmd.squad = static_cast<uint32>(Index);
@@ -988,6 +989,7 @@ FAutoConsoleCommandWithWorldAndArgs OrderCommand(TEXT("Contention.Order"),
 			{
 				Cmd.type = simcore::CommandType::FireMission;
 				Cmd.target = {X, Y};
+				Cmd.shell = Args[0] == TEXT("smokemission") ? simcore::Shell::Smoke : simcore::Shell::HE;
 			}
 		}
 		else
@@ -997,8 +999,8 @@ FAutoConsoleCommandWithWorldAndArgs OrderCommand(TEXT("Contention.Order"),
 		if (!bOk || Subsystem->SubmitOrder(Cmd, 1) == 0)
 		{
 			UE_LOG(LogContention, Warning,
-				TEXT("usage: Contention.Order smoke <squad> <dx> <dy> | mission <squad> <x> <y> | garrison <squad> <x> <y> | spawn <unit id> <player> <x> <y> "
-					 "(in a battle; no order sent)"));
+				TEXT("usage: Contention.Order smoke <squad> <dx> <dy> | mission <squad> <x> <y> | smokemission <squad> <x> <y> | garrison <squad> "
+					 "<x> <y> | spawn <unit id> <player> <x> <y> (in a battle; no order sent)"));
 			return;
 		}
 		UE_LOG(LogContention, Display, TEXT("Contention.Order: %s sent for tick %u"), *FString::Join(Args, TEXT(" ")),

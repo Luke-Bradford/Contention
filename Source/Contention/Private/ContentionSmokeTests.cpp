@@ -1,5 +1,6 @@
 #include "Misc/AutomationTest.h"
 
+#include "ContentionCoords.h"
 #include "ContentionOverlay.h"
 #include "ContentionSmoke.h"
 #include "simcore/grid.h"
@@ -231,6 +232,155 @@ bool FContentionSmokeOverlayTest::RunTest(const FString&)
 	const TOptional<uint32> On = ContentionOverlay::ApplyTokens(Tokens, ContentionOverlay::None, Error);
 	TestTrue(TEXT("the overlay is known"), On.IsSet() && (*On & ContentionOverlay::Smoke) != 0);
 	TestTrue(TEXT("and part of `all`"), (ContentionOverlay::All & ContentionOverlay::Smoke) != 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionSmokeScreenTest, "Contention.Smoke.Screen",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionSmokeScreenTest::RunTest(const FString&)
+{
+	// #1220: a screen drawn in the lit clip stays inside the sim's footprint, each puff within half a cell of its home, its
+	// opacity following d; it covers the cells the sim covers.
+	struct FCase
+	{
+		const TCHAR* Name;
+		uint32 Rc;
+		float TopM;
+	};
+	// top_m x 1.5 (Contention.SmokeScreenHeight's default), and the blast dust cloud of a 120 mm round (weather.dust top_m 5).
+	const FCase Cases[] = {{TEXT("grenade"), 4, 9.f}, {TEXT("mortar_81"), 8, 18.f}, {TEXT("mortar_120"), 10, 22.5f}, {TEXT("dust_120"), 4, 7.5f}};
+	const FVector2f Winds[] = {FVector2f(0.f, 1.f), FVector2f(0.6f, -0.8f)};
+	TArray<FScreenPuff> Puffs;
+	for (const FCase& K : Cases)
+	{
+		const float Full = FootprintRadiusMetres(K.Rc);
+		const int32 N = ScreenPuffCount(Full, K.TopM);
+		TestTrue(*FString::Printf(TEXT("%s: 6..%d puffs (%d)"), K.Name, ScreenMaxPuffs, N), N >= 6 && N <= ScreenMaxPuffs);
+		for (const FVector2f& Wind : Winds)
+		{
+			for (const uint32 R : {0u, K.Rc / 2, K.Rc}) // growing, then full
+			{
+				for (const float Now : {0.f, 1.7f, 4.f, 6.3f, 11.9f})
+				{
+					FScreenCloud C;
+					C.Id = 7 + R;
+					C.FullM = Full;
+					C.DrawnM = FootprintRadiusMetres(R);
+					C.Density = 1.f;
+					C.MaxAlpha = 0.95f;
+					C.TopM = K.TopM;
+					C.AgeS = 30.f;
+					C.NowS = Now;
+					C.Wind = Wind;
+					C.Lean = ScreenMaxLean;
+					ScreenPuffs(C, Puffs);
+					const FString At = FString::Printf(TEXT("%s r %u wind (%.1f, %.1f) t %.1f"), K.Name, R, Wind.X, Wind.Y, Now);
+					TestTrue(*(At + TEXT(": no more puffs than the count")), Puffs.Num() <= N);
+					for (const FScreenPuff& P : Puffs)
+					{
+						// Nothing drawn past the footprint, at the foot's place this frame, with the lean.
+						TestTrue(*(At + TEXT(": inside the footprint")), ScreenReachM(P, Wind, ScreenMaxLean) <= C.DrawnM + 1e-3f);
+						// The drift: along the breeze, at most half a cell from home.
+						const FVector2f Drift = P.Foot - P.Home;
+						TestTrue(*(At + TEXT(": within ScreenDriftM / 2 of home")), Drift.Size() <= 0.5f * ScreenDriftM + 1e-3f);
+						TestTrue(*(At + TEXT(": along the breeze")), FMath::Abs(Drift.X * Wind.Y - Drift.Y * Wind.X) <= 1e-3f);
+						TestTrue(*(At + TEXT(": no more opaque than d allows")), P.Alpha >= 0.f && P.Alpha <= CloudAlpha(1.f, 0.95f) + 1e-6f);
+						TestTrue(*(At + TEXT(": big enough to read")), P.SizeM >= FMath::Max(ScreenMinSizeM, ScreenMinShare * K.TopM / ScreenClipHeight));
+					}
+					if (R == K.Rc)
+					{
+						// At full size: every covered cell's centre under some puff's smoke, most of them under a dense core (the
+						// outer ring is thinner: a rim puff must keep all its smoke inside the footprint).
+						TestTrue(*(At + TEXT(": puffs drawn")), Puffs.Num() >= 6);
+						TestTrue(*(At + FString::Printf(TEXT(": cells under smoke %.2f"), ScreenCoverage(Puffs, R, ScreenClipHalfWidth))),
+							ScreenCoverage(Puffs, R, ScreenClipHalfWidth) >= 0.8f);
+						TestTrue(*(At + FString::Printf(TEXT(": cells under a dense core %.2f"), ScreenCoverage(Puffs, R, ScreenClipCoreHalfWidth))),
+							ScreenCoverage(Puffs, R, ScreenClipCoreHalfWidth) >= 0.6f);
+					}
+				}
+			}
+		}
+	}
+
+	// Opacity follows d: the same cloud at half the density is half as opaque, puff for puff; none at d 0 or NaN.
+	FScreenCloud C;
+	C.Id = 3;
+	C.FullM = C.DrawnM = FootprintRadiusMetres(8);
+	C.Density = 1.f;
+	C.TopM = 12.f;
+	C.AgeS = 20.f;
+	C.NowS = 2.5f;
+	ScreenPuffs(C, Puffs);
+	const TArray<FScreenPuff> Full = Puffs;
+	C.Density = 0.5f;
+	ScreenPuffs(C, Puffs);
+	TestEqual(TEXT("the same puffs at half the density"), Puffs.Num(), Full.Num());
+	for (int32 I = 0; I < FMath::Min(Puffs.Num(), Full.Num()); ++I)
+	{
+		TestEqual(TEXT("half as opaque"), Puffs[I].Alpha, 0.5f * Full[I].Alpha, 1e-5f);
+		TestTrue(TEXT("in the same place"), Puffs[I].Foot.Equals(Full[I].Foot, 1e-5f));
+	}
+	C.Density = 0.f;
+	ScreenPuffs(C, Puffs);
+	TestEqual(TEXT("d 0: nothing drawn"), Puffs.Num(), 0);
+	C.Density = std::numeric_limits<float>::quiet_NaN();
+	ScreenPuffs(C, Puffs);
+	TestEqual(TEXT("NaN: nothing drawn"), Puffs.Num(), 0);
+
+	// It builds up: just started, the puffs are fainter and lower than once built.
+	C.Density = 1.f;
+	C.AgeS = 0.5f;
+	ScreenPuffs(C, Puffs);
+	float Early = 0.f, EarlySize = 0.f, Late = 0.f, LateSize = 0.f;
+	for (const FScreenPuff& P : Puffs)
+	{
+		Early += P.Alpha;
+		EarlySize += P.SizeM;
+	}
+	for (const FScreenPuff& P : Full)
+	{
+		Late += P.Alpha;
+		LateSize += P.SizeM;
+	}
+	TestTrue(TEXT("fainter while it builds"), Early < Late);
+	TestTrue(TEXT("lower while it builds"), EarlySize < LateSize);
+
+	// The largest puff that fits: at the centre with no lean or drift, its half width reaches the footprint.
+	TestEqual(TEXT("centre, still"), ScreenMaxSizeM(FVector2f::ZeroVector, 9.f, FVector2f(0.f, 1.f), 0.f, 0.f), 9.f / ScreenClipHalfWidth,
+		1e-3f);
+	TestEqual(TEXT("drift takes its room"), ScreenMaxSizeM(FVector2f::ZeroVector, 9.f, FVector2f(0.f, 1.f), 0.f, 1.f),
+		8.f / ScreenClipHalfWidth, 1e-3f);
+	TestEqual(TEXT("at the rim: nothing fits"), ScreenMaxSizeM(FVector2f(9.f, 0.f), 9.f, FVector2f(0.f, 1.f), 0.f, 0.f), 0.f);
+	TestEqual(TEXT("no footprint"), ScreenMaxSizeM(FVector2f::ZeroVector, 0.f, FVector2f(0.f, 1.f), 0.f, 0.f), 0.f);
+	TestEqual(TEXT("no cloud: no puffs"), ScreenPuffCount(0.f, 6.f), 0);
+	int32 Cells = 0;
+	TestEqual(TEXT("no puffs: nothing covered"), ScreenCoverage({}, 4, ScreenClipHalfWidth, &Cells), 0.f);
+	TestEqual(TEXT("r 4 covers 49 cells (combat.md 6.2: x^2 + y^2 <= r^2)"), Cells, 49);
+
+	// The drawn lean goes the way ScreenPuffs bounded it: the world axis taken back to the sim's frame (ContentionCoords::ToSim)
+	// points along Wind, Lean horizontal per vertical, so a puff's drawn top sits where ScreenReachM puts it. Pins the sign of
+	// sim y north = world -Y for the screens (the foot is placed through the same ContentionCoords::ToWorld).
+	for (const FVector2f Wind : {FVector2f(0.f, 1.f), FVector2f(1.f, 0.f), FVector2f(0.6f, -0.8f), FVector2f(-0.8f, -0.6f)})
+	{
+		const FVector Axis = ScreenAxisWorld(Wind, ScreenMaxLean);
+		const FString At = FString::Printf(TEXT("axis, wind (%.1f, %.1f)"), Wind.X, Wind.Y);
+		TestTrue(*(At + TEXT(": unit and up")), FMath::IsNearlyEqual(Axis.Size(), 1.0, 1e-5) && Axis.Z > 0.0);
+		FScreenPuff P;
+		P.Foot = FVector2f(3.f, -2.f);
+		P.SizeM = 10.f;
+		const double RiseCm = ScreenClipHeight * P.SizeM * ContentionCoords::CmPerMetre;
+		const FVector2f Top = ContentionCoords::ToSim(ContentionCoords::ToWorld(P.Foot) + Axis * (RiseCm / Axis.Z));
+		const FVector2f Want = P.Foot + Wind * (ScreenClipHeight * P.SizeM * ScreenMaxLean);
+		TestTrue(*(At + FString::Printf(TEXT(": drawn top (%.3f, %.3f) where the bound puts it (%.3f, %.3f)"), Top.X, Top.Y, Want.X,
+						  Want.Y)),
+			Top.Equals(Want, 1e-3f));
+		TestEqual(*(At + TEXT(": reach counts that top")), ScreenReachM(P, Wind, ScreenMaxLean),
+			FMath::Max(P.Foot.Size(), Want.Size()) + ScreenClipHalfWidth * P.SizeM, 1e-4f);
+	}
+	TestTrue(TEXT("axis: no lean is straight up"), ScreenAxisWorld(FVector2f(0.6f, -0.8f), 0.f).Equals(FVector::UpVector, 1e-6));
+	TestTrue(TEXT("axis: lean clamped to ScreenMaxLean"),
+		ScreenAxisWorld(FVector2f(0.f, 1.f), 5.f).Equals(ScreenAxisWorld(FVector2f(0.f, 1.f), ScreenMaxLean), 1e-6));
 	return true;
 }
 

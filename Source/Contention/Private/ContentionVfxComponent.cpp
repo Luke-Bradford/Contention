@@ -337,6 +337,8 @@ constexpr float FlipPuffHoldX = 1.6f;
 // Codex's oil column averages 0.005: tinted white it was 14x darker than its puffs, one flat black shape whatever the sun did.
 constexpr float OilAtlasMean = 0.0048f;
 constexpr float GreyAtlasMean = 0.038f;
+// #1220: a smoke screen's clip loops this many times slower than a building's plume (a screen billows, it does not rise in a column).
+constexpr float ScreenClipSlow = 2.f;
 // #904, the tank gun's blast dust: this many domes (Codex's collapse_dust) round the hull, this far out, each tile this wide.
 // A 120 mm blast lifts dust some 15-20 m across round the vehicle; five 9 m domes 3.5 m out cover about that.
 constexpr int32 BlastDomes = 5;
@@ -438,6 +440,38 @@ TAutoConsoleVariable<int32> CVarBuildingFlames(TEXT("Contention.BuildingFlames")
 	TEXT("Burning building's flames over its footprint (#1207): 1 drawn from the sim's fire state alone (default: Codex's hull fire "
 		 "volumes, or the flame clips with Contention.HullFire 0 or M_HullFire not built); 0 none (the cost baseline of an A/B; the "
 		 "windows' fire, the gable bays, the smoke and the column stay, and still die down with the sim's fire once the roof is in)."));
+// #1220: smoke screens in Codex's six-way lit grey clip. Read every frame, so an in-session A/B swaps it at once.
+TAutoConsoleVariable<int32> CVarSmokeScreen(TEXT("Contention.SmokeScreen"), 1,
+	TEXT("Smoke screens (#1220): 1 grenade, discharger and mortar smoke clouds and blast dust clouds drawn as overlapping puffs of "
+		 "the lit grey smoke clip, drifting with the wreck smoke's breeze and kept inside the sim's footprint (default; needs the flip "
+		 "materials and Contention.FxFlip 1); 0 the old round sprites (the A/B). A burning building's ground cloud keeps the sprites."));
+// #1220: the screens' look, read every frame (an in-session A/B of values): the clip's colour is the look's x this over the atlas's
+// mean, and its six-way shadow side keeps this share of the light (the wrecks' grey smoke keeps the material's 0.3).
+TAutoConsoleVariable<float> CVarSmokeScreenTint(TEXT("Contention.SmokeScreenTint"), 0.9f,
+	TEXT("Smoke screens (#1220): the lit clip's colour, x the vfx.json smoke look's over the atlas's mean colour (default 0.9)."));
+TAutoConsoleVariable<float> CVarSmokeScreenOverlap(TEXT("Contention.SmokeScreenOverlap"), ContentionSmoke::ScreenOverlap,
+	TEXT("Smoke screens (#1220): how many deep a cloud's puffs overlap at full size (ContentionSmoke::ScreenPuffCount; default 4). "
+		 "Fewer read as separate columns (the clip's own shape), more as a denser wall."));
+TAutoConsoleVariable<float> CVarSmokeScreenHeight(TEXT("Contention.SmokeScreenHeight"), 1.5f,
+	TEXT("Smoke screens (#1220): the wall's height at its middle over the vfx.json smoke look's top_m (default 1.5: top_m was the "
+		 "old sprites' dome, which their own size rose above). Taller puffs are also wider, so fewer of them make the wall."));
+TAutoConsoleVariable<float> CVarSmokeScreenShadow(TEXT("Contention.SmokeScreenShadow"), 0.7f,
+	TEXT("Smoke screens (#1220): the share of the light the clip's shadow side keeps (SixWayShadow of the screens' own material "
+		 "instance; default 0.7, the wrecks' grey smoke 0.3)."));
+#if !UE_BUILD_SHIPPING
+FAutoConsoleCommandWithWorld SmokeReportCommand(TEXT("Contention.SmokeReport"),
+	TEXT("Contention.SmokeReport: the next frame logs each smoke screen drawn with the lit clip against the sim's cells (#1220): "
+		 "its r and covered cells, footprint, puffs, farthest reach, cells under a puff's core, alpha and d."),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World) {
+		for (TObjectIterator<UContentionVfxComponent> It; It; ++It)
+		{
+			if (It->GetWorld() == World)
+			{
+				It->RequestScreenReport();
+			}
+		}
+	}));
+#endif
 // #1173: a brew-up's ammunition gas on the hull fire volume. Read when each brew-up's death plays (FBurning::bGasBurst), so an
 // in-session A/B swaps it from the next brew-up on.
 TAutoConsoleVariable<int32> CVarBrew(TEXT("Contention.Brew"), 1,
@@ -529,6 +563,15 @@ bool UContentionVfxComponent::Init(UContentionSimSubsystem* InSubsystem, AConten
 	{
 		UE_LOG(LogContention, Warning, TEXT("Combat effects: %d of %d flipbook materials (run tools/unreal/build_vfx.py --flip-only); "
 			"muzzle flashes and impact puffs use the old quads"), BookMats.Num(), UE_ARRAY_COUNT(BookArt));
+	}
+	// #1220: smoke screens draw the grey clip on an instanced mesh of their own, its six-way shadow side lifted (a wall of overlapping
+	// puffs each lit like a lone column reads as popcorn: bright rims round dark cores), sorted far to near on their own.
+	if (!Flips.IsEmpty())
+	{
+		const int32 G = static_cast<int32>(EBook::GreySmoke);
+		ScreenSmokeMid = UMaterialInstanceDynamic::Create(BookMats[G], this);
+		ScreenSmokeMid->SetScalarParameterValue(TEXT("SixWayShadow"), CVarSmokeScreenShadow.GetValueOnGameThread());
+		ScreenSmoke = MakeIsm(ScreenSmokeMid, 5, BookArt[G].Sort);
 	}
 	// #1075: Codex's MG burst; missing = MG fire draws as before (the #950 flipbook flash, the old streaks).
 	if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, MgBurstMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet))
@@ -2869,13 +2912,28 @@ FTransform UContentionVfxComponent::Billboard(const FVector& At, float SizeCm, f
 }
 
 void UContentionVfxComponent::DrawSmoke(float Now, float DeltaSeconds, TArray<FTransform>& Xf, TArray<float>& Data,
-	TArray<float>& Dist)
+	TArray<float>& Dist, TArray<FScreenFlip>& Screens)
 {
 	const simcore::World& Sim = *Subsystem->GetSim();
 	const simcore::DataTables& Tables = *Subsystem->GetData();
 	const std::vector<simcore::SmokeCloudView> Clouds = Sim.smokeClouds();
 	PeakClouds = FMath::Max(PeakClouds, static_cast<int32>(Clouds.size()));
 	TSet<uint32> Seen;
+	// #1220: screens in the lit grey clip when it is built and switched on. They lean and creep with the wreck smoke's breeze.
+	const bool bScreenClip = FlipsReady() && ScreenSmoke && CVarSmokeScreen.GetValueOnGameThread() != 0;
+	const bool bReport = bReportScreens;
+	bReportScreens = false;
+	const float WindRad = FMath::DegreesToRadians(Config.BrewUp.WindToDeg);
+	// The breeze in the sim's metres, as WindCmps() reads it (ToWorld(sin, cos)). ScreenPuffs bounds each puff's drift and lean
+	// along it; the drawn lean (ScreenAxis) and the drawn foot (Ground(C2 + P.Foot) = ContentionCoords::ToWorld(C2 + P.Foot, ..))
+	// both go through the one ContentionCoords::ToWorld, so they point the way the bound assumed (pinned in Contention.Smoke.Screen).
+	const FVector2f SimWind(FMath::Sin(WindRad), FMath::Cos(WindRad));
+	const float ScreenLean = FMath::Min(ContentionSmoke::ScreenMaxLean,
+		Config.BrewUp.SmokeRiseMps > 0.f ? Config.BrewUp.WindMps / Config.BrewUp.SmokeRiseMps : 0.f);
+	const FVector ScreenAxis = ContentionSmoke::ScreenAxisWorld(SimWind, ScreenLean);
+	const float GreyClipS = BookArt[static_cast<int32>(EBook::GreySmoke)].ClipS;
+	TArray<ContentionSmoke::FScreenPuff> ScreenPuffs;
+	int32 ScreenPuffsDrawn = 0;
 	for (const simcore::SmokeCloudView& C : Clouds)
 	{
 		if (C.density <= 0)
@@ -2920,6 +2978,62 @@ void UContentionVfxComponent::DrawSmoke(float Now, float DeltaSeconds, TArray<FT
 		float& Drawn = Known ? *Known : CloudRadius.Add(C.id, Want);
 		Drawn = FMath::FInterpConstantTo(Drawn, Want, DeltaSeconds, static_cast<float>(simcore::kCellSizeM) / 0.5f);
 		const float Density = static_cast<float>(C.density);
+		// The fire's ground cloud keeps the dark sprites (a burning building's own smoke is the roof column and the clips).
+		const bool bScreen = C.source == simcore::SmokeSource::Grenade || C.source == simcore::SmokeSource::Discharger
+			|| C.source == simcore::SmokeSource::Shell || bDust;
+		if (bScreen && bScreenClip)
+		{
+			ContentionSmoke::FScreenCloud Cloud;
+			Cloud.Id = C.id;
+			Cloud.FullM = ContentionSmoke::FullFootprintMetres(Sim, Tables, C);
+			Cloud.DrawnM = Drawn;
+			Cloud.Density = Density;
+			Cloud.MaxAlpha = L.MaxAlpha;
+			Cloud.TopM = L.TopM * CVarSmokeScreenHeight.GetValueOnGameThread();
+			Cloud.AgeS = static_cast<float>(Sim.tick() - FMath::Min(Sim.tick(), C.startTick)) / static_cast<float>(simcore::kTicksPerSecond);
+			Cloud.NowS = Now;
+			Cloud.Wind = SimWind;
+			Cloud.Lean = ScreenLean;
+			Cloud.Overlap = CVarSmokeScreenOverlap.GetValueOnGameThread();
+			ContentionSmoke::ScreenPuffs(Cloud, ScreenPuffs);
+			// The clip's colour is the look's divided by the atlas's mean, as the wreck's grey smoke (#965): on average the puffs are
+			// the look's colour, and the six-way maps shade them light on the sun side and grey on the other.
+			const FLinearColor Tint = L.Colour * (CVarSmokeScreenTint.GetValueOnGameThread() / GreyAtlasMean);
+			float Reach = 0.f;
+			for (const ContentionSmoke::FScreenPuff& P : ScreenPuffs)
+			{
+				Reach = FMath::Max(Reach, ContentionSmoke::ScreenReachM(P, Cloud.Wind, Cloud.Lean));
+				if (P.Alpha <= 0.f)
+				{
+					continue;
+				}
+				FScreenFlip& F = Screens.AddDefaulted_GetRef();
+				F.Foot = Ground(C2 + P.Foot);
+				F.Axis = ScreenAxis;
+				F.SizeCm = P.SizeM * CmPerMetre;
+				F.Colour = Tint;
+				F.Alpha = P.Alpha;
+				F.Age = LoopAge(Now, GreyClipS * ScreenClipSlow, P.Phase); // a screen churns slower than a building's plume
+				++ScreenPuffsDrawn;
+			}
+			if (bReport)
+			{
+				// The drawn screen against the sim's cells: every puff inside the footprint (reach <= footprint), and how many of
+				// the cells the sim covers lie under a puff's dense core.
+				int32 Cells = 0;
+				const float Core =
+					ContentionSmoke::ScreenCoverage(ScreenPuffs, C.radius, ContentionSmoke::ScreenClipCoreHalfWidth, &Cells);
+				const float Any = ContentionSmoke::ScreenCoverage(ScreenPuffs, C.radius, ContentionSmoke::ScreenClipHalfWidth);
+				UE_LOG(LogContention, Display,
+					TEXT("Contention.SmokeReport: cloud %u (%s) at cell (%d, %d): r %u (%d cells), footprint %.1f m (full %.1f, drawn %.1f), "
+						 "%d puffs, farthest reach %.2f m (%s), cell centres under a puff's dense core %.0f%%, under any of its smoke %.0f%%, "
+						 "alpha %.2f, d %.3f, lean %.2f, drift <= %.1f m from home"),
+					C.id, bDust ? TEXT("dust") : *Key, C.centre.x, C.centre.y, C.radius, Cells, ContentionSmoke::FootprintRadiusMetres(C.radius), Cloud.FullM,
+					Drawn, ScreenPuffs.Num(), Reach, Reach <= Drawn + 0.01f ? TEXT("inside") : TEXT("OUTSIDE"), Core * 100.f, Any * 100.f,
+					ContentionSmoke::CloudAlpha(Density, L.MaxAlpha), Density, ScreenLean, ContentionSmoke::ScreenDriftM * 0.5f);
+			}
+			continue;
+		}
 		FRandomStream R(static_cast<int32>(HashCombine(C.id, 0x5A0Bu)));
 		const int32 N = FMath::Clamp(FMath::RoundToInt(Drawn * 2.5f), 12, FMath::Max(12, Config.SmokeSpritesPerCloud));
 		const float Grown = FMath::Min(1.f, Drawn / 8.f); // the dome rises to `top` as the cloud reaches full size
@@ -2947,6 +3061,12 @@ void UContentionVfxComponent::DrawSmoke(float Now, float DeltaSeconds, TArray<FT
 			Data.Append({L.Colour.R * Shade, L.Colour.G * Shade, L.Colour.B * Shade, Alpha, (Cell % 2) * 0.5f, (Cell / 2) * 0.5f});
 			Dist.Add(static_cast<float>(FVector::Dist(At, CameraView.Location)));
 		}
+	}
+	PeakScreenPuffs = FMath::Max(PeakScreenPuffs, ScreenPuffsDrawn);
+	if (bReport)
+	{
+		UE_LOG(LogContention, Display, TEXT("Contention.SmokeReport: %d clouds, %d screen puffs drawn (lit clip %s)"),
+			static_cast<int32>(Clouds.size()), ScreenPuffsDrawn, bScreenClip ? TEXT("on") : TEXT("off"));
 	}
 	for (auto It = CloudRadius.CreateIterator(); It; ++It)
 	{
@@ -3546,7 +3666,18 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		Streak(GhostTail, Tail, Width * Config.TracerAfterglowWidthX, T.Colour * (GlowScale * Fade * Config.TracerAfterglowGlow),
 			INDEX_NONE);
 	}
-	DrawSmoke(Now, DeltaSeconds, PuffXf, PuffData, PuffDist);
+	TArray<FScreenFlip> Screens;
+	DrawSmoke(Now, DeltaSeconds, PuffXf, PuffData, PuffDist, Screens);
+	TArray<FTransform> ScreenXf;
+	TArray<float> ScreenData, ScreenDist;
+	for (const FScreenFlip& F : Screens)
+	{
+		// Not slid toward the camera: a puff pulled half its size forward would paint over a soldier standing just in front of
+		// the screen. The depth fade softens its foot on the ground instead.
+		ScreenXf.Add(AxisQuad(F.Foot, F.Axis, F.SizeCm, FlipFootDrop, 0.f));
+		ScreenData.Append({F.Colour.R, F.Colour.G, F.Colour.B, F.Alpha, F.Age});
+		ScreenDist.Add(static_cast<float>(FVector::Dist(F.Foot, CameraView.Location)));
+	}
 	// Translucent batches back to front (the puffs, the wake strip): each within itself; the batches by sort priority.
 	auto SortFarToNear = [](TArray<FTransform>& Xf, TArray<float>& Data, const TArray<float>& Dist, int32 Floats) {
 		if (Xf.Num() <= 1)
@@ -3573,6 +3704,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		Data = MoveTemp(D);
 	};
 	SortFarToNear(PuffXf, PuffData, PuffDist, 6);
+	SortFarToNear(ScreenXf, ScreenData, ScreenDist, 5); // #1220: a screen's puffs overlap many deep
 	SortFarToNear(WakeXf, WakeData, WakeDist, WakeFloats);
 	PeakWake = FMath::Max(PeakWake, WakeXf.Num());
 	const bool bOn = CVarVfx.GetValueOnGameThread() != 0;
@@ -3584,6 +3716,10 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	if (MgBurst)
 	{
 		Isms.Add(MgBurst);
+	}
+	if (ScreenSmoke)
+	{
+		Isms.Add(ScreenSmoke);
 	}
 	if (Wake)
 	{
@@ -3639,6 +3775,16 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	if (MgBurst)
 	{
 		FlushInstances(MgBurst, BurstXf, BurstData, 5);
+	}
+	if (ScreenSmoke)
+	{
+		const float Shadow = CVarSmokeScreenShadow.GetValueOnGameThread();
+		if (ScreenSmokeMid && Shadow != ScreenSmokeShadow)
+		{
+			ScreenSmokeMid->SetScalarParameterValue(TEXT("SixWayShadow"), Shadow); // look-dev: Contention.SmokeScreenShadow in session
+			ScreenSmokeShadow = Shadow;
+		}
+		FlushInstances(ScreenSmoke, ScreenXf, ScreenData, 5); // empty with Contention.SmokeScreen 0: every instance parked
 	}
 	if (Wake)
 	{
@@ -3730,7 +3876,7 @@ FString UContentionVfxComponent::Summary() const
 		EjectKept = TEXT("none");
 	}
 	return FString::Printf(TEXT("Combat effects: %d tracers, %d muzzle flashes, %d impacts, %d blasts, %d dropped (caps), "
-								"peak %d particles, up to %d smoke clouds; armour: %d bounces, %d penetrations, %d brewed up, %d knocked out "
+								"peak %d particles, up to %d smoke clouds (up to %d lit screen puffs at once); armour: %d bounces, %d penetrations, %d brewed up, %d knocked out "
 								"(#907: %d hits on the contact's hull face, %d hole vents letting out %d puffs, %d cut short, %d brew-up "
 								"fireballs with round glows, %d left to the Brew907 gas); "
 								"missiles: %d launched, %d struck, %d lost, %d missed; %d fireballs, peak %d lingering smoke puffs "
@@ -3744,7 +3890,7 @@ FString UContentionVfxComponent::Summary() const
 								"tank gun blasts: %d (%d from a drawn barrel; %d on rough ground with a profile, %d rough without one, %d on "
 								"water), up to %d at once; surface bursts: %d road, %d verge (%d of them past a refused plane fit, look-dev), "
 								"%d retired (ground changed), up to %d at once; kept the Niagara dirt: %s"),
-		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds, NumBounces, NumPenetrations,
+		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds, PeakScreenPuffs, NumBounces, NumPenetrations,
 		NumBrewUps, NumKnockouts, NumHullContacts, NumVents, NumVentPuffs, NumVentsStopped, NumBrewUpFireballs, NumBrewGlowsLeft, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger, PeakWake,
 		NumHullFires, PeakHullFires, NumBrewGas, PeakBrewGas, PeakBuildingFires, NumRoofFalls, PeakBodyVolumes, NumBodyClipFrames, PeakColumns, PeakColumnsMeasured, PeakHoles, PeakPanes, PeakGables, PeakStreakGroups, NumMgPulses, NumMgAnchored, NumMgTracers, NumBore, NumBoreBarrel,
 		NumBoreProfiles, NumBoreNoSlot, NumBoreWater, PeakBoreLive, NumEject[0], NumEject[1], NumEjectPastPlane, NumEjectRetired, PeakEjectLive,
