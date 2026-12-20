@@ -187,6 +187,7 @@ struct FLayer::FImpl
 	TUniquePtr<IField> Field;
 	TMap<uint32, FTrack> Tracks;
 	TArray<FIntPoint> SlotAt; // each page slot's SW corner (map texels) as last seen, to see reuse
+	TSet<FIntPoint> Resident; // the corners SlotAt holds: a write anywhere else takes a page, perhaps the least recently used one
 	FIntPoint Origin{(MapTexels - WindowTexels) / 2, (MapTexels - WindowTexels) / 2};
 	TArray<FColor> Mip[WindowMips];
 	FIntRect Dirty[WindowPages * WindowPages]; // level-0 window texels per window page; empty = clean
@@ -196,7 +197,6 @@ struct FLayer::FImpl
 	TWeakObjectPtr<UTexture2D> Tex;
 	FStats Stats;
 	double TickSeconds = 0.0;
-	bool bWrote = false;
 
 	explicit FImpl(int32 Budget) : Field(MakeField(Budget))
 	{
@@ -254,7 +254,14 @@ struct FLayer::FImpl
 			return;
 		}
 		const int32 X = static_cast<int32>(Key & 0xffffffff), Y = static_cast<int32>(Key >> 32);
+		const bool bNewPage = !Resident.Contains(FIntPoint(X - X % PageTexels, Y - Y % PageTexels));
 		Field->Write(X, Y, Kept); // the field keeps the strongest per channel: a later, better supported write only adds
+		if (bNewPage)
+		{
+			// The write took a page, maybe over the least recently used one: settle that now, before any later write of this tick
+			// can need the old page again (the old ground is cleared first; ink written back into it then stays).
+			NoteReuse();
+		}
 		if (InWindow(X, Y))
 		{
 			const int32 WX = X - Origin.X, WY = Y - Origin.Y;
@@ -268,7 +275,6 @@ struct FLayer::FImpl
 			// One box per page touched (merged with the last one): the plants under it are looked at again.
 			Inked.Add(PageBox(FIntPoint(X - X % PageTexels, Y - Y % PageTexels)));
 		}
-		bWrote = true;
 	}
 
 	// A page slot that now holds another page: its old ground is undisturbed again (in the window and for the plants).
@@ -284,6 +290,7 @@ struct FLayer::FImpl
 			}
 			if (SlotAt[K].X >= 0)
 			{
+				Resident.Remove(SlotAt[K]);
 				++Stats.Evicted;
 				Cleared.Add(PageBox(SlotAt[K]));
 				const FIntPoint Old = SlotAt[K];
@@ -303,6 +310,7 @@ struct FLayer::FImpl
 				}
 			}
 			SlotAt[K] = SW;
+			Resident.Add(SW);
 		}
 		Stats.PagesUsed = Field->Count();
 	}
@@ -434,6 +442,7 @@ void FLayer::Reset()
 	}
 	M.Field->Clear();
 	M.SlotAt.Init(FIntPoint(-1, -1), M.Field->Limit());
+	M.Resident.Reset();
 	M.Tracks.Reset();
 	M.Inked.Reset();
 	M.Stats.PagesUsed = 0;
@@ -474,7 +483,6 @@ void FLayer::Observe(uint32 Key, int64 Tick, double XM, double YM, double YawRad
 	T.Last = Pose;
 	T.LastTick = Tick;
 	T.bLast = true;
-	M.bWrote = false;
 
 	// The trail's ink for this step joins the ledger (strongest per texel) and is retained as far as a shoe has supported it.
 	const auto Sample = [&Bed](double X, double Y) {
@@ -546,10 +554,6 @@ void FLayer::Observe(uint32 Key, int64 Tick, double XM, double YM, double YawRad
 		}
 	}
 	T.Touched.Reset();
-	if (M.bWrote)
-	{
-		M.NoteReuse();
-	}
 	Split(M.Stats.RetainSeconds);
 	// Forget texels the belts have left behind (outside the hull's footprint with a margin): no shoe of this stretch reaches them
 	// again without new ink being laid. Pruned once the hull has gone a metre or turned 0.2 rad since the last time.
@@ -729,5 +733,10 @@ FColor FLayer::WindowTexel(int32 MapX, int32 MapY, int32 Level) const
 	}
 	const int32 Side = WindowTexels >> Level;
 	return M.Mip[Level][((MapY - M.Origin.Y) >> Level) * Side + ((MapX - M.Origin.X) >> Level)];
+}
+
+FColor FLayer::PageTexel(int32 MapX, int32 MapY) const
+{
+	return Encode(Impl->Field->Read(MapX, MapY));
 }
 } // namespace ContentionTread

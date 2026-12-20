@@ -11,7 +11,7 @@
 // -unattended -nullrhi -nosplash -log
 // Codex's Ardent track contact (#1235; tools/art/court/TREAD.md, RIDE.md) as the battle view uses it: the ride fit and the hull's
 // rotation from it, the prints of an observed drive, a hidden stretch leaving no print, a belt span over a dip leaving none, a
-// refused bed, the page pool's reuse, the window's moves and mips, and a clear.
+// refused bed, the page pool's reuse (also of a page taken and needed again in one tick), the window's moves and mips, and a clear.
 
 namespace
 {
@@ -175,6 +175,58 @@ bool FContentionTreadPagesTest::RunTest(const FString&)
 	Layer.TakeChanges(Inked, Cleared);
 	TestTrue(TEXT("the reused pages are reported cleared"), Cleared.Num() == S.Evicted
 		&& Cleared.ContainsByPredicate([](const FBox2f& B) { return B.IsInsideOrOn(FVector2f(30.f, static_cast<float>(BeltY))); }));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionTreadReuseTest, "Contention.Tread.Reuse", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FContentionTreadReuseTest::RunTest(const FString&)
+{
+	// A full pool whose least recently used pages lie under a drive that straddles two rows of pages: one tick's writes can take
+	// a new page over an old one and then need that old page again. The window must still draw exactly what the pages hold.
+	constexpr double RowEdge = 496.0; // 31 pages of 16 m: the belts at 494.51 (the row below) and 497.49 (the row above)
+	for (const double Yaw : {0.0, UE_DOUBLE_PI})
+	{
+		FLayer Layer(24);
+		Layer.Recentre(FVector2f(200.f, static_cast<float>(RowEdge)));
+		// Tank 1 inks the row below from x 150 to 250 m (seven pages, the oldest in the pool).
+		int64 T = 100;
+		for (double X = 150.0; X <= 250.0 + 1e-9; X += 0.5, ++T)
+		{
+			Layer.Observe(1, T, X, RowEdge - 8.0, 0.0, true, Turf, Flat);
+			Layer.EndTick();
+		}
+		// Tank 2 fills the rest of the pool far to the north, and stops as the pool fills.
+		for (double X = 5.0; Layer.Stats().PagesUsed < Layer.PageBudget() && X < 1000.0; X += 0.5, ++T)
+		{
+			Layer.Observe(2, T, X, 900.0, 0.0, true, Turf, Flat);
+			Layer.EndTick();
+		}
+		TestEqual(TEXT("the pool is full before the straddling drive"), Layer.Stats().PagesUsed, Layer.PageBudget());
+		TestEqual(TEXT("and nothing reused yet"), Layer.Stats().Evicted, int64(0));
+		// Tank 1 again, on the row edge (a new stretch after the gap), east or west through the old pages.
+		T += 10;
+		const double From = Yaw == 0.0 ? 152.0 : 248.0, Dir = Yaw == 0.0 ? 1.0 : -1.0;
+		for (double D = 0.0; D <= 96.0 + 1e-9; D += 0.5, ++T)
+		{
+			Layer.Observe(1, T, From + Dir * D, RowEdge, Yaw, true, Turf, Flat);
+			Layer.EndTick();
+		}
+		TestTrue(TEXT("pages were reused under the drive"), Layer.Stats().Evicted > 0);
+		int32 Differ = 0, Ink = 0;
+		for (int32 Y = Texel(RowEdge - 16.0); Y < Texel(RowEdge + 16.0); ++Y)
+		{
+			for (int32 X = Texel(140.0); X < Texel(260.0); ++X)
+			{
+				const FColor Page = Layer.PageTexel(X, Y);
+				Differ += Layer.WindowTexel(X, Y) != Page ? 1 : 0;
+				Ink += Page != Neutral ? 1 : 0;
+			}
+		}
+		AddInfo(FString::Printf(TEXT("yaw %.2f: %lld pages reused, %d inked texels in the pages, %d window texels differ"), Yaw,
+			Layer.Stats().Evicted, Ink, Differ));
+		TestTrue(TEXT("the drive left ink in the pages"), Ink > 0);
+		TestEqual(TEXT("every window texel is what the pages hold"), Differ, 0);
+	}
 	return true;
 }
 

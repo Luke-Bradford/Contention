@@ -147,6 +147,8 @@ public:
 	const FStats& Stats() const;
 	// The CPU window texel at a map texel (neutral outside the window), for the tests.
 	FColor WindowTexel(int32 MapX, int32 MapY, int32 Mip = 0) const;
+	// The pages' texel at a map texel, encoded as the window draws it (neutral where no page holds it), for the tests.
+	FColor PageTexel(int32 MapX, int32 MapY) const;
 
 private:
 	struct FImpl;
