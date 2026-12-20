@@ -73,10 +73,11 @@ class GroundBurst(unittest.TestCase):
                 strata.profile(surface, 20, 30, 0., 0)
         for surface in (lambda x, y: 0., lambda x, y: x*.16):
             site = strata.profile(surface, 12., 1011.99, -.4, 63)
-            centre, (w, d, h) = site.cube()
-            self.assertEqual((w, d), (16., 16.))
-            self.assertLess(centre-h*.5, 0.)
-            self.assertGreater(centre+h*.5, 7.2)
+            for cue in eject.CUES:
+                centre, (w, d, h) = site.cube(cue)
+                self.assertEqual((w, d), (16., 16.))
+                self.assertAlmostEqual(centre-h*.5, site.low-.2)
+                self.assertAlmostEqual(centre+h*.5, site.low+site.span+strata.RISE[cue]+.2)
             self.assertEqual(len(site.header()), len(strata.GROUND))
             with self.assertRaises(ValueError):
                 site.sample(100., 100.)

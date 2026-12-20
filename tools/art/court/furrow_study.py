@@ -17,7 +17,9 @@ from vale_map_digest import map_digests
 E, N = 381, 786
 
 
-def record(root, organic, dest, *, travel=None):
+def record(root, organic, dest, *, travel=None, spacing=2, survey=None):
+    if spacing not in (1, 2):
+        raise ValueError("Expected one or two metre triangles")
     brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
     src = Path(os.environ["CONTENTION_REPO"])
     plan = (src / "data/maps/brodek_vale/map.json").read_bytes()
@@ -41,16 +43,18 @@ def record(root, organic, dest, *, travel=None):
     if hashlib.sha256(raw).hexdigest() != grade["sha256"] or len(raw) != 2049 * 2049 * 8:
         raise ValueError("Grade")
 
-    # Use target grade only. The study omits surveyed joins and sim height blending.
+    # The original study uses target grade only, without the optional survey blend.
     # Sample the closest half-metre grid point. At exact quarter-metre
     # ties keep Python's round-to-even for the existing reference frames.
-    def z(x, y):
+    def target_height(x, y):
         return struct.unpack_from("<f", raw, 8 * (round(2 * x) + 2049 * round(2 * y)))[0]
+
+    z = target_height if survey is None else survey(plan, raw)
 
     def yard(component):
         pts, faces, normals, uv = [], [], [], []
-        xs = range(E - 190, E + 191, 2)
-        for j, y in enumerate(range(N - 146, N + 211, 2)):
+        xs = range(E - 190, E + 191, spacing)
+        for j, y in enumerate(range(N - 146, N + 211, spacing)):
             for i, x in enumerate(xs):
                 k = len(pts)
                 pts.append(V(100 * x, -100 * y, 100 * z(x, y)))

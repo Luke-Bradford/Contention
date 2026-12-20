@@ -33,9 +33,7 @@ def samples(ground):
     return tuple(profile(ground, *args) for args in SITES)
 
 
-def export(organic, dest):
-    from PIL import Image
-
+def survey(organic):
     rec = json.loads((organic / "grade.json").read_bytes())
     file = organic / rec["file"]
     if (file.name != rec["file"] or file.resolve(strict=True).parent != organic.resolve(strict=True)
@@ -48,7 +46,13 @@ def export(organic, dest):
     plan = (Path(__file__).resolve().parents[3] / "data/maps/brodek_vale/map.json").read_bytes()
     if rec["map_sha256"] not in map_digests(plan):
         raise ValueError("Expected matching Vale map")
-    data = atlas(samples(graded(plan, raw)))
+    return graded(plan, raw)
+
+
+def export(organic, dest):
+    from PIL import Image
+
+    data = atlas(samples(survey(organic)))
     dest.mkdir()
     for name, pixels in (("T_Folds", data), ("T_Empty", bytes([128])*len(data))):
         out = dest / (name + ".png")

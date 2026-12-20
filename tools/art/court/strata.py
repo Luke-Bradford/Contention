@@ -11,6 +11,7 @@ ATLAS = SIDE * ACROSS
 RADIUS = 12
 CELLS = 2 * RADIUS + 1
 LIMIT = 4.0
+RISE = {'road': 7.2, 'verge': 13.0}
 GROUND = ("BedSlot", "BedLow", "BedSpan", "GridEast", "GridNorth", "YawC", "YawS")
 VOLUME = eject.PARAMS + GROUND
 CHIPS = eject.PARAMS[:2] + GROUND
@@ -31,10 +32,11 @@ class Site:
         return (self.slot, self.low, self.span, RADIUS + self.x - floor(self.x),
                 RADIUS + self.y - floor(self.y), cos(self.yaw), sin(self.yaw))
 
-    def cube(self):
+    def cube(self, cue):
         """Local centre above the contact, instance scale for Unreal's 100 cm cube."""
-        w, d, h = eject.BOX
-        return eject.CENTRE + self.low + .5 * self.span, (w, d, h + self.span)
+        w, d, _ = eject.BOX
+        rise = RISE[cue]
+        return self.low + .5*(rise+self.span), (w, d, rise+.4+self.span)
 
     def sample(self, x, y):
         """CPU mirror of the shader. Inputs are shot-local UE metres, result relative to contact."""
