@@ -6,11 +6,13 @@
 #include "spur_sides.h"
 #endif
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <ostream>
 #include <stdexcept>
 #include <string_view>
@@ -113,7 +115,7 @@ int main(int argc, char** argv)
             auto bed = [&](double x, double y)
             {
                 const auto floor = ground(x,y);
-                return floor.normal.z>0 ? floor.height : 1.e12;
+                return floor.normal.z>0 ? floor.height : std::numeric_limits<double>::quiet_NaN();
             };
             Scuff::Patch patch;
             if (trail.record(tick,strike,Scuff::Receiver::soil,.34,916,bed,patch))

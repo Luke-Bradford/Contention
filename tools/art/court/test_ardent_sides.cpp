@@ -2,17 +2,17 @@
 #include "ardent_sides.h"
 #include "brew_capture.h"
 #include "keel_flight.h"
+#include "plate_scuff.h"
 #ifdef COURT_SPUR
 #include "spur_sides.h"
 #endif
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
-
-#include "plate_scuff.h"
 
 using namespace CourtDoor;
 using namespace CourtDoor::Capture;
@@ -231,6 +231,14 @@ void scuffTest()
     check(record(78,hit,R::soil,0.));
     check((mark.faces[0].a-first.a).square()==0.);
     check((mark.faces[0].colour-first.colour).square()==0.);
+    const RoadHit drop{{},{0,0,1},{0,0,-290},180.};
+    auto floor = [](double,double) { return 0.; };
+    check(Trail{}.record(45,drop,R::soil,0.,0,floor,mark));
+    check(mark.faces[0].a.x<0.);
+    check(Trail{}.record(45,drop,R::soil,0.,180,floor,mark));
+    check(mark.faces[0].a.x>0.);
+    check(!Trail{}.record(45,drop,R::soil,0.,0,[](double,double){return 64.;},mark));
+    check(!mark.count);
 }
 
 int main(int argc, char** argv)

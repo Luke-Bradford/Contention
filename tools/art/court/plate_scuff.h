@@ -45,7 +45,9 @@ public:
 
         const Vec tangent = hit.incoming-hit.normal*hit.incoming.dot(hit.normal);
         const double speed = std::hypot(tangent.x,tangent.y);
-        const double angle = speed>1 ? std::atan2(tangent.y,tangent.x) : 0.;
+        // A near-vertical hit has no reliable horizontal heading.
+        const double angle = speed>1 ? std::atan2(tangent.y,tangent.x)
+                                     : (seed%360u)*(std::acos(-1.)/180.);
         const double c = std::cos(angle), s = std::sin(angle);
         const bool earth = surface==Receiver::soil;
         const double force = std::min(1.,hit.impulse/300.);
