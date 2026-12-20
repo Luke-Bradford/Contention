@@ -24,6 +24,12 @@
 #                Two settled 40 m views follow -SettleS after -HighS (the default 110 s is about 25 s after the farmhouse's last
 #                round lands). Then six 6 s frame windows over the farmhouse alternate Contention.HalfModels 1 / 0 in session.
 #                -LowS and -HighS come from a -Calibrate run.
+#                #1231: both houses catch fire here only once the ruin kit draws them (state 2), so their intact models never
+#                burn in this fight. Each is drawn on its intact model (Contention.BuildingState <b> 0, look-dev: the sim's damage
+#                and fire are untouched) while its fire is at stage 2 (every window alight), for 40 m views from the south and the
+#                north, then a 150 m view from the south, then back to the sim's state (-1): house 1 from -House1IntactS (its
+#                stage 2 begins about 108 s in), the farmhouse from -FarmIntactS (its stage 2 begins about 98 s in; four views,
+#                150 m from the north too). The window flames stand in the model's Window_ sockets (#1231).
 #   -Fallback    with -Halves: Contention.HalfModels 0 from 1 s, so the same ticks draw the shell and ruin kit (no frame windows).
 #                The sim is deterministic, so each still pairs with the one from the run without it.
 # Usage (PowerShell tool, from the repo root):
@@ -31,6 +37,7 @@
 #   & tools/unreal/run_destruction_b2_shots.ps1 -Out D:\Contention\work\616\shots -HoledS 60 -LowS 150 -HighS 300 -FireS 200
 #   & tools/unreal/run_destruction_b2_shots.ps1 -Out D:\Contention\work\616\ft -FrameTime
 #   & tools/unreal/run_destruction_b2_shots.ps1 -Out D:\Contention\work\1226\b2 -Halves -LowS 93.5 -HighS 189
+#   & tools/unreal/run_destruction_b2_shots.ps1 -Out D:\Contention\work\1231\b2 -Halves -LowS 93.5 -HighS 189   (#1231: + intact fire)
 #   & tools/unreal/run_destruction_b2_shots.ps1 -Out D:\Contention\work\1226\b2_fallback -Halves -Fallback -LowS 93.5 -HighS 189
 param(
     [Parameter(Mandatory = $true)][string]$Out,
@@ -44,6 +51,8 @@ param(
     [double]$LowS = 0,
     [double]$HighS = 0,
     [double]$FireS = 0,
+    [double]$House1IntactS = 113.5,
+    [double]$FarmIntactS = 155,
     [string]$Name = "destr_b2",
     [string]$Engine = "D:\UE\5.8"
 )
@@ -118,6 +127,23 @@ if ($Halves) {
     # Yaw -90 looks north (from the south), 90 looks south (from the north). House 1's low (south) half falls, the farmhouse's high (north).
     Add-Still $LowS $house1 -90 40 "house1_low_down_40m_from_south"
     Add-Still ($LowS + 2.5) $house1 90 40 "house1_low_down_40m_from_north"
+    # #1231: the intact models burning (forced draws, 3 s before the first view; the sim's state again 1.5 s after the last). The
+    # stills are listed in time order (the shot names follow it).
+    # -LowS and -HighS were checked above. Each forced draw starts after the views before it (house 1's at -House1IntactS - 3 after
+    # its low-half view at -LowS + 2.5; the farmhouse's at -FarmIntactS - 3 after house 1's restore at -House1IntactS + 6.5) and the
+    # farmhouse's restore (-FarmIntactS + 9) comes before the first -HighS camera move (-HighS - 2).
+    if ($House1IntactS - 3 -le $LowS + 2.5 -or $FarmIntactS - 3 -le $House1IntactS + 6.5 -or $FarmIntactS + 9 -ge $HighS - 2) {
+        throw "-House1IntactS must be over -LowS + 5.5, -FarmIntactS over -House1IntactS + 9.5 and under -HighS - 11"
+    }
+    $schedule += @("$(F ($House1IntactS - 3))=Contention.BuildingState 3 0", "$(F ($House1IntactS + 6.5))=Contention.BuildingState 3 -1",
+        "$(F ($FarmIntactS - 3))=Contention.BuildingState 0 0", "$(F ($FarmIntactS + 9))=Contention.BuildingState 0 -1")
+    Add-Still $House1IntactS $house1 -90 40 "house1_intact_fire_40m_from_south"
+    Add-Still ($House1IntactS + 2.5) $house1 90 40 "house1_intact_fire_40m_from_north"
+    Add-Still ($House1IntactS + 5) $house1 -90 150 "house1_intact_fire_150m_from_south"
+    Add-Still $FarmIntactS $farm -90 40 "farm_intact_fire_40m_from_south"
+    Add-Still ($FarmIntactS + 2.5) $farm 90 40 "farm_intact_fire_40m_from_north"
+    Add-Still ($FarmIntactS + 5) $farm -90 150 "farm_intact_fire_150m_from_south"
+    Add-Still ($FarmIntactS + 7.5) $farm 90 150 "farm_intact_fire_150m_from_north"
     Add-Still $HighS $farm 90 40 "farm_high_down_40m_from_north"
     Add-Still ($HighS + 2.5) $farm -90 40 "farm_high_down_40m_from_south"
     Add-Still ($HighS + 5) $farm 90 150 "farm_high_down_150m_from_north"

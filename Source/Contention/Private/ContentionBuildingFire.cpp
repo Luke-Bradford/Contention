@@ -1,5 +1,8 @@
 #include "ContentionBuildingFire.h"
 
+#include "ContentionCoords.h"
+#include "ContentionHearth.h"
+
 namespace ContentionBuildingFire
 {
 bool OnFire(int32 Stage)
@@ -223,6 +226,26 @@ TArray<FWindow> WindowPoints(TConstArrayView<FVector2f> Polygon, float SpacingM,
 		}
 	}
 	return Out;
+}
+
+FGlassFire GlassFire(FVector2f AtM, float BottomCm, FVector2f OutM, float WidthM, float HeightM, float SideM, float AboveM,
+	float OutsetM, float SmokeLiftCm)
+{
+	FGlassFire G;
+	const FVector2f Normal = OutM.GetSafeNormal();
+	G.Out = (ContentionCoords::ToWorld(AtM + Normal, 0.f) - ContentionCoords::ToWorld(AtM, 0.f)).GetSafeNormal();
+	G.Foot = ContentionCoords::ToWorld(AtM + Normal * OutsetM, BottomCm + 0.25f * HeightM * ContentionCoords::CmPerMetre);
+	G.Smoke = G.Foot + FVector(0.f, 0.f, SmokeLiftCm);
+	ContentionHearth::FPane Pane;
+	if (ContentionHearth::Panel(WidthM, HeightM, SideM, AboveM, Pane))
+	{
+		// Along from out and up, so the frame is a rotation whichever way the facade was walked (the church tower's run clockwise).
+		const FVector Along = FVector::CrossProduct(G.Out, FVector::UpVector).GetSafeNormal();
+		const FMatrix Basis(Along, G.Out, FVector::UpVector, ContentionCoords::ToWorld(AtM, BottomCm));
+		G.Cube = ContentionHearth::CubeToWorld(Pane.Cube, FTransform(Basis));
+		G.Ratio = FVector2f(Pane.WidthRatio, Pane.HeightRatio);
+	}
+	return G;
 }
 
 bool WindowAlight(uint32 Seed, int32 Window, float Share)

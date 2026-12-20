@@ -5,6 +5,8 @@
 #include "ContentionBuildingMesh.h"
 #include "simcore/grid.h"
 
+class UStaticMesh;
+
 // Garrisoned men at a model's drawn windows (#708, buildings.md 13). Presentation only (CLAUDE.md rule 3): the sim keeps every man at
 // his slot cell's centre and its slot count is untouched; this only picks where on the model he is drawn.
 //
@@ -36,6 +38,12 @@ struct FPane
 // A pane from its socket's world transform (the model component's GetSocketTransform): X axis out of the glass, scale X = width and
 // scale Z = height in metres (building_r20.window_sockets).
 FPane PaneFromSocket(const FTransform& SocketWorld);
+
+// Every pane of a mesh's Window_ sockets (Window_00, Window_01, ... up to the first one missing), each socket placed through
+// MeshToWorld as UE 5.8's UStaticMeshSocket::GetSocketTransform places it on a component (StaticMesh.cpp: "OutTransform =
+// FTransform(RelativeRotation, RelativeLocation, RelativeScale) * MeshComp->GetComponentTransform();"): the one socket loop for
+// the map view (AContentionMapView::GetBuildingModelPanes, the component's transform) and the tests (the mesh's own frame).
+void MeshPanes(const UStaticMesh& Mesh, const FTransform& MeshToWorld, TArray<FPane>& Out);
 
 // One garrison slot of the building (buildings.md 1: a facade cell on a floor): the cell's centre (sim metres), the outward normal of
 // the face it belongs to (BuildingInfo::faceNormal; for a cell with no face, the shell's WindowOffset direction), that face's

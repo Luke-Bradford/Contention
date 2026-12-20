@@ -2,6 +2,8 @@
 
 #include "Algo/BinarySearch.h"
 #include "ContentionCoords.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshSocket.h"
 
 namespace ContentionGarrisonWindows
 {
@@ -36,6 +38,20 @@ FPane PaneFromSocket(const FTransform& SocketWorld)
 	const FVector2f OutSim = ContentionCoords::ToSim(Out * ContentionCoords::CmPerMetre); // a direction: same axes, no offset
 	P.OutM = OutSim.GetSafeNormal();
 	return P;
+}
+
+void MeshPanes(const UStaticMesh& Mesh, const FTransform& MeshToWorld, TArray<FPane>& Out)
+{
+	Out.Reset();
+	for (int32 I = 0; I < MaxSockets; ++I)
+	{
+		const UStaticMeshSocket* Socket = Mesh.FindSocket(FName(*FString::Printf(TEXT("%s%02d"), SocketPrefix, I)));
+		if (!Socket)
+		{
+			break;
+		}
+		Out.Add(PaneFromSocket(FTransform(Socket->RelativeRotation, Socket->RelativeLocation, Socket->RelativeScale) * MeshToWorld));
+	}
 }
 
 TArray<int32> PaneLevels(TConstArrayView<FPane> Panes)

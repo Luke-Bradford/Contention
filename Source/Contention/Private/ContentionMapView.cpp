@@ -602,15 +602,9 @@ void AContentionMapView::GetBuildingModelPanes(int32 Index, TArray<ContentionGar
 {
 	Out.Reset();
 	const UStaticMeshComponent* Model = GetBuildingModel(Index);
-	const UStaticMesh* Mesh = Model ? Model->GetStaticMesh().Get() : nullptr;
-	for (int32 I = 0; Mesh && I < ContentionGarrisonWindows::MaxSockets; ++I)
+	if (const UStaticMesh* Mesh = Model ? Model->GetStaticMesh().Get() : nullptr)
 	{
-		const FName Name(*FString::Printf(TEXT("%s%02d"), ContentionGarrisonWindows::SocketPrefix, I));
-		if (!Mesh->FindSocket(Name))
-		{
-			break;
-		}
-		Out.Add(ContentionGarrisonWindows::PaneFromSocket(Model->GetSocketTransform(Name, RTS_World)));
+		ContentionGarrisonWindows::MeshPanes(*Mesh, Model->GetComponentTransform(), Out); // as GetSocketTransform(RTS_World) places them
 	}
 }
 
@@ -784,7 +778,9 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 		}
 		if (bModelState && bModels && DrawBuildingModel(Index, ContentionBuildingMesh::StateIntact))
 		{
-			Spec.bNoSoot = false; // a model keeps the #1073 fire (ContentionHearth binds no pane to it): its kit soot stays
+			// A model keeps its kit soot. Codex's panes stand in its Window_ sockets (#1231), but a socket is the glass alone: the pane
+			// has no wall margin round it for its soot deposit (HEARTH.md "Solid procedural window panels"), and M_Streak is on kit walls.
+			Spec.bNoSoot = false;
 			if (State == ContentionBuildingMesh::StateLight)
 			{
 				DrawRuinKit(Index, {}); // decals and debris only: the model has no roof holes
