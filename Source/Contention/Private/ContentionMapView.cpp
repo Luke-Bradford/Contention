@@ -22,6 +22,7 @@
 #include "ContentionStartZones.h"
 #include "ContentionStreetTrees.h"
 #include "ContentionValeBough.h"
+#include "ContentionValeWattle.h"
 #include "ContentionTerrainMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
@@ -141,6 +142,7 @@ void AContentionMapView::BeginPlay()
 	const double Start = FPlatformTime::Seconds();
 	bDressed = TerrainMaterial && LoadDressing();
 	DecideValeBough();
+	DecideValeWattle();
 	BuildGround();
 	BuildFeatures();
 	BuildProps();
@@ -1924,12 +1926,6 @@ void AContentionMapView::Tick(float DeltaSeconds)
 	SyncStartZones();
 }
 
-namespace
-{
-// Optional Court pieces. Local X follows the standing hedge. Keep the older kit usable.
-const FName CutHedges[] = {TEXT("hedge_cut_0"), TEXT("hedge_cut_1"), TEXT("hedge_cut_2")};
-}
-
 void AContentionMapView::SyncBreaches()
 {
 	const UContentionSimSubsystem* Sim = SimSubsystem();
@@ -2006,7 +2002,9 @@ void AContentionMapView::SyncBreaches()
 		}
 		else if (F == simcore::Feature::Hedge)
 		{
-			const FName Cut = CutHedges[(C.X + 2 * C.Y) % UE_ARRAY_COUNT(CutHedges)];
+			// Optional Court pieces (Vale's Wattle kit, #1230, else the dressing set's when it has them). Local X follows the
+			// standing hedge; without them, the sticks and leaves below.
+			const FName Cut = ContentionValeWattle::BreachMesh(C, bValeWattle);
 			if (TreePieceMeshes.Contains(Cut))
 			{
 				if (UInstancedStaticMeshComponent* Debris = TreePieceIsm(Cut))
@@ -2057,9 +2055,10 @@ void AContentionMapView::SyncBreaches()
 
 void AContentionMapView::BuildScatter()
 {
-	// Preload once. Never request an asset on the crossing frame.
-	for (FName Name : CutHedges)
+	// Preload once. Never request an asset on the crossing frame. CutPiece of cells (0..2, 0) is each of the three pieces.
+	for (int32 K = 0; K < 3; ++K)
 	{
+		const FName Name = ContentionValeWattle::BreachMesh(FIntPoint(K, 0), bValeWattle);
 		if (UStaticMesh* Mesh = LoadTreeMesh(Name))
 		{
 			TreePieceMeshes.Add(Name, Mesh);
@@ -2165,6 +2164,13 @@ void AContentionMapView::BuildScatter()
 				UseMesh = Kit;
 			}
 		}
+		// Vale's Wattle kit (#1230): the hedge mass as Codex's laid sections, the same choice, place, turn and scale per cell (the
+		// kit keeps the originals' heights; WATTLE.md's study compares them on unchanged transforms).
+		if (bValeWattle && I.Asset == TEXT("hedge_mass"))
+		{
+			const FName Kit = ContentionValeWattle::KitName(UseMesh);
+			UseMesh = Kit.IsNone() ? UseMesh : Kit;
+		}
 		if (bValeBough && (I.Asset.StartsWith(TEXT("tree_")) || I.Asset == TEXT("hedge_standard") || I.Asset == TEXT("shrub_understorey")))
 		{
 			// The record of what Vale draws where (BOUGH.md: report the mesh actually selected), logged below.
@@ -2235,6 +2241,7 @@ void AContentionMapView::BuildScatter()
 	}
 	int32 Drawn = 0;
 	TArray<FName> Missing;
+	FHedgeContact HedgeContact; // the hedge mass's ground line (#1230), dressing or kit
 	ByMesh.KeySort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
 	for (TPair<FName, TArray<FTransform>>& M : ByMesh)
 	{
@@ -2267,6 +2274,17 @@ void AContentionMapView::BuildScatter()
 		}
 		UInstancedStaticMeshComponent* Ism = NewTreeIsm(Mesh, M.Key);
 		Ism->AddInstances(M.Value, false);
+		const FString Key = M.Key.ToString();
+		if ((Key.StartsWith(TEXT("hedge_")) || ContentionValeWattle::IsKit(M.Key)) && !Key.Contains(TEXT("_cut_")))
+		{
+			++HedgeContact.Meshes;
+			HedgeContact.NaniteMeshes += Mesh->IsNaniteEnabled() ? 1 : 0;
+			HedgeContact.Triangles += static_cast<int64>(Mesh->GetNumTriangles(0)) * M.Value.Num();
+			for (const FTransform& Placed : M.Value)
+			{
+				NoteHedgeContact(HedgeContact, Placed, Mesh->GetBoundingBox());
+			}
+		}
 		if (bBoughContact)
 		{
 			for (const FTransform& Placed : M.Value)
@@ -2320,6 +2338,15 @@ void AContentionMapView::BuildScatter()
 	}
 	UE_LOG(LogContention, Display, TEXT("Map view: lone trees %d of the sim's %d drawn (#641)"), SimTreesDrawn, SimTrees.Num());
 	UE_LOG(LogContention, Display, TEXT("Map view: %d trees drawn as the street's winter trees (#692)"), StreetTreesDrawn);
+	if (HedgeContact.Sections > 0)
+	{
+		UE_LOG(LogContention, Display,
+			TEXT("Map view: hedge mass (%s): %d sections in %d meshes (%d Nanite), %lld LOD 0 triangles; ground line %.1f cm above "
+				 "the drawn ground at worst (the section at %.1f, %.1f), %d over 5 cm"),
+			bValeWattle ? TEXT("Vale Wattle") : TEXT("dressing"), HedgeContact.Sections, HedgeContact.Meshes, HedgeContact.NaniteMeshes,
+			HedgeContact.Triangles,
+			HedgeContact.WorstCm, HedgeContact.WorstAtM.X, HedgeContact.WorstAtM.Y, HedgeContact.Over5);
+	}
 	if (bValeBough)
 	{
 		BoughSelection.KeySort([](const FString& A, const FString& B) { return A < B; });
