@@ -42,6 +42,10 @@ public:
 	bool Init(UContentionSimSubsystem* InSubsystem, AContentionBattleView* InView);
 	// One sim step's events, in list order, with whether the local side saw each event's shooter during that step.
 	void PresentStep(TConstArrayView<simcore::CombatEvent> Events, TConstArrayView<bool> ShooterSeen, uint32 Step, float Now);
+	// #1236: a thrown turret meeting the ground (a ContentionKeel contact, not a sim event; the caller plays only contacts the
+	// player sees). Codex's brew_sound.py pair, at the contact's time ContactAt plus its speed-of-sound delay: the steel (the hulk's
+	// impact set) at Gain and the soil thump (the debris set) at Gain squared, each from its data level (Gain 1: the hardest).
+	void GroundContact(FVector2f AtM, float Gain, float ContactAt, uint32 Seed);
 	// Per frame: the listener, closed volley windows, due starts within the budget, loops (engines, ambience), incoming.
 	void Update(float Now, float DeltaSeconds);
 	// "N scheduled, M started, ..." for the -ContentionSeconds summary line.

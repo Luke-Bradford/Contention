@@ -68,6 +68,10 @@ public:
 	// (vfx.json brew_up burn_s), and a small puff of dust where a swap happened (Radius m across). Cosmetic, from sim events.
 	void AddFire(const FVector& At, float Now, uint32 Seed);
 	void SwapDust(const FVector& At, float RadiusM, float Time, uint32 Seed);
+	// #1236: a thrown turret meeting the ground (a ContentionKeel contact, timed by its impulse, not a sim event): the surface's
+	// impact (vfx.json surfaces: its dust and clods) SizeM across at At (cm) from Time. Never dropped by the detail rungs; the
+	// caller draws only contacts the player sees.
+	void GroundContact(const FString& Surface, float SizeM, const FVector& At, float Time, uint32 Seed);
 	// True when open-ground blasts play the layered Niagara impact (#904), which carries its own soil dust.
 	bool ShellImpactActive() const;
 	// Look-dev only (`Contention.VfxTest`): one of each effect at the camera's focus, no sim event behind it.

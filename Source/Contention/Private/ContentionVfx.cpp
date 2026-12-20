@@ -578,14 +578,28 @@ FString SurfaceAt(const simcore::GameplayGrid* Grid, FVector2f Metres)
 	case Feature::Hedge: return TEXT("hedge");
 	case Feature::Wall: return TEXT("wall");
 	case Feature::Building: return TEXT("building");
-	case Feature::Hulk: return TEXT("hulk");
+	case Feature::Hulk: return HulkSurface;
 	// Map props (#274) have no surface row of their own: the nearest look (taste call, #223 PR).
-	case Feature::Vehicle: return TEXT("hulk");
+	case Feature::Vehicle: return HulkSurface;
 	case Feature::Shed: return TEXT("building");
 	case Feature::Pile: return TEXT("wall");
 	case Feature::Bales: return TEXT("field");
 	case Feature::Fence: return TEXT("hedge");
 	default: break;
+	}
+	return GroundSurfaceAt(Grid, Metres);
+}
+
+FString GroundSurfaceAt(const simcore::GameplayGrid* Grid, FVector2f Metres)
+{
+	if (!Grid)
+	{
+		return TEXT("open");
+	}
+	const simcore::CellXY C = simcore::cellOf({Metres.X, Metres.Y});
+	if (!Grid->inBounds(C.x, C.y))
+	{
+		return FString();
 	}
 	using simcore::TerrainClass;
 	switch (Grid->terrainAt(static_cast<uint32>(C.x), static_cast<uint32>(C.y)))

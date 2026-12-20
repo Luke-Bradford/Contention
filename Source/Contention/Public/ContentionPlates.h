@@ -242,7 +242,15 @@ public:
 	// The marks' own memory (their arrays and the scratch patch), in bytes.
 	SIZE_T MarkBytes() const;
 	const FMarkStats& MarkStats() const;
-	// Drops every piece of a vehicle's plates (a look-dev rebuild: ARDENT.md 3, "retire loose bodies separately on reset").
+	// #1236: a contact of a vehicle's thrown turret (ContentionKeel, 240 Hz) offered to that turret's own trail, as a sheet's strike
+	// is (Codex's keel_study.py marks the turret's contacts with the same scuff as the sheets'). SinceRelease is the contact's time
+	// after the throw (s), counted in the trail's own steps (the sheets' solver ticks). The mark joins the sheets' (same pool, counts
+	// and squares) and goes with the vehicle (Retire, Reset). False when no mark was made (too light, too soon after the last, no
+	// ground there, unseen: In.Seen(Lifetime)).
+	bool MarkTurret(uint64 Lifetime, uint32 Seed, double SinceRelease, const FVector& Point, const FVector& Normal, const FVector& Incoming,
+		double Impulse, const FMarkInput& In);
+	// Drops every piece of a vehicle's plates (a look-dev rebuild: ARDENT.md 3, "retire loose bodies separately on reset"), and its
+	// thrown turret's marks.
 	void Retire(uint64 Lifetime);
 	void Reset();
 

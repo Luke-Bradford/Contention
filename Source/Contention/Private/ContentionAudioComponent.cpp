@@ -302,6 +302,28 @@ void UContentionAudioComponent::ScheduleAt(const FString& Set, FVector2f Source2
 	Schedule(MoveTemp(P));
 }
 
+void UContentionAudioComponent::GroundContact(FVector2f AtM, float Gain, float ContactAt, uint32 Seed)
+{
+	if (!bReady || !(Gain > 0.f))
+	{
+		return;
+	}
+	UpdateListener();
+	const float Heard = HeardFromFocus(AtM);
+	const float StartAt = ContactAt + Delay(Heard, Config.Prop);
+	const float GainDb = 20.f * FMath::LogX(10.f, FMath::Min(Gain, 1.f));
+	// Seeded like a sim event's sounds (ScheduleAt's file pick and variation), by the contact: no two turrets ring alike.
+	if (const FString* Steel = Config.Surfaces.Find(ContentionVfx::HulkSurface))
+	{
+		ScheduleAt(*Steel, AtM, Heard, Config.ImpactLevelDb + GainDb, StartAt, nullptr, Seed, 0, false, false, Config.ImpactMaxM);
+	}
+	if (Heard <= Config.Debris.MaxM)
+	{
+		ScheduleAt(Config.Debris.Set, AtM, Heard, Config.Debris.LevelDb + 2.f * GainDb, StartAt, nullptr, Seed, 1, false, false,
+			Config.Debris.MaxM);
+	}
+}
+
 void UContentionAudioComponent::PresentStep(TConstArrayView<CombatEvent> Events, TConstArrayView<bool> ShooterSeen,
 	uint32 Step, float Now)
 {
