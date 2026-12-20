@@ -105,7 +105,7 @@ class Fields(unittest.TestCase):
         self.assertIn(hashlib.sha256(mixed).hexdigest(), records)
 
     def test_gallery_with_missing_and_complete_field_sets(self):
-        for key in ("Furrow", "Tread"):
+        for key in ("Furrow", "Tread", "Reed"):
             with self.subTest(comparison=key):
                 self.check_comparison(key)
 
