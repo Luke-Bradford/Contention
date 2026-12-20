@@ -84,6 +84,10 @@ public:
 	// #713 (construction.md 7.3): the colours of building `Index`'s collapse dust, in order (its skin's, then its structure's), as
 	// vfx.json surface colours (linear); empty when it has no construction record (the plaster dust as before).
 	void GetCollapseDust(int32 Index, TArray<FLinearColor>& Out) const;
+	// The sim's fallen half of a building (ContentionBuildingModel::HalfLow / HalfHigh), HalfNone when none fell or the sim has no
+	// faces for it; when its state is forced (look-dev), the forced half (HalfNone unless one was given). Also where #1227's
+	// collapse dust rolls out at state 3.
+	uint8 FallenHalfOf(int32 Index) const;
 	// #713: the map's construction records (empty without data/constructions.json or a dressed map).
 	const ContentionConstruction::FTable& GetConstructions() const { return Constructions; }
 	// Building fire (#1073): bumped every time building `Index` is drawn anew (DrawBuilding), so the fire's window anchors are
@@ -429,9 +433,6 @@ private:
 	UStaticMesh* BuildingModel(const FString& Id, int32 State, uint8 FallenHalf = ContentionBuildingModel::HalfNone);
 	// The model of that state (and half); false (nothing drawn) when not imported or not fitting the polygon
 	bool DrawBuildingModel(int32 Index, int32 State, uint8 FallenHalf = ContentionBuildingModel::HalfNone);
-	// The sim's fallen half of a building (ContentionBuildingModel::HalfLow / HalfHigh), HalfNone when none fell or the sim has no
-	// faces for it; when its state is forced (look-dev), the forced half (HalfNone unless one was given).
-	uint8 FallenHalfOf(int32 Index) const;
 	// #1226: at state 3, logs the triangles building `Index`'s body is drawn with and what drew it (model, or shell and ruin kit).
 	void LogBodyTriangles(int32 Index, const TCHAR* DrawnBy) const;
 	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Terrain;

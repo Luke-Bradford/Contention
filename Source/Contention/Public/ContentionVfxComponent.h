@@ -5,6 +5,7 @@
 #include "ContentionBore.h"
 #include "ContentionBuildingFire.h"
 #include "ContentionBuildingMesh.h"
+#include "ContentionCollapseDust.h"
 #include "ContentionEject.h"
 #include "ContentionUnitArt.h"
 #include "ContentionVfx.h"
@@ -51,12 +52,18 @@ public:
 	void Render(float Now, float DeltaSeconds);
 	// The camera shake now (5.2): the largest live amplitude, 0 when none.
 	float GetShake(float Now) const;
-	// A building reaching damage state 1..4 (#297): dust and smoke over its footprint (centre At, cm; RadiusM its half
-	// diagonal), falling plaster from state 2. The battle view calls it for each BuildingDamaged event.
+	// A building reaching damage state 1..4 (#297): dust rolling out of its failed walls, the dark core of what burns in it from
+	// state 3 (centre At, cm; RadiusM its half diagonal), falling plaster from state 2. The battle view calls it for each
+	// BuildingDamaged event.
+	// #1227: the dust is laid as low rolls at Rolls (ContentionCollapseDust: the failed wall spans, on the ground, each rolling out
+	// along its span's normal); no roll, no dust (an intact wall throws none). Contention.CollapseDust picks how they are drawn,
+	// and 0 brings back the old ring of puffs over the footprint (the A/B; Rolls ignored). Returns the dust particles laid (the
+	// rolls, or with 0 the ring's puffs).
 	// #713 (construction.md 7.3): DustColours, when given, are the building's materials' surface colours in order (its skin's, then
-	// its structure's): the first half of the dust is the first colour, the rest, half a second later, the last, and what falls is
-	// the last. Empty: vfx.json's building plaster, as before.
-	void BuildingDamaged(const FVector& At, float RadiusM, int32 State, float Time, uint32 Seed, TConstArrayView<FLinearColor> DustColours = {});
+	// its structure's): each site rolls the first colour, then (with two) the last half a second later and further out, and what
+	// falls is the last. Empty: vfx.json's building plaster, as before.
+	int32 BuildingDamaged(const FVector& At, float RadiusM, int32 State, float Time, uint32 Seed, TConstArrayView<FLinearColor> DustColours = {},
+		TConstArrayView<ContentionCollapseDust::FRoll> Rolls = {});
 	// Destruction B (#616): flames and a smoke column over a burning prop at At (cm) from Now for the vehicle fire's duration
 	// (vfx.json brew_up burn_s), and a small puff of dust where a swap happened (Radius m across). Cosmetic, from sim events.
 	void AddFire(const FVector& At, float Now, uint32 Seed);
@@ -139,6 +146,9 @@ private:
 		// EKind::Flip: drawn on its foot, not slid half its size toward the camera (a window flame in a ruin kit opening, #1073:
 		// the slide would pull its base 1.1 m out of the 5 cm recess the surround is meant to hide it in).
 		bool bNoPull = false;
+		// EKind::Flip of EBook::GreySmoke drawn with the smoke screens' material (#1227: a collapse roll; its six-way shadow side
+		// lifted, as #1220's overlapping puffs need), fading out over its life, sorted with the screens.
+		bool bScreenMid = false;
 	};
 
 	struct FTracer
@@ -576,6 +586,10 @@ private:
 	// This frame's volumes and fragments by cue; spent shots (decal gone, ground changed under them) are dropped.
 	void DrawEject(float Now, TArray<FTransform> (&VolXf)[2], TArray<float> (&VolData)[2], TArray<FTransform> (&ChipXf)[2],
 		TArray<float> (&ChipData)[2]);
+	// The ring of puffs over a footprint (centre At at ground, cm; RadiusCm its reach) a building's damage threw up before #1227:
+	// still a swap's dust, and the building's with Contention.CollapseDust 0 (the A/B). Returns the puffs laid.
+	int32 DiscDust(const FVector& At, float RadiusCm, int32 State, float Time, FRandomStream& R, const FLinearColor& First,
+		const FLinearColor& Then, int32 FirstPuffs, uint32 Effect);
 	// A flipbook quad: its foot at At, growing along Axis; Size0/Size1 across the tile (cm).
 	FParticle& AddFlip(EBook Book, const FVector& At, const FVector& Axis, float Time, float Life, float Size0, float Size1,
 		const FLinearColor& Colour, uint32 Effect);
