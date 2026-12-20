@@ -44,8 +44,11 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "ProceduralMeshComponent.h"
 #include "UnrealClient.h"
 #include "simcore/los.h"
+
+#include <limits>
 
 namespace
 {
@@ -424,6 +427,18 @@ int32 GPlates = 2;
 FAutoConsoleVariableRef PlatesVar(TEXT("Contention.Plates"), GPlates,
 	TEXT("Codex's moving side plates on the ADC tank (#1187): 2 (default) the shorter Spur plates, 1 the original ArdentDamage916 "
 		 "plates, 0 #1175's fixed fittings instead. Read when a vehicle is made."));
+#endif
+// The loose sheets' ground marks (#1229, ContentionPlates::FMark): Contention.PlateMarks 0 makes none and hides the ones made (the
+// on/off comparison in one run); Contention.PlateMarkCullM, when above 0, stops drawing a square of marks past that many metres from
+// the camera (a draw cut only: the marks stay, and come back as the camera does). Both read every frame.
+bool GPlateMarks = true;
+float GPlateMarkCullM = 0.f;
+#if !UE_BUILD_SHIPPING
+FAutoConsoleVariableRef PlateMarksVar(TEXT("Contention.PlateMarks"), GPlateMarks,
+	TEXT("1 (default): a loose Spur plate that strikes the ground leaves Codex's mark (#1229); 0: no new marks, and the ones made are "
+		 "hidden."));
+FAutoConsoleVariableRef PlateMarkCullVar(TEXT("Contention.PlateMarkCullM"), GPlateMarkCullM,
+	TEXT("The plate marks' draw distance in metres (#1229); 0 (default): no cut."));
 // Contention.PlateHit's queue, applied by the next Tick (developer builds only).
 struct FLookDevPlateHit
 {
@@ -3269,10 +3284,47 @@ void AContentionBattleView::UpdatePlates(float Now, float DeltaSeconds)
 	const int32 Falling = LoosePlates.Moving();
 	if (Falling > 0)
 	{
+		// #1229: Codex's mark material, looked for once a battle has a loose plate (SKID.md 1: "Missing material means skip these
+		// marks").
+		if (!bPlateMarkMaterialTried)
+		{
+			bPlateMarkMaterialTried = true;
+			PlateMarkMaterial = LoadObject<UMaterialInterface>(nullptr, ContentionPlates::MarkMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			UE_LOG(LogContention, Display, TEXT("Ardent plate marks (#1229): %s"), PlateMarkMaterial
+				? TEXT("on (Codex's M_PlateScuff)") : TEXT("none: M_PlateScuff is not built (tools/unreal/setup_plate_marks.py)"));
+		}
+		const simcore::GameplayGrid* Grid = Subsystem ? Subsystem->GetGrid() : nullptr;
+		const AContentionMapView* MapView = Subsystem ? Subsystem->GetMapView() : nullptr;
+		// The ground and its wetness as drawn (SKID.md 3); the drawn ground's height, none off the map (the mark is then dropped).
+		const auto Surface = [Grid, MapView](double X, double Y) {
+			const FVector2f AtM = ContentionCoords::ToSim(FVector(X, Y, 0.0));
+			return ContentionPlates::FMarkGround{ContentionPlates::GroundUnder(Grid, AtM),
+				MapView ? static_cast<double>(MapView->GroundWetness(AtM.X, AtM.Y)) : 0.0};
+		};
+		const auto Height = [this, Grid](double X, double Y) {
+			const FVector2f AtM = ContentionCoords::ToSim(FVector(X, Y, 0.0));
+			const simcore::CellXY C = simcore::cellOf({AtM.X, AtM.Y});
+			return Grid && !Grid->inBounds(C.x, C.y) ? std::numeric_limits<double>::quiet_NaN() : static_cast<double>(GroundAt(AtM));
+		};
+		// Fog of war (hud.md 8.1): a strike makes a mark only while the player sees the vehicle the sheet came off (SKID.md: "skip
+		// hidden events"). A mark once made stays, as a body seen falling does.
+		TArray<uint64, TInlineAllocator<16>> Seen;
+		for (const TArray<FSoldierView>* List : {&Views, &LookDev})
+		{
+			for (const FSoldierView& V : *List)
+			{
+				if (V.Plates && V.bShown)
+				{
+					Seen.Add(V.Plates->Lifetime());
+				}
+			}
+		}
+		const auto IsSeen = [&Seen](uint64 Lifetime) { return Seen.Contains(Lifetime); };
+		const ContentionPlates::FMarkInput Marks{Surface, Height, IsSeen};
 		TArray<ContentionPlates::FLoose::FLanding> Landed;
 		LoosePlates.Tick(DeltaSeconds, [this](double X, double Y) {
 			return static_cast<double>(GroundAt(ContentionCoords::ToSim(FVector(X, Y, 0.0))));
-		}, &Landed);
+		}, &Landed, GPlateMarks && PlateMarkMaterial ? &Marks : nullptr);
 		for (const ContentionPlates::FLoose::FLanding& L : Landed)
 		{
 			const FVector2f Sim = ContentionCoords::ToSim(L.At);
@@ -3296,6 +3348,7 @@ void AContentionBattleView::UpdatePlates(float Now, float DeltaSeconds)
 	}
 	PeakLoosePlates = FMath::Max(PeakLoosePlates, LoosePlates.Moving());
 	LoosePlates.Draw([this](const FInstance& I) { PlateInstances.Add(I); });
+	UpdatePlateMarks();
 
 	// One batch per mesh, from this frame's instances (world space). A batch whose instances did not change is left alone, and one
 	// whose count did not change is updated in place (its render proxy kept: rebuilding all six every frame cost 1.4 ms of GPU on
@@ -3469,6 +3522,109 @@ void AContentionBattleView::UpdateVehiclePlates(FSoldierView& V, uint32 Soldier,
 		Out.Add(Rack);
 	}
 	V.Plates->DrawPlates(*Hull, RailHeat, [&Out](const FInstance& I) { Out.Add(I); });
+}
+
+void AContentionBattleView::UpdatePlateMarks()
+{
+	using ContentionPlates::FMark;
+	// Shown or hidden as a whole (Contention.PlateMarks), and the draw cut (Contention.PlateMarkCullM): both read every frame and
+	// written to the squares only when they change.
+	const bool bShow = GPlateMarks;
+	const int32 CullCm = GPlateMarkCullM > 0.f ? FMath::CeilToInt32(GPlateMarkCullM * CmPerMetre) : 0;
+	if (bShow != bPlateMarksShown || CullCm != PlateMarkCullCm)
+	{
+		bPlateMarksShown = bShow;
+		PlateMarkCullCm = CullCm;
+		for (const TPair<FIntPoint, TObjectPtr<UProceduralMeshComponent>>& T : PlateMarkTiles)
+		{
+			if (T.Value)
+			{
+				T.Value->SetVisibility(bShow);
+				T.Value->SetCullDistance(static_cast<float>(CullCm));
+			}
+		}
+	}
+	const uint64 Serial = LoosePlates.MarkSerial();
+	if (Serial == PlateMarksDrawnSerial || !PlateMarkMaterial)
+	{
+		return; // no mark made or dropped since the squares were built (SKID.md 4: update on a new contact or an eviction only)
+	}
+	PlateMarksDrawnSerial = Serial;
+	const double Start = FPlatformTime::Seconds();
+	const TConstArrayView<FMark> Marks = LoosePlates.Marks();
+	TMap<FIntPoint, TArray<const FMark*>> ByTile;
+	int32 Triangles = 0;
+	for (const FMark& M : Marks)
+	{
+		ByTile.FindOrAdd(ContentionPlates::MarkTile(M.Origin)).Add(&M);
+		Triangles += M.Colours.Num();
+	}
+	PeakPlateMarks = FMath::Max(PeakPlateMarks, Marks.Num());
+	PeakPlateMarkTriangles = FMath::Max(PeakPlateMarkTriangles, Triangles);
+	PeakPlateMarkBytes = FMath::Max(PeakPlateMarkBytes, LoosePlates.MarkBytes());
+	// The squares that had marks and the ones that have them now, each rebuilt only if its list of marks changed.
+	TArray<FIntPoint> Keys;
+	PlateMarkTileIds.GetKeys(Keys);
+	for (const TPair<FIntPoint, TArray<const FMark*>>& T : ByTile)
+	{
+		Keys.AddUnique(T.Key);
+	}
+	TArray<uint64> Ids;
+	for (const FIntPoint& Key : Keys)
+	{
+		Ids.Reset();
+		if (const TArray<const FMark*>* Now = ByTile.Find(Key))
+		{
+			for (const FMark* M : *Now)
+			{
+				Ids.Add(M->Id);
+			}
+		}
+		const TArray<uint64>* Was = PlateMarkTileIds.Find(Key);
+		if (Was ? *Was == Ids : Ids.IsEmpty())
+		{
+			continue;
+		}
+		TObjectPtr<UProceduralMeshComponent>& Tile = PlateMarkTiles.FindOrAdd(Key);
+		if (Ids.IsEmpty())
+		{
+			if (Tile)
+			{
+				Tile->ClearAllMeshSections(); // its last mark went with its plate; kept for the next one here
+			}
+			PlateMarkTileIds.Remove(Key);
+			++PlateMarkSectionUpdates;
+			continue;
+		}
+		if (!Tile)
+		{
+			Tile = NewObject<UProceduralMeshComponent>(this, MakeUniqueObjectName(this, UProceduralMeshComponent::StaticClass(),
+				*FString::Printf(TEXT("PlateMarks_%d_%d"), Key.X, Key.Y)));
+			Tile->SetUsingAbsoluteLocation(true);
+			Tile->SetUsingAbsoluteRotation(true);
+			Tile->SetUsingAbsoluteScale(true);
+			Tile->SetCollisionEnabled(ECollisionEnabled::NoCollision); // presentation only (rule 3)
+			Tile->SetCanEverAffectNavigation(false);
+			Tile->SetCastShadow(false); // SKID.md 4: "no collision or shadow casting"
+			Tile->SetVisibility(bPlateMarksShown);
+			Tile->SetCullDistance(static_cast<float>(PlateMarkCullCm));
+			Tile->RegisterComponent();
+			Tile->SetWorldLocation(ContentionPlates::MarkTileOrigin(Key));
+		}
+		ContentionPlates::BuildMarkSection(*ByTile.Find(Key), ContentionPlates::MarkTileOrigin(Key), PlateMarkScratch);
+		Tile->CreateMeshSection(0, PlateMarkScratch.Vertices, PlateMarkScratch.Triangles, PlateMarkScratch.Normals, TArray<FVector2D>(),
+			PlateMarkScratch.Colours, TArray<FProcMeshTangent>(), false);
+		Tile->SetMaterial(0, PlateMarkMaterial);
+		PlateMarkTileIds.Add(Key, Ids);
+		++PlateMarkSectionUpdates;
+	}
+	const double Seconds = FPlatformTime::Seconds() - Start;
+	PlateMarkUploadSeconds += Seconds;
+	PlateMarkUploadWorstMs = FMath::Max(PlateMarkUploadWorstMs, Seconds * 1000.0);
+	const ContentionPlates::FMarkStats& Ms = LoosePlates.MarkStats();
+	UE_LOG(LogContention, Display, TEXT("Ardent plate marks: %d now (%d triangles in %d squares, %.1f KiB), %d made, %d dropped, %d strikes "
+		"hidden by fog, %d on no ground; squares rebuilt in %.3f ms"), Marks.Num(), Triangles, PlateMarkTileIds.Num(),
+		LoosePlates.MarkBytes() / 1024.0, Ms.Made, Ms.Dropped, Ms.Hidden, Ms.NoGround, Seconds * 1000.0);
 }
 
 bool AContentionBattleView::GetVehicleHull(uint32 Soldier, FTransform& OutFrame, FBox& OutHull) const
@@ -4829,6 +4985,14 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		UE_LOG(LogContention, Display, TEXT("Ardent plates (#1187): %d hits applied, %d met a plate, %d plates torn off; %d loose at most, "
 			"%d falling and %d lying at the end"), PlateHitsApplied, PlateContacts, PlatesReleased, PeakLoosePlates, LoosePlates.Moving(),
 			LoosePlates.Resting());
+		const ContentionPlates::FMarkStats& Ms = LoosePlates.MarkStats();
+		UE_LOG(LogContention, Display, TEXT("Ardent plate marks (#1229): %d strikes offered, %d hidden by fog, %d on no ground, %d marks "
+			"made, %d dropped with their plates, %d at the end (%d at most, %d triangles at most, %.1f KiB at most); %lld surface and "
+			"%lld height queries, %.3f ms in the trail and its ground reads; %d squares rebuilt or cleared, %.3f ms in all (worst %.3f ms); "
+			"%d squares made"), Ms.Offered,
+			Ms.Hidden, Ms.NoGround, Ms.Made, Ms.Dropped, LoosePlates.Marks().Num(), PeakPlateMarks, PeakPlateMarkTriangles,
+			PeakPlateMarkBytes / 1024.0, Ms.SurfaceQueries, Ms.HeightQueries, Ms.RecordSeconds * 1000.0, PlateMarkSectionUpdates,
+			PlateMarkUploadSeconds * 1000.0, PlateMarkUploadWorstMs, PlateMarkTiles.Num());
 		UE_LOG(LogContention, Display, TEXT("%s"), *Vfx->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *Audio->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *DestructionFx->Summary());

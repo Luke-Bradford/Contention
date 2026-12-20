@@ -203,9 +203,15 @@ float AContentionMapView::DrawnGroundM(float XMetres, float YMetres) const
 	return Grid ? GroundM(*Grid, XMetres, YMetres) + GroundField.OffsetM(XMetres, YMetres) : 0.f;
 }
 
+float AContentionMapView::GroundWetness(float XMetres, float YMetres) const
+{
+	return Wetness ? Wetness->At(FVector2f(XMetres, YMetres)) : 0.f;
+}
+
 void AContentionMapView::BuildGround()
 {
 	const simcore::GameplayGrid& Grid = *GetWorld()->GetSubsystem<UContentionSimSubsystem>()->GetGrid();
+	Wetness.Reset(); // set again below by the Vale moisture or the baked mask, if the ground has either
 	if (TerrainMaterial)
 	{
 		BuildTerrain(Grid);
@@ -393,6 +399,16 @@ void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
 			{
 				GroundDetailTexture = MakeTexture(Mask.Size, Mask.Detail, TF_Bilinear);
 				GroundMoistureTexture = MakeTexture(Mask.MoistureSize, Mask.Moisture, TF_Bilinear);
+				// The same wetness for GroundWetness (#1229): R, rows from sim y = 0 as FMoisture's, MoistureTexelM a texel.
+				TSharedPtr<ContentionPasture::FMoisture> Wet = MakeShared<ContentionPasture::FMoisture>();
+				Wet->Size = Mask.MoistureSize;
+				Wet->CellM = ContentionGroundMask::MoistureTexelM;
+				Wet->Cells.Reserve(Mask.Moisture.Num());
+				for (const FColor& C : Mask.Moisture)
+				{
+					Wet->Cells.Add(C.R);
+				}
+				Wetness = Wet;
 				Mid->SetTextureParameterValue(TEXT("GroundMask2"), GroundDetailTexture);
 				Mid->SetTextureParameterValue(TEXT("GroundMoisture"), GroundMoistureTexture);
 				Mid->SetScalarParameterValue(TEXT("DetailOn"), 1.f);

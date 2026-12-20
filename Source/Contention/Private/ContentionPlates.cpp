@@ -4,17 +4,24 @@
 #include <cstdint>
 #include <span>
 
+#include "HAL/PlatformTime.h"
+#include "simcore/grid.h"
+#include "simcore/los.h"
+
 // Codex's code, used as he ships it (ARDENT.md 1-3, SPUR.md "Handoff"): the history, hinges and contact trace (ardent_sides.h),
 // the Spur set (spur_sides.h), the loose-panel solver (door_flight.h) and the traced meshes (steel_surface.h), from
 // tools/art/court; the generated shape tables (ardent_shape.h, spur_shape.h) from Private/Court (tools/unreal/plates_table.py).
 // Both folders are on this module's private include path (Contention.Build.cs).
 THIRD_PARTY_INCLUDES_START
+#include "plate_scuff.h"
 #include "spur_sides.h"
 THIRD_PARTY_INCLUDES_END
 
 static_assert(ContentionPlates::Stations == CourtDoor::Ardent::count, "one drawn seat per plate of Codex's history");
 static_assert(ContentionPlates::CustomFloats == std::tuple_size_v<decltype(CourtDoor::Ardent::Mark{}.pack(0, 0.f))>,
 	"Mark::pack's floats are the batches' custom data");
+static_assert(ContentionPlates::MarksPerPiece == CourtDoor::Scuff::Trail::limit, "a sheet keeps as many marks as Codex's trail makes");
+static_assert(ContentionPlates::MarkFaceCap == CourtDoor::Scuff::Patch::capacity, "a mark holds as many faces as Codex's patch");
 static_assert(PLATFORM_LITTLE_ENDIAN, "the compiled-in meshes are little-endian words (Steel::Mesh::load reads bytes)");
 
 namespace
@@ -160,6 +167,13 @@ struct FLoose::FState
 		EMesh Mesh = EMesh::Count;
 		std::array<float, CustomFloats> Data{};
 		uint64 Lifetime = 0;
+		// #1229 (SKID.md 2): the sheet's own number (its marks carry it), whether it marks the ground (a Spur sheet), its trail,
+		// its 120 Hz steps since release (in the air too) and its cosmetic seed. All set afresh at release.
+		uint64 Piece = 0;
+		bool bMarks = false;
+		CourtDoor::Scuff::Trail Trail;
+		int32 Steps = 0;
+		uint32 Seed = 0;
 	};
 	struct FRest
 	{
@@ -167,10 +181,114 @@ struct FLoose::FState
 		EMesh Mesh = EMesh::Count;
 		std::array<float, CustomFloats> Data{};
 		uint64 Lifetime = 0;
+		uint64 Piece = 0;
 	};
 	std::array<FPiece, LoosePool> Pieces;
 	TArray<FRest> Rest;
 	double Pending = 0.0;
+	uint64 LastPiece = 0;
+	// The marks, oldest first (FMark and its sheet), and one scratch patch reused for every strike (SKID.md: "Reuse one scratch
+	// buffer across contacts"; about 10 kB, so on the heap).
+	TArray<FMark> Marks;
+	TArray<uint64> MarkPiece; // the sheet of each mark, same order
+	TUniquePtr<CourtDoor::Scuff::Patch> Scratch = MakeUnique<CourtDoor::Scuff::Patch>();
+	uint64 LastMark = 0;
+	uint64 Serial = 0;
+	FMarkStats Stats;
+
+	// Drops every mark of a sheet (it left, or was pushed out, or its vehicle was retired).
+	void DropMarks(uint64 Piece)
+	{
+		if (Piece == 0)
+		{
+			return;
+		}
+		int32 Kept = 0;
+		for (int32 I = 0; I < Marks.Num(); ++I)
+		{
+			if (MarkPiece[I] != Piece)
+			{
+				if (Kept != I)
+				{
+					Marks[Kept] = MoveTemp(Marks[I]);
+					MarkPiece[Kept] = MarkPiece[I];
+				}
+				++Kept;
+			}
+		}
+		const int32 Gone = Marks.Num() - Kept;
+		if (Gone > 0)
+		{
+			Marks.SetNum(Kept);
+			MarkPiece.SetNum(Kept);
+			Stats.Dropped += Gone;
+			++Serial;
+		}
+	}
+
+	// One ground strike of a released sheet (SKID.md 2-5): offered to its trail on the ground under it, kept as a mark when the
+	// trail draws one. Before the piece is cleared (the rest callback has lost the impact).
+	void Mark(FPiece& P, const CourtDoor::RoadHit& Strike, const FMarkInput& In)
+	{
+		if (!P.bMarks || !(Strike.impulse > MarkImpulse))
+		{
+			return;
+		}
+		++Stats.Offered;
+		if (!In.Seen(P.Lifetime))
+		{
+			++Stats.Hidden;
+			return;
+		}
+		const double Start = FPlatformTime::Seconds();
+		++Stats.SurfaceQueries;
+		const FMarkGround G = In.Surface(Strike.point.x, Strike.point.y);
+		const CourtDoor::Scuff::Receiver Receiver = G.Ground == EGround::Soil ? CourtDoor::Scuff::Receiver::soil
+			: G.Ground == EGround::Paving                                      ? CourtDoor::Scuff::Receiver::paving
+																			   : CourtDoor::Scuff::Receiver::none;
+		if (Receiver == CourtDoor::Scuff::Receiver::none)
+		{
+			++Stats.NoGround;
+			Stats.RecordSeconds += FPlatformTime::Seconds() - Start;
+			return;
+		}
+		const double Wet = FMath::IsFinite(G.Wet) ? FMath::Clamp(G.Wet, 0.0, 1.0) : 0.0;
+		const auto Height = [this, &In](double X, double Y) {
+			++Stats.HeightQueries;
+			return In.Height(X, Y);
+		};
+		CourtDoor::Scuff::Patch& Patch = *Scratch;
+		const bool bKept = P.Trail.record(P.Steps, Strike, Receiver, Wet, P.Seed, Height, Patch);
+		Stats.RecordSeconds += FPlatformTime::Seconds() - Start;
+		if (!bKept || Patch.count <= 0)
+		{
+			return;
+		}
+		if (Marks.Num() >= MarkCap)
+		{
+			DropMarks(MarkPiece[0]); // not reached (every sheet that can exist keeps at most its own three): the oldest sheet's go
+		}
+		FMark& M = Marks.AddDefaulted_GetRef();
+		MarkPiece.Add(P.Piece);
+		M.Id = ++LastMark;
+		M.Lifetime = P.Lifetime;
+		M.Origin = ToF(Strike.point);
+		M.Corners.Reserve(Patch.count * 3);
+		M.Colours.Reserve(Patch.count);
+		const auto Byte = [](double V) { return static_cast<uint8>(FMath::Clamp(FMath::RoundToInt32(V * 255.0), 0, 255)); };
+		for (int32 I = 0; I < Patch.count; ++I)
+		{
+			const CourtDoor::Scuff::Face& F = Patch.faces[I];
+			// SKID.md: "Emit indices 0,2,1 for UE" (Codex's faces wind counterclockwise seen from above).
+			for (const Vec& V : {F.a, F.c, F.b})
+			{
+				M.Corners.Emplace(FVector3f(ToF(V) - M.Origin));
+			}
+			M.Colours.Emplace(Byte(F.colour.x), Byte(F.colour.y), Byte(F.colour.z), Byte(F.roughness));
+		}
+		++Stats.Made;
+		++Serial;
+	}
 
 	FPiece* Spare()
 	{
@@ -280,6 +398,13 @@ FHit FTank::Record(const FTransform& Hull, const FVector& From, const FVector& W
 		Spare->Mesh = StationMesh(Set, C.index);
 		Spare->Data = State->History.panels()[C.index].pack(C.index, 0.f);
 		Spare->Lifetime = Key;
+		// #1229: a fresh trail and step count, Codex's marks on the Spur sheets only (SKID.md: "on each released Spur sheet"), and a
+		// cosmetic seed fixed by the vehicle and the seat.
+		Spare->Piece = ++Pool->State->LastPiece;
+		Spare->bMarks = Set == ESet::Spur;
+		Spare->Trail = CourtDoor::Scuff::Trail();
+		Spare->Steps = 0;
+		Spare->Seed = HashCombineFast(GetTypeHash(Key), GetTypeHash(C.index));
 	}
 	return ToHit(C);
 }
@@ -350,7 +475,7 @@ FLoose::FLoose()
 
 FLoose::~FLoose() = default;
 
-int32 FLoose::Tick(double Seconds, FGround Ground, TArray<FLanding>* Landed)
+int32 FLoose::Tick(double Seconds, FGround Ground, TArray<FLanding>* Landed, const FMarkInput* Marks)
 {
 	if (!(Seconds > 0.0) || !FMath::IsFinite(Seconds))
 	{
@@ -376,25 +501,32 @@ int32 FLoose::Tick(double Seconds, FGround Ground, TArray<FLanding>* Landed)
 			const Vec Normal = ToVec(Up);
 			const auto Sample = [&](double X, double Y) { return CourtDoor::Ground{Ground(X, Y), Normal}; };
 			CourtDoor::RoadHit Strike;
+			++P.Steps; // SKID.md 2: every 120 Hz step since release, in the air too (the first is 1: Trail::record wants a tick > 0)
 			const Flight::State After = P.Body.tick(Sample, &Strike);
 			Strikes += Strike.impulse > 0.0 ? 1 : 0;
+			if (Marks)
+			{
+				State->Mark(P, Strike, *Marks); // before the piece is cleared below: the strike that stopped it counts too
+			}
 			if (After == Flight::State::resting)
 			{
-				// Kept where it came to rest; its Flight is free for the next loss.
-				State->Rest.Add({P.Body.pose(), P.Mesh, P.Data, P.Lifetime});
+				// Kept where it came to rest, with its marks; its Flight is free for the next loss.
+				State->Rest.Add({P.Body.pose(), P.Mesh, P.Data, P.Lifetime, P.Piece});
 				if (Landed)
 				{
 					Landed->Add({ToF(P.Body.pose().hinge), FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Up.Z, -1.0, 1.0)))});
 				}
 				if (State->Rest.Num() > RestingCap)
 				{
+					State->DropMarks(State->Rest[0].Piece); // its marks go with it
 					State->Rest.RemoveAt(0);
 				}
 				P = FState::FPiece();
 			}
 			else if (After == Flight::State::inactive)
 			{
-				P = FState::FPiece(); // no ground under it (off the map): the cosmetic piece goes
+				State->DropMarks(P.Piece);
+				P = FState::FPiece(); // no ground under it (off the map): the cosmetic piece goes, its marks with it
 			}
 		}
 	}
@@ -444,7 +576,15 @@ void FLoose::Retire(uint64 Lifetime)
 	{
 		if (P.Lifetime == Lifetime)
 		{
+			State->DropMarks(P.Piece);
 			P = FState::FPiece();
+		}
+	}
+	for (const FState::FRest& R : State->Rest)
+	{
+		if (R.Lifetime == Lifetime)
+		{
+			State->DropMarks(R.Piece);
 		}
 	}
 	State->Rest.RemoveAll([Lifetime](const FState::FRest& R) { return R.Lifetime == Lifetime; });
@@ -452,6 +592,106 @@ void FLoose::Retire(uint64 Lifetime)
 
 void FLoose::Reset()
 {
+	// The serial and the numbers keep rising (a batch drawn from the old marks sees the change; FMark::Id is never reused), and the
+	// counts run on with the cleared marks counted as dropped, so Made - Dropped is always the marks held.
+	const uint64 Serial = State->Serial + 1;
+	const uint64 LastPiece = State->LastPiece;
+	const uint64 LastMark = State->LastMark;
+	FMarkStats Stats = State->Stats;
+	Stats.Dropped += State->Marks.Num();
 	*State = FState();
+	State->Serial = Serial;
+	State->LastPiece = LastPiece;
+	State->LastMark = LastMark;
+	State->Stats = Stats;
+}
+
+TConstArrayView<FMark> FLoose::Marks() const
+{
+	return State->Marks;
+}
+
+uint64 FLoose::MarkSerial() const
+{
+	return State->Serial;
+}
+
+SIZE_T FLoose::MarkBytes() const
+{
+	SIZE_T Bytes = State->Marks.GetAllocatedSize() + State->MarkPiece.GetAllocatedSize() + sizeof(CourtDoor::Scuff::Patch);
+	for (const FMark& M : State->Marks)
+	{
+		Bytes += M.Corners.GetAllocatedSize() + M.Colours.GetAllocatedSize();
+	}
+	return Bytes;
+}
+
+const FMarkStats& FLoose::MarkStats() const
+{
+	return State->Stats;
+}
+
+EGround GroundUnder(const simcore::GameplayGrid* Grid, FVector2f AtM)
+{
+	if (!Grid)
+	{
+		return EGround::Soil; // the look-dev plain: grass
+	}
+	if (!FMath::IsFinite(AtM.X) || !FMath::IsFinite(AtM.Y))
+	{
+		return EGround::None;
+	}
+	const simcore::CellXY C = simcore::cellOf({AtM.X, AtM.Y});
+	if (!Grid->inBounds(C.x, C.y) || simcore::featureOfCell(Grid, C) != simcore::Feature::None)
+	{
+		return EGround::None;
+	}
+	using simcore::TerrainClass;
+	switch (Grid->terrainAt(static_cast<uint32>(C.x), static_cast<uint32>(C.y)))
+	{
+	case TerrainClass::Open:
+	case TerrainClass::Track:
+	case TerrainClass::Field:
+	case TerrainClass::Forest: return EGround::Soil;
+	case TerrainClass::Road:
+	case TerrainClass::Urban: return EGround::Paving;
+	default: return EGround::None; // marsh, water, a class added later
+	}
+}
+} // namespace ContentionPlates
+
+namespace ContentionPlates
+{
+FIntPoint MarkTile(const FVector& Origin)
+{
+	return FIntPoint(FMath::FloorToInt32(Origin.X / MarkTileCm), FMath::FloorToInt32(Origin.Y / MarkTileCm));
+}
+
+FVector MarkTileOrigin(FIntPoint Tile)
+{
+	return FVector(Tile.X * MarkTileCm, Tile.Y * MarkTileCm, 0.0);
+}
+
+void BuildMarkSection(TConstArrayView<const FMark*> Marks, const FVector& TileOrigin, FMarkSection& Out)
+{
+	Out.Reset();
+	for (const FMark* M : Marks)
+	{
+		const FVector Offset = M->Origin - TileOrigin; // the batch origin subtracted once (SKID.md 4)
+		for (int32 F = 0; F < M->Colours.Num() && 3 * F + 2 < M->Corners.Num(); ++F)
+		{
+			const FVector A = Offset + FVector(M->Corners[3 * F]);
+			const FVector B = Offset + FVector(M->Corners[3 * F + 1]);
+			const FVector C = Offset + FVector(M->Corners[3 * F + 2]);
+			// Codex's (b - a) x (c - a) of his own winding; the corners are stored a, c, b, so here (C - A) x (B - A): up.
+			const FVector Normal = FVector::CrossProduct(C - A, B - A).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+			for (const FVector& V : {A, B, C})
+			{
+				Out.Triangles.Add(Out.Vertices.Add(V));
+				Out.Normals.Add(Normal);
+				Out.Colours.Add(M->Colours[F]);
+			}
+		}
+	}
 }
 } // namespace ContentionPlates
