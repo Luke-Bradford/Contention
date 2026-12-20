@@ -219,6 +219,10 @@ public:
 	// command). False (nothing sent) without a battle or a selection, or when no selected squad carries grenades (the
 	// button is not shown then).
 	bool OrderScreen(TOptional<bool> On = {});
+	// The CARRY button and key (crossing.md 5.2, #1257): SetCarry to every selected squad with wounded to carry (or with the
+	// option on): On, or without it the button's press value (on, or off when all of them have it on). False if there is
+	// none or nothing was queued.
+	bool OrderCarry(TOptional<bool> On = {});
 
 private:
 	bool LoadSettings(); // validates the config once; false (logged) if unusable
@@ -247,6 +251,7 @@ private:
 	void OnSmoke(const FInputActionValue& Value);
 	void OnFireMission(const FInputActionValue& Value);
 	void OnScreen(const FInputActionValue& Value);
+	void OnCarry(const FInputActionValue& Value);
 	// Disarms every armed order but the one about to be armed (one at a time, #123).
 	void DisarmAll();
 	// The wall, hedge or building cell under the cursor: a ray from the camera in steps, the first breachable cell whose
@@ -300,6 +305,7 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> SmokeAction;
 	UPROPERTY() TObjectPtr<UInputAction> FireMissionAction;
 	UPROPERTY() TObjectPtr<UInputAction> ScreenAction;
+	UPROPERTY() TObjectPtr<UInputAction> CarryAction;
 	UPROPERTY() TObjectPtr<UInputAction> AddAction;
 	UPROPERTY() TObjectPtr<UInputAction> CancelAction;
 	UPROPERTY() TObjectPtr<UInputAction> ShowAllAction;

@@ -13,6 +13,7 @@
 #include "CanvasTypes.h"
 #include "ContentionBreach.h"
 #include "ContentionCoords.h"
+#include "ContentionCrossingHud.h"
 #include "ContentionBuildingFire.h"
 #include "ContentionBuildingHud.h"
 #include "ContentionArcs.h"
@@ -26,6 +27,7 @@
 #include "ContentionWeather.h"
 #include "Engine/Canvas.h"
 #include "Engine/World.h"
+#include "simcore/victory.h"
 #include "simcore/world.h"
 
 using namespace ContentionHud;
@@ -534,6 +536,7 @@ void AContentionHUD::DrawVictory(const UContentionSimSubsystem& Sim)
 {
 	const simcore::World& World = *Sim.GetSim();
 	DrawTopBar(World);
+	DrawCrossingPanel(World); // under the top bar, right (#1257); nothing without a crossing
 	DrawToasts();
 	DrawBanner(World);
 }
@@ -552,13 +555,17 @@ void AContentionHUD::DrawTopBar(const simcore::World& World)
 	Hits.Add({FBox2D(FVector2D(0.0, 0.0), FVector2D(W, H)), {FContentionHudHit::EKind::Panel}});
 
 	// Once the match is over the sim says 0 remain; the clock stops at what was left when it ended instead.
+	// A crossing (#1257) counts its own time limit down the same way (World::ticksRemaining covers both).
 	const simcore::MatchOutcome& Outcome = World.matchOutcome();
-	const uint32 Remaining = !V ? 0
+	const simcore::CrossingConfig* Crossing = World.crossing();
+	const bool bLimit = V || Crossing;
+	const uint32 Limit = V ? V->timeLimitTicks : Crossing ? Crossing->timeLimitTicks : 0;
+	const uint32 Remaining = !bLimit ? 0
 		: Outcome.state == simcore::MatchState::Running
 		? World.ticksRemaining()
-		: (Outcome.endTick < V->timeLimitTicks ? V->timeLimitTicks - Outcome.endTick : 0);
-	const FString Clock = V ? ClockText(Remaining) : ElapsedText(World.tick());
-	const bool bRed = V && IsClockRed(Remaining, static_cast<uint32>(HudSettings->ClockRedTicks));
+		: (Outcome.endTick < Limit ? Limit - Outcome.endTick : 0);
+	const FString Clock = bLimit ? ClockText(Remaining) : ElapsedText(World.tick());
+	const bool bRed = bLimit && IsClockRed(Remaining, static_cast<uint32>(HudSettings->ClockRedTicks));
 	const FVector2D ClockSize = TextSizePx(Clock, HudSettings->ClockPixels);
 	DrawTextPx(Clock, (W - ClockSize.X) * 0.5f, (H - ClockSize.Y) * 0.5f, HudSettings->ClockPixels,
 		bRed ? Lin(HudSettings->BrokenColour) : White);
@@ -683,7 +690,12 @@ void AContentionHUD::DrawBanner(const simcore::World& World)
 {
 	// hud.md 9.3: a centred banner, Victory / Defeat / Draw from the local player's view, the reason, and the keys.
 	const UContentionOrderSettings* Orders = GetDefault<UContentionOrderSettings>();
-	const TOptional<FBanner> Banner = BannerFor(World.matchOutcome(), static_cast<uint32>(Orders->LocalPlayer));
+	// A crossing has its own reasons and the count treated (crossing.md 4.2, #1257).
+	const simcore::CrossingConfig* Crossing = World.crossing();
+	const TOptional<FBanner> Banner = Crossing
+		? ContentionCrossingHud::BannerFor(World.matchOutcome(), static_cast<uint32>(Orders->LocalPlayer),
+			  ContentionCrossingHud::CountsFor(ContentionCrossingHud::WoundedMarks(World), static_cast<int32>(Crossing->woundedNeeded)))
+		: BannerFor(World.matchOutcome(), static_cast<uint32>(Orders->LocalPlayer));
 	if (!Banner)
 	{
 		return;

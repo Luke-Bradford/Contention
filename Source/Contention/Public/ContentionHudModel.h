@@ -233,6 +233,7 @@ enum class EOrderButton : uint8
 	HoldFire,
 	Smoke, // #197 (combat.md 6.8): row 2 after HOLD FIRE, drawn only while a selected squad can use smoke
 	Screen, // #840 (drills.md 10 H-7): row 2 after SMOKE, a toggle drawn only while a selected squad carries grenades
+	Carry,  // #1257 (crossing.md 5.2): row 2 after SCREEN, a toggle drawn only while a selected squad has wounded to carry
 	Count
 };
 
@@ -464,10 +465,10 @@ CONTENTION_API FString OrderButtonKey(const UContentionOrderSettings& Orders, EO
 // Both rows of the bar, each centred on ScreenWidth, row 0 on top, bottom row on the margin. KeyText gives the key shown
 // in a button's corner (empty for none). Every width is the label and key text plus padding, so a row's width is its
 // last Rect.Max.X minus its first Rect.Min.X.
-// bSmokeShown false leaves the SMOKE button out, bScreenShown false SCREEN (the other buttons keep their order: they are
-// the last of row 2); bFireMissionShown false leaves FIRE MISSION out (the last of row 1).
+// bSmokeShown false leaves the SMOKE button out, bScreenShown false SCREEN, bCarryShown false CARRY (the other buttons
+// keep their order: they are the last of row 2); bFireMissionShown false leaves FIRE MISSION out (the last of row 1).
 CONTENTION_API TArray<FOrderButtonRect> LayoutOrderBar(float ScreenWidth, float ScreenHeight, const FOrderBarMetrics& Metrics,
 	FTextWidth Width, TFunctionRef<FString(EOrderButton)> KeyText, bool bSmokeShown = true, bool bFireMissionShown = true,
-	bool bScreenShown = true);
+	bool bScreenShown = true, bool bCarryShown = true);
 
 } // namespace ContentionHud

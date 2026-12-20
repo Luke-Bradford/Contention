@@ -4,6 +4,7 @@
 #include "ContentionAi.h"
 #include "ContentionArcs.h"
 #include "ContentionBattleView.h"
+#include "ContentionCrossingHud.h"
 #include "ContentionHudSettings.h"
 #include "ContentionMapView.h"
 #include "ContentionOrderSettings.h"
@@ -195,6 +196,10 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 		.data = &Loaded->tables,
 		.grid = NewMap.IsValid() ? &NewMap->grid : nullptr,
 		.victory = Victory,
+		// The crossing objective (#1257, crossing.md 4), as simcli passes it: without this a crossing scenario plays as a
+		// sandbox (its wounded still spawn, but nothing is treated, lost or won). Heap owned by NewScenario, so the
+		// pointer survives the move below.
+		.crossing = NewScenario.IsValid() && NewScenario->crossing ? &*NewScenario->crossing : nullptr,
 		// Without this the game ran the slice with no weather while simcli --scenario slice ran its lifting fog (#940).
 		.weather = Weather,
 		// The scenario's sides, as simcli passes them (#234): each side's start zone feeds taking-cover's guess of where
@@ -290,7 +295,7 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	}
 	UE_LOG(LogContention, Display, TEXT("Battle started on %s%s%s (seed 1, data hash %016llx)%s%s"), *MapId,
 		bPlain ? TEXT("") : TEXT(", scenario "), bPlain ? TEXT("") : *ScenarioName,
-		static_cast<unsigned long long>(Sim->replay().dataHash), Victory ? TEXT(", victory: control") : TEXT(""),
+		static_cast<unsigned long long>(Sim->replay().dataHash), Victory ? TEXT(", victory: control") : Sim->crossing() ? TEXT(", crossing") : TEXT(""),
 		Advance ? *FString::Printf(TEXT(", advance to %lld,%lld"), static_cast<long long>(Advance->x),
 					  static_cast<long long>(Advance->y))
 				: TEXT(""));
@@ -304,6 +309,15 @@ void UContentionSimSubsystem::StartCommanders()
 	if (!Switches.Error.IsEmpty())
 	{
 		UE_LOG(LogContention, Warning, TEXT("AI: -ContentionAI=: %s (ignored)"), *Switches.Error);
+	}
+	if (Sim->crossing())
+	{
+		// #1257 (crossing.md 3): nothing starts a commander for a crossing, as simcli refuses --ai there.
+		if (Switches.bExplicit)
+		{
+			UE_LOG(LogContention, Warning, TEXT("AI: -ContentionAI=: a crossing scenario runs no commander (ignored)"));
+		}
+		return;
 	}
 	const simcore::VictoryConfig* Victory = Sim->victory();
 	const TArray<simcore::PlayerId> Players = ContentionAi::ChoosePlayers(Switches, Victory != nullptr,
@@ -830,9 +844,18 @@ void UContentionSimSubsystem::RestartBattle(UWorld& InWorld)
 
 void UContentionSimSubsystem::LogMatchEnd() const
 {
+	if (Sim->crossing())
+	{
+		// A crossing (#1257): simcli's "crossing ..." line instead, field for field.
+		UE_LOG(LogContention, Display, TEXT("Match ended: %s (hash %016llx)"), *ContentionCrossingHud::CrossingLine(*Sim),
+			static_cast<unsigned long long>(Sim->stateHash()));
+		return;
+	}
 	// The same fields as simcli's "victory ..." line, so a run can be checked against it.
 	static constexpr const TCHAR* States[] = {TEXT("running"), TEXT("won"), TEXT("draw")};
 	static constexpr const TCHAR* Reasons[] = {TEXT("none"), TEXT("annihilation"), TEXT("tickets"), TEXT("time")};
+	// A victory match ends only with these four (the crossing reasons come after them and return above).
+	static_assert(static_cast<int32>(simcore::MatchEndReason::Time) + 1 == UE_ARRAY_COUNT(Reasons), "one word per victory reason");
 	const simcore::MatchOutcome& O = Sim->matchOutcome();
 	FString Line = FString::Printf(TEXT("victory %s"), States[static_cast<int32>(O.state)]);
 	if (O.state == simcore::MatchState::Won)

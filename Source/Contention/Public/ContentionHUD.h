@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ContentionCrossingHud.h"
 #include "ContentionDrillHud.h"
 #include "ContentionHudModel.h"
 #include "ContentionSelection.h"
@@ -225,6 +226,11 @@ private:
 	// is on screen; "<squad> driven out by fire" (red) for each own squad its stage 2 drove out.
 	void TakeFireNews(UContentionSimSubsystem& Sim, float Now);
 	void DrawBanner(const simcore::World& World);
+	// The crossing test (crossing.md 7, #1257), ContentionHUDCrossing.cpp: the exit zone on the ground, the listed wounded
+	// men's countdowns and the listed vehicle's marker (under the icons), and the objective panel under the top bar.
+	void DrawCrossingGround(const UContentionSimSubsystem& Sim);
+	void DrawCrossingPanel(const simcore::World& World);
+	FLinearColor CrossingMarkColour(const ContentionCrossingHud::FWoundedMark& Mark) const;
 	// The building badge over each roof (buildings.md 13 and 19.11), ContentionHUDBuildings.cpp: damage pips for states 1
 	// to 3, the count of an own garrison against its current capacity (red when over), a mark for a holed face. A ruin has
 	// none. Under the squad icons.
@@ -268,8 +274,8 @@ private:
 	void DrawLineOfSight();
 	void DrawGridCells();
 	void DrawSimTime();
-	// Text centred on a world point; skipped if it is behind the camera.
-	void DrawWorldText(const FString& Text, const FVector& Where, const FLinearColor& Colour);
+	// Text centred on a world point, DownPixels lower on screen; skipped if it is behind the camera.
+	void DrawWorldText(const FString& Text, const FVector& Where, const FLinearColor& Colour, float DownPixels = 0.f);
 
 	const UContentionHudSettings* HudSettings = nullptr; // null if the config is invalid: no player HUD
 	bool bHudSettingsChecked = false;
