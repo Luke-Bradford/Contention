@@ -74,13 +74,14 @@ async function film(browser, width) {
       if (kind === 'Farm') await page.locator('#matchView').click()
       for (const h of [150, 40]) {
         await click('heights', h + ' m')
-        for (const key of ['Intact', 'South down', 'North down']) {
+        const states = {'Intact': 'Intact', 'South down': 'South', 'North down': 'North'}
+        for (const [key, suffix] of Object.entries(states)) {
           await click('treeState', key)
           await page.waitForFunction(name => {
             const image = document.querySelector('#gamePhoto img')
             return image.currentSrc.endsWith(name) && image.complete && image.naturalWidth === 1920 &&
               image.getBoundingClientRect().width > 0 && image.parentElement.href === image.currentSrc
-          }, '/Course' + kind + key.split(' ')[0] + h + '.webp')
+          }, '/Course' + kind + suffix + h + '.webp')
         }
       }
     }

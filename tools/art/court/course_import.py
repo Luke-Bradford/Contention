@@ -88,7 +88,7 @@ def install(file, row):
     ).items():
         task.set_editor_property(key, val)
     ue.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
-    made = [load(str(p).split(".")[0]) for p in task.get_editor_property("imported_object_paths")]
+    made = [load(str(p).rsplit(".", 1)[0]) for p in task.get_editor_property("imported_object_paths")]
     (mesh,) = [obj for obj in made if isinstance(obj, ue.StaticMesh)]
     for i, slot in enumerate(mesh.get_editor_property("static_materials")):
         key = str(slot.get_editor_property("material_slot_name"))
@@ -109,7 +109,7 @@ def install(file, row):
     mesh.modify(True)
     if not LIB.save_loaded_asset(mesh, False):
         raise RuntimeError("Save failed " + name)
-    if not LIB.rename_asset(mesh.get_path_name().split(".")[0], MESH + name):
+    if not LIB.rename_asset(mesh.get_path_name().rsplit(".", 1)[0], MESH + name):
         raise RuntimeError("Rename failed " + name)
     if not LIB.save_loaded_asset(mesh, False):
         raise RuntimeError("Final save failed " + name)
