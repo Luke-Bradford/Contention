@@ -2,6 +2,8 @@
 // Call on visible, consecutive samples and write into the matching visible window.
 #pragma once
 #include "ride.h"
+#include <cmath>
+#include <cstdint>
 
 namespace CourtRide {
 // Visit texel centres on the underside of a straight or partly tipped shoe.

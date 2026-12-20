@@ -1,5 +1,8 @@
+#undef NDEBUG
 #include "ride_contact.h"
 #include <cassert>
+#include <cmath>
+#include <cstdint>
 #include <limits>
 
 using namespace CourtRide;

@@ -57,17 +57,17 @@ running gear and which parts of the route can receive pressure.
    build the alternate mesh or use the verified kit as `$kit`.
    Blender assigns fresh object IDs and times. Compare the vertex
    layout and triangle counts on rebuild. The importer pins the
-   delivered FBX bytes.
+   delivered FBX bytes. Each bake compiles this checkout’s trace
+   reader in a temporary directory and uses it for both outputs.
 
    ```powershell
    $kit = "Saved/Court/Ride916Kit"
    $glb = "D:/Contention/work/assets-r13-army/assets/adc_mbt/intact_lod0.glb"
    blender -b --factory-startup --python-exit-code 1 --python "$a/ride_bind.py" -- $glb "$d/Rebuilt"
    blender -b --factory-startup --python-exit-code 1 --python "$a/ride_bind.py" -- --reopen $kit "$d/readback.npz"
-   cl /std:c++20 /O2 /MD /EHsc /fp:precise /W4 /WX "$a/ride_trace.cpp" /Fo"$d/ride.obj" /Fe"$d/ride.exe"
    New-Item -ItemType Directory -Path "$d/Poses"
-   python -B "$a/ride_bake.py" Saved/Court/Organic "$d/Drive" "$d/ride.exe" "$d/Poses/Road"
-   python -B "$a/ride_bake.py" Saved/Court/Organic "$d/Trample" "$d/ride.exe" "$d/Poses/Field"
+   python -B "$a/ride_bake.py" Saved/Court/Organic "$d/Drive" "$d/Poses/Road"
+   python -B "$a/ride_bake.py" Saved/Court/Organic "$d/Trample" "$d/Poses/Field"
    foreach ($route in @("Road","Field")) {
        python -B "$a/ride_check.py" Saved/Court/Organic "$d/Poses/$route" "$d/readback.npz"
    }

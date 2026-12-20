@@ -4,8 +4,10 @@ from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 import numpy as np
 from PIL import Image
@@ -113,7 +115,30 @@ def contact_mask(mask, coverage):
     return data.astype("uint8").tobytes()
 
 
-def bake(organic, trace, exe, output):
+def run_trace(values):
+    """Build the reader from this checkout once for both outputs."""
+    msvc = sys.platform == "win32"
+    compiler = shutil.which("cl" if msvc else "c++")
+    if not compiler:
+        raise RuntimeError("Use an MSVC developer shell or a C++20 compiler")
+    source = str(Path(__file__).resolve().with_name("ride_trace.cpp"))
+    with TemporaryDirectory() as tmp:
+        exe = str(Path(tmp).resolve() / ("ride.exe" if msvc else "ride"))
+        cmd = (
+            [compiler, "/nologo", "/std:c++20", "/O2", "/MD", "/EHsc", "/fp:precise", source, "/Fe:" + exe]
+            if msvc
+            else [compiler, "-std=c++20", "-O2", "-ffp-contract=off", source, "-o", exe]
+        )
+        subprocess.run(cmd, cwd=tmp, check=True)
+        data = values.encode("ascii")
+
+        def read(*args):
+            return subprocess.run([exe, *args], cwd=tmp, input=data, stdout=subprocess.PIPE, check=True).stdout
+
+        return read(), read("--contacts")
+
+
+def bake(organic, trace, output):
     from till import GRADE
 
     if output.exists():
@@ -129,9 +154,7 @@ def bake(organic, trace, exe, output):
     # SW (329,744), 80 m square of the same 2 m grid as furrow_study.
     grid = np.frombuffer(grade, dtype="<f4").reshape(2049, 2049, 2)[1488:1649:4, 658:819:4, 0].astype(float)
     values = " ".join(map(str, grid.ravel())) + "\n" + text
-    raw = subprocess.run(
-        [str(exe.resolve(strict=True))], input=values.encode("ascii"), stdout=subprocess.PIPE, check=True
-    ).stdout
+    raw, contact = run_trace(values)
     table = np.loadtxt(BytesIO(raw))
     if (
         table.shape != (501, 692)
@@ -146,12 +169,6 @@ def bake(organic, trace, exe, output):
     report["poses"] = pins[trace.name]["poses.txt"]
     # This observed drive only. Intersect the old surface-specific marks
     # with actual support, without creating ink on any new receiver.
-    contact = subprocess.run(
-        [str(exe.resolve(strict=True)), "--contacts"],
-        input=values.encode("ascii"),
-        stdout=subprocess.PIPE,
-        check=True,
-    ).stdout
     weight = bytes.fromhex(contact.decode("ascii"))
     if len(weight) != 1024**2:
         raise ValueError("Missing coverage")

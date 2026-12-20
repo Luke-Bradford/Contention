@@ -1,14 +1,20 @@
 // Stream the actual west lane triangles and a contiguous visible Tread recording.
 // The output has one hull transform followed by 172 local part transforms per row.
 #include "ride_contact.h"
-#include <vector>
-#include <string_view>
+#include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <cstdint>
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <locale>
+#include <string_view>
+#include <vector>
 
 int main(int argc, char** argv) {
+    std::cin.imbue(std::locale::classic());
+    std::cout.imbue(std::locale::classic());
     const bool print = argc == 2 && std::string_view(argv[1]) == "--contacts";
     if (argc != 1 && !print) return 1;
     constexpr int side = 64 * CourtTread::density;

@@ -3,7 +3,10 @@
 #pragma once
 
 #include "tread_contact.h"
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <initializer_list>
 
 namespace CourtRide {
 using CourtTread::Pose;

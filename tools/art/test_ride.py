@@ -22,9 +22,9 @@ class Ride(unittest.TestCase):
                 exe = str(Path(tmp) / (name + (".exe" if sys.platform == "win32" else "")))
                 source = str(COURT / (name + ".cpp"))
                 cmd = (
-                    [cc, "/nologo", "/EHsc", "/std:c++20", source, "/Fe:" + exe]
+                    [cc, "/nologo", "/EHsc", "/std:c++20", "/DNDEBUG", source, "/Fe:" + exe]
                     if cl
-                    else [cc, "-std=c++20", source, "-o", exe]
+                    else [cc, "-std=c++20", "-DNDEBUG", source, "-o", exe]
                 )
                 subprocess.run(cmd, cwd=tmp, check=True)
                 return exe

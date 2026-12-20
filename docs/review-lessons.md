@@ -378,3 +378,5 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      followed by a corrected event with the same number (#916, PR #1240).
 167. Put a compile-and-run check for a C++ art fixture in the test directory discovered by validate.
      Check the emitted values as well as the exit code (#916, PR #1240).
+168. Put `#undef NDEBUG` before all includes in an assertion-based C++ test and exercise it in a release
+     build so the checks still run with the production flags (#916, PR #1247).
