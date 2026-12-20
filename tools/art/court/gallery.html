@@ -851,7 +851,7 @@ window.artNow=({template,data,revision})=>{
   const distant='battle-c150a2f40c5e82e1.png';
   const ruins=['battle-6de708bf9ce75518.png','battle-34332769d8875fa3.png'];
   const doors='Door hits', doorPair=$('#doorPair'), frames=Array.from(doorPair.querySelectorAll('img'));
-  const margin='Fields', state=$('#treeState');
+  const margin='West lane', state=$('#treeState');
   const treeFile=(key,h)=>'playback/Marl'+key+h+'.webp';
   const treeKeys=['Before','Now','Hit','Wreck','Fallen'];
   const treeHeights=[40,150];
@@ -860,6 +860,8 @@ window.artNow=({template,data,revision})=>{
   const vergeFile=(key,h)=>key==='Before'?treadFile('After',h):'playback/Reed'+key+h+'.webp';
   const hasTreads=['Before','After'].every(key=>treeHeights.every(h=>reviews.includes(treadFile(key,h))));
   const hasVerge=hasTreads&&['Growth','After'].every(key=>treeHeights.every(h=>reviews.includes(vergeFile(key,h))));
+  const kitFile=(key,h)=>key==='Before'?vergeFile('After',h):'playback/Pannier'+key+h+'.webp';
+  const hasKit=hasVerge&&['Fitted','Hit'].every(key=>treeHeights.every(h=>reviews.includes(kitFile(key,h))));
   const hasFields=['Original','Revised'].every(key=>treeHeights.every(h=>reviews.includes(fieldFile(key,h))));
   const hasTrees=treeKeys.every(key=>treeHeights.every(h=>reviews.includes(treeFile(key,h))));
   const houses='Houses', houseStates=['Intact','South down','North down'];
@@ -1034,24 +1036,29 @@ window.artNow=({template,data,revision})=>{
    menu(state,houseStates,value=>{side=value;update()},side);
    menu(heights,treeHeights.map(v=>v+' m'),label=>{height=parseInt(label,10);update()});
   }
-  function showVerge(){
+  function showVerge(kit=false){
    stopClip(false,margin);
    const heights=$('#heights');
-   let height=40,key='After';
-   heading.textContent='Brodek Vale · West lane';
+   let height=40,key=kit?'Fitted':'After';
+   heading.textContent=kit?'Ardent on the west lane':'Brodek Vale · West lane';
    match.hidden=heights.hidden=state.hidden=false;
-   match.textContent='Compare tracks';match.onclick=()=>showTreads();
+   match.textContent=kit?'Compare planting':'Compare tracks';
+   match.onclick=()=>kit?showVerge():showTreads();
    function update(){
     date.textContent='20 Dec 2026 · Unreal staging · '+height+' m';
-    caption.textContent=key==='Before'?'Earlier field and verge. Watch the tank’s tracks where they cross the grass.':
+    if(kit){
+     caption.textContent=key==='Before'?'Previous basket and deck at the same stop.':
+       key==='Fitted'?'Look behind the hatches for the strapped canvas. Compare the gun sleeve and the track guards.':
+       'Staged roof hit. The tan bundle tears and sags where the test shot crossed it. Open the frame for full size.';
+    }else caption.textContent=key==='Before'?'Earlier field and verge. Watch the tank’s tracks where they cross the grass.':
       key==='Growth'?'Same light and tank. Look at the crop rows, worn bank and the scrub beneath the oaks.':
       'Lower sun over the new planting. Choose Growth to check the same view under the earlier light.';
-    photo.href=vergeFile(key,height);
+    photo.href=(kit?kitFile:vergeFile)(key,height);
     const img=photo.querySelector('img');
     img.alt=key+' · Brodek Vale west lane at '+height+' m. Open the full frame.';
     img.src=photo.href;
    }
-   menu(state,['Before','Growth','After'],value=>{key=value;update()},key);
+   menu(state,kit?['Before','Fitted','Hit']:['Before','Growth','After'],value=>{key=value;update()},key);
    menu(heights,treeHeights.map(v=>v+' m'),label=>{height=parseInt(label,10);update()},height+' m');
   }
   function showTreads(){
@@ -1145,7 +1152,7 @@ window.artNow=({template,data,revision})=>{
    state.hidden=true;
    if(name===hedges){showHedges();return}
    if(name===houses){showHouses();return}
-   if(name===margin){if(hasVerge)showVerge();else if(hasTreads)showTreads();else if(hasFields)showFields();else showTrees();return}
+   if(name===margin){if(hasVerge)showVerge(hasKit);else if(hasTreads)showTreads();else if(hasFields)showFields();else showTrees();return}
    if(name===doors){showDoors();return}
    if(name===battle||name===house){stopClip(false,name);return}
    if(name==='Packs'){stopClip();showPacks(true);match.onclick=()=>stopClip()}
@@ -1245,7 +1252,7 @@ window.artNow=({template,data,revision})=>{
    lead.hidden=name!==studies;
    if(!shot.hidden){
     stop();request++;panel.hidden=true;$('main').hidden=true;
-    if(hasVerge&&(location.search==='?verge'||!location.search))showVerge();
+    if(hasVerge&&(location.search==='?verge'||!location.search))showVerge(hasKit&&!location.search);
     else if(hasTreads&&(location.search==='?treads'||location.search==='?verge'||!location.search))showTreads();
     else if(hasFields&&(location.search==='?fields'||location.search==='?treads'||location.search==='?verge'||!location.search))showFields();
     else if(hasHedges&&(location.search==='?hedges'||!location.search))showHedges();

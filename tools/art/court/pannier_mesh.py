@@ -44,9 +44,10 @@ def parcel(m, centre, diameters, colour, ties, phase):
 
     n = 22
     angles = [tau * j / n for j in range(n)]
+    prev = None
     for i, t in enumerate(stations):
         ring = [section(t, a) for a in angles]
-        if i == 0:
+        if prev is None:
             m.face(ring, mul(colour, 0.48))
         else:
             mid = (t + stations[i - 1]) / 2

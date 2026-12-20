@@ -88,6 +88,9 @@ class Passage(Study):
         mount("Cage", seat, 0.35)
         load, i = mount("Load", seat, 0.35)
         pair("Fitted")
+        # The render target alternates between two sample patterns every pair.
+        # Retain a control pair, then compare the hit at the matching phase.
+        pair("Repeat")
         set_data(load, i, self.mark)
         pair("Hit")
         # Do not perturb the matched series with the diagnostic camera cut.
