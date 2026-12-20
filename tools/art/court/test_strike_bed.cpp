@@ -1,5 +1,6 @@
 #include "strike_bed.h"
 #include <iostream>
+#include <locale>
 
 struct Comma final : std::numpunct<char> {
     char do_decimal_point() const override { return ','; }
