@@ -41,6 +41,8 @@ def record(root, organic, dest):
         raise ValueError("Grade")
 
     # Use target grade only. The study omits surveyed joins and sim height blending.
+    # Sample the closest half-metre grid point. At exact quarter-metre
+    # ties keep Python's round-to-even for the existing reference frames.
     def z(x, y):
         return struct.unpack_from("<f", raw, 8 * (round(2 * x) + 2049 * round(2 * y)))[0]
 

@@ -17,6 +17,12 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def map_digests(plan):
+    """Accept the map record from either supported checkout line ending."""
+    lf = plan.replace(b"\r\n", b"\n")
+    return digest(lf), digest(lf.replace(b"\n", b"\r\n"))
+
+
 def bearing(poly):
     delta = np.roll(poly, -1, axis=0) - poly
     dx, dy = delta[np.linalg.norm(delta, axis=1).argmax()]
@@ -58,8 +64,10 @@ def boundaries(world):
 def undisturbed(world, owner, marks):
     """Keep the original bearings on beds and painted wheel/puddle pixels.
 
-    Suppress old rows over the union of straight sim fields and rounded
-    parcel paint, including slivers where those outlines diverge.
+    Straight strip polygons and rounded strip paint each remove the old rows.
+    Garden beds write zero into the straight strip mask, keeping their
+    original bearing on this map. Painted wheel and pool pixels always
+    keep the original bearing.
     """
     original = Image.new("F", (SIZE, SIZE), np.nan)
     strips = Image.new("L", (SIZE, SIZE))
@@ -193,14 +201,14 @@ def ground(x, y, parcels, marks, angle, crop, index, inside, legacy):
 def export(folder, source, dest):
     if dest.exists():
         raise FileExistsError(dest)
-    original = source.read_bytes().replace(b"\r\n", b"\n")
+    original = source.read_bytes()
     world = json.loads(original)
     if world.get("id") != "brodek_vale":
         raise ValueError("Expected Brodek Vale")
     inputs = (folder / "edges.json").read_bytes()
     rec = json.loads(inputs)
     if (
-        rec["map_sha256"] not in (digest(original), digest(original.replace(b"\n", b"\r\n")))
+        rec["map_sha256"] not in map_digests(original)
         or rec["pixels_per_m"] != PPM
         or rec["masks"] != ["verge", "wear", "puddle"]
         or rec["origin"] != "southwest"

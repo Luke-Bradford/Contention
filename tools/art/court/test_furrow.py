@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 import numpy as np
 
-from furrow import boundaries, export, ground
+from furrow import boundaries, export, ground, map_digests
 from vale_ground import bands
 
 
@@ -91,6 +91,23 @@ class Fields(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "crop allocation"):
             boundaries({"terrain": [field]})
 
+    def test_either_map_line_ending(self):
+        alternatives = (b"west\nlane\n", b"west\r\nlane\r\n")
+        expected = {hashlib.sha256(data).hexdigest() for data in alternatives}
+        for checkout in alternatives:
+            self.assertEqual(set(map_digests(checkout)), expected)
+
+    def test_gallery_without_private_media(self):
+        from tempfile import TemporaryDirectory
+
+        from gallery import PLAYBACK, with_battle_review
+
+        names = [name for name, _ in PLAYBACK if name.startswith("playback/Furrow")]
+        self.assertEqual(len(names), 4)
+        with TemporaryDirectory() as folder:
+            stripped = with_battle_review({"reviews": names}, Path(folder))
+            self.assertFalse(stripped.get("reviews"))
+
     def test_current_map(self):
         p = Path(__file__).resolve().parents[3] / "data/maps/brodek_vale/map.json"
         owner, margin, bearings, kind = boundaries(json.loads(p.read_bytes()))
@@ -100,9 +117,7 @@ class Fields(unittest.TestCase):
         self.assertEqual(margin[owner == 0].min(), 0)
         self.assertEqual(kind[12], 4)
         release = json.loads(Path(__file__).with_name("furrow_release.json").read_bytes())
-        lf = p.read_bytes().replace(b"\r\n", b"\n")
-        sha = hashlib.sha256(lf.replace(b"\n", b"\r\n")).hexdigest()
-        self.assertEqual(sha, release["map_sha256"])
+        self.assertIn(release["map_sha256"], map_digests(p.read_bytes()))
         for key in ("albedo", "substrate"):
             row = release[key]
             self.assertRegex(row["sha256"], r"^[a-f0-9]{64}$")

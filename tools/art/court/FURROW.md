@@ -87,5 +87,8 @@ samples. UE 5.8, D3D12, RTX 2080 Ti, 1920 by 1080.
 | Revised reload | 5.389 | 4.901 |
 | Original reload | 5.816 | 6.576 |
 
-These are private scene capture timings. Battle cost, streaming and
-player acceptance are open.
+These runs were too variable for a performance comparison. At 150 m
+just reopening the original changed the median from 4.684 to 6.576 ms.
+The numbers record the conditions of the captures only. Measure GPU
+and frame time at the same battle tick before judging cost. Streaming
+and player acceptance remain open.
