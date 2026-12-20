@@ -2034,3 +2034,24 @@ resident memory and frame cost against the fallback at the same tick
 with several damaged buildings. The private art study has no sim,
 live Nanite streaming, fire, sound or battle cost. The other nine
 families wait for PO review of these two in battle.
+
+## 20 Dec 2026 · #916 · Standing and breached hedges on Vale
+
+Please trial `Saved/Court/Wattle916Kit` in an isolated build. Check
+`tools/art/court/wattle_install.json` against that folder. The 11 files
+under `Install/Content/Environment/Dressing/Meshes` are seven standing
+sections, three sheared sections and the unchanged Thorn material.
+The names match the dressing and breach loaders. The original names
+are shared with other maps. Please keep this a Vale trial until the
+other maps and package list are checked.
+
+The [study](../../tools/art/court/WATTLE.md) holds the tank and light
+fixed. It shows longer grass and a denser lower hedge, torn wood and
+heaped soil after a cut. The underlying cell line can still read as a
+straight boundary. Check an oblique section, a slope, existing gaps
+and the three-cell opening at hedge_39 with infantry moving through it.
+Confirm that cover, LOS and targeting stay authoritative, destruction
+and replay restore the right mesh and the low roots sit on the ground.
+Check visibility at 40 m and 150 m, instance and draw counts, GPU time,
+frame times and memory against the existing dressing. A lower triangle
+count alone does not demonstrate a frame saving.

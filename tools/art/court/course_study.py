@@ -57,7 +57,7 @@ def soil():
     )
 
 
-def yard(component):
+def yard(component, *, hedge=False):
     # The same loose farm lane and headland for every state. Only the
     # house changes. This transient ground is never written to a package.
     rng = Random(1506)
@@ -87,6 +87,11 @@ def yard(component):
             shade = max(
                 0.84 - 0.21 * abs(y - bank(x)), 0.83 - 0.16 * abs(abs(x) - 14), 0.39 - 0.19 * abs(apron)
             )
+            if hedge:
+                shade = max(
+                    0.0, 0.84 - 0.21 * abs(y - bank(x)), 0.74 - 0.37 * abs(y - 7) if abs(x) < 32 else 0.0
+                )
+                bare = max(cut + 0.18 * noise, 0.12 + 0.66 * noise + 0.18 * shade)
             colours.append(
                 ue.Color(
                     r=round(255 * min(1.0, max(0.0, bare))),
@@ -132,24 +137,26 @@ def yard(component):
         if rng.random() < 0.25:
             v = rng.uniform(-21.0, 16.0)
             u = rng.choice((-15, 15)) + sin(0.43 * v) + rng.gauss(0, 1.06)
+        if hedge and (v > 1 and abs(u) < 32):
+            continue
         if abs(v - lane(u)) < 3 or -8 < u < -3 or (0.7 * sin(0.31 * u) + 0.25 * cos(0.22 * v)) < -0.51:
             continue
         plant("shrub_" + str(rng.randrange(3)), u, v, rng.uniform(0.47, 1.24))
     for _ in range(1400):
         u, v = rng.uniform(-44.0, 44.0), rng.uniform(-27.0, 24.0)
-        if v < bank(u) - 3 or (abs(u) < 10.5 and abs(v) < 7.9):
+        if v < bank(u) - 3 or (not hedge and abs(u) < 10.5 and abs(v) < 7.9):
             continue
         for _ in range(rng.randint(3, 10)):
             x, y = u + rng.gauss(0, 0.75), v + rng.gauss(0, 0.46)
-            if (abs(x) < 10.5 and abs(y) < 8.0) or abs(y - lane(x)) < 1.87:
+            if (not hedge and abs(x) < 10.5 and abs(y) < 8.0) or abs(y - lane(x)) < 1.87:
                 continue
-            if 3.0 < y < lane(x) and abs(x - 1.48 + 0.39 * y + 0.81 * sin(0.39 * y)) < 2.0:
+            if not hedge and 3.0 < y < lane(x) and abs(x - 1.48 + 0.39 * y + 0.81 * sin(0.39 * y)) < 2.0:
                 continue
             plant("grass_" + str(rng.randrange(3)), x, y, rng.uniform(0.39, 1.17))
 
 
-def record(root, folder, dest):
-    run(root, folder, reopen=True)
+def scene(dest, *, hedge=False):
+    """Set up a matched camera and return the world, scene helpers and fixed view renderer."""
     world, actors = blank_stage()
     dest.mkdir()
 
@@ -191,7 +198,7 @@ def record(root, folder, dest):
     mist.set_fog_inscattering_color(ue.LinearColor(0.162, 0.169, 0.177, 1.0))
     mist.set_fog_max_opacity(0.27)
     mist.set_start_distance(480.0)
-    yard(component)
+    yard(component, hedge=hedge)
     camera = spawn(ue.SceneCapture2D)
     capture = camera.capture_component2d
     target = R.create_render_target2d(world, 1920, 1080, ue.TextureRenderTargetFormat.RTF_RGBA8)
@@ -217,6 +224,34 @@ def record(root, folder, dest):
         post.set_editor_property("override_" + k, True)
         post.set_editor_property(k, v)
     capture.set_editor_property("post_process_settings", post)
+
+    def frame(path, h, yaw, offset_y=0.0):
+        pitch = brew.PITCH[h]
+        d = (100 * h - 145.0) / tan(radians(pitch))
+        camera.set_actor_location_and_rotation(
+            V(-d * cos(radians(yaw)), 100 * offset_y - d * sin(radians(yaw)), h * 100),
+            Rot(yaw=yaw, pitch=-pitch),
+            False,
+            True,
+        )
+        for _ in range(60):
+            capture.capture_scene()
+        key = f"{path}_{h}_{yaw}"
+        R.export_render_target(world, target, str(dest), key + ".png")
+        times = []
+        for _ in range(22):
+            start = perf_counter_ns()
+            capture.capture_scene()
+            R.read_render_target_raw_pixel(world, target, 960, 540, False)
+            times.append((perf_counter_ns() - start) * 1.0e-6)
+        ue.log(f"COURSE {key} draw+read {median(times[4:]):.3f} ms")
+
+    return world, spawn, component, frame
+
+
+def record(root, folder, dest):
+    run(root, folder, reopen=True)
+    world, spawn, _, frame = scene(dest)
     house = spawn(ue.StaticMeshActor)
     c = house.static_mesh_component
     c.set_mobility(ue.ComponentMobility.MOVABLE)
@@ -229,22 +264,4 @@ def record(root, folder, dest):
             c.set_forced_lod_model(1)
             ue.SystemLibrary.execute_console_command(world, "Editor.AsyncAssetCompilationFinishAll")
             for h, yaw in ((150, -90), (40, -90), (40, 76), (40, -65), (150, -65)):
-                pitch = brew.PITCH[h]
-                d = (100 * h - 145.0) / tan(radians(pitch))
-                camera.set_actor_location_and_rotation(
-                    V(-d * cos(radians(yaw)), -d * sin(radians(yaw)), h * 100),
-                    Rot(yaw=yaw, pitch=-pitch),
-                    False,
-                    True,
-                )
-                for _ in range(60):
-                    capture.capture_scene()
-                key = f"{path}_{h}_{yaw}"
-                R.export_render_target(world, target, str(dest), key + ".png")
-                times = []
-                for _ in range(22):
-                    start = perf_counter_ns()
-                    capture.capture_scene()
-                    R.read_render_target_raw_pixel(world, target, 960, 540, False)
-                    times.append((perf_counter_ns() - start) * 1.0e-6)
-                ue.log(f"COURSE {key} draw+read {median(times[4:]):.3f} ms")
+                frame(path, h, yaw)

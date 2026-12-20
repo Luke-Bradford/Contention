@@ -105,6 +105,10 @@ def breach(index):
     if index not in range(3):
         raise ValueError("Unknown breach patch")
     v, t, c = cut(index)
+    # The loader selects by cell, independently of which neighbours
+    # were cut. Keep one lightly broken patch and alternating root lips.
+    if index == 2:
+        return v, t, c
     rng = np.random.default_rng(741900 + index)
     r = rng.uniform
     verts, faces, paint, shoot, frond = brushes()
@@ -112,11 +116,11 @@ def breach(index):
     straw = np.array([0.194, 0.141, 0.061])
     wood = np.array([0.29, 0.177, 0.081])
     # Grade runs through each clod. No sheet across the full cell.
-    for j in range(15):
+    for j in range(8):
         n = 9
-        x = -0.71 + (j % 5) * 0.35 + r(-0.057, 0.057)
+        x = (1 if index == 0 else -1) * r(0.44, 0.77)
         y = r(-0.42, 0.42)
-        w = min(0.96 - abs(x), r(0.185, 0.39))
+        w = min(0.96 - abs(x), r(0.172, 0.295))
         d = r(0.23, 0.48)
         rise = r(0.057, 0.113)
         centre = len(verts)
