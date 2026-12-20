@@ -130,10 +130,14 @@ float2 laneUV = AreaUV.xy*2.-float2(.5,.375);
 float inLane = all(laneUV>0.) && all(laneUV<1.) ? 1. : 0.;
 float lane = max(Strip.r,inLane*smoothstep(.09,.39,Lane.b+.75*rut));
 float3 cover = lerp(bankSide,road,lane);
-cover = lerp(cover,packed*.65,Press);
+"""
+
+PARKED = """cover = lerp(cover,packed*.65,Press);
 rough = lerp(rough,clamp(.85+.066*ridge-.56*damp,.28,.96),lane);
 rough = lerp(rough,.57,Press);
-return float4(lerp(Prior.rgb,cover,fade),lerp(Dry.r,rough,fade));
+"""
+
+FINISH = """return float4(lerp(Prior.rgb,cover,fade),lerp(Dry.r,rough,fade));
 """
 
 
@@ -160,12 +164,12 @@ def sources(mat, *, with_growth=False):
     return source
 
 
-def meadow(mat, growth, *, pasture=""):
+def meadow(mat, growth, *, pasture="", contact=PARKED):
     scans = sources(mat)
     pins = {key: (n, "RGB") for key, n in scans.items()}
     paint = node(mat, ue.MaterialExpressionVertexColor)
     pins["Strip"] = (paint, "")
     pins["Press"] = (paint, "A")
-    surface = COVER + pasture + WHEELS
+    surface = COVER + pasture + WHEELS + contact + FINISH
     tread_material.connect(mat, growth, prefix="Root", surface=surface, height=reed_study.RELIEF, surface_inputs=pins)
     lib.recompile_material(mat)

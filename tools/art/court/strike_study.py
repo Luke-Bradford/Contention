@@ -48,7 +48,7 @@ class Passage(alloy_study.Study):
                            contact=lambda x, y: compression(self.mask, x, y))
 
     def plant(self, batch, x, y, yaw, width, height, woody):
-        load, direction = bend(self.mask, self.route, x, y, width, woody)
+        load, direction = self.contact(self.mask, self.route, x, y, width, woody)
         w = width * (1. - .31 * load)
         height *= 1. - (.88 if woody else .97) * load
         level = self.grade.height(x, y) - (.048 if woody else .018)
@@ -141,11 +141,21 @@ class Passage(alloy_study.Study):
             self.seats.append(seat(plates[bank], owner, (-300 + 97 * (i % 7), side * 189, 124),
                                    -90 * side, ((i * 37 + 11) % 97) / 97))
 
+    def contact(self, mask, route, x, y, width, woody):
+        load, angle = bend(mask, route, x, y, width, woody)
+        if self.sod:
+            load = min(1., load*1.38)
+        return load, angle
+
     def render(self, world, frame, armour, z):
-        ground, mid = self.field(world, z, contact=bend)
-        alloy_study.refine(self.ground, self.grade, traffic=True)
+        ground, mid = self.field(world, z, contact=self.contact)
+        laid = sod_ground.laid_grass(self.route) if self.sod else None
+        alloy_study.refine(self.ground, self.grade, traffic=True, laid=laid)
         self.ground.set_material(0, mid)
-        alloy_material.meadow(ground, self.maps["growth"], pasture=sod_ground.PASTURE if self.sod else "")
+        if self.sod:
+            alloy_material.meadow(ground, self.maps["growth"], pasture=sod_ground.PASTURE, contact=sod_ground.LAID)
+        else:
+            alloy_material.meadow(ground, self.maps["growth"])
         mid.set_vector_parameter_value("RootArea", ue.LinearColor(240, 672, 1. / 256, 0))
         mid.set_scalar_parameter_value("RootAmount", 1.)
         scans = alloy_material.sources(ground, with_growth=self.sod)

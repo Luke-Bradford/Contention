@@ -1,6 +1,9 @@
 """Geographic controls for the west-lane contact material and low verge growth."""
 
+from math import cos, sin
 from random import Random
+
+from alloy_grade import EAST, NORTH, SOUTH, WEST
 
 PASTURE = """
 // Keep cultivation in the fields. Let the verge read as one run of sod,
@@ -11,6 +14,16 @@ float dryTop = smoothstep(.56,.88,growth+.17*bank-.11*wet);
 float3 tufts = matGrass + lerp(float3(.048,.035,.012),float3(.031,.032,.014),dryTop);
 tufts *= (1.-.42*wet)*(1.-.55*roots)*clamp(1.+.57*bank,.78,1.18);
 field = lerp(field,tufts,.74*turf);
+"""
+
+# Vertex alpha is free on the moving study. This channel carries flattened
+# stalks over hollows even where the pressure mask shows untouched soil.
+LAID = """
+float dryGrass = saturate(.46+.46*tuft-.17*wet);
+float folded = Press*smoothstep(.08,.46,growth)*(1.-lane)*(1.-smoothstep(.26,.74,bare));
+float3 residue = lerp(cover,tufts,.43)*float3(.74,.62,.42);
+cover = lerp(cover,residue,folded*dryGrass);
+rough = lerp(rough,clamp(.85+.066*ridge-.56*damp,.28,.96),lane);
 """
 
 CONTACT = """
@@ -42,6 +55,27 @@ return float4(lerp(used,lip,edge),lerp(Dry.r,min(.86-.44*damp,Dry.r),torn));
 """
 
 
+def laid_grass(route):
+    """Sweep two runs across the grass at the 12.5 cm survey nodes."""
+    result = {}
+    # Sample the moving centre of each run. The footprint of a swinging
+    # end is wider. Leave soil at the ends to the pressure solve.
+    for x, y, a in dict.fromkeys(route):
+        c, s = cos(a), sin(a)
+        for offset in (-1.49, 1.49):
+            east, north = x - offset*s, y + offset*c
+            i, j = round(east*8), round(north*8)
+            for u in range(i-6, i+7):
+                for v in range(j-6, j+7):
+                    dx, dy = u/8.-east, v/8.-north
+                    side = abs(dy*c-dx*s)
+                    along = abs(dx*c+dy*s)
+                    tipped = min(1., (.53-side)/.25, (.45-along)/.23)
+                    if tipped > 0:
+                        result[u, v] = max(result.get((u, v), 0), round(255*tipped))
+    return result
+
+
 def patches(grade, plants):
     """Short, sheltered shoots around groups of existing grass. Skip the farm ruts."""
     rng = Random(981)
@@ -58,7 +92,7 @@ def patches(grade, plants):
         for k in range(rng.randrange(2, 5)):
             dx, dy = rng.gauss(0., .65), rng.gauss(0., .36)
             u, v = x+dx, y+dy+.29*dx
-            if not (321 <= u <= 419 and 760 <= v <= 808):
+            if not (WEST <= u <= EAST and SOUTH <= v <= NORTH):
                 continue
             mm, apron, _, _ = grade.node(round(8*u), round(8*v))
             if apron or mm < -8:

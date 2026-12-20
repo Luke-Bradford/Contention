@@ -1,9 +1,10 @@
 """Local contact and plant placement checks without the private UE assets."""
 
+from math import pi
 import random
 import unittest
 
-from sod_ground import CONTACT, PASTURE, patches
+from sod_ground import CONTACT, LAID, PASTURE, laid_grass, patches
 
 
 class Profile:
@@ -41,6 +42,24 @@ class Sod(unittest.TestCase):
                 return 0, 0, 0, 0
 
         self.assertFalse(list(patches(WithoutLane(), [[0, 350., 776., .1, .71, .44]] * 40)))
+
+    def test_belts_turn_without_filling_the_centre(self):
+        self.assertEqual(laid_grass([]), {})
+        origin = (350., 778., 0.)
+        run = laid_grass([origin])
+        self.assertEqual(run, laid_grass([origin, origin]))
+        turn = laid_grass([(350., 778., pi/2)])
+        x, y = 350*8, 778*8
+        self.assertNotIn((x, y), run)
+        self.assertNotIn((x, y), turn)
+        for side in (-1, 1):
+            self.assertEqual(run[x, y+side*12], 255)
+            self.assertNotIn((x+side*12, y), run)
+            self.assertEqual(turn[x+side*12, y], 255)
+            self.assertNotIn((x, y+side*12), turn)
+            self.assertLess(run[x, y+side*15], 255)
+        self.assertNotIn("Mud", LAID)
+        self.assertNotIn("Clay", LAID)
 
     def test_layer_contract(self):
         self.assertIn("if (!any(mark)) return float4(Prior.rgb,Dry.r);", CONTACT)

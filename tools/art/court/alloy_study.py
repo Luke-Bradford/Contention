@@ -28,7 +28,7 @@ from tread_grade import fit, on_mesh
 from vale_map_digest import map_digests
 
 
-def refine(component, grade, *, traffic=False):
+def refine(component, grade, *, traffic=False, laid=None):
     points, normals, faces, uv, colours = [], [], [], [], []
     ids = {}
 
@@ -42,10 +42,13 @@ def refine(component, grade, *, traffic=False):
         points.append(V(100 * x, -100 * y, 100 * on_mesh(grade.z, x, y) + mm * .1))
         uv.append(ue.Vector2D(x / 1024, y / 1024))
         # A moving pass gets its own final tread layer. Do not darken it a
-        # second time with the parked patch. Expose clay through sparse stems.
+        # second time with the parked patch. In the sod study the alpha
+        # channel carries flattened grass independently of the soil.
         if traffic:
             crown = round(.78 * crown * crown / 255)
         press = 0 if traffic else round(255 * grade.contact(x, y))
+        if laid is not None:
+            press = laid.get((i, j), 0)
         colours.append(ue.Color(r=apron, g=crown, b=lip, a=press))
         # Preserve the existing large-scale normal even at the boundary.
         offsets = ((-1, 0), (1, 0), (0, 1), (0, -1))
