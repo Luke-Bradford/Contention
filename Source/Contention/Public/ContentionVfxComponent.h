@@ -16,6 +16,7 @@ class ADirectionalLight;
 class UContentionSimSubsystem;
 class UDecalComponent;
 class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UNiagaraSystem;
 class UPointLightComponent;
@@ -71,6 +72,8 @@ public:
 	// Look-dev (#907): a wreck at the sim point (metres), now: brewed up, or knocked out and catching fire after CatchAfterS
 	// (< 0: it never catches).
 	void DebugWreck(FVector2f At, bool bBrewUp, float CatchAfterS, float Now);
+	// #1220 (Contention.SmokeReport): the next frame logs each smoke screen drawn with the lit clip against the sim's cells.
+	void RequestScreenReport() { bReportScreens = true; }
 	// "N tracers, M flashes, ..." for the -ContentionSeconds summary line.
 	FString Summary() const;
 	// Live particles now (the `Contention.FrameWindow` measurement, #819).
@@ -419,7 +422,20 @@ private:
 	float ReadScaleAt(const FVector& At) const;
 	bool OnScreen(const FVector& At) const;
 	bool IsFar() const { return CameraView.HeightM >= Config.FarMinM; }
-	void DrawSmoke(float Now, float DeltaSeconds, TArray<FTransform>& Xf, TArray<float>& Data, TArray<float>& Dist);
+	// #1220: one puff of a smoke screen in Codex's lit grey clip (EBook::GreySmoke), pushed by Render like a wreck's clip.
+	struct FScreenFlip
+	{
+		FVector Foot = FVector::ZeroVector;
+		FVector Axis = FVector::UpVector;
+		float SizeCm = 0.f;
+		FLinearColor Colour = FLinearColor::White;
+		float Alpha = 0.f;
+		float Age = 0.f; // 0..1 through the clip
+	};
+	// The sim's smoke clouds: the old round sprites into Xf / Data / Dist, and (#1220, Contention.SmokeScreen 1 with the clips
+	// built) the grenade, discharger and mortar smoke clouds and the blast dust clouds as lit clip puffs into Screens instead.
+	void DrawSmoke(float Now, float DeltaSeconds, TArray<FTransform>& Xf, TArray<float>& Data, TArray<float>& Dist,
+		TArray<FScreenFlip>& Screens);
 	void FlushInstances(UInstancedStaticMeshComponent* Ism, TArray<FTransform>& Xf, TArray<float>& Data, int32 Floats);
 	void UpdateLights(float Now);
 	void UpdateDecals(float Now);
@@ -435,6 +451,11 @@ private:
 	// #1075: Codex's MG burst atlas (ContentionVfx::MgBurstMaterialPath): MG flashes and MG tracer streaks, five floats per
 	// instance. Null when the material is missing: MG fire then draws as before.
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> MgBurst;
+	// #1220: smoke screens' puffs of the grey clip (EBook::GreySmoke's material through ScreenSmokeMid, its six-way shadow lifted to
+	// Contention.SmokeScreenShadow), five floats per instance, sorted far to near. Null without the flipbooks: screens draw as before.
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> ScreenSmoke;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ScreenSmokeMid;
+	float ScreenSmokeShadow = -1.f; // the SixWayShadow last set on ScreenSmokeMid
 	bool MgBurstReady() const;
 	// #1104: Codex's wake strip (ContentionVfx::WakeMaterialPath): the rocket and missile trail's line segments, six floats per
 	// instance, sorted far to near on their own and drawn before the puffs. Null when the material is missing: the trail then
@@ -582,6 +603,9 @@ private:
 	void SpawnPendingFx(float Now);
 	TArray<FLive> Live[static_cast<int32>(EPool::None)];
 	TMap<uint32, float> CloudRadius; // smoke cloud id -> drawn radius (m), eased (6)
+	// #1220: Contention.SmokeReport asks the next frame's DrawSmoke to log each screen against the sim's cells.
+	bool bReportScreens = false;
+	int32 PeakScreenPuffs = 0; // most clip puffs drawn for smoke screens in one frame
 	TArray<float> ImpactTimes;       // spawn times in the last second (impacts_per_s)
 	FView CameraView;
 	uint32 NextEffect = 1;

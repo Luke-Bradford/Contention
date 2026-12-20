@@ -25,6 +25,86 @@ CONTENTION_API float CloudAlpha(float Density, float MaxAlpha);
 // its centre may sit at. Never negative.
 CONTENTION_API float MaxSpriteOffsetMetres(float FootprintMetres, float HalfSpriteMetres);
 
+// --- Screens drawn with the lit grey smoke clip (#1220) ----------------------------------------------------------------------
+// A grenade, discharger or mortar smoke cloud, or a blast's dust cloud, is drawn as overlapping puffs of Codex's six-way lit
+// building_smoke loop (the clip wreck smoke uses, #965), each standing on its foot and leaning with the cosmetic breeze. Every puff's whole drawn extent stays inside
+// the sim's footprint (FootprintRadiusMetres of the current r, as eased), so no dense smoke is drawn over a clear cell; a puff
+// creeps to and fro along the breeze at most ScreenDriftM / 2 from its home and fades in and out over its cycle, the cycles
+// staggered so the wall's overall cover stays steady. Opacity follows the sim's d (CloudAlpha).
+
+// Codex's building_smoke tile, measured over its 64 frames (alpha > 0.05): the widest half width from the tile's centre is 0.436
+// of the tile (the column sits a little right of centre), and the smoke reaches from the foot (v 0.96) up to v 0.05.
+inline constexpr float ScreenClipHalfWidth = 0.44f;
+inline constexpr float ScreenClipHeight = 0.91f;
+// Its dense core: the mean half width where alpha >= 0.5 is 0.31 of the tile (0.35 at the widest frame).
+inline constexpr float ScreenClipCoreHalfWidth = 0.31f;
+// A puff's foot moves along the breeze between Home - ScreenDriftM / 2 and Home + ScreenDriftM / 2 (one cell of travel: never
+// more than half a cell from its home) over about ScreenCycleS; the rim's puffs drift less (ScreenPuffs).
+inline constexpr float ScreenDriftM = 2.f;
+inline constexpr float ScreenCycleS = 8.f;
+// The clip's axis leans downwind by at most this much horizontal per vertical (a screen hugs the ground; a wreck's column leans
+// by its wind over its rise, 0.5 in the slice's breeze). More lean costs the downwind rim's puffs their size.
+inline constexpr float ScreenMaxLean = 0.15f;
+// A cloud's wall rises to its full height over this long after it starts (the sim's radius grows over build_s, 2-6 s).
+inline constexpr float ScreenBuildS = 6.f;
+// Puffs per cloud at most. A puff too small to read as part of the wall (a lone ball at the rim) is left out: one under
+// ScreenMinSizeM, or under ScreenMinShare of the middle's size.
+inline constexpr int32 ScreenMaxPuffs = 40;
+inline constexpr float ScreenMinSizeM = 2.f;
+inline constexpr float ScreenMinShare = 0.3f;
+// How many deep the puffs overlap at full size, by default (ScreenPuffCount): fewer read as separate columns, the clip's own shape.
+inline constexpr float ScreenOverlap = 4.f;
+
+// One cloud as the screen layout reads it. Offsets and Wind are in one horizontal frame (the sim's metres).
+struct FScreenCloud
+{
+	uint32 Id = 0;          // seeds the layout: the same cloud is laid out the same way every frame
+	float FullM = 0.f;      // footprint radius at the cloud's full size (FootprintRadiusMetres of its source's rc)
+	float DrawnM = 0.f;     // footprint radius drawn now: no part of any puff reaches past it
+	float Density = 0.f;    // the sim's d
+	float MaxAlpha = 0.95f; // vfx.json smoke.<source>.max_alpha
+	float TopM = 6.f;       // vfx.json smoke.<source>.top_m: the wall's height at its middle
+	float AgeS = 0.f;       // since the cloud started
+	float NowS = 0.f;       // presentation clock: the drift cycle
+	FVector2f Wind = FVector2f(0.f, 1.f); // unit: the cosmetic breeze's direction
+	float Lean = 0.f;       // horizontal per vertical of the clip's axis, 0..ScreenMaxLean
+	float Overlap = ScreenOverlap; // ScreenPuffCount's
+};
+
+struct FScreenPuff
+{
+	FVector2f Home = FVector2f::ZeroVector; // metres from the cloud's centre
+	FVector2f Foot = FVector2f::ZeroVector; // Home plus this frame's drift along the breeze
+	float SizeM = 0.f;                      // the clip's tile, metres a side
+	float Alpha = 0.f;
+	float Phase = 0.f;                      // 0..1: where in the loop the puff's clip starts
+};
+
+// How many puffs a cloud of full footprint FullM and height TopM is drawn with: enough that their cores overlap about Overlap deep
+// at full size, 6..ScreenMaxPuffs. Fixed for the cloud's life, so no puff pops in or out as it grows.
+CONTENTION_API int32 ScreenPuffCount(float FullM, float TopM, float Overlap = ScreenOverlap);
+
+// The largest tile a puff at Home may have and stay inside a footprint of radius FootprintM wherever its drift (DriftHalfM either
+// way along Wind) takes it, the lean included. 0 when even a point would not fit.
+CONTENTION_API float ScreenMaxSizeM(FVector2f Home, float FootprintM, FVector2f Wind, float Lean, float DriftHalfM);
+
+// The farthest any drawn part of the puff reaches from the cloud's centre (horizontal metres), at its foot this frame.
+CONTENTION_API float ScreenReachM(const FScreenPuff& Puff, FVector2f Wind, float Lean);
+
+// The cloud's puffs this frame (Out is reset). None for d <= 0, NaN or a footprint of nothing.
+CONTENTION_API void ScreenPuffs(const FScreenCloud& Cloud, TArray<FScreenPuff>& Out);
+
+// The share (0..1) of the cells a cloud of RadiusCells covers (combat.md 6.2) whose centre lies under some drawn puff: within
+// HalfWidth x its size of its foot (ScreenClipCoreHalfWidth: the dense core; ScreenClipHalfWidth: any of its smoke). 0 for no puffs.
+// OutCells, when given, gets how many cells the cloud covers (also with no puffs).
+CONTENTION_API float ScreenCoverage(TConstArrayView<FScreenPuff> Puffs, uint32 RadiusCells, float HalfWidth,
+	int32* OutCells = nullptr);
+
+// The clip's axis in Unreal world space (unit): up, leaning downwind by Lean horizontal per vertical, Wind being the breeze's
+// direction in the sim's metres (the frame ScreenPuffs bounds the lean in) taken through ContentionCoords::ToWorld, the same
+// conversion that places each puff's foot. Lean is clamped to 0..ScreenMaxLean as ScreenPuffs clamps it.
+CONTENTION_API FVector ScreenAxisWorld(FVector2f Wind, float Lean);
+
 // --- Who gets which order, and what the cursor says ------------------------------------------------------------------------
 
 // What a squad throws or fires as smoke, as the cursor needs it.
@@ -96,6 +176,12 @@ CONTENTION_API FString CursorText(const FCursor& Cursor);
 // How the squad takes part in a SMOKE click: its kind (None for a squad the click skips: a squad with no source that is not
 // a mortar, and a broken squad, which the sim refuses outright, combat.md 6.3 rule 1).
 CONTENTION_API EKind KindOf(const simcore::World& World, uint32 Squad);
+
+// The footprint radius (m) a cloud reaches at full size: FootprintRadiusMetres of its source's rc (the grenade's or discharger's
+// radius_m, the shell's smoke.shells row, a blast dust cloud's blast_dust.weapons row). Its current footprint for a source without
+// a rule (fire) or without combat rules, and never less than it.
+CONTENTION_API float FullFootprintMetres(const simcore::World& World, const simcore::DataTables& Data,
+	const simcore::SmokeCloudView& Cloud);
 
 // The order's inputs for one squad and the point P (sim metres): kind, charges, readiness, distance, ranges.
 CONTENTION_API FSquadSmoke SquadSmokeAt(const simcore::World& World, const simcore::DataTables& Data, uint32 Squad,

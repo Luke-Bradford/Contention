@@ -1,5 +1,7 @@
 #include "ContentionSmoke.h"
 
+#include "ContentionCoords.h"
+
 #include "simcore/data.h"
 #include "simcore/grid.h"
 #include "simcore/los.h"
@@ -80,6 +82,151 @@ float CloudAlpha(float Density, float MaxAlpha)
 float MaxSpriteOffsetMetres(float FootprintMetres, float HalfSpriteMetres)
 {
 	return FMath::Max(0.f, FootprintMetres - HalfSpriteMetres);
+}
+
+namespace
+{
+// The two ends of a puff's drift along the breeze, its foot's own lean at the top of the clip folded into the downwind end: the
+// drawn shape is the clip's width swept along that segment, so these two points are its extremes.
+float FarthestEnd(FVector2f Home, float SizeM, FVector2f Wind, float Lean, float DriftHalfM)
+{
+	const FVector2f Up = Home - Wind * DriftHalfM;
+	const FVector2f Down = Home + Wind * (DriftHalfM + ScreenClipHeight * SizeM * Lean);
+	return FMath::Max(Up.Size(), Down.Size());
+}
+
+float Smooth01(float X)
+{
+	const float T = FMath::Clamp(X, 0.f, 1.f);
+	return T * T * (3.f - 2.f * T);
+}
+} // namespace
+
+int32 ScreenPuffCount(float FullM, float TopM, float Overlap)
+{
+	if (!(FullM > 0.f) || !(TopM > 0.f) || !(Overlap > 0.f))
+	{
+		return 0;
+	}
+	// The mean puff is three quarters of the middle's height; count it as covering a disc of its half width.
+	const float HalfWidth = ScreenClipHalfWidth * 0.75f * TopM / ScreenClipHeight;
+	const float Puffs = Overlap * FullM * FullM / FMath::Max(0.25f, HalfWidth * HalfWidth);
+	return FMath::Clamp(FMath::RoundToInt(Puffs), 6, ScreenMaxPuffs);
+}
+
+float ScreenMaxSizeM(FVector2f Home, float FootprintM, FVector2f Wind, float Lean, float DriftHalfM)
+{
+	const auto Fits = [&](float S) { return FarthestEnd(Home, S, Wind, Lean, DriftHalfM) + ScreenClipHalfWidth * S <= FootprintM; };
+	if (!(FootprintM > 0.f) || !Fits(0.f))
+	{
+		return 0.f;
+	}
+	// The reach grows with the size, so the largest that fits is found by halving.
+	float Lo = 0.f;
+	float Hi = FootprintM / ScreenClipHalfWidth;
+	for (int32 I = 0; I < 24; ++I)
+	{
+		const float Mid = 0.5f * (Lo + Hi);
+		(Fits(Mid) ? Lo : Hi) = Mid;
+	}
+	return Lo;
+}
+
+float ScreenReachM(const FScreenPuff& Puff, FVector2f Wind, float Lean)
+{
+	const FVector2f Top = Puff.Foot + Wind * (ScreenClipHeight * Puff.SizeM * Lean);
+	return FMath::Max(Puff.Foot.Size(), Top.Size()) + ScreenClipHalfWidth * Puff.SizeM;
+}
+
+void ScreenPuffs(const FScreenCloud& Cloud, TArray<FScreenPuff>& Out)
+{
+	Out.Reset();
+	const float Alpha = CloudAlpha(Cloud.Density, Cloud.MaxAlpha);
+	if (!(Alpha > 0.f) || !(Cloud.DrawnM > 0.f) || !(Cloud.FullM > 0.f) || !FMath::IsFinite(Cloud.NowS) || !FMath::IsFinite(Cloud.AgeS))
+	{
+		return;
+	}
+	const FVector2f Wind = Cloud.Wind.IsNearlyZero() ? FVector2f(0.f, 1.f) : Cloud.Wind.GetSafeNormal();
+	const float Lean = FMath::Clamp(FMath::IsFinite(Cloud.Lean) ? Cloud.Lean : 0.f, 0.f, ScreenMaxLean);
+	const int32 N = ScreenPuffCount(Cloud.FullM, Cloud.TopM, Cloud.Overlap);
+	const float MinSize = FMath::Max(ScreenMinSizeM, ScreenMinShare * Cloud.TopM / ScreenClipHeight);
+	// The wall rises as the cloud builds: half height at the start, full after ScreenBuildS; it fades in over its first second.
+	const float Build = Smooth01(Cloud.AgeS / ScreenBuildS);
+	const float FadeIn = Smooth01(Cloud.AgeS);
+	FRandomStream R(static_cast<int32>(HashCombine(Cloud.Id, 0x5C7Eu)));
+	const float Spin = R.FRandRange(0.f, UE_TWO_PI);
+	for (int32 K = 0; K < N; ++K)
+	{
+		// A sunflower spiral over the disc (even cover, no rows or clumps), jittered; out to half a metre in from the drawn rim.
+		const float U = (static_cast<float>(K) + R.FRandRange(0.2f, 0.8f)) / static_cast<float>(N);
+		const float A = Spin + static_cast<float>(K) * 2.39996323f + R.FRandRange(-0.3f, 0.3f);
+		const float Rad = FMath::Sqrt(U) * FMath::Max(0.f, Cloud.DrawnM - 0.5f);
+		const FVector2f Home = FVector2f(FMath::Cos(A), FMath::Sin(A)) * Rad;
+		// A dome: the tallest puffs in the middle, about half as tall at the rim.
+		const float Edge = Rad / Cloud.DrawnM; // the homes scale with the drawn radius: the cloud grows from its centre
+		const float Want = Cloud.TopM / ScreenClipHeight * (0.55f + 0.45f * (1.f - Edge * Edge)) * R.FRandRange(0.85f, 1.15f)
+			* FMath::Lerp(0.5f, 1.f, Build);
+		const float Phase = R.FRand();
+		const float Cycle = R.FRandRange(0.8f, 1.25f) * ScreenCycleS;
+		// The rim's puffs hardly drift: the room a drift takes is room a puff at the edge needs to reach the outer cells.
+		const float DriftHalf = 0.5f * ScreenDriftM * (1.f - Smooth01((Edge - 0.5f) / 0.4f));
+		const float Size = FMath::Min(Want, ScreenMaxSizeM(Home, Cloud.DrawnM, Wind, Lean, DriftHalf));
+		if (Size < MinSize)
+		{
+			continue;
+		}
+		// The drift: once along the breeze per cycle, faded in over its first quarter and out over its last.
+		const float T = FMath::Frac(Cloud.NowS / Cycle + Phase);
+		const float Envelope = Smooth01(FMath::Min(T, 1.f - T) * 4.f);
+		FScreenPuff& P = Out.AddDefaulted_GetRef();
+		P.Home = Home;
+		P.Foot = Home + Wind * (2.f * DriftHalf * (T - 0.5f));
+		P.SizeM = Size;
+		P.Alpha = Alpha * Envelope * FadeIn;
+		P.Phase = Phase;
+	}
+}
+
+float ScreenCoverage(TConstArrayView<FScreenPuff> Puffs, uint32 RadiusCells, float HalfWidth, int32* OutCells)
+{
+	const bool bAny = !Puffs.IsEmpty() && HalfWidth > 0.f;
+	const int32 Rc = static_cast<int32>(RadiusCells);
+	int32 Cells = 0;
+	int32 Under = 0;
+	for (int32 Y = -Rc; Y <= Rc; ++Y)
+	{
+		for (int32 X = -Rc; X <= Rc; ++X)
+		{
+			if (X * X + Y * Y > Rc * Rc)
+			{
+				continue;
+			}
+			++Cells;
+			const FVector2f C(CellM * X, CellM * Y);
+			for (int32 I = 0; bAny && I < Puffs.Num(); ++I)
+			{
+				const FScreenPuff& P = Puffs[I];
+				const float Core = HalfWidth * P.SizeM;
+				if (P.Alpha > 0.f && FVector2f::DistSquared(C, P.Foot) <= Core * Core)
+				{
+					++Under;
+					break;
+				}
+			}
+		}
+	}
+	if (OutCells)
+	{
+		*OutCells = Cells;
+	}
+	return Cells > 0 ? static_cast<float>(Under) / static_cast<float>(Cells) : 0.f;
+}
+
+FVector ScreenAxisWorld(FVector2f Wind, float Lean)
+{
+	const float L = FMath::Clamp(FMath::IsFinite(Lean) ? Lean : 0.f, 0.f, ScreenMaxLean);
+	const FVector2f W = Wind.IsNearlyZero() ? FVector2f(0.f, 1.f) : Wind.GetSafeNormal(); // as ScreenPuffs reads it
+	return (FVector::UpVector + ContentionCoords::ToWorld(W).GetSafeNormal2D() * L).GetSafeNormal();
 }
 
 FVerdict Judge(const FSquadSmoke& Squad, uint32 Tick)
@@ -234,6 +381,36 @@ EKind KindOf(const simcore::World& World, uint32 Squad)
 		break;
 	}
 	return EKind::None;
+}
+
+float FullFootprintMetres(const simcore::World& World, const simcore::DataTables& Data, const simcore::SmokeCloudView& Cloud)
+{
+	simcore::Scalar RadiusM = 0;
+	if ((Cloud.source == simcore::SmokeSource::Grenade || Cloud.source == simcore::SmokeSource::Discharger) && Data.combat)
+	{
+		RadiusM = Data.combat->smoke.source(Cloud.source).radiusM;
+	}
+	else if (Cloud.source == simcore::SmokeSource::Shell)
+	{
+		if (const simcore::SmokeShellRule* Shell = World.smokeShellRule(Cloud.weapon))
+		{
+			RadiusM = Shell->radiusM;
+		}
+	}
+	else if (Cloud.source == simcore::SmokeSource::Dust && Data.combat && Cloud.weapon < Data.weapons.size())
+	{
+		// blast_dust.weapons rows name their weapon by id (weather.md 2.2).
+		for (const simcore::BlastDustWeapon& W : Data.combat->blastDust.weapons)
+		{
+			if (W.weapon == Data.weapons[Cloud.weapon].id)
+			{
+				RadiusM = W.radiusM;
+			}
+		}
+	}
+	const int32 Cells = CellsOfRadius(RadiusM);
+	// Never smaller than the cloud is now: a rule missing or read differently still covers what the sim covers.
+	return FootprintRadiusMetres(static_cast<uint32>(FMath::Max(Cells, static_cast<int32>(Cloud.radius))));
 }
 
 FSquadSmoke SquadSmokeAt(const simcore::World& World, const simcore::DataTables& Data, uint32 Squad, simcore::Vec2 P)
