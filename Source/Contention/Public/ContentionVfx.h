@@ -296,6 +296,12 @@ CONTENTION_API FVector2f MissileVeerPoint(FRandomStream& Random, FVector2f Targe
 // The surface name at a 2D point (4.1): the cell's feature if it has one, else its terrain class. Empty when the
 // point is off the map (no impact is drawn). Without a grid (the open plain): `open`.
 CONTENTION_API FString SurfaceAt(const simcore::GameplayGrid* Grid, FVector2f Metres);
+// The ground's own surface there: its terrain class only, whatever stands on the cell (#1236: a thrown turret lands on the soil
+// beside a wreck, not on the wreck's hulk cell). Empty off the map; `open` without a grid.
+CONTENTION_API FString GroundSurfaceAt(const simcore::GameplayGrid* Grid, FVector2f Metres);
+// The surface a vehicle's steel is (vfx.json and audio.json surfaces): what a round striking a hulk, or a hulk's own parts
+// striking the ground, sound and look like.
+inline const TCHAR* const HulkSurface = TEXT("hulk");
 
 enum class EHitLook : uint8 { Soft, Bounce, Penetration };
 // 4.2 without the sim's verdict (SimHitLook's fallback): a soldier with no front armour (or no unit) is soft; else

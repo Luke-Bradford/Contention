@@ -192,6 +192,13 @@ struct FLoose::FState
 	TArray<FMark> Marks;
 	TArray<uint64> MarkPiece; // the sheet of each mark, same order
 	TUniquePtr<CourtDoor::Scuff::Patch> Scratch = MakeUnique<CourtDoor::Scuff::Patch>();
+	// #1236: each thrown turret's trail, by its vehicle (FTank::Lifetime), and the piece number its marks carry.
+	struct FTurretTrail
+	{
+		CourtDoor::Scuff::Trail Trail;
+		uint64 Piece = 0;
+	};
+	TMap<uint64, FTurretTrail> TurretTrails;
 	uint64 LastMark = 0;
 	uint64 Serial = 0;
 	FMarkStats Stats;
@@ -230,15 +237,25 @@ struct FLoose::FState
 	// trail draws one. Before the piece is cleared (the rest callback has lost the impact).
 	void Mark(FPiece& P, const CourtDoor::RoadHit& Strike, const FMarkInput& In)
 	{
-		if (!P.bMarks || !(Strike.impulse > MarkImpulse))
+		if (P.bMarks)
 		{
-			return;
+			MarkOn(P.Trail, P.Steps, P.Seed, P.Lifetime, P.Piece, Strike, In);
+		}
+	}
+
+	// One strike offered to a trail (a sheet's, or a thrown turret's: #1236), kept as a mark of Piece when the trail draws one.
+	bool MarkOn(CourtDoor::Scuff::Trail& Trail, int32 Steps, uint32 Seed, uint64 Lifetime, uint64 Piece,
+		const CourtDoor::RoadHit& Strike, const FMarkInput& In)
+	{
+		if (!(Strike.impulse > MarkImpulse))
+		{
+			return false;
 		}
 		++Stats.Offered;
-		if (!In.Seen(P.Lifetime))
+		if (!In.Seen(Lifetime))
 		{
 			++Stats.Hidden;
-			return;
+			return false;
 		}
 		const double Start = FPlatformTime::Seconds();
 		++Stats.SurfaceQueries;
@@ -250,7 +267,7 @@ struct FLoose::FState
 		{
 			++Stats.NoGround;
 			Stats.RecordSeconds += FPlatformTime::Seconds() - Start;
-			return;
+			return false;
 		}
 		const double Wet = FMath::IsFinite(G.Wet) ? FMath::Clamp(G.Wet, 0.0, 1.0) : 0.0;
 		const auto Height = [this, &In](double X, double Y) {
@@ -258,20 +275,22 @@ struct FLoose::FState
 			return In.Height(X, Y);
 		};
 		CourtDoor::Scuff::Patch& Patch = *Scratch;
-		const bool bKept = P.Trail.record(P.Steps, Strike, Receiver, Wet, P.Seed, Height, Patch);
+		const bool bKept = Trail.record(Steps, Strike, Receiver, Wet, Seed, Height, Patch);
 		Stats.RecordSeconds += FPlatformTime::Seconds() - Start;
 		if (!bKept || Patch.count <= 0)
 		{
-			return;
+			return false;
 		}
-		if (Marks.Num() >= MarkCap)
+		if (Marks.Num() >= MarkCap && MarkPiece.Num() > 0) // MarkPiece runs beside Marks, so it is not empty here
 		{
-			DropMarks(MarkPiece[0]); // not reached (every sheet that can exist keeps at most its own three): the oldest sheet's go
+			// Every sheet that can exist keeps at most its own three, so only thrown turrets' marks (#1236) can fill the pool: the
+			// oldest piece's go.
+			DropMarks(MarkPiece[0]);
 		}
 		FMark& M = Marks.AddDefaulted_GetRef();
-		MarkPiece.Add(P.Piece);
+		MarkPiece.Add(Piece);
 		M.Id = ++LastMark;
-		M.Lifetime = P.Lifetime;
+		M.Lifetime = Lifetime;
 		M.Origin = ToF(Strike.point);
 		M.Corners.Reserve(Patch.count * 3);
 		M.Colours.Reserve(Patch.count);
@@ -288,6 +307,7 @@ struct FLoose::FState
 		}
 		++Stats.Made;
 		++Serial;
+		return true;
 	}
 
 	FPiece* Spare()
@@ -570,8 +590,37 @@ int32 FLoose::Resting() const
 	return State->Rest.Num();
 }
 
+bool FLoose::MarkTurret(uint64 Lifetime, uint32 Seed, double SinceRelease, const FVector& Point, const FVector& Normal, const FVector& Incoming,
+	double Impulse, const FMarkInput& In)
+{
+	if (Lifetime == 0 || !(SinceRelease >= 0.0 && SinceRelease < 3600.0))
+	{
+		return false;
+	}
+	// Trail::record counts a sheet's 120 Hz Flight steps since release, a strike on step k at k steps (the first is 1; SKID.md 2):
+	// the contact's time in those.
+	const int32 Steps = FMath::Max(1, FMath::RoundToInt32(SinceRelease / Flight::step));
+	FState::FTurretTrail* T = State->TurretTrails.Find(Lifetime);
+	if (!T)
+	{
+		T = &State->TurretTrails.Add(Lifetime);
+		T->Piece = ++State->LastPiece; // a piece number of its own: its marks drop with it, never with a sheet's
+	}
+	CourtDoor::RoadHit Strike;
+	Strike.point = ToVec(Point);
+	Strike.normal = ToVec(Normal);
+	Strike.incoming = ToVec(Incoming);
+	Strike.impulse = Impulse;
+	return State->MarkOn(T->Trail, Steps, Seed, Lifetime, T->Piece, Strike, In);
+}
+
 void FLoose::Retire(uint64 Lifetime)
 {
+	if (const FState::FTurretTrail* T = State->TurretTrails.Find(Lifetime))
+	{
+		State->DropMarks(T->Piece);
+		State->TurretTrails.Remove(Lifetime);
+	}
 	for (FState::FPiece& P : State->Pieces)
 	{
 		if (P.Lifetime == Lifetime)
@@ -618,7 +667,8 @@ uint64 FLoose::MarkSerial() const
 
 SIZE_T FLoose::MarkBytes() const
 {
-	SIZE_T Bytes = State->Marks.GetAllocatedSize() + State->MarkPiece.GetAllocatedSize() + sizeof(CourtDoor::Scuff::Patch);
+	SIZE_T Bytes = State->Marks.GetAllocatedSize() + State->MarkPiece.GetAllocatedSize() + sizeof(CourtDoor::Scuff::Patch)
+		+ State->TurretTrails.GetAllocatedSize();
 	for (const FMark& M : State->Marks)
 	{
 		Bytes += M.Corners.GetAllocatedSize() + M.Colours.GetAllocatedSize();

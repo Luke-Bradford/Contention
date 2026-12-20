@@ -6,6 +6,7 @@
 #include "ContentionCrewKit.h"
 #include "ContentionFittings.h"
 #include "ContentionGarrisonWindows.h"
+#include "ContentionKeel.h"
 #include "ContentionPlates.h"
 #include "ContentionTread.h"
 #include "ContentionLtvDoors.h"
@@ -322,6 +323,9 @@ private:
 		FVector ThrownFrom = FVector::ZeroVector;
 		float ThrowDropCm = 0.f;
 		bool bThrownLanded = false;
+		// #1236: a Wreck13 top thrown on Codex's ring (ContentionKeel: its own contact with the drawn ground; null: the arc above),
+		// freed once it lies still.
+		TSharedPtr<ContentionKeel::FThrow> Keel;
 		UDecalComponent* Scorch = nullptr;      // vehicles (#1041): the ground scorch under a kit wreck, under Vehicle
 		// Split-door vehicles (#907 step 4): each door's state, kept for the vehicle's whole life (through immobilisation, fog
 		// and death); the panels drawn (under Hull; null for a missing door or while it is drawn whole); the hits still in
@@ -565,8 +569,22 @@ private:
 	// brew-up's turret thrown from Now (TurretThrow by Seed). With Codex's Wreck13 kit (#907 step 3) the pair for the fate:
 	// its turret seated on the body, or thrown, from the turret's last bearing (V.TurretYaw against V.Yaw).
 	void Wreck(FSoldierView& V, uint32 Seed, float Now);
-	// The thrown turret's flight (#907 step 2): placed for Now until it lands, then left lying.
-	void UpdateThrownTurret(FSoldierView& V, float Now) const;
+	// The thrown turret's flight (#907 step 2): placed for Now until it lands, then left lying. #1236: a top thrown on Codex's ring
+	// (V.Keel) follows its solver instead, and its contacts make their dust, sound and mark (KeelContact).
+	void UpdateThrownTurret(FSoldierView& V, float Now);
+	// #1236 (Contention.Keel): throws a Wreck13 top already placed on its mount (V.Thrown, V.Throw) on Codex's ring when its pair is
+	// the ring's; false (the arc is drawn) otherwise, or when the release refuses it.
+	bool ThrowOnRing(FSoldierView& V);
+	// One contact of a top thrown on the ring, Now being the game time it is drawn at: the dust, the sound and the ground mark at the
+	// contact's own time, when the player sees the vehicle and the contact is not stale (ContentionKeel::StaleS).
+	void KeelContact(FSoldierView& V, const ContentionKeel::FContact& C, float Now);
+	// The drawn ground's height for the ring's solver (world cm; NaN off the map).
+	double KeelGroundCm(double X, double Y) const;
+	// The plate marks' ground (#1229) at a world point (cm): its class and wetness; and its drawn height (NaN off the map).
+	ContentionPlates::FMarkGround MarkGroundAt(double X, double Y) const;
+	double MarkHeightAt(double X, double Y) const;
+	// Codex's mark material, looked for once (null: no marks; logged).
+	bool EnsurePlateMarkMaterial();
 	// WreckAnchors for one view, drawn now, with the body of Set.
 	bool AnchorsOf(const FSoldierView& V, ContentionUnitArt::EWreckSet Set, ContentionUnitArt::FWreckAnchors& Out) const;
 	// The ground scorch under a wreck drawn with a kit body (#1041): Codex's wreck_scorch decal sized to the body's footprint,
@@ -638,6 +656,15 @@ private:
 	TArray<float> PlateDrawnData[ContentionPlates::MeshCount];
 	TArray<ContentionPlates::FInstance> PlateInstances; // kept, so no allocation each frame
 	int32 PlateHitsApplied = 0, PlateContacts = 0, PlatesReleased = 0; // for the summary line
+	// #1236: the ring throws for the summary line: made, refused (the arc drawn), in flight now and at most; their contacts (made
+	// effects, hidden by fog, stale), marks, and the solver's totals over finished throws (worst throw's solver time, largest memory),
+	// and its worst single frame over every throw (all their solving in one frame, finished or not).
+	int32 KeelThrows = 0, KeelRefused = 0, KeelLive = 0, PeakKeelLive = 0;
+	int32 KeelShown = 0, KeelHidden = 0, KeelStale = 0, KeelMarks = 0;
+	int64 KeelTicks = 0, KeelGroundNodes = 0;
+	double KeelSolverSeconds = 0.0, KeelWorstMs = 0.0, KeelWorstFrameMs = 0.0, KeelFrameSeconds = 0.0;
+	SIZE_T PeakKeelBytes = 0;
+	TArray<ContentionKeel::FContact> KeelScratch; // kept, so no allocation each frame
 	int32 PeakLoosePlates = 0;
 	// #1229: Codex's mark material (loaded once, on the first loose plate; null: no marks), the squares drawn (by MarkTile) and the
 	// mark ids each was last built from, the marks' serial they match, and the numbers for the summary line.
