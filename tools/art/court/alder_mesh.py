@@ -25,6 +25,10 @@ class Crown(Plant):
         super().stem(points, radii, tones, sides)
         if self.kind != "oak" or sides != 10:
             return
+        end = first + len(points) * sides
+        if (len(self.vertices) != end or len(self.paint) != end
+                or len(self.triangles) - start != 2 * sides * (len(points) - 1)):
+            raise ValueError("Unexpected trunk ring layout")
         # Follow the original trunk rings. Set a dark, recessed furrow between
         # adjacent ridges without moving a single branch or consuming randomness.
         del self.triangles[start:]
