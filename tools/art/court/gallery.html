@@ -322,7 +322,7 @@ body:has(#battleFrame:not([hidden])) #categories a{display:none}
  </div>
  <div class="choices">
   <nav id="gameClips" aria-label="Game footage"></nav>
-  <select id="earlierClips" aria-label="Earlier studies" hidden><option value="">Earlier work</option></select>
+  <select id="earlierClips" aria-label="More studies" hidden><option value="">More studies</option></select>
   <nav id="treeState" aria-label="Compare views" hidden></nav>
   <nav id="heights" aria-label="Camera height" hidden></nav>
   <button type="button" id="matchView" hidden></button>
@@ -869,6 +869,8 @@ window.artNow=({template,data,revision})=>{
   const gunFile=(key,h)=>'playback/Gun'+key.replaceAll(' ','')+h+'.webp';
   const gunKeys=['Before','Now','Return fire','Gun down'];
   const hasGun=hasTill&&gunKeys.every(key=>treeHeights.every(h=>reviews.includes(gunFile(key,h))));
+  const siltFile=(key,h)=>'playback/Silt'+key+h+'.webp';
+  const hasSilt=hasVerge&&['Before','After'].every(key=>treeHeights.every(h=>reviews.includes(siltFile(key,h))));
   const hasFields=['Original','Revised'].every(key=>treeHeights.every(h=>reviews.includes(fieldFile(key,h))));
   const hasTrees=treeKeys.every(key=>treeHeights.every(h=>reviews.includes(treeFile(key,h))));
   const houses='Houses', houseStates=['Intact','South down','North down'];
@@ -1097,8 +1099,15 @@ window.artNow=({template,data,revision})=>{
     'Gun down':'Second simulation run, side view. The gun is disabled. The lowered barrel and exposed sleeve are an artist’s interpretation.'
    }
   };
+  const wetTracks={
+   title:'Brodek Vale · Wet tracks',file:siltFile,initial:'After',link:'Back to west lane',open:h=>showVerge(latestLane(),h),
+   frames:{
+    Before:'Follow the two wheel marks to the right of the tank. The wet patches have square ends.',
+    After:'Wet clay follows each wheel and fades into dry soil. Same plants, daylight and tank. The ground shape is unchanged.'
+   }
+  };
   const laneHistory=new Map();
-  for(const [available,label,study] of [[hasGun,'Fields and drive',cultivation],[hasLeaves,'Foliage',foliage],[hasKit,'Tank fittings',tankKit],[hasVerge,'Planting',planting]]){
+  for(const [available,label,study] of [[hasSilt,'Wet tracks',wetTracks],[hasGun,'Fields and drive',cultivation],[hasLeaves,'Foliage',foliage],[hasKit,'Tank fittings',tankKit],[hasVerge,'Planting',planting]]){
    if(!available)continue;
    laneHistory.set(label,study);
    earlier.add(new Option(label,label));
@@ -1335,8 +1344,9 @@ window.artNow=({template,data,revision})=>{
    lead.hidden=name!==studies;
    if(!shot.hidden){
     stop();request++;panel.hidden=true;$('main').hidden=true;
-    const olderLane=['?leaves','?kit','?verge'].includes(location.search);
-    if(hasLeaves&&location.search==='?leaves')showVerge(foliage);
+    const olderLane=['?leaves','?kit','?verge','?ruts'].includes(location.search);
+    if(hasVerge&&location.search==='?ruts')showVerge(hasSilt?wetTracks:latestLane());
+    else if(hasLeaves&&location.search==='?leaves')showVerge(foliage);
     else if(hasKit&&olderLane&&location.search!=='?verge')showVerge(tankKit);
     else if(hasVerge&&olderLane)showVerge(planting);
     else if(hasVerge&&!location.search)showVerge();
