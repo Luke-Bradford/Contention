@@ -495,8 +495,8 @@ private:
 		TArray<FCellInstance>& PiecesDrawn, const FVector2f& LeanDeg = FVector2f::ZeroVector, int32 LogTree = -1);
 	// The tilt of a tree lying from AtM along sim yaw YawDeg for LengthM onto the drawn ground under its crown (#1176).
 	FQuat LyingTilt(const FVector2f& AtM, float YawDeg, float LengthM) const;
-	// A tree mesh by name: the dressing set's, one of the street's winter trees (#692, ContentionStreetTrees) or one of Vale's
-	// Bough kit (#1176, ContentionValeBough), cached.
+	// A tree mesh by name: the dressing set's, one of the street's winter trees (#692, ContentionStreetTrees), one of Vale's
+	// Bough kit (#1176, ContentionValeBough) or one of Vale's Wattle hedges (#1230, ContentionValeWattle), cached.
 	UStaticMesh* LoadTreeMesh(FName Name);
 	// Brodek Vale draws Codex's Bough kit in place of the dressing set's birch, alder, oak, pine, shrubs and grass (#1176): decided
 	// once per map (Vale, the kit imported, no -ContentionOldBough), before the dressing is built.
@@ -518,6 +518,25 @@ private:
 	void NoteBoughContact(FBoughContact& Contact, const FTransform& At, float BaseRadiusCm, float MeshBottomCm) const;
 	bool bBoughContact = false;
 	void LogBoughContact(const TCHAR* Where, const FBoughContact& Contact) const;
+	// Brodek Vale draws Codex's Wattle kit (#1230, ContentionValeWattle) in place of the dressing set's hedge mass, and its sheared
+	// pieces on breached hedge cells: decided once per map (Vale, the kit imported, no -ContentionOldWattle), before the dressing is
+	// built. Every other map keeps the dressing set.
+	bool bValeWattle = false;
+	void DecideValeWattle();
+	// How far the ground line (z = 0, where the kit's low roots meet the grass) of each hedge-mass section stands above the drawn
+	// ground at the four corners of its footprint, logged once per map with where the worst one stands, how many meshes (and how
+	// many of them Nanite) and LOD 0 triangles the hedge mass draws (#1230: the low roots on a slope; the cost beside the old set).
+	struct FHedgeContact
+	{
+		int32 Sections = 0;
+		int32 Over5 = 0;
+		float WorstCm = -1000.f;
+		FVector2f WorstAtM = FVector2f::ZeroVector;
+		int32 Meshes = 0;
+		int32 NaniteMeshes = 0;
+		int64 Triangles = 0; // LOD 0 (a Nanite mesh's fallback), times the instances
+	};
+	void NoteHedgeContact(FHedgeContact& Contact, const FTransform& At, const FBox& MeshBox) const;
 	// A new instanced component for a tree mesh: no collision, and a street model gets its bark override and no distance-field shadow.
 	UInstancedStaticMeshComponent* NewTreeIsm(UStaticMesh* Mesh, FName Name);
 	// One lone tree of the map's `trees` (#641): its standing instance, and what is drawn for its sim state now.

@@ -9,6 +9,7 @@
 #include "ContentionStreetTrees.h"
 #include "ContentionTreeSwap.h"
 #include "ContentionValeBough.h"
+#include "ContentionValeWattle.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
@@ -59,6 +60,49 @@ void AContentionMapView::DecideValeBough()
 				   : TEXT("off: the kit is not imported (run tools/unreal/import_vale_bough.py)"));
 }
 
+void AContentionMapView::DecideValeWattle()
+{
+	bValeWattle = false;
+	const UContentionSimSubsystem* Sim = GetWorld() ? GetWorld()->GetSubsystem<UContentionSimSubsystem>() : nullptr;
+	if (!Sim || !Sim->GetMap() || Sim->GetMap()->id != TCHAR_TO_UTF8(ContentionBuildingModel::ValeMapId))
+	{
+		return;
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("ContentionOldWattle")))
+	{
+		UE_LOG(LogContention, Display, TEXT("Map view: Vale Wattle off (-ContentionOldWattle): the dressing set's hedges"));
+		return;
+	}
+	// One standing and one sheared mesh stand for the import (tools/unreal/import_vale_wattle.py makes all ten or fails).
+	bValeWattle = LoadTreeMesh(ContentionValeWattle::KitName(TEXT("hedge_0"))) != nullptr
+		&& LoadTreeMesh(ContentionValeWattle::KitName(TEXT("hedge_cut_0"))) != nullptr;
+	UE_LOG(LogContention, Display, TEXT("Map view: Vale Wattle %s"),
+		bValeWattle ? TEXT("on: Codex's laid hedges draw the hedge mass, its sheared pieces the breached cells")
+					: TEXT("off: the kit is not imported (run tools/unreal/import_vale_wattle.py)"));
+}
+
+void AContentionMapView::NoteHedgeContact(FHedgeContact& Contact, const FTransform& At, const FBox& MeshBox) const
+{
+	float Worst = -1000.f;
+	for (const double X : {MeshBox.Min.X, MeshBox.Max.X})
+	{
+		for (const double Y : {MeshBox.Min.Y, MeshBox.Max.Y})
+		{
+			const FVector P = At.TransformPosition(FVector(X, Y, 0.0));
+			const FVector2f AtM = ContentionCoords::ToSim(P);
+			const float GroundCm = DrawnGroundM(AtM.X, AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+			Worst = FMath::Max(Worst, static_cast<float>(P.Z) - GroundCm);
+		}
+	}
+	++Contact.Sections;
+	Contact.Over5 += Worst > 5.f ? 1 : 0;
+	if (Worst > Contact.WorstCm)
+	{
+		Contact.WorstCm = Worst;
+		Contact.WorstAtM = ContentionCoords::ToSim(At.GetLocation());
+	}
+}
+
 FName AContentionMapView::ValeBoughName(FName Name) const
 {
 	if (!bValeBough)
@@ -98,6 +142,7 @@ void AContentionMapView::LogBoughContact(const TCHAR* Where, const FBoughContact
 UStaticMesh* AContentionMapView::LoadTreeMesh(FName Name)
 {
 	const FString Path = ContentionValeBough::IsKit(Name) ? ContentionValeBough::MeshPath(Name)
+		: ContentionValeWattle::IsKit(Name)             ? ContentionValeWattle::MeshPath(Name)
 		: ContentionStreetTrees::IsStreetModel(Name)
 		? ContentionStreetTrees::MeshPath(Name)
 		: FString::Printf(TEXT("%s/Meshes/SM_%s.SM_%s"), DressingDir, *Name.ToString(), *Name.ToString());
