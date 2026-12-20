@@ -66,9 +66,9 @@ def carrier():
     return m
 
 
-def rack():
+def rack(*, rolls=True):
     """Side baskets and lashed, irregular canvas on the moving turret."""
-    m = turret()
+    m = turret(rolls=rolls)
     rng = Random(7196)
     for s in (-1, 1):
         # Four bent uprights support the basket behind the smoke projectors.
