@@ -2725,7 +2725,10 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			Wreck(V, S, Now);
 			// #1236: a battle brew-up throws its top live from the mount, on Codex's ring when it fits. A look-dev lineup's wreck is
 			// drawn already landed on the arc (solving a whole ring throw at once costs ~10 ms in one frame); Contention.KeelReplay
-			// throws it live.
+			// throws it live. Once per death: Wreck's first line is "V.Pose = EPose::Dead;", and this branch needs
+			// "V.Pose != EPose::Dead". A wrecked vehicle stays Dead: the only writers of EPose::Alive are PlaySoldierAnim, which
+			// returns first without a soldier body ("if (!Instance || !View.Art)"; a vehicle view has no Body), and Tick's look-dev
+			// pose loop, which reaches only LookDev views.
 			ThrowOnRing(V);
 		}
 		else if (V.Pose != EPose::Dead)
