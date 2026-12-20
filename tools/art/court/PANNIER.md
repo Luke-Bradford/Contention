@@ -1,7 +1,7 @@
 # Ardent on the west lane · 20 Dec 2026 · #916
 
 Open `Saved/Art/index.html` on the art machine and choose **West lane**
-then **Compare tank** (or open `index.html?kit`). Compare Before, Fitted
+then **Earlier work** → **Tank fittings** (or open `index.html?kit`). Compare Before, Fitted
 and Hit at 150 m and 40 m. The full frame opens
 from the picture. These are Unreal 5.8 staging views of the last pose of
 the [recorded move](TREAD.md) with [Reed](REED.md) growth. The earlier

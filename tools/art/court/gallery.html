@@ -864,6 +864,8 @@ window.artNow=({template,data,revision})=>{
   const hasKit=hasVerge&&['Fitted','Hit'].every(key=>treeHeights.every(h=>reviews.includes(kitFile(key,h))));
   const leafFile=(key,h)=>key==='Before'?kitFile('Fitted',h):'playback/Alder'+key+h+'.webp';
   const hasLeaves=hasKit&&['Leaves','Across'].every(key=>treeHeights.every(h=>reviews.includes(leafFile(key,h))));
+  const tillFile=(key,h)=>key==='Before'?leafFile('Across',h):'playback/Till'+(key==='Fields'?'Worked':'Drive')+h+'.webp';
+  const hasTill=hasLeaves&&['Fields','Tank pass'].every(key=>treeHeights.every(h=>reviews.includes(tillFile(key,h))));
   const hasFields=['Original','Revised'].every(key=>treeHeights.every(h=>reviews.includes(fieldFile(key,h))));
   const hasTrees=treeKeys.every(key=>treeHeights.every(h=>reviews.includes(treeFile(key,h))));
   const houses='Houses', houseStates=['Intact','South down','North down'];
@@ -931,7 +933,11 @@ window.artNow=({template,data,revision})=>{
   }
   for(const key of [crossing,wall,truck,breakup])if(shots[key].length)earlier.add(new Option(key,key));
   if(hasPacks)earlier.add(new Option('Compare packs','Packs'));
-  earlier.onchange=()=>showClip(earlier.value||battle);
+  earlier.onchange=()=>{
+   const study=laneHistory.get(earlier.value);
+   if(study)showVerge(study);
+   else showClip(earlier.value||battle);
+  };
   $('#stagedExchange').hidden=!take||shots[breakup].length>0;
   function restoreControls(){
    resume.hidden=true;playback.controls=true;
@@ -1062,7 +1068,26 @@ window.artNow=({template,data,revision})=>{
     Across:'Sun across the lane. Compare Before and Leaves to isolate the change to the plants.'
    }
   };
-  function showVerge(study=hasLeaves?foliage:hasKit?tankKit:planting,height=40){
+  const cultivation={
+   title:'Brodek Vale · West lane',file:tillFile,initial:'Tank pass',link:'Compare foliage',open:h=>showVerge(foliage,h),
+   frames:{
+    Before:'The previous fields. Compare Fields at the same light, camera and tank position.',
+    Fields:'Look along the curved plough lines at 150 m and the cut stems below the lane at 40 m.',
+    'Tank pass':'Second drive across the fallow field. The recorded tracks press down the stems. Choose Fields for the untracked ground.'
+   }
+  };
+  const laneHistory=new Map();
+  for(const [available,label,study] of [[hasLeaves,'Foliage',foliage],[hasKit,'Tank fittings',tankKit],[hasVerge,'Planting',planting]]){
+   if(!available)continue;
+   laneHistory.set(label,study);
+   earlier.add(new Option(label,label));
+  }
+  function latestLane(){
+   if(hasTill)return cultivation;
+   if(hasLeaves)return foliage;
+   return hasKit?tankKit:planting;
+  }
+  function showVerge(study=latestLane(),height=40){
    stopClip(false,margin);
    const heights=$('#heights');
    let key=study.initial;
@@ -1272,8 +1297,9 @@ window.artNow=({template,data,revision})=>{
    lead.hidden=name!==studies;
    if(!shot.hidden){
     stop();request++;panel.hidden=true;$('main').hidden=true;
-    const olderLane=['?kit','?verge'].includes(location.search);
-    if(hasKit&&location.search==='?kit')showVerge(tankKit);
+    const olderLane=['?leaves','?kit','?verge'].includes(location.search);
+    if(hasLeaves&&location.search==='?leaves')showVerge(foliage);
+    else if(hasKit&&olderLane&&location.search!=='?verge')showVerge(tankKit);
     else if(hasVerge&&olderLane)showVerge(planting);
     else if(hasVerge&&!location.search)showVerge();
     else if(hasTreads&&(location.search==='?treads'||olderLane||!location.search))showTreads();

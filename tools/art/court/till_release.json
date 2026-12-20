@@ -1,0 +1,38 @@
+{
+  "ground": {
+    "map_sha256": "bfcce11271ec48669e1ddd7369dfc8a7ac2992e3473f8e99657fce3329c359a0",
+    "edge_sha256": "3253ab6179ebaf68b941cae50793db881c812225e4b780086cdb5ba8a9661ff2",
+    "pixels_per_m": 4,
+    "origin": "southwest",
+    "channels": [
+      "roughness",
+      "soil",
+      "moisture"
+    ],
+    "albedo": {
+      "file": "albedo-52f865cc347015b8.png",
+      "sha256": "52f865cc347015b8cbe79aeca4a559315c30898638b52acb7f959c42d82fec19"
+    },
+    "substrate": {
+      "file": "substrate-bdb4e0a968f5d36c.png",
+      "sha256": "bdb4e0a968f5d36cceb22773033ec8a2d8256e5caee54ad3ea6af1c5b2366929"
+    }
+  },
+  "detail": {
+    "file": "detail-2a922ec9fc1b5371.png",
+    "sha256": "2a922ec9fc1b53713c15ca113d0c1e988f55d51d85453f69b336b47a0976ed91"
+  },
+  "litter": {
+    "file": "stubble.json",
+    "count": 6166,
+    "sha256": "13fe599251c382d7286d8ca7b4f723c6469750822ce76c4ccf61f7c872b8d7a1"
+  },
+  "previous_detail": "d1781fbebd25a430c912fd7366489fbeac31c85044bd4ebd37aaa4f5ab6ab776",
+  "grade": "28769d3b2b67d145ff18fae528a91bec6b13dd5063d13873fe12dc6d27e06caa",
+  "strips": [
+    11,
+    12,
+    13,
+    14
+  ]
+}

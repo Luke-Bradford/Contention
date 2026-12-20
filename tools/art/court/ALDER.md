@@ -1,6 +1,7 @@
 # West lane foliage · 20 Dec 2026 · #916
 
-On the art machine open `Saved/Art/index.html` and choose **West lane**.
+On the art machine open `Saved/Art/index.html` and choose **West lane**
+then **Compare foliage** (or open `index.html?leaves`).
 Start at 150 m, then 40 m. **Before** reuses the [fitted tank](PANNIER.md)
 frames. **Leaves** holds the camera, light, vehicle and plant positions.
 **Across** turns the sun from −27° to −59° at 24° elevation. **Compare
