@@ -2723,6 +2723,10 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		{
 			V.bImmobilisedWreck = Sim->soldierImmobilised(S); // the sim never clears it: set if its tracks went before it died
 			Wreck(V, S, Now);
+			// #1236: a battle brew-up throws its top live from the mount, on Codex's ring when it fits. A look-dev lineup's wreck is
+			// drawn already landed on the arc (solving a whole ring throw at once costs ~10 ms in one frame); Contention.KeelReplay
+			// throws it live.
+			ThrowOnRing(V);
 		}
 		else if (V.Pose != EPose::Dead)
 		{
@@ -3758,17 +3762,7 @@ void AContentionBattleView::UpdateThrownTurret(FSoldierView& V, float Now)
 		KeelScratch.Reset();
 		const double Solved = K.Stats().SolverSeconds;
 		K.Advance(Age, KeelScratch);
-		// This frame's solving, summed over every throw in Tick; a top drawn already landed (a look-dev lineup's wreck: its age past the
-		// solver's whole flight, MaxTicks) is solved whole at once and kept apart.
-		const double Spent = K.Stats().SolverSeconds - Solved;
-		if (Age * ContentionKeel::Hz < ContentionKeel::MaxTicks)
-		{
-			KeelFrameSeconds += Spent;
-		}
-		else
-		{
-			KeelCatchUpMs = FMath::Max(KeelCatchUpMs, Spent * 1000.0);
-		}
+		KeelFrameSeconds += K.Stats().SolverSeconds - Solved; // this frame's, summed over every throw in Tick
 		// The Ardent rack rides along: PlaceFittings attaches it to this top ("Fitting->AttachToComponent(Parent, ...)", the parent
 		// from FittingParent: ARDENT.md "The rack stays with the turret").
 		V.Thrown->SetWorldTransform(K.MeshAt(Age));
@@ -3876,7 +3870,9 @@ void AContentionBattleView::KeelContact(FSoldierView& V, const ContentionKeel::F
 	else
 	{
 		++KeelShown;
-		const uint32 Seed = HashCombine(GetTypeHash(C.Point), static_cast<uint32>(C.Tick));
+		// From whole centimetres and the tick, not GetTypeHash(FVector): the same seed on every build and platform.
+		const uint32 Seed = HashCombine(HashCombine(GetTypeHash(FMath::RoundToInt32(C.Point.X)), GetTypeHash(FMath::RoundToInt32(C.Point.Y))),
+			HashCombine(GetTypeHash(FMath::RoundToInt32(C.Point.Z)), GetTypeHash(C.Tick)));
 		if (!Surface.IsEmpty())
 		{
 			Vfx->GroundContact(Surface, FMath::Lerp(ContentionKeel::DustMinM, ContentionKeel::DustMaxM, static_cast<float>(C.Force())),
@@ -4064,7 +4060,6 @@ void AContentionBattleView::Wreck(FSoldierView& V, uint32 Seed, float Now)
 		const float Rise = GroundAt(ContentionCoords::ToSim(Landing)) - static_cast<float>(V.Vehicle->GetComponentLocation().Z);
 		V.ThrowDropCm = FMath::Max(0.f, V.ThrowDropCm - Rise);
 		UpdateThrownTurret(V, Now); // on the mount
-		ThrowOnRing(V);             // #1236: from there, on Codex's ring when it fits
 	}
 	PlaceFittings(V); // on the seated or thrown top made above (#1175)
 	// The ground scorch (#1041), under a kit body only: the older Hull_Wreck carries its own residue quad.
@@ -5224,9 +5219,9 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		UE_LOG(LogContention, Display, TEXT("Track contact (#1235): %s"), *TreadSummary());
 		UE_LOG(LogContention, Display, TEXT("Keel turret (#1236, Contention.Keel %d at the end): %d thrown on Codex's ring, %d refused (the arc drawn); "
 			"%d in flight at most, %d at the end; contacts: %d seen (each heard; dust where there is ground; %d marked), %d hidden by fog, %d stale; finished "
-			"throws: %lld ticks, %lld ground nodes, %.2f ms in the solver (worst throw %.2f ms; worst frame %.2f ms over every throw in flight, %.2f ms for a top drawn already landed), %.1f KiB per "
-			"throw at most"), GKeel, KeelThrows, KeelRefused, PeakKeelLive, KeelLive, KeelShown, KeelMarks, KeelHidden, KeelStale, KeelTicks,
-			KeelGroundNodes, KeelSolverSeconds * 1000.0, KeelWorstMs, KeelWorstFrameMs, KeelCatchUpMs, PeakKeelBytes / 1024.0);
+			"throws: %lld ticks, %lld ground nodes, %.2f ms in the solver (worst throw %.2f ms; worst frame %.2f ms over every throw), %.1f KiB per throw at most"), GKeel,
+			KeelThrows, KeelRefused, PeakKeelLive, KeelLive, KeelShown, KeelMarks, KeelHidden, KeelStale, KeelTicks, KeelGroundNodes,
+			KeelSolverSeconds * 1000.0, KeelWorstMs, KeelWorstFrameMs, PeakKeelBytes / 1024.0);
 		UE_LOG(LogContention, Display, TEXT("%s"), *Vfx->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *Audio->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *DestructionFx->Summary());

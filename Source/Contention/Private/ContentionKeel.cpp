@@ -322,9 +322,14 @@ void FThrow::Advance(double AgeS, TArray<FContact>& OutContacts)
 	AgeS = FMath::Max(0.0, AgeS);
 	if (AgeS + 1e-9 < S.LastAge)
 	{
-		// A rewind: the solver only runs forward, so start again from the release (the same ticks, the same contacts).
+		// A rewind: the solver only runs forward, so start again from the release (the same ticks, the same contacts). The run's
+		// counts start again with it; the time spent and the ground nodes (cached, never read twice) are kept.
+		const FStats Before = S.Stats;
+		S.Stats = FStats();
+		S.Stats.GroundNodes = Before.GroundNodes;
+		S.Stats.SolverSeconds = Before.SolverSeconds;
+		S.Stats.Replays = Before.Replays + 1;
 		S.Start();
-		++S.Stats.Replays;
 	}
 	S.LastAge = AgeS;
 	const double Ticks = AgeS * Hz;

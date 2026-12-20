@@ -206,6 +206,45 @@ bool FContentionKeelTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("one step: the same contacts"), SameContacts(Flat.Contacts, Jump.Contacts));
 	}
 
+	// Offer merges a strike only into a contact not yet delivered; that is safe because a contact is delivered only once the solver is
+	// ContactMergeTicks past it. Delivering each contact as early as it can be (240 Hz frames) gives the same contacts as solving
+	// the whole throw first (one long step). Three throws: the Vale battle's launch and spin on level ground, the Vale slope throw on
+	// the slope, and the inverted one; at least one has strikes merged, so the rule is exercised.
+	{
+		struct FCase
+		{
+			const TCHAR* Name;
+			FVector Velocity, Spin;
+			double (*Ground)(double, double);
+		};
+		const FCase Cases[] = {
+			{TEXT("battle"), FVector(134.0, -350.0, 1004.0), FVector(-0.03, -1.58, -2.23), &Level},
+			{TEXT("slope"), FVector(-298.0, -141.0, 1463.0), FVector(-0.04, 0.06, -4.46), &Slope},
+			{TEXT("inverted"), FVector(0.0, 0.0, 1100.0), FVector(UE_DOUBLE_PI / 2.45, 0.0, 0.0), &Level},
+		};
+		int32 Merged = 0;
+		for (const FCase& Case : Cases)
+		{
+			FThrow Early;
+			TestTrue(FString::Printf(TEXT("merge %s: released"), Case.Name), Early.Release(Mounted(300.0), Case.Velocity, Case.Spin, Case.Ground));
+			FRun Fine;
+			Play(Early, 1.0 / Hz, 10.0, Fine);
+			FThrow Late;
+			Late.Release(Mounted(300.0), Case.Velocity, Case.Spin, Case.Ground);
+			FRun Whole;
+			Play(Late, 10.0, 10.0, Whole);
+			AddInfo(FString::Printf(TEXT("merge %s: %d contacts of %d strikes"), Case.Name, Early.Stats().Contacts, Early.Stats().Strikes));
+			Merged += Early.Stats().Strikes > Early.Stats().Contacts ? 1 : 0;
+			TestTrue(FString::Printf(TEXT("merge %s: earliest delivery, the same contacts"), Case.Name), SameContacts(Fine.Contacts, Whole.Contacts));
+			for (int32 I = 0; I < Fine.Contacts.Num(); ++I)
+			{
+				TestTrue(FString::Printf(TEXT("merge %s: contact %d delivered on its own frame"), Case.Name, I),
+					Fine.DeliveredAt[I] * Hz < Fine.Contacts[I].Tick + 1.0 + 1e-6);
+			}
+		}
+		TestTrue(TEXT("merge: some throw had strikes merged"), Merged >= 1);
+	}
+
 	// A rewind replays from the release: the same contacts again, the same rest.
 	{
 		FThrow T;
@@ -215,6 +254,8 @@ bool FContentionKeelTest::RunTest(const FString& Parameters)
 		FRun Again;
 		Play(T, 1.0 / 60.0, 10.0, Again, 0.25);
 		TestEqual(TEXT("rewind: replayed once"), T.Stats().Replays, 1);
+		TestEqual(TEXT("rewind: the counts start again"), T.Stats().Ticks, static_cast<int64>(Again.EndTick));
+		TestEqual(TEXT("rewind: the contacts counted once"), T.Stats().Contacts, Again.Contacts.Num());
 		TestTrue(TEXT("rewind: the same contacts"), SameContacts(Flat.Contacts, Again.Contacts));
 		TestTrue(TEXT("rewind: the same rest"), Again.End.Equals(Flat.End, 0.0));
 	}

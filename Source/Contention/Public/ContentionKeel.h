@@ -19,7 +19,7 @@ inline constexpr int32 ContactMergeTicks = 16;
 inline constexpr int32 Lookahead = ContactMergeTicks;
 // A throw not at rest after this many ticks (10 s; Codex's five checked launches settled by tick 973) stops where it is.
 inline constexpr int32 MaxTicks = 10 * Hz;
-// Contacts drawn later than this after their own time (a hitch, a look-dev lineup thrown already landed) make no effects.
+// Contacts drawn later than this after their own time (a long hitch, or a throw first advanced well into its flight) make no effects.
 inline constexpr double StaleS = 0.5;
 // keel_study.py: a mark's and its dust's strength, min(1, impulse / 525); brew_sound.py: a contact's gain, min(1, sqrt(impulse / 600)).
 inline constexpr double ForceImpulse = 525.0;
