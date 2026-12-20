@@ -8,7 +8,7 @@ import unittest
 
 from alloy_grade import Grade, fringe
 from alloy_lane import section
-from strike_ground import compression, read, shoulder, verify
+from strike_ground import bend, compression, read, shoulder, verify
 
 
 def fixture():
@@ -20,7 +20,7 @@ def fixture():
             rows.append("hash 1200 5138713ac28a86d2")
         rows.append(f"pose {i} 352 775 -90 -90 {int(i < 1216)} {int(i >= 617)}")
         if i == 600:
-            rows.extend(("launch 600 108 9 359 941 617", "damage 600 1"))
+            rows.extend(("launch 600 108 9 359 941 617", "bounce 600 65 1 1 0 0", "damage 600 1"))
         if i == 617:
             rows.extend(("pierce 617 108 9 1 0 0", "damage 617 3"))
         if i == 618:
@@ -44,7 +44,8 @@ class Replay(unittest.TestCase):
 
     def test_changed_run(self):
         text = fixture()
-        for old, new in (("5138713a", "5139713a"), ("352 775", "nan 775"), ("pose 715", "pose 716"),
+        for old, new in (("bounce 600 65 1 1 0 0", "bounce 600 65 1 1 0 1"),
+                         ("5138713a", "5139713a"), ("352 775", "nan 775"), ("pose 715", "pose 716"),
                          ("pierce 1216 111", "pierce 1216 108"), ("launch 1200 111", "launch 1201 111"),
                          ("damage 1216 4", "damage 1216 5"), ("damage 617 3", "damage 617 2")):
             with self.subTest(key=old), self.assertRaises(ValueError):
@@ -82,6 +83,18 @@ class Relief(unittest.TestCase):
         # No companions for drilled crops or plants in the distant fields.
         self.assertFalse(list(shoulder(grade, [(4, 362., 784., 0., 1., 1.),
                                                (0, 369., 762.5, 0., 1., 1.)])))
+
+    def test_unsupported_belt_brushes_stalks_without_stamping_soil(self):
+        mask = bytes((255, 0, 0, 255)) * 1024**2
+        for a, dx, dy in [(0., 0., 1.), (pi / 2, -1., 0.)]:
+            route = [(360., 780., a)]
+            for side in (-1., 1.):
+                x, y = 360. + side * 1.49 * dx, 780. + side * 1.49 * dy
+                self.assertEqual(compression(mask, x, y), 0.)
+                self.assertEqual(bend(mask, route, x, y, .8, False), (1., a))
+                self.assertEqual(bend(mask, [], x, y, .8, False), (0., 0.))
+            self.assertLess(bend(mask, route, 360., 780., .8, False)[0], .6)
+            self.assertEqual(bend(mask, route, 365., 785., .8, False), (0., 0.))
 
     def test_ground_and_sward_use_the_same_contact(self):
         mask = bytearray((255, 0, 0, 255)) * 1024**2

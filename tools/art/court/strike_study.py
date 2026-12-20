@@ -13,12 +13,11 @@ from course_study import V, full_detail
 import furrow_study
 import gun_material
 from muzzle_gpu import set_data, transform
-from reed_contact import crush
 from ruin_fire_import import asset
 import silt_study
 from spur_import import DEST as SPUR
 from spur_sheet import BANK, NAMES
-from strike_ground import compression, shoulder, verify
+from strike_ground import bend, compression, shoulder, verify
 from tread_grade import fit
 import tread_material
 
@@ -48,7 +47,7 @@ class Passage(alloy_study.Study):
                            contact=lambda x, y: compression(self.mask, x, y))
 
     def plant(self, batch, x, y, yaw, width, height, woody):
-        load, direction = crush(self.mask, self.route, x, y, width, woody)
+        load, direction = bend(self.mask, self.route, x, y, width, woody)
         w = width * (1. - .31 * load)
         height *= 1. - (.88 if woody else .97) * load
         level = self.grade.height(x, y) - (.048 if woody else .018)
@@ -104,7 +103,7 @@ class Passage(alloy_study.Study):
             raise ValueError("Expected Run 13")
         moving = self.turret.create_dynamic_material_instance(0, vehicle)
         moving.set_scalar_parameter_value("OnTurret", 1.)
-        # LEVEL bore, already disabled for >29 s. CourtGun::solve is at full droop.
+        # LEVEL bore at tick 1200. (1200 - 617) / 20 = 29.15 s since gun loss.
         moving.set_scalar_parameter_value("GunLoss", float(state.disarmed))
         drop = -6.5 * state.disarmed
         stroke = -52. * state.disarmed
@@ -135,7 +134,7 @@ class Passage(alloy_study.Study):
             seat(plates[bank], owner, (-300 + 97 * (i % 7), side * 189, 124), -90 * side, ((i * 37 + 11) % 97) / 97)
 
     def render(self, world, frame, armour, z):
-        ground, mid = self.field(world, z)
+        ground, mid = self.field(world, z, contact=bend)
         alloy_study.refine(self.ground, self.grade, traffic=True)
         self.ground.set_material(0, mid)
         alloy_material.meadow(ground, self.maps["growth"])

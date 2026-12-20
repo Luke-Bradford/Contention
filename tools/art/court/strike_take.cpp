@@ -13,8 +13,8 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
-#include <vector>
 #include <locale>
+#include <vector>
 
 int main(int argc, char** argv) {
     if (argc != 2 || std::filesystem::exists(argv[1])) return 1;
@@ -42,7 +42,6 @@ int main(int argc, char** argv) {
     std::cout << std::setprecision(12);
     // The staged pre-traffic terrain, with the farm lane already cut into it.
     // Sample the SW-NE triangles under each shoe, including the bank crossing.
-    std::cin.imbue(std::locale::classic());
     CourtStrike::Surface height;
     if (!height.read(std::cin)) return 5;
     CourtStrike::Contact contact;
@@ -53,6 +52,7 @@ int main(int argc, char** argv) {
         const auto cell = cellOf({Scalar(x), Scalar(y)});
         const auto* grid = w.grid();
         if (!grid->inBounds(cell.x, cell.y) || featureOfCell(grid, cell) != Feature::None) return Bed{};
+        // Mirror the cosmetic BedFor and BedWet in ContentionTread.cpp (#1235).
         // This west-lane pass crosses fallow and turf. No ploughed parcels.
         switch (grid->terrainAt(cell.x, cell.y)) {
         case TerrainClass::Field:
@@ -74,7 +74,12 @@ int main(int argc, char** argv) {
         if (i == 1200) std::cout << "hash " << i << ' ' << std::hex << w.stateHash() << std::dec << '\n';
         w.step();
         if (i < 600) continue;
-        if (w.soldierCount() <= tank || w.soldierUnitType(tank) != *adc) return 4;
+        if (w.soldierCount() <= tank || w.soldierUnitType(tank) != *adc ||
+            w.squads().size() <= 28 || w.squads()[28].members.empty() || w.squads()[28].members.front() != tank) {
+            std::cerr << "Expected ADC tank " << tank << " in squad 28 at tick " << i
+                      << ". Check the #1235 deployment and orders.\n";
+            return 4;
+        }
         auto xy = w.soldierPosition(tank), h = w.soldierHeading(tank);
         if (i <= 1200) {
             const CourtTread::Pose p{xy.x, xy.y, std::atan2(double(h.y), double(h.x))};

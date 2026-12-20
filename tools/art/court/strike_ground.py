@@ -1,7 +1,7 @@
 """Read one unmodified west-lane engagement. All distances in map metres."""
 
 from hashlib import sha256
-from math import isfinite, radians
+from math import cos, isfinite, radians, sin
 from typing import NamedTuple
 
 from tread_grade import pressure
@@ -46,7 +46,14 @@ def read(text):
             hits.append((tick, *map(int, values)))
         elif key == "damage":
             damage.append((tick, int(values[0])))
-        elif key != "bounce":
+        elif key == "bounce":
+            # Keep the camera comparison free of VFX. verify() pins all bounce
+            # records, including the order of simultaneous incoming rounds.
+            shooter, weapon, hit, facing, side = map(int, values)
+            if (tick not in poses or min(shooter, weapon) < 0 or hit != 1
+                    or (facing, side) not in ((0, 0), (1, -1), (1, 1))):
+                raise ValueError("Unexpected ricochet contact")
+        else:
             raise ValueError("Unknown observation")
     if (len(poses) != 721 or checks != [(1200, "5138713ac28a86d2")]
             or damage != [(600, 1), (617, 3), (618, 1), (1216, 4)]
@@ -67,6 +74,27 @@ def verify(folder):
     return poses, launches, mask, (texture, "T_Passage_" + TEXTURE[:16])
 
 
+def bend(mask, route, x, y, width, woody):
+    """A hanging run can brush tall stems even where it spans a hollow."""
+    from reed_contact import crush
+    load, angle = crush(mask, route, x, y, width, woody)
+    if not (344 < x < 390 and 766 < y < 800) or load >= .99:
+        return load, angle
+    reach = .12 + min(.89, .54 * width)
+    for east, north, a in route:
+        dx, dy = x - east, y - north
+        if abs(dx) > 5 or abs(dy) > 5:
+            continue
+        c, s = cos(a), sin(a)
+        along, across = dx*c + dy*s, abs(dy*c - dx*s)
+        # The Run 13 shoe is 56.4 cm across. Trim the spray, not the soil.
+        outside = max(-2.98 - along, along - 2.79, abs(across - 1.49) - .282, 0.)
+        brush = 1. - outside / reach
+        if brush > load:
+            load, angle = brush, a
+    return load, angle
+
+
 def shoulder(grade, plants):
     """Denser growth breaks along existing verge clumps, outside the farm wheel paths."""
     from random import Random
@@ -78,13 +106,15 @@ def shoulder(grade, plants):
         if not any(grade.node(round(x * 8), round(y * 8) + dy)[1] for dy in (-64, -48, -32, -16, 0, 16, 32, 48, 64)):
             continue
         size = rng.uniform(.6, 1.3)
+        if size < .84:
+            continue
         for k in range(rng.randrange(2, 7)):
             u, v = rng.gauss(0., 1.18), rng.gauss(0., .34)
             east, north = x + u, y + v + .29*u
             mm, road, _, _ = grade.node(round(8*east), round(8*north))
             if road or mm < -8:
                 continue
-            scale = size / (1. + abs(u) * .55)
+            scale = .74 * size / (1. + abs(u) * .55)
             key = "Straw" if kind >= 2 and k % 3 else "Bent"
             yield (key + "_" + str(k % 2), east, north, angle + rng.uniform(-.63, .63),
                    width * rng.uniform(.72, 1.18), h * scale * rng.uniform(.44, .98))

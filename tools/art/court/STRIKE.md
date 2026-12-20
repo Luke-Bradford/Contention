@@ -57,9 +57,13 @@ Four samples around each refined vertex depress the bed by at most
 26 mm. The original lane and cut banks are still underneath. The
 existing tread material resolves the finer pad shapes last. Scrub can
 bend under the hull. Grasses and stubble respond to contact at their
-roots and around their spread. The lower growth follows existing patches and stops
-outside the farm wheel paths. The final soil layer uses the lane's
-clay and mud scans with a separate roughness response. The control omits the tank's influence
+roots and around their spread. Extra grass grows in patches outside
+the old wheel paths.
+A belt over a hollow can brush tall stems without a corresponding
+soil mark. This plant response approximates the projected track width.
+It does not resolve stems against the underside of each link. The final
+soil layer uses the lane's clay and mud scans with a separate roughness
+response. The control omits the tank's influence
 on the ground and plants. The old parked footprint is off in both.
 The tank uses the rigid Run 13 hull fitted at rest. It settles on each
 surface separately, so its height and tilt change slightly.
@@ -83,9 +87,17 @@ python -B -m unittest discover -s tools/art/court -p test_strike.py
 python -B -m unittest discover -s tools/art -p test_strike_bed.py
 ```
 
-Passage must be new. The bake checks the trace, raw pressure and
-encoded texture. A compiler, data or simulation change can invalidate
+The output folder Passage must be new. The verified three files also
+live in `Saved/Court/Strike916Kit/Passage` on the art machine.
+The bake checks the trace, raw pressure and
+encoded texture. The trace pin also checks the order and content of
+ricochets, which the ground comparison omits. A compiler, data or simulation change can invalidate
 a byte pin. Recompare to a fresh battle before accepting new pins.
+
+The four gallery WebPs are optional private files. Publication tests
+in test_furrow.py use stand-ins for all subsets in prefix order. The
+local browser test in check_marl_gallery.cjs checks the real entries,
+including fallback when any one is missing.
 
 In the isolated commandlet call `strike_study.record(root, dest)`.
 Use absolute Path objects and leave 60 seconds clear between editor

@@ -84,9 +84,9 @@ class Study(silt_study.Study):
             groups[name].add_instance(transform(x, -y, level, (w, .7 * w, h), -a))
         ue.log(f"ALLOY {sum(g.get_instance_count() for g in groups.values())} small verge clumps")
 
-    def field(self, world, z):
+    def field(self, world, z, **planting):
         gun_light.daylight(world)
-        reed_study.Study.meadow(self, self.data, z, height_at=lambda _, u, v: self.grade.height(u, v))
+        reed_study.Study.meadow(self, self.data, z, height_at=lambda _, u, v: self.grade.height(u, v), **planting)
         alder_study.replace_plants(world)
 
         ground = self.ground.get_material(0)

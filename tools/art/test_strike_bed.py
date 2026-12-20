@@ -27,7 +27,7 @@ class Lane(unittest.TestCase):
             subprocess.run([*flags, *check, court / "strike_take.cpp"], cwd=tmp, check=True)
             subprocess.run([*flags, *build, court / "test_strike_bed.cpp"], cwd=tmp, check=True)
             heights = ["0"] * 513**2
-            heights[1], heights[513], heights[514] = "2", "4", "8"
+            heights[1], heights[513], heights[514] = "2.0", "4.0", "8.0"
             surface = " ".join(heights)
             result = subprocess.run([exe], cwd=tmp, input=surface, capture_output=True, text=True, check=True)
             a, b, left, right = map(int, result.stdout.split())

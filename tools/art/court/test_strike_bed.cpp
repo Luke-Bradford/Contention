@@ -1,7 +1,12 @@
 #include "strike_bed.h"
 #include <iostream>
 
+struct Comma final : std::numpunct<char> {
+    char do_decimal_point() const override { return ','; }
+};
+
 int main() {
+    std::cin.imbue(std::locale(std::locale::classic(), new Comma));
     using namespace CourtStrike;
     Surface height;
     if (!height.read(std::cin)) return 1;

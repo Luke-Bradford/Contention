@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <istream>
 #include <limits>
+#include <locale>
 #include <vector>
 
 namespace CourtStrike {
@@ -18,7 +19,10 @@ class Surface {
     std::vector<double> surface;
 
   public:
-    bool read(std::istream& in) {
+    bool read(std::istream& source) {
+        if (!source.good()) return false;
+        std::istream in(source.rdbuf());
+        in.imbue(std::locale::classic());
         std::vector<double> grid(extent * extent);
         for (auto& z : grid)
             if (!(in >> z) || !(std::abs(z) < 1.e4)) return false;
