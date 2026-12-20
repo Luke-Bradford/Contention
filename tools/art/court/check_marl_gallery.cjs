@@ -114,6 +114,20 @@ async function film(browser, width) {
     assert.ok(await page.locator('#doorPair').isVisible())
     await page.locator('#earlierClips').selectOption('Tank fittings')
     await page.waitForFunction(() => document.querySelector('#gamePhoto img').currentSrc.endsWith('/PannierFitted40.webp'))
+    await page.locator('#earlierClips').selectOption('Wet tracks')
+    for (const h of [40, 150]) {
+      await click('heights', h + ' m')
+      for (const key of ['After', 'Before']) {
+        await click('treeState', key)
+        await page.waitForFunction(name => {
+          const img = document.querySelector('#gamePhoto img')
+          return img.currentSrc.endsWith(name) && img.complete && img.naturalWidth === 1920 &&
+            img.parentElement.href === img.currentSrc && document.documentElement.scrollWidth <= innerWidth
+        }, '/Silt' + key + h + '.webp')
+      }
+    }
+    await page.locator('#matchView').click()
+    await page.waitForFunction(() => document.querySelector('#gamePhoto img').currentSrc.endsWith('/GunNow150.webp'))
     await click('gameClips', 'West lane')
     for (const h of [40, 150]) {
       await click('heights', h + ' m')
@@ -247,6 +261,10 @@ async function run() {
   const browser = await chromium.launch({channel: process.env.COURT_BROWSER || undefined})
   try {
     const latest = 'GunNow40.webp'
+    await check(browser, '', '?ruts', 'SiltAfter40.webp')
+    for (const key of ['Before', 'After']) {
+      for (const h of [40, 150]) await check(browser, 'Silt' + key + h + '.webp', '?ruts', latest)
+    }
     for (const key of ['Before', 'Now', 'Returnfire', 'Gundown']) {
       for (const h of [40, 150]) await check(browser, 'Gun' + key + h + '.webp', '', 'TillDrive40.webp')
     }
@@ -276,6 +294,8 @@ async function run() {
     }
     await check(browser, '', '?treads', tread)
     await check(browser, 'Reed', '?verge', tread)
+    await check(browser, 'Reed', '?ruts', tread)
+    await check(browser, 'Tread', '?ruts', crops)
     for (const key of ['Growth', 'After']) {
       for (const h of [40, 150]) await check(browser, 'Reed' + key + h + '.webp', '', tread)
     }

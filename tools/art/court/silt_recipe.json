@@ -1,0 +1,15 @@
+{
+  "python": "3.14.4",
+  "platform": "Windows AMD64",
+  "numpy": "2.5.5",
+  "pillow": "13.0.0",
+  "source_lf_sha256": {
+    "silt.py": "a68e881aba29911b374efd45c2e618c627b19aa3e4b607daf0ad2cddccaeec8b",
+    "furrow.py": "e0537cf444aef6de109fa34a8e2e93a1a5c8dbda0945d1a20f6e7cec81b43425",
+    "vale_ground.py": "59149fad4bef10a1d9dfa188e44fde72f610658865dfa0d0291a034fa79efd3c",
+    "vale_edges.py": "5b85a6167bbf0789c98ad6093453635e453916d4cc798be2ca07f51eb06dd37c",
+    "vale_map_digest.py": "1711e893d2b0c029e4023710653625b656231fb38ec5c64efd924fe7707d47fe",
+    "furrow_release.json": "46469ba6e430674b6db22513a13b17108104c0027eb43f9d82629e43ae22c81d",
+    "silt_release.json": "17b0886d9b45686455dfe051455468ebff0d34646647c00598914b37887f6dd5"
+  }
+}

@@ -229,10 +229,10 @@ def scene(dest, *, hedge=False, surface=None, origin=(0.0, 0.0, 0.0)):
         post.set_editor_property(k, v)
     capture.set_editor_property("post_process_settings", post)
 
-    def frame(path, h, yaw, offset_y=0.0, *, moving=False):
+    def frame(path, h, yaw, offset_y=0.0, *, moving=False, focus=None):
         pitch = brew.PITCH[h]
         d = (100 * h - 145.0) / tan(radians(pitch))
-        ox, oy, oz = origin
+        ox, oy, oz = origin if focus is None else focus
         camera.set_actor_location_and_rotation(
             V(100 * ox - d * cos(radians(yaw)), 100 * (oy + offset_y) - d * sin(radians(yaw)), (h + oz) * 100),
             Rot(yaw=yaw, pitch=-pitch),
