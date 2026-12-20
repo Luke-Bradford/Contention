@@ -68,6 +68,10 @@ RETIRED = {'battle-8a4086aa51aaf996.png', 'battle-293fa0737f6c9666.png',
            'playback/06_casualty.mp4', 'playback/09_armour.mp4', 'playback/12_destruction.mp4'}
 RETIRED.update(f'playback/Bough{key}{h}.webp' for key in ('Before', 'Standing', 'Down') for h in (40, 150))
 PLAYBACK = (
+    ('playback/TreadBefore40.webp', '3afdd981fd1390f1a30b84c8d0ca2080774833e0e6821399d8a4068eb5aae990'),
+    ('playback/TreadBefore150.webp', 'e6aaebb28be31aa8d70785de33de67e5c5c7bce03522ae078ff4a8803650037f'),
+    ('playback/TreadAfter40.webp', '12bde5b52aee6087e5eb0d7e387f517bcb13b7b1d50ac55709824bbecf062eb1'),
+    ('playback/TreadAfter150.webp', '340aa4806e39ef29121f32d9bd0e462c30c6162138e97eb1a2547d5d545ce343'),
     ('playback/FurrowOriginal40.webp', '65e8c9c5ee015428a416281632b8d2a7bd60b5e9ff62400cca603957622a21b5'),
     ('playback/FurrowOriginal150.webp', '233d96465b99a27d8710f765a1271ca419943246d11faed0c930c77ab85566a8'),
     ('playback/FurrowRevised40.webp', 'fd657f1c1dc3c31fd17ca8ac44f7524df89c6558537b6dc74aa1f67da2089e72'),

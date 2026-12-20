@@ -105,12 +105,17 @@ class Fields(unittest.TestCase):
         self.assertIn(hashlib.sha256(mixed).hexdigest(), records)
 
     def test_gallery_with_missing_and_complete_field_sets(self):
+        for key in ("Furrow", "Tread"):
+            with self.subTest(comparison=key):
+                self.check_comparison(key)
+
+    def check_comparison(self, key):
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
 
         import gallery
 
-        names = [name for name, _ in gallery.PLAYBACK if name.startswith("playback/Furrow")]
+        names = [name for name, _ in gallery.PLAYBACK if name.startswith("playback/" + key)]
         self.assertEqual(len(names), 4)
         # Exercise publication with small local files, without redistributing the private renders.
         payload = {name: name.encode("utf8") for name in names}
