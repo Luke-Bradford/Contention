@@ -1,6 +1,8 @@
 """Shot timing, pose conventions and contact to PCM, without private media."""
 
 from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -75,6 +77,28 @@ class Replay(unittest.TestCase):
             self.assertFalse(sound[sample-1].any())
         self.assertFalse(sound[(71+96)*400].any())
         self.assertLess(abs(film.mix(cuts, 150, frames)).max(), abs(sound).max())
+
+    def test_publish_pair(self):
+        def fail(_root, _src, stage, _work, _ffmpeg):
+            stage.mkdir()
+            (stage / "first").touch()
+            raise RuntimeError("Interrupted")
+
+        def finish(_root, _src, stage, _work, _ffmpeg):
+            stage.mkdir()
+            for name in ("first", "second"):
+                (stage / name).touch()
+
+        with TemporaryDirectory() as folder:
+            target = Path(folder) / "review"
+            with patch.object(film, "render_pair", fail), self.assertRaisesRegex(RuntimeError, "Interrupted"):
+                film.encode(None, None, target, None, None)
+            self.assertFalse(target.exists())
+            with patch.object(film, "render_pair", finish):
+                film.encode(None, None, target, None, None)
+            with self.assertRaises(FileExistsError):
+                film.encode(None, None, target, None, None)
+            self.assertEqual(sorted(p.name for p in target.iterdir()), ["first", "second"])
 
     def test_bad_private_take(self):
         with self.assertRaisesRegex(ValueError, "Recheck"):

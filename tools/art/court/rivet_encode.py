@@ -51,6 +51,16 @@ def mix(cuts, h, frames):
 
 
 def encode(root, src, output, work, ffmpeg):
+    # Keep a failed or interrupted encode off the final path.
+    if output.exists():
+        raise FileExistsError(output)
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        pair = Path(tmp) / "films"
+        render_pair(root, src, pair, work, ffmpeg)
+        pair.rename(output)
+
+
+def render_pair(root, src, output, work, ffmpeg):
     frames = read((root / "rivet.txt").read_text(encoding="ascii"))[0]
     cuts = bank(work)
     output.mkdir()

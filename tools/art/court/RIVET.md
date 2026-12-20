@@ -15,7 +15,8 @@ The simulation supplies the pose, disarmed state, two launches on tick
 1200 and knockout on 1216. The #1235 mode1_40 battle log supplies the
 rounded launch XY and local contacts in `rivet_bake.OBSERVED`. The launch
 height above grade is estimated at 1.18 m. Each straight guide runs from
-the logged launch to the reconstructed first surface over 0.8 seconds.
+the logged launch to the reconstructed first surface over 0.8 seconds. Those 16 simulation
+ticks at 20 Hz span 96 plate solver steps at 120 Hz and 24 video frames.
 The camera is held at 108 degrees, 50 degree field of view, with the sun
 at 18 degrees and elevation 28 degrees. No UI.
 

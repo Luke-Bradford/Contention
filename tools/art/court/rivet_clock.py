@@ -1,15 +1,17 @@
-"""Clock for the observed 16-tick inbound flight, hit, ground contacts and sound."""
+"""Clock for the observed inbound flight, hit, ground contacts and sound."""
 
 from math import hypot
 
 YAW = 108
 FPS = 30
 FRAMES = 120
-HZ = 120
-ARRIVAL = 16 * HZ // 20
+HZ = 120  # Plate solver steps per second.
+SIM_HZ = 20
+ARRIVAL = (1216 - 1200) * HZ // SIM_HZ  # Elapsed solver steps from launch.
 
 
 def tick(index):
+    """Return the 120 Hz step relative to the impact for one video frame."""
     if index not in range(FRAMES):
         raise ValueError("Outside shot")
     return index * (HZ // FPS) - ARRIVAL

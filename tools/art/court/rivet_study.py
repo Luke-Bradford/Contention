@@ -40,6 +40,8 @@ class Study(strike_study.Passage):
         self.bulb.set_intensity(0.)
 
     def armour(self, spawn):
+        if hasattr(self, "wreck"):
+            raise RuntimeError("Only one rig per private scene")
         super().armour(spawn)
         self.frames, self.sparks, soil, self.paint, self.plate, self.hits = read(
             (self.root / "rivet.txt").read_text(encoding="ascii"))
