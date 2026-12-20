@@ -1,0 +1,46 @@
+[
+  {
+    "asset": "SM_village_house_1_attic",
+    "source": "village_house_1",
+    "sockets_cm": [
+      [
+        -1066.6666666666665,
+        -433.33333333333337,
+        0
+      ],
+      [
+        933.3333333333334,
+        366.66666666666663,
+        0
+      ]
+    ],
+    "windows": [],
+    "slots": [
+      "TimberBoard"
+    ],
+    "triangles": 3920,
+    "sha256": "e25710d608287833ef3ee0fbd2c59129e4acc86dd22d07a4e2e96e1560e35484"
+  },
+  {
+    "asset": "SM_farmhouse_attic",
+    "source": "farmhouse",
+    "sockets_cm": [
+      [
+        -690.9090909090909,
+        -590.9090909090909,
+        0
+      ],
+      [
+        909.090909090909,
+        809.0909090909091,
+        0
+      ]
+    ],
+    "windows": [],
+    "slots": [
+      "TimberBoard"
+    ],
+    "triangles": 4832,
+    "sha256": "f08bd6ff6c578188d565d0bcace52b176f9834cb57b9052d148284631b8b4a49"
+  }
+]
