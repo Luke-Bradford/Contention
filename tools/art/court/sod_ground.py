@@ -16,7 +16,8 @@ tufts *= (1.-.42*wet)*(1.-.55*roots)*clamp(1.+.57*bank,.78,1.18);
 field = lerp(field,tufts,.74*turf);
 """
 
-# Vertex alpha is free on the moving study. This channel carries flattened
+# COVER supplies scalar tuft (grass coverage). PASTURE supplies float3 tufts
+# (colour). Vertex alpha on this moving study carries flattened
 # stalks over hollows even where the pressure mask shows untouched soil.
 LAID = """
 float dryGrass = saturate(.46+.46*tuft-.17*wet);

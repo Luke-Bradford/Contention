@@ -1,8 +1,14 @@
 """Local contact and plant placement checks without the private UE assets."""
 
 from math import pi
+from pathlib import Path
 import random
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
 import unittest
+
+from alloy_surface import surface
 
 from sod_ground import CONTACT, LAID, PASTURE, laid_grass, patches
 
@@ -64,6 +70,26 @@ class Sod(unittest.TestCase):
             self.assertLess(run[x, y+side*15], 255)
         self.assertNotIn("Mud", LAID)
         self.assertNotIn("Clay", LAID)
+
+    def test_shader_compilation(self):
+        compiler = shutil.which("dxc")
+        if compiler is None:
+            self.skipTest("Run with DirectX Shader Compiler on PATH")
+        # Use the same assembled HLSL that the engine custom nodes receive.
+        inputs = """
+float3 Prior, TrackData, Grass, GrassB, Lane, Mud, Mask, Field, Clay, Stones, Strip, Growth;
+float Dry, Amount, Press;
+float2 AreaUV;
+float4 main() : SV_Target {
+"""
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name, code in (("parked", surface()), ("sod", surface(PASTURE, LAID)), ("tracks", CONTACT)):
+                with self.subTest(shader=name):
+                    path = root / (name+".hlsl")
+                    path.write_text(inputs + code + "\n}\n", encoding="utf8")
+                    subprocess.run([compiler, "-T", "ps_6_0", "-E", "main", "-Fo", root/(name+".dxil"), path],
+                                   check=True, cwd=root)
 
     def test_layer_contract(self):
         self.assertIn("if (!any(mark)) return float4(Prior.rgb,Dry.r);", CONTACT)

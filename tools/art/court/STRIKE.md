@@ -146,7 +146,9 @@ streaming memory in battle before expanding the area.
 
 Run the public checks with
 `python -B -m unittest discover -s tools/art/court -p test_sod.py`.
-On the art machine compare Lane and Pivot at both heights with
+With the DirectX Shader Compiler (`dxc`) on PATH the tests also compile
+the parked, pasture and traffic shaders. On the art machine compare
+Lane and Pivot at both heights with
 the same sun. Check the loop in the lower left, the two openings
 in the grass and where the fresh marks overlap the farm ruts.
 At 150 m the tracks can still merge visually with farm traffic.
