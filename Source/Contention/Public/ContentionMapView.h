@@ -7,6 +7,7 @@
 #include "ContentionConstruction.h"
 #include "ContentionDestructionFx.h"
 #include "ContentionDressing.h"
+#include "ContentionGarrisonWindows.h"
 #include "ContentionSections.h"
 #include "ContentionStartZones.h"
 #include "ContentionTerrainMesh.h"
@@ -88,6 +89,9 @@ public:
 	// Building fire (#1073): bumped every time building `Index` is drawn anew (DrawBuilding), so the fire's window anchors are
 	// remade when the drawn kit changes, even at the same state and storeys; -1 if it is not drawn.
 	int32 GetBuildingDrawSerial(int32 Index) const;
+	// #1226: the half of building `Index` drawn fallen (ContentionBuildingModel::HalfLow / HalfHigh) while it is drawn at state 3 (by
+	// its half-down model or by the shell and ruin kit), else HalfNone.
+	uint8 GetBuildingFallenHalfDrawn(int32 Index) const;
 	// The window fire's anchors in the openings of building `Index`'s drawn ruin kit (ContentionRuinFire::KitAnchors over its
 	// wall and breach groups): false when its walls are not the kit's (an intact model, the procedural shell, no kit drawn).
 	bool GetKitOpenings(int32 Index, TArray<ContentionRuinFire::FAnchor>& Out) const;
@@ -109,8 +113,13 @@ public:
 	void SetKitStreakData(int32 Index, int32 Group, TConstArrayView<float> Data);
 	// The run-20 model standing for building `Index` (#683: drawn at the intact state when imported and fitting), else null.
 	UStaticMeshComponent* GetBuildingModel(int32 Index) const;
-	// Look-dev (Contention.BuildingState): draw building `Index` in `State` whatever the sim says; a negative state ends it.
-	void ForceBuildingState(int32 Index, int32 State);
+	// The panes of that model's glass, from its Window_00.. sockets in order (tools/unreal/setup_building_windows.py), in world space;
+	// empty when no model draws it or the model has no sockets. The garrison's windows (#708) and the window fire on a half-down model
+	// (#1226) both read them here.
+	void GetBuildingModelPanes(int32 Index, TArray<ContentionGarrisonWindows::FPane>& Out) const;
+	// Look-dev (Contention.BuildingState): draw building `Index` in `State` whatever the sim says; a negative state ends it. At state 3
+	// `Half` (ContentionBuildingModel::HalfLow / HalfHigh) is the half drawn fallen (#1226: both authored halves without a fight).
+	void ForceBuildingState(int32 Index, int32 State, uint8 Half = ContentionBuildingModel::HalfNone);
 	// Look-dev (Contention.TreeState): draw lone tree `Index` (sim index) in `State` (0..3) falling toward `Dir` (0..7) whatever
 	// the sim says; a negative state ends it. Not sim state: nothing reads it.
 	void ForceTreeState(int32 Index, int32 State, int32 Dir);
@@ -295,6 +304,7 @@ private:
 		ContentionBuildingMesh::FBuildingSpec Spec; // polygon, floors, look: all but the state, which DrawBuilding sets
 		FString Kind;                               // the map's building kind, for the grey box's colour
 		int32 Drawn = -1;                           // the state the mesh shows
+		uint8 DrawnHalf = ContentionBuildingModel::HalfNone; // FallenHalfOf when it was drawn (#1226: a forced half's change redraws it)
 		TWeakObjectPtr<UStaticMeshComponent> Model; // the run-20 model drawn instead of the procedural mesh at state 0 (#683)
 		ContentionBuildingParts::FMassing Massing;  // the dressing plan's parts the model was built from: its roof (#1199)
 		TArray<TWeakObjectPtr<UActorComponent>> KitParts; // the ruin kit's instanced pieces and decals (DrawRuinKit)
@@ -380,6 +390,7 @@ private:
 	UPROPERTY() TMap<TObjectPtr<UStaticMesh>, TObjectPtr<UInstancedStaticMeshComponent>> CrownGhosts;
 	TMap<UInstancedStaticMeshComponent*, TArray<int32>> CrownGhostFree; // hidden ghost instances to reuse
 	TMap<int32, int32> ForcedStates;                // look-dev only: building -> state to draw instead of the sim's
+	TMap<int32, uint8> ForcedHalves;                // look-dev only: building -> the half drawn fallen with its forced state 3
 	mutable TWeakObjectPtr<const class UContentionSimSubsystem> CachedSim;
 	// A car prop drawn as a civilian fleet body (#628): one mesh component, its mesh swapped with the prop's state.
 	struct FCarProp
@@ -412,14 +423,17 @@ private:
 	UPROPERTY() TMap<FString, TObjectPtr<UStaticMesh>> BuildingModels; // run-20 models by building id (#683)
 	TSet<FString> BuildingModelsTried;
 	int32 BuildingModelsSeen = 1; // Contention.BuildingModels as last drawn: a change redraws the intact buildings
+	int32 HalfModelsSeen = 1;     // Contention.HalfModels as last drawn: a change redraws the buildings at state 3 (#1226)
 	FString ModelIdOf(const FString& BuildingId) const; // the model a building is drawn with: Vale shares map 01's (#915)
 	// SM_<id> (state 0), SM_<id>_s<state>, or with a fallen half SM_<id>_s<state>_low / _high (#616); null when not imported
 	UStaticMesh* BuildingModel(const FString& Id, int32 State, uint8 FallenHalf = ContentionBuildingModel::HalfNone);
 	// The model of that state (and half); false (nothing drawn) when not imported or not fitting the polygon
 	bool DrawBuildingModel(int32 Index, int32 State, uint8 FallenHalf = ContentionBuildingModel::HalfNone);
-	// The sim's fallen half of a building (ContentionBuildingModel::HalfLow / HalfHigh), HalfNone when none fell, the sim has no faces
-	// for it or its state is forced (look-dev).
+	// The sim's fallen half of a building (ContentionBuildingModel::HalfLow / HalfHigh), HalfNone when none fell or the sim has no
+	// faces for it; when its state is forced (look-dev), the forced half (HalfNone unless one was given).
 	uint8 FallenHalfOf(int32 Index) const;
+	// #1226: at state 3, logs the triangles building `Index`'s body is drawn with and what drew it (model, or shell and ruin kit).
+	void LogBodyTriangles(int32 Index, const TCHAR* DrawnBy) const;
 	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Terrain;
 	// Ground damage (#853): the coarse chunks kept for their holes, the fine tiles by tile key, the cell offsets and what waits.
 	TArray<ContentionTerrain::FChunk> GroundChunks; // the coarse terrain chunks (Terrain[0..], row by row); the skirt is not here
