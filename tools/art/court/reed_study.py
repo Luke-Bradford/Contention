@@ -121,7 +121,7 @@ class Study(tread_study.Passage):
             if p["kind"] == "scrub" and 254 < p["x"] < 480 and 710 < p["y"] < 866
         ]
 
-    def meadow(self, data, z, *, height_at=on_mesh):
+    def meadow(self, data, z, *, height_at=on_mesh, contact=crush):
         mesh = {}
         counts = {}
         # The seeded draw order is part of the paired study. Keep the
@@ -134,7 +134,7 @@ class Study(tread_study.Passage):
                 mesh[name] = self.make_batch(full_detail(BRUSH + "/SM_Reed_" + name))
                 mesh[name].set_cast_shadow(kind in ("Thorn", "Briar"))
             woody = kind in ("Thorn", "Briar")
-            load, direction = crush(self.mask, self.route, x, y, w, woody)
+            load, direction = contact(self.mask, self.route, x, y, w, woody)
             if woody:
                 if load > 0:
                     a = direction
