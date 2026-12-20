@@ -72,6 +72,8 @@ Two new entry shapes, next to hedge/wall (line) and building (polygon):
    apart from everything else, so on a valid map no prop cell is contested; the order only makes any
    map load the same way everywhere.
 4. Movement, LOS, cover and concealment then read the cell's feature as today, with the prop's numbers.
+   One exception: a fire mission aimed into a prop is observed when its observer sees the prop, since the
+   prop's own cells add no opacity to that one ray (`indirect-fire.md` §1.1, #1208).
    Nothing else changes: soldiers taking cover do not stand on prop cells and do not walk over them to
    reach cover (`formations.md` §11.4 and §11.11, #241: "feature" includes props); a squad can still walk through a
    passable prop cell at its multiplier.

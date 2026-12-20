@@ -25,8 +25,103 @@ bent number says so).
 | round | one indirect projectile in flight: sim state from launch to impact (§3.6) |
 | soft target | a living ground soldier whose class has `uses_cover: true` (infantry, engineers; generic soldiers) |
 | armoured target | a living soldier whose class is a key of `vehicle_damage.crew` (`vehicles.md` §8.1) |
-| observed | point P is observed by side S when some living ground soldier o of S has `distance(o, P) ≤ eye(o)` (the class's `spot_range_m`, or the unit's own under recon optics, `combat.md` §2.6, #325) and `opacity(cell(o), cell(P)) < 1` (`combat.md` §1.2). Pinned and broken soldiers still observe. Posture, signature and concealment do **not** apply: you are watching ground, not spotting a man |
+| observed | point P is observed by side S when some living ground soldier o of S has `distance(o, P) ≤ eye(o)` (the class's `spot_range_m`, or the unit's own under recon optics, `combat.md` §2.6, #325) and `opacity(cell(o), cell(P)) < 1` (`combat.md` §1.2), except that the cells of the building or prop P is in add no feature opacity (§1.1, #1208). Pinned and broken soldiers still observe. Posture, signature and concealment do **not** apply: you are watching ground, not spotting a man |
 | triangular draw `tri(s)` | `(u_a + u_b − 1) × s` with two `rng.unit()` draws `u_a`, `u_b` in that order. Range −s..s, peaked at 0, mean of its absolute value `s / 3`. No trig, no rejection loop, a fixed number of draws |
+
+### 1.1 Seeing the building or prop P is in (#1208, lead ruling 2026-12-20; sim #1212, not built)
+**Rule.** Let **F(P)** be the map entry that owns cell(P): the building whose footprint holds cell(P)
+(`maps.md` §3, the sim's `buildingAt`), else the polygon prop entry whose cells hold it (`props.md` §2: a
+vehicle, shed, pile or bales entry), else none. A cell with a building or prop feature but no map entry
+(a grid built by hand in a test) has no owner. Owners come from the map's entries alone, whether or not
+the destruction rules are loaded. The observed ray from cell(o) to cell(P) sums `combat.md` §1.2 exactly as today, with one change:
+
+```
+an intermediate cell c that F(P) also owns adds no feature term
+(F(P) ≠ none; "owns" = the same building, or the same prop entry, not the same type)
+```
+
+Everything else on the ray counts as today: the terrain term of every intermediate cell (F(P)'s included),
+the smoke term of every cell (`combat.md` §6.6: intermediate cells in full, the two end cells half, F(P)'s
+cells included), the weather term `k × L` (`weather.md` §4.1; blast dust is not read, §5.3), the elevated
+exemptions (`buildings.md` §7.2), and the feature term of every cell F(P) does not own. The end cells are
+never intermediate (`combat.md` §1.1), so cell(P) and cell(o) add no feature term, as today.
+
+**Why.** A building or a shed is opaque (`combat.md` §1.2: opacity 1.0, no peek), so today a cell deeper
+than its near row is hidden from every observer on the near side, and a mission aimed at a house's centre
+is blind unless someone sees through to that cell. The #713 capture hit this (#1206): a guided mortar aimed
+at a garage's centre fired every round at `spread_first_m` (60 m) instead of `spread_final_m` (4 m), with
+its watcher 20 m away. **Realistic:** an observer adjusts onto the face he sees, and a lasing spot sits on
+the visible wall; seeing the building is seeing where the rounds land. **Fun first:** the rounds go where
+the player clicked. The rule keeps P where it was put (no silent move to a visible cell), so the HUD ring
+and the impacts stay at the click.
+
+**Where it applies.** The one observed test (§1), so every rule that reads it: a guided round's spread
+(§3.3, `n = 0`), an adjusting tube's adjust wait and its count k at impact (§3.3), and the same for smoke
+missions (`combat.md` §6.5). Buildings and props alike, both sides, the player's orders and the opponent
+AI's (`opponent-ai.md` §7 sends `FireMission` at a contact's `pos`, which can be inside a house; the same
+test decides whether that mission is observed, and the AI code does not change).
+
+**Where it does not.** Line of sight for spotting, engaging, hit chance and cover (`combat.md` §1.2, §2,
+§3) is unchanged: seeing a house's wall does not let anyone see or shoot the men behind it. The HUD's
+observed label is a separate hint (§9, `weather.md` §6) and does not change with this rule.
+
+**Edge cases.**
+1. **P on a cell two features claim.** Cannot happen on a loaded map: each cell has one feature by
+   precedence, `building > shed > vehicle > pile > bales > wall > hedge > fence` (`props.md` §2.1 rule 3),
+   and F(P) is the entry whose feature the cell reads: a building if the cell is in a building footprint,
+   else the prop entry (the loader keeps a cell only in the entry whose type wins it). Map rules keep props
+   apart (`props.md` §4); if a map still gives one cell to two prop entries of the same type, F(P) is the
+   one with the lower entry index (first in the map file), as the sim's per-cell prop table already
+   records it.
+2. **Adjoining features** (a terrace of houses; a prop against a house only on a hand-built grid, since
+   `props.md` §4 keeps props 2 cells clear of everything). Only F(P)'s own cells are exempt. A
+   ray that crosses the neighbouring house still adds its 1.0: seeing the end house of a terrace does not
+   observe the middle one.
+3. **A footprint that is not convex** (an L-shaped farmhouse). Every cell F(P) owns is exempt wherever it
+   lies on the ray, so an observer who sees one wing observes a P in the other. One building is one target.
+4. **A garrisoned house whose near wall is visible.** An observer outside who sees the near face (nothing
+   else on the ray adds up to 1, and `distance(o, P) ≤ eye(o)`) observes any P in that house: mortaring a
+   garrison works when the house is watched. A soldier garrisoned in a house observes every P in his own
+   house. A soldier garrisoned in house A looking at house B: A's cells on the ray count as today (F(P) is
+   B), so A's interior still blocks a ray that crosses it.
+5. **Smoke still blinds.** Smoke anywhere on the ray, F(P)'s cells included, counts as today: "smoke the
+   enemy's eyes" (`combat.md` §6.5) is unchanged. So does fog (`weather.md` §4).
+6. **Peek features and damage.** F(P)'s cells add nothing whatever their `peek` (vehicle, pile, bales) and
+   whatever their damage state: the exemption follows ownership, not the cell's current feature. A
+   building in any state of `buildings.md` §19, or a prop in any state including `gone`, still owns its
+   cells; whatever feature term they would add is dropped, and their terrain term still counts.
+7. **P on a hedge, wall or fence.** Hedges, walls and fences are line features and own no cells: F(P) is
+   none and nothing changes (a hedge cell within 2 cells of P already adds nothing, by peek; walls and
+   fences have opacity 0).
+8. **P outside every feature**, including 1 m in front of a wall: F(P) is none, today's rule.
+
+**Worked example (the #713 garage).** Open grid, one shed, `garage_e1` (polygon x 530..536, y 456..460):
+its cells are x 265..267, y 228..229. P = (533, 458), cell (266, 229); F(P) = `garage_e1`. Watcher (a
+rifleman, eye 400 m) at (533, 435), cell (266, 217), 23 m away. The ray is the column x = 266, intermediate
+cells y = 218..228.
+- Today: (266, 228) is a shed cell, opacity 1.0, so the ray's opacity is 1.0, not < 1: **blind**, a
+  guided round flies at 60 m.
+- With §1.1: (266, 228) belongs to `garage_e1` = F(P), so it adds nothing; opacity 0: **observed**, every
+  guided round at 4 m.
+- A second shed entry with cells x 265..267, y 224 between them: (266, 224) is not F(P), so it adds 1.0:
+  **blind**, as today.
+- A smoke cloud on (266, 228) whose smoke term on the ray is at least 1: **blind**, as today.
+
+**Measured (design prototype, main `d1b912d`).** A scratch copy of simcore with this rule behind a switch,
+everything else as main; with the switch off all 13 simcli reference runs match `docs/determinism-runs.md`.
+- **The slice** (`slice.md` §9.15), seeds 1-1,800, AI vs AI: ADC 46.4 % → 46.6 % of decided games (836 →
+  838 wins, all decided), 15 hashes and 2 winners change. Few missions aim inside a feature: the AI aims at
+  the mean of a contact's spotted men (`opponent-ai.md` §3.2), which is rarely inside a house. Of 141,947
+  launches (the run with the rule off), 1,453 had P inside a building or prop (ADC 435 of 45,632, EDP 1,018 of 96,315), and 39 of
+  those changed from blind to observed. Slice seed 1 holds (`10cc8d939d4da23d`).
+- **The village garrison run** (`simcli --village 2`: EDP's heavy mortar shells three garrisoned buildings
+  at their centres): 5 of its 24 launches become observed, the garrison is driven out (men inside at the
+  end 14 → 1) and the dead go 7 : 10 → 16 : 20 (ADC : EDP); hash `236829afca125495` → `db38bfc5a242d5c6`.
+  This is the rule doing its job: a watched house can be shelled. The other 12 reference runs hold.
+- The 908 simcore unit tests all pass with the rule on: #1206's test gives the garage as bare shed cells,
+  which own nothing (above), so T-HE-12 gives it as a prop entry. With that one change, #1206's far-row
+  watchers (23 m and 17 m) observe P, the guided round's spread is 4 m, not 60, and all 4 rounds of each
+  run land inside the 4 m / 2 m box: T-HE-12 (a) passes on the prototype.
 
 ## 2. Data: `combat_rules.json` → `he`
 Shared numbers:
@@ -370,6 +465,43 @@ allow ± 1 for float accumulation; rates use 20,000 trials and the tolerance giv
   R = 400 × 0.6 = 240 m) and spots it at the first spotting tick after its first launch (firing R = 800 m).
 - **T-HE-11 (determinism):** a scenario with a mortar section on each side, each firing a mission at the
   other's rifle squads, gives the same hash on two runs and on Linux and Windows (the existing CI compare).
+- **T-HE-12 (seeing the shed P is in, §1.1, #1208):** the #1206 setup (`simcore/tests/test_optics.cpp`: the
+  repository data, open 320 × 320 grid, `garage_e1` given to the world as a **prop entry** (its map entry,
+  cells from the map loader) and not only as `Feature::Shed` cells: a bare feature cell has no owner and
+  stays blind, which is what #1206's test does today,
+  `adc_guided_mortar` at (480, 200), rifle squads holding fire). Watcher squad at (533, 435), mission at
+  (533, 458), P's cell (266, 229):
+  (a) P is observed and `missionSpread` is 4 (`spread_final_m`) on the first launch tick, and all 4
+      impacts are within 4 m along and 2 m across the line of fire (the #1206 box check). The same with the
+      watcher at (533, 441). This **replaces** #1206's far-row
+      assertion (blind, 60 m); its near-row control (P = (533, 457)) stays observed.
+  For (b) and (c) the only watcher is **one soldier placed at (533, 435)** (`WorldTestAccess::place`, as
+  T-HE-4 places its observer): a squad's wedge spreads its men ±6 m, and a man off the column x = 266 sees
+  past a 3-cell blocker. Both are checked on the first launch tick (a 60 m round may damage the second shed
+  later in the mission).
+  (b) Add a second shed prop entry, polygon x 530..536, y 448..450 (cells x 265..267, y 224): not observed,
+      spread 60. Isolation: the same with the second entry removed: observed, spread 4.
+  (c) Instead of (b), smoke on cell (266, 228) whose smoke term on the ray is at least 1 (any way the
+      test can place it, through the same code as `combat.md` §6.6): not observed. Isolation: no smoke:
+      observed, spread 4.
+  (d) Direct LOS is unchanged: `sightOpacity` (and spotting) between cells (266, 217) and (266, 229) is
+      still ≥ 1 with the garage alone, while (a) holds.
+- **T-HE-13 (buildings, adjoining and the count k):** T-HE-4's setup and tables (`test_indirect.cpp`:
+  destruction cleared), with **no building damage** (no `building_damage` points, so no cell turns `ruin`:
+  a ruin cell has peek and within 2 cells of P would add nothing anyway), and the observer placed at
+  (750, 500), cell (375, 250), **not** `test_indirect.cpp`'s (800, 550) (from there the ray runs down
+  column x = 400 inside H3 only). P = (800, 500), cell (400, 250) with a building entry H1 (a map building, so `buildingAt`
+  returns it) whose footprint is the polygon x 796..806,
+  y 496..506 (cells x 398..402, y 248..252): the ray crosses H1's cells (398, 250) and (399, 250).
+  (a) `RoundLaunched` ticks and `missionSpread` before each launch are T-HE-4's observed timeline exactly
+      (160, 322, 484, 564, …; 50, 31, 12, 12, …): k counts impacts inside H1.
+  (b) Split the footprint into two adjoining buildings, H2 = x 796..800 (cells x 398..399) and H3 = x
+      800..806 (cells x 400..402), same y; P stays in H3. H2's cells add 1.0 each: T-HE-4's no-observer
+      timeline (160, 240, …, 880, all s = 50). Isolation: P at (798, 500), cell (399, 250) in H2: the
+      intermediate H2 cell (398, 250) is exempt, observed timeline again.
+  (c) The same as (a), but the only observer is an infantryman seated in a slot of H1 at tick 0 by test
+      access (any slot cell of H1, before the `FireMission`), in place of the one at (750, 500): observed
+      timeline.
 
 ## 11. Not in M1
 Off-map artillery and air support (call-ins on a timer; the only way artillery fits map 01), counter-battery
@@ -391,6 +523,9 @@ Sim (`role:sim`), after the validator (lead):
    and the MBTs' `direct_soft` is S2.
 2. **S2 direct HE:** `direct` and `direct_soft` (§4). Test T-HE-9. Changes the demo and armed hashes (MBTs
    fire HE at infantry).
+
+**S-OBS, #1212 (§1.1, designed in #1208):** the observed check skips F(P)'s feature term. Tests T-HE-12, T-HE-13. Moves the
+village garrison reference run (§1.1 "Measured"); no new state.
 
 Unreal (`role:unreal`), after S1: order bar button, `T` key, cursor, range rings, mission marker, card
 labels, launch flash, incoming whistle and ring, impact effects and decal, shellfire toast (§9).
