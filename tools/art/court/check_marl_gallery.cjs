@@ -115,6 +115,18 @@ async function film(browser, width) {
     await click('gameClips', 'Fields')
     for (const h of [40, 150]) {
       await click('heights', h + ' m')
+      for (const key of ['Before', 'After']) {
+        await click('treeState', key)
+        await page.waitForFunction(name => {
+          const image = document.querySelector('#gamePhoto img')
+          return image.currentSrc.endsWith(name) && image.complete && image.naturalWidth === 1920 &&
+            image.getBoundingClientRect().width > 0 && image.parentElement.href === image.currentSrc
+        }, '/Tread' + key + h + '.webp')
+      }
+    }
+    await page.locator('#matchView').click()
+    for (const h of [40, 150]) {
+      await click('heights', h + ' m')
       for (const key of ['Original', 'Revised']) {
         await click('treeState', key)
         await page.waitForFunction(name => {
@@ -155,36 +167,44 @@ async function film(browser, width) {
 async function run() {
   const browser = await chromium.launch({channel: process.env.COURT_BROWSER || undefined})
   try {
-    const latest = 'FurrowRevised150.webp'
+    const latest = 'TreadAfter40.webp'
+    const crops = 'FurrowRevised150.webp'
     const hedges = 'WattleStanding40.webp'
     const house = 'CourseHouseSouth40.webp'
     await check(browser, '', '', latest)
-    await check(browser, '', '?fields', latest)
+    await check(browser, '', '?treads', latest)
+    await check(browser, '', '?fields', crops)
+    await check(browser, 'Tread', '', crops)
+    await check(browser, 'Tread', '?treads', crops)
+    for (const key of ['Before', 'After']) {
+      for (const h of [40, 150]) await check(browser, 'Tread' + key + h + '.webp', '', crops)
+    }
     await check(browser, '', '?hedges', hedges)
-    await check(browser, 'Furrow', '', hedges)
+    await check(browser, 'Furrow', '', latest)
+    await check(browser, ['Tread', 'Furrow'], '', hedges)
     for (const key of ['Original', 'Revised']) {
-      for (const h of [40, 150]) await check(browser, 'Furrow' + key + h + '.webp', '', hedges)
+      for (const h of [40, 150]) await check(browser, ['Tread', 'Furrow' + key + h + '.webp'], '', hedges)
     }
     await check(browser, '', '?houses', house)
-    await check(browser, ['Furrow', 'WattleCut150.webp'], '', house)
-    await check(browser, ['Furrow', 'Wattle', 'CourseFarmNorth150.webp'], '', field)
-    await check(browser, ['Furrow', 'Wattle', 'Course'], '', field)
+    await check(browser, ['Tread', 'Furrow', 'WattleCut150.webp'], '', house)
+    await check(browser, ['Tread', 'Furrow', 'Wattle', 'CourseFarmNorth150.webp'], '', field)
+    await check(browser, ['Tread', 'Furrow', 'Wattle', 'Course'], '', field)
     await check(browser, '', '?trees', field)
     await check(browser, '', '?battle', 'battle-761e7b9203d99b54.png')
     await check(browser, '', '?smoke', smoke)
     await check(browser, 'MarlFallen150.webp', '', latest)
     await check(browser, 'Marl', '', latest)
     await check(browser, 'Coal', '', latest)
-    await check(browser, ['Furrow', 'Wattle', 'Course', 'MarlFallen150.webp'], '', smoke)
-    await check(browser, ['Furrow', 'Wattle', 'Course', 'Marl'], '', smoke)
-    await check(browser, ['Furrow', 'Wattle', 'Course', 'Coal'], '', field)
+    await check(browser, ['Tread', 'Furrow', 'Wattle', 'Course', 'MarlFallen150.webp'], '', smoke)
+    await check(browser, ['Tread', 'Furrow', 'Wattle', 'Course', 'Marl'], '', smoke)
+    await check(browser, ['Tread', 'Furrow', 'Wattle', 'Course', 'Coal'], '', field)
     for (const width of [375, 1440]) await film(browser, width)
   } finally {
     await browser.close()
   }
 }
 
-run().then(() => console.log('Hedge, house, field, smoke and tank film routes OK')).catch(error => {
+run().then(() => console.log('Tread, hedge, house, field, smoke and tank film routes OK')).catch(error => {
   console.error(error)
   process.exitCode = 1
 })
