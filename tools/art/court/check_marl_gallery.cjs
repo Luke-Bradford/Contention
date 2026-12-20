@@ -128,16 +128,17 @@ async function film(browser, width) {
     assert.ok(await page.locator('#doorPair').isVisible())
     await page.locator('#earlierClips').selectOption('Tank fittings')
     await page.waitForFunction(() => document.querySelector('#gamePhoto img').currentSrc.endsWith('/PannierFitted40.webp'))
-    await page.locator('#earlierClips').selectOption('Wet tracks')
+    await page.locator('#earlierClips').selectOption('Tracks and fallow')
+    await page.waitForFunction(() => document.querySelector('#gamePhoto img').currentSrc.endsWith('/Fallow40.webp'))
     for (const h of [40, 150]) {
       await click('heights', h + ' m')
-      for (const key of ['After', 'Before']) {
+      for (const [key, prefix] of [['Original', 'SiltBefore'], ['Wet tracks', 'SiltAfter'], ['Fallow', 'Fallow']]) {
         await click('treeState', key)
         await page.waitForFunction(name => {
           const img = document.querySelector('#gamePhoto img')
           return img.currentSrc.endsWith(name) && img.complete && img.naturalWidth === 1920 &&
             img.parentElement.href === img.currentSrc && document.documentElement.scrollWidth <= innerWidth
-        }, '/Silt' + key + h + '.webp')
+        }, '/' + prefix + h + '.webp')
       }
     }
     await page.locator('#matchView').click()
@@ -276,6 +277,9 @@ async function run() {
   try {
     const latest = 'GunNow40.webp'
     for (const h of [40, 150]) await check(browser, 'Strata' + h + '.mp4', '?bursts', latest)
+    await check(browser, '', '?fallow', 'Fallow40.webp')
+    for (const h of [40, 150]) await check(browser, 'Fallow' + h + '.webp', '?fallow', 'SiltAfter40.webp')
+    await check(browser, 'SiltAfter150.webp', '?fallow', latest)
     await check(browser, '', '?ruts', 'SiltAfter40.webp')
     for (const key of ['Before', 'After']) {
       for (const h of [40, 150]) await check(browser, 'Silt' + key + h + '.webp', '?ruts', latest)

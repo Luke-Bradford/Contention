@@ -68,6 +68,8 @@ RETIRED = {'battle-8a4086aa51aaf996.png', 'battle-293fa0737f6c9666.png',
            'playback/06_casualty.mp4', 'playback/09_armour.mp4', 'playback/12_destruction.mp4'}
 RETIRED.update(f'playback/Bough{key}{h}.webp' for key in ('Before', 'Standing', 'Down') for h in (40, 150))
 PLAYBACK = (
+    ('playback/Fallow40.webp', '46e1ac13b2a31ddfb89c98de22fabbafb959b5118c4ce92eeae1f082e1cd8d27'),
+    ('playback/Fallow150.webp', '46d9eb683548311e0df83ab69e7a732e8dfe5dbbf7bd265f06c6d89f0932424d'),
     ('playback/Strata40.mp4', 'eb6395b0ff031e12872e78dbf9d977830e168db99651d1cee336742b8cec1909'),
     ('playback/Strata150.mp4', '383c277219db30106229a51f8c5226d0d7aa975db32c818cf840c1d2ab209ef3'),
     ('playback/SiltBefore40.webp', 'df5c241574d8a34540875b1b8c3ccf6261bbd9bdc2848151f5ae7a255f7bffeb'),
