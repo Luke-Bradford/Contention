@@ -364,3 +364,7 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      hand-set feature cells belong to no entry and silently skip the rule (#1208, PR #1213).
 160. When an effect is scaled by a rule that returns "empty" on bad or missing input, check that the empty case
      doesn't zero effects that don't depend on that rule (#1207, PR #1216).
+161. Use the same Vale map digest helper in exporters, Unreal studies and tests. Keep the historic LF pin first
+     and test both checkout line endings (#916, PR #1224).
+162. For optional private gallery sets test publication with missing, partial and complete media. Check the
+     fallback and complete routes in the viewer as well (#916, PR #1224).

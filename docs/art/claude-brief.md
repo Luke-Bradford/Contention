@@ -2055,3 +2055,25 @@ and replay restore the right mesh and the low roots sit on the ground.
 Check visibility at 40 m and 150 m, instance and draw counts, GPU time,
 frame times and memory against the existing dressing. A lower triangle
 count alone does not demonstrate a frame saving.
+
+## 20 Dec 2026 · #916 · Crop surfaces at the Vale west lane
+
+Please trial `Saved/Court/Furrow916Kit` on a disposable Vale build.
+Check its ground.json against
+[the delivery record](../../tools/art/court/furrow_release.json).
+Set `CONTENTION_VALE_GROUND` to the kit for the existing
+`tools/unreal/import_vale_ground.py` import. Keep Organic as the
+control. Both use the same map, material, scan set and texture sizes.
+
+Compare the #1188 turnout at (381, 786) with the tank and planting
+fixed, north up, no HUD at 40 and 150 m. Include the traffic pass,
+live grade, a pan, camera return and a ground impact on each side of
+the verge. Check the corner of the soil field to the southeast and
+the fallow field just south of the lane. The old puddle ends on the
+lane still look rectangular. Keep mud, dust, cover, movement and all
+other gameplay decisions on the existing sim inputs.
+
+The [art comparison](../../tools/art/court/FURROW.md) uses a private
+target-grade mesh without live traffic or streaming. Please compare
+the two map imports at the same tick for GPU and frame time, texture
+residency and memory before promotion.

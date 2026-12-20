@@ -156,7 +156,7 @@ def yard(component, *, hedge=False):
             plant("grass_" + str(rng.randrange(3)), x, y, rng.uniform(0.39, 1.17))
 
 
-def scene(dest, *, hedge=False):
+def scene(dest, *, hedge=False, surface=None, origin=(0.0, 0.0, 0.0)):
     """Set up a matched camera and return the world, scene helpers and fixed view renderer."""
     world, actors = blank_stage()
     dest.mkdir()
@@ -199,7 +199,10 @@ def scene(dest, *, hedge=False):
     mist.set_fog_inscattering_color(ue.LinearColor(0.162, 0.169, 0.177, 1.0))
     mist.set_fog_max_opacity(0.27)
     mist.set_start_distance(480.0)
-    yard(component, hedge=hedge)
+    if surface is None:
+        yard(component, hedge=hedge)
+    else:
+        surface(component)
     camera = spawn(ue.SceneCapture2D)
     capture = camera.capture_component2d
     target = R.create_render_target2d(world, 1920, 1080, ue.TextureRenderTargetFormat.RTF_RGBA8)
@@ -229,8 +232,9 @@ def scene(dest, *, hedge=False):
     def frame(path, h, yaw, offset_y=0.0):
         pitch = brew.PITCH[h]
         d = (100 * h - 145.0) / tan(radians(pitch))
+        ox, oy, oz = origin
         camera.set_actor_location_and_rotation(
-            V(-d * cos(radians(yaw)), 100 * offset_y - d * sin(radians(yaw)), h * 100),
+            V(100 * ox - d * cos(radians(yaw)), 100 * (oy + offset_y) - d * sin(radians(yaw)), (h + oz) * 100),
             Rot(yaw=yaw, pitch=-pitch),
             False,
             True,

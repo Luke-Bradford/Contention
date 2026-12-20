@@ -6,6 +6,7 @@ import numpy as np
 
 from mill_site import LO, HI, elevations
 from vale_plan import checks
+from vale_map_digest import map_digests
 
 DATA = Path(__file__).resolve().parents[3]/'data'
 SURVEY = DATA/'maps/brodek_vale'
@@ -69,7 +70,7 @@ def corners():
 
 
 def survey_hash():
-    return hashlib.sha256((SURVEY/'map.json').read_bytes().replace(b'\r\n', b'\n')).hexdigest()
+    return map_digests((SURVEY/'map.json').read_bytes())[0]
 
 
 def save_grid(folder, views, h):

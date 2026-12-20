@@ -68,6 +68,10 @@ RETIRED = {'battle-8a4086aa51aaf996.png', 'battle-293fa0737f6c9666.png',
            'playback/06_casualty.mp4', 'playback/09_armour.mp4', 'playback/12_destruction.mp4'}
 RETIRED.update(f'playback/Bough{key}{h}.webp' for key in ('Before', 'Standing', 'Down') for h in (40, 150))
 PLAYBACK = (
+    ('playback/FurrowOriginal40.webp', '65e8c9c5ee015428a416281632b8d2a7bd60b5e9ff62400cca603957622a21b5'),
+    ('playback/FurrowOriginal150.webp', '233d96465b99a27d8710f765a1271ca419943246d11faed0c930c77ab85566a8'),
+    ('playback/FurrowRevised40.webp', 'fd657f1c1dc3c31fd17ca8ac44f7524df89c6558537b6dc74aa1f67da2089e72'),
+    ('playback/FurrowRevised150.webp', '9b69a4233b0e4a5bedf79d1d0a03950226c3c23f6aefe3c9d0011847c354a13e'),
     ('playback/WattleOriginal40.webp', '608d9351116102d480e5fd39cd3e94b6e20dd400b7f03cebf7231737baec61d9'),
     ('playback/WattleOriginal150.webp', '2628b5c5a30560a99ff25ec307e7db2f78fb422931b88e7a2b5b27a3960bce18'),
     ('playback/WattleStanding40.webp', '8dd97d7d12f7abff3662a5ab24d74fd2647057162ab64f80552555152b5c3295'),

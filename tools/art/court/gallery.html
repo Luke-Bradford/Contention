@@ -851,10 +851,12 @@ window.artNow=({template,data,revision})=>{
   const distant='battle-c150a2f40c5e82e1.png';
   const ruins=['battle-6de708bf9ce75518.png','battle-34332769d8875fa3.png'];
   const doors='Door hits', doorPair=$('#doorPair'), frames=Array.from(doorPair.querySelectorAll('img'));
-  const margin='Field edge', state=$('#treeState');
+  const margin='Fields', state=$('#treeState');
   const treeFile=(key,h)=>'playback/Marl'+key+h+'.webp';
   const treeKeys=['Before','Now','Hit','Wreck','Fallen'];
   const treeHeights=[40,150];
+  const fieldFile=(key,h)=>'playback/Furrow'+key+h+'.webp';
+  const hasFields=['Original','Revised'].every(key=>treeHeights.every(h=>reviews.includes(fieldFile(key,h))));
   const hasTrees=treeKeys.every(key=>treeHeights.every(h=>reviews.includes(treeFile(key,h))));
   const houses='Houses', houseStates=['Intact','South down','North down'];
   const houseFile=(kind,side,h)=>'playback/Course'+kind+side.split(' ')[0]+h+'.webp';
@@ -1028,12 +1030,34 @@ window.artNow=({template,data,revision})=>{
    menu(state,houseStates,value=>{side=value;update()},side);
    menu(heights,treeHeights.map(v=>v+' m'),label=>{height=parseInt(label,10);update()});
   }
+  function showFields(){
+   stopClip(false,margin);
+   const heights=$('#heights');
+   let height=150, key='Revised';
+   heading.textContent='Vale west lane';
+   match.hidden=!hasTrees;heights.hidden=state.hidden=false;
+   match.textContent='Earlier field study';match.onclick=()=>showTrees();
+   function update(){
+    date.textContent='20 Dec 2026 · Unreal staging · '+height+' m';
+    caption.textContent=key==='Original'?
+     'The original Vale material repeats the same rows across different crops. The tank and planting are fixed for comparison.':
+     height===150?'Follow the turning tracks in the wheat above the lane. Stubble lies to the left, fallow ground and ploughed soil below.':
+     'Faint old passes remain in the fallow ground. Compare the verge and the turning tracks above the tank. The muddy lane is unchanged.';
+    photo.href=fieldFile(key,height);
+    const img=photo.querySelector('img');
+    img.alt=key+' fields at the west lane at '+height+' m. Open the full frame.';
+    img.src=photo.href;
+   }
+   menu(state,['Original','Revised'],value=>{key=value;update()},key);
+   menu(heights,treeHeights.map(v=>v+' m'),label=>{height=parseInt(label,10);update()},height+' m');
+  }
   function showTrees(){
    stopClip(false,margin);
    const heights=$('#heights');
    let height=40, key='Now';
    heading.textContent='Field entrance';
-   match.hidden=true;heights.hidden=state.hidden=false;
+   match.textContent='Vale fields';match.onclick=()=>showFields();
+   match.hidden=!hasFields;heights.hidden=state.hidden=false;
    const notes={
     Before:'Previous field study. Compare the tank and wheel ruts at 40 m and the low meadow at 150 m.',
     Now:'Worn paint on the gun and side armour. Look for broken ruts and grass between them, then follow the lower field at 150 m.',
@@ -1076,7 +1100,7 @@ window.artNow=({template,data,revision})=>{
    state.hidden=true;
    if(name===hedges){showHedges();return}
    if(name===houses){showHouses();return}
-   if(name===margin){showTrees();return}
+   if(name===margin){if(hasFields)showFields();else showTrees();return}
    if(name===doors){showDoors();return}
    if(name===battle||name===house){stopClip(false,name);return}
    if(name==='Packs'){stopClip();showPacks(true);match.onclick=()=>stopClip()}
@@ -1151,10 +1175,11 @@ window.artNow=({template,data,revision})=>{
    else currentViews.unshift(doors);
   }
   earlier.hidden=earlier.options.length===1;
-  if(hasTrees)currentViews.unshift(margin);
+  if(hasTrees&&!hasFields)currentViews.unshift(margin);
   if(shots[burn].length)currentViews.unshift(burn);
   if(hasHouses)currentViews.unshift(houses);
   if(hasHedges)currentViews.unshift(hedges);
+  if(hasFields)currentViews.unshift(margin);
   clips.classList.toggle('withStudy',currentViews.length>3);
   menu(clips,currentViews,showClip,battle);
   clips.hidden=clips.children.length<2;
@@ -1175,7 +1200,8 @@ window.artNow=({template,data,revision})=>{
    lead.hidden=name!==studies;
    if(!shot.hidden){
     stop();request++;panel.hidden=true;$('main').hidden=true;
-    if(hasHedges&&(location.search==='?hedges'||!location.search))showHedges();
+    if(hasFields&&(location.search==='?fields'||!location.search))showFields();
+    else if(hasHedges&&(location.search==='?hedges'||!location.search))showHedges();
     else if(hasHouses&&(location.search==='?houses'||!location.search))showHouses();
     else if(hasSmoke&&(location.search==='?smoke'||(!hasTrees&&!location.search)))showSmoke();
     else if(location.search==='?doors'&&hasDoors)showDoors();

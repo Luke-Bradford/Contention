@@ -9,6 +9,7 @@ from random import Random
 import numpy as np
 from PIL import Image, ImageDraw
 from vale_vegetation import PPM, SIDE, sites
+from vale_map_digest import map_digests
 
 HERE = Path(__file__).resolve().parent
 SURVEY = HERE.parents[2]/'data/maps/brodek_vale'
@@ -113,8 +114,8 @@ def scatter(world, assets, plants):
 
 
 def export(folder):
-    raw = (SURVEY/'map.json').read_bytes().replace(b'\r\n', b'\n')
-    digest = hashlib.sha256(raw).hexdigest()
+    raw = (SURVEY/'map.json').read_bytes()
+    digest = map_digests(raw)[0]
     plants = (folder.parent/'plants.json').read_bytes()
     plant_hash = hashlib.sha256(plants).hexdigest()
     if digest != STUDY['map_sha256_lf'] or plant_hash != STUDY['records_sha256']['plants.json']:
