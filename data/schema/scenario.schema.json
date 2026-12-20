@@ -69,7 +69,7 @@
       "additionalProperties": false,
       "properties": {
         "side": {"type": "integer", "minimum": 0, "maximum": 7, "description": "PlayerId of the side that must cross; the other side has no objective."},
-        "exit_zone": {"type": "array", "items": {"$ref": "#/$defs/point"}, "minItems": 3, "description": "Polygon in map metres (rule P on the position): the friendly lines. A wounded man inside it is treated; a listed vehicle inside it is across."},
+        "exit_zone": {"type": "array", "items": {"$ref": "#/$defs/point"}, "minItems": 3, "maxItems": 64, "description": "Polygon in map metres (rule P on the position): the friendly lines. A wounded man inside it is treated; a listed vehicle inside it is across."},
         "vehicles": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 1, "maxItems": 8, "uniqueItems": true, "description": "Force indices (positions in forces) of the vehicles that must be across. Lost if one dies, or is immobilised outside the exit zone."},
         "deadlines_s": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 14400}, "minItems": 1, "maxItems": 64, "description": "One per wounded man of the side, in force order then member order: seconds from the start at which he dies of wounds unless he is treated by then; 0 = never."},
         "wounded_needed": {"type": "integer", "minimum": 0, "maximum": 64, "description": "Fewest treated wounded for a win."},

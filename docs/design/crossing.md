@@ -119,6 +119,8 @@ zone, listed vehicles and wounded, deadlines, needed, limit) is fixed at load an
 config. A world without a `crossing` block hashes as before.
 
 ### 4.3 Worked examples (the test's numbers)
+Loading takes about 35 s (§5's worked example: bearers assigned on tick 0, a few metres, a 2 s lift, about 28 s to
+the ramp); the examples round it to 0:40.
 - **Lane, all aboard.** The casualty squad loads its four wounded into the Bulwark by 0:40; the Bulwark drives the
   road (29 s measured from the start zone to the village) and is in the zone at 1:10. On that step W₁–W₄ are treated
   (step 1), the vehicle is across and every Wᵢ is resolved: **ADC wins, crossed**, 4 of 4, at 1:10. If the tank
@@ -126,7 +128,7 @@ config. A world without a `crossing` block hashes as before.
 - **Way round, all aboard.** Loaded by 0:40, then 2:17 of driving west round the hedges: in the zone at 2:57. W₁ died
   of wounds at 2:00 (step 2 on tick 2,400). W₂–W₄ are treated at 2:57 and every Wᵢ is resolved: **ADC wins,
   crossed**, 3 of 4.
-- **Way round on foot.** The casualty squad carries its wounded west (about 700 m at 1.2 m/s: about 10 min); the
+- **Way round on foot.** The casualty squad carries its wounded west (656 m of route legs at 1.2 m/s: about 9:10); the
   Bulwark goes round empty by 2:30. W₁ is lost at 2:00, W₂ and W₃ at 6:00: n − lost = 1 < 3 on tick 7,200: **EDP
   wins, wounded_lost**, at 6:00.
 - **Lane, late.** Loaded by 0:40, the Bulwark waits for the rifle squads' smoke and dashes at 1:40: in the zone at
@@ -142,10 +144,10 @@ different number of men:
 
 | Plan | Arrives | Saved | Risk |
 | --- | --- | --- | --- |
-| Lane, all aboard, no screen | ~1:10 | 4 | the Bulwark dies in 27–30 of 40 seeds: everything lost |
+| Lane, all aboard, no screen | ~1:10 | 4 | the Bulwark dies in 27–30 of 40 seeds (§8: 10–13 of 40 across): everything lost |
 | Way round, all aboard, hold fire | ~3:00 | 3 (W₁ lost at 2:00) | none measured (40 of 40) |
 | Way round, all aboard, firing | — | — | 30 of 40 lost at the hedge corner: it opened fire and showed itself (§8) |
-| Everyone round on foot | ~10–11 min | 1 | a loss: W₂, W₃ at 6:00 |
+| Everyone round on foot | ~9:10 | 1 | a loss: W₂, W₃ at 6:00 |
 
 So the safe plan wins with 3, and the urgent man is the stake: save him only by crossing the lane in the first two
 minutes, with a plan that makes the lane safe (smoke, the missile, or making the tank shoot at something else first)
@@ -165,7 +167,7 @@ moved, so this section adds a carry, only for squads with **carry on**. Numbers:
 | `reach_m` | 25 | farthest a bearer goes to fetch a man of his squad (= `drills.casualty.drag_reach_m`) |
 
 **Realism vs fun.** A fireman's carry or a two-man drag moves at a slow walk and tires men out in a few hundred
-metres; 1.2 m/s without rests over 700 m is generous (fun first: no fatigue model). One bearer per man is realistic
+metres; 1.2 m/s without rests over 656 m is generous (fun first: no fatigue model). One bearer per man is realistic
 for a carry; a stretcher needs two to four, and the test does not model stretchers.
 
 ### 5.1 Spawn
@@ -243,7 +245,7 @@ squad's ((500, 900) to (521, 925)): seats needed 5 + 4 = 9 of 9. Each bearer car
 | Lane (main road) | Bulwark, fast | 29 s | about 110 m at 390 m: the tank gets a shot |
 | Way round west | Bulwark, fast or hold fire | 2:17 | not if it does not fire; the hedge corner shows it if it does |
 | Way round west | rifle squad on foot, normal | 5:27 | never spotted |
-| Way round west | casualty squad carrying | about 10 min (700 m at 1.2 m/s + lifting) | never, if it stays west of the hedge |
+| Way round west | casualty squad carrying | about 9:10 (656 m at 1.2 m/s + lifting; research §4.3) | never, if it stays west of the hedge |
 | Lane on foot | anyone | 110 m in the open at 390 m | yes: machine gun and HE; do not |
 
 ## 7. What the player sees before committing
@@ -333,7 +335,7 @@ crossing config built in the test unless the scenario file is named.
 
 **T-CROSS (S-CROSS)**
 - **T-CROSS-1 (load):** `scenario_crossing.json` loads: side 0, zone of 4 points, vehicles [3], listed wounded W₁–W₄
-  = squad 0's members 5, 6, 7, 8 in that order with deadlines 120, 360, 360, 900 s, needed 3, limit 18,000 ticks.
+  = squad 0's members 5, 6, 7, 8 in that order with deadlines 120, 360, 360, 900 s, needed 3, limit 900 s.
   After 1 step members 5–8 are wounded (hp 0, `soldierAlive` false, `soldierWounded` true) and 0–4 alive; no `Kill`.
   The same file with a `victory` block added, with `vehicles` [0] (a rifle squad), or with `deadlines_s` of length 3,
   fails the load (nothing spawned).

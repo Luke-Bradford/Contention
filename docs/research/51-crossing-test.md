@@ -16,7 +16,7 @@ decision made before the move.
   4 h, *routine* within 24 h (US Army FM 4-02.2 / ATP 4-02.2, *Medical Evacuation*, 9-line request, line 3). The test
   keeps the three tiers and compresses hours to minutes (2:00, 6:00, 15:00): **fun first**.
 - **Carrying a man.** A fireman's carry or a two-man drag moves at a slow walk, about 1 m/s, and exhausts the bearer
-  in a few hundred metres; stretcher parties of four take turns. Our 1.2 m/s for 700 m with no rests and one bearer
+  in a few hundred metres; stretcher parties of four take turns. Our 1.2 m/s for 656 m with no rests and one bearer
   is generous: **fun first** (no fatigue model in the sim). Loading a casualty into a vehicle takes seconds when he
   is already carried, so the lift (`pickup_s` 2) is the only pause.
 - **The tank's gun.** A modern 125 mm autoloader fires about 7–8 rounds a minute (our `cannon_125`: 7/min, 8.6 s
@@ -72,7 +72,9 @@ Bulwark route (300, 858) → (289, 700) → (250, 590) → (270, 430) → (380, 
 | Route normal, hold fire | 40/40 | tick 2740 |
 | Route normal, fire at will | 10/40 | at the hedge corner the Bulwark spots the tank at 606 m and opens fire with its HMG (firing posture 2.0); the tank sees it and kills it |
 
-A rifle squad walking the same way round at normal pace (unencumbered): 6546 ticks (5:27), never spotted.
+A rifle squad on foot round the west, hugging the hedge, at normal pace (unencumbered), from (500, 900): route
+(300, 858) → (289, 830) → (289, 650) → (292, 612) → (330, 580) → (400, 540) → (470, 520), 656 m of legs: 6546 ticks
+(5:27, about 2.0 m/s), never spotted. The Bulwark's way round is 918 m of legs from its start (6.7 m/s).
 
 ### 4.4 Smoke screens (tank at (930, 690), 60 m lane)
 A scratch variant: a rifle squad placed at the road (500, 684) and the AT team at the orchard edge (494, 630), both
@@ -112,12 +114,13 @@ from S-CARRY's rules) and the routes:
 | --- | --- | --- | --- | --- | --- |
 | Lane, loaded | ~1:10 | saved | saved | saved | won 4/4 if the Bulwark lives (10–13 of 40 unscreened) |
 | Way round, loaded, hold fire | ~2:57 | lost | saved | saved | won 3/4 |
-| All on foot round the west | ~10–11 min | lost | lost | saved | lost at 6:00 |
+| All on foot round the west | ~9:10 | lost | lost | saved | lost at 6:00 |
 
 So the deadlines make each plan's cost visible and give the safe plan a win; the urgent man is the prize for a plan
 that makes the lane safe.
 
 ## 5. Not measured
-- The carry itself (S-CARRY is not built): the foot times are 700 m ÷ 1.2 m/s plus lifting, not runs.
+- The carry itself (S-CARRY is not built): the foot times are 656 m ÷ 1.2 m/s (546 s) plus
+  the lift, not runs.
 - Anything with an AI commander (the test has none by design).
 - Unreal: nothing in the test was looked at in the engine; the scenario is not wired to a play path yet (U-CROSS).
