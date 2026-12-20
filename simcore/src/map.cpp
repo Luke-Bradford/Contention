@@ -1055,13 +1055,18 @@ void parseCrossing(Reader& r, const JsonValue& v, const DataTables& data, Loaded
                 continue;
             }
             const ScenarioForce& f = s.forces[k];
-            if (f.player != cfg.side)
+            bool good = true;
+            if (f.player != cfg.side) {
+                good = false;
                 r.fail(at, "force " + std::to_string(k) + " is player " + std::to_string(f.player) +
                                "'s, not the crossing side's");
-            if (f.unitType < data.units.size() && !data.units[f.unitType].drives())
+            }
+            if (f.unitType < data.units.size() && !data.units[f.unitType].drives()) {
+                good = false;
                 r.fail(at, "force " + std::to_string(k) + " (" + data.units[f.unitType].id +
                                ") is not a wheeled or tracked vehicle");
-            cfg.vehicles.push_back(k);
+            }
+            if (good) cfg.vehicles.push_back(k); // check 5 below reads only the listed vehicles that passed
         }
     }
     std::vector<std::int64_t> deadlines;

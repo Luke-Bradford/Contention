@@ -4,9 +4,10 @@
 #include "simcore/victory.h"
 
 #include <algorithm>
-#include <cmath>
+#include <cstdint>
 
 #include "simcore/hash.h"
+#include "simcore/los.h"
 #include "simcore/map.h"
 #include "simcore/world.h"
 
@@ -188,16 +189,17 @@ std::uint32_t World::crossingSoldier(std::uint32_t i) const {
     return squads_[w.squad].members[w.member];
 }
 
-// Rule P on the position's 2 m cell: the cell's centre (2x + 1, 2y + 1) in whole metres, so the polygon test
-// is exact integer maths. A position too far out to be a cell (or not finite) is outside: the exit zone lies
-// inside the map.
+// Rule P on the position's 2 m cell: the cell is los.h cellOf(), the one cell rule every LOS and cover read
+// uses; its centre (2x + 1, 2y + 1) in whole metres makes the polygon test exact integer maths. A position
+// too far out to be a cell (or not finite) is outside, before cellOf() narrows it to int32: the exit zone
+// lies inside the map.
 bool World::inExitZone(Vec2 p) const {
     if (!config_.crossing) return false;
     constexpr Scalar kFar = Scalar(1'000'000);
-    if (!(std::abs(p.x) < kFar && std::abs(p.y) < kFar)) return false;
-    const auto cx = static_cast<std::int64_t>(std::floor(p.x / kCellSizeM));
-    const auto cy = static_cast<std::int64_t>(std::floor(p.y / kCellSizeM));
-    return insidePolygon(config_.crossing->exitZone, 2 * cx + 1, 2 * cy + 1);
+    if (!(p.x > -kFar && p.x < kFar && p.y > -kFar && p.y < kFar)) return false;
+    const CellXY cell = cellOf(p);
+    return insidePolygon(config_.crossing->exitZone, 2 * std::int64_t(cell.x) + 1,
+                         2 * std::int64_t(cell.y) + 1);
 }
 
 // The end check's reading of listed vehicle k (4.2 step 3.1, crossing.md 1 "across"). A listed squad that
