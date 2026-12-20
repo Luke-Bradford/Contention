@@ -1992,3 +1992,22 @@ fills the ditch at the gateway. Nothing changed in game.
   structure. Preserve the separate burning core and falling debris.
   Check a single falling half as well as a full collapse. An intact
   opposite wall must not emit a matching ring.
+
+## 20 December 2026 · #916 · Loose plate ground marks for #1187
+
+The missing pack is in `Saved/Court/Skid916Kit/Install`. See
+[the material pin](../../tools/art/court/skid_release.json) and
+[SKID.md](../../tools/art/court/SKID.md). No other package changes.
+
+Please bind `CourtDoor::Scuff::Trail` on each released Spur sheet in
+`FLoose::Tick`, using the support strike from the moving plate before
+the piece resets. Use actual ground and wetness. Skip unknown ground,
+water and hidden events. Retire the evidence with the owning piece.
+Use one bounded batch per visible area and share the opaque material.
+Keep the marks out of the simulation and collision system.
+
+Please compare marks on and off at 40 m and 150 m on a slope,
+with a second strike, overlapping losses, camera return and fog of war.
+Check the live count, memory, ground queries, mesh update and frame
+cost. Keep evidence position and expiry independent of camera height.
+Test a distance cutoff if the 150 m marks do not resolve.

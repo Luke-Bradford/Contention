@@ -2,13 +2,16 @@
 #include "ardent_sides.h"
 #include "brew_capture.h"
 #include "keel_flight.h"
+#include "plate_scuff.h"
 #ifdef COURT_SPUR
 #include "spur_sides.h"
 #endif
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 using namespace CourtDoor;
@@ -168,6 +171,76 @@ void test(const Plates& mesh, const Mesh* driving)
     std::cout << contacts << (driving ? " driving" : " synthetic") << " positions passed\n";
 }
 
+void scuffTest()
+{
+    using namespace CourtDoor::Scuff;
+    const auto plane = [](double x, double y) { return .18*x-.07*y; };
+    const Vec axis{-.18,.07,1.};
+    const RoadHit hit{{0,0,0},axis*(1./std::sqrt(axis.square())),{54,550,-411},290};
+    Trail trail;
+    Patch mark;
+    using R = Receiver;
+    auto record = [&](int t, RoadHit sample, R surface, double wet)
+    {
+        return trail.record(t,sample,surface,wet,916,plane,mark);
+    };
+    check(!record(0,hit,R::soil,0.));
+    check(!record(75,hit,R::none,0.));
+    check(!record(76,hit,R::paving,1.2));
+    RoadHit bad = hit;
+    bad.impulse = 75.;
+    check(!record(77,bad,R::soil,0.));
+    bad = hit;
+    bad.incoming.z = 1400.;
+    check(!record(77,bad,R::soil,0.));
+    bad.point.x = std::numeric_limits<double>::quiet_NaN();
+    bad.incoming = hit.incoming;
+    check(!record(77,bad,R::soil,0.));
+    check(!trail.record(78,hit,R::soil,0.,916,[&](double x,double y)
+    {
+        return y>35. ? std::numeric_limits<double>::quiet_NaN() : plane(x,y);
+    },mark));
+    check(mark.count==0);
+    check(record(78,hit,R::soil,0.));
+    check(mark.count==92);
+    const auto first = mark.faces[0];
+    double extent = 0.;
+    for (int i=0; i<mark.count; ++i)
+    {
+        const auto& f = mark.faces[i];
+        check((f.b-f.a).cross(f.c-f.a).z>0.);
+        check(f.colour.finite() && f.roughness>0. && f.roughness<=1.);
+        for (auto v : {f.a,f.b,f.c})
+        {
+            const double dz = v.z-plane(v.x,v.y);
+            check(dz>=-.401 && dz<12.);
+            check(std::abs(v.x)<44.);
+            extent = std::max(extent,v.y);
+        }
+    }
+    check(extent>55.);
+    check(!record(80,hit,R::soil,0.) && !mark.count);
+    check(record(117,hit,R::soil,.8));
+    check(mark.faces[0].roughness<first.roughness);
+    check(record(163,hit,R::paving,0.));
+    const auto rub = mark.faces[0];
+    check(Trail{}.record(163,hit,R::soil,0.,916,plane,mark));
+    check((rub.b-rub.c).square()<(mark.faces[0].b-mark.faces[0].c).square());
+    check(!record(199,hit,R::soil,0.) && !mark.count);
+    trail = Trail{};
+    check(record(78,hit,R::soil,0.));
+    check((mark.faces[0].a-first.a).square()==0.);
+    check((mark.faces[0].colour-first.colour).square()==0.);
+    const RoadHit drop{{},{0,0,1},{0,0,-290},180.};
+    auto floor = [](double,double) { return 0.; };
+    check(Trail{}.record(45,drop,R::soil,0.,0,floor,mark));
+    check(mark.faces[0].a.x<0.);
+    check(Trail{}.record(45,drop,R::soil,0.,180,floor,mark));
+    check(mark.faces[0].a.x>0.);
+    check(!Trail{}.record(45,drop,R::soil,0.,0,[](double,double){return 64.;},mark));
+    check(!mark.count);
+}
+
 int main(int argc, char** argv)
 {
     if (argc<2 || argc>3) return 1;
@@ -198,6 +271,7 @@ int main(int argc, char** argv)
 #else
     const auto mesh = readPart(argv[1]);
 #endif
+    scuffTest();
     test(mesh,nullptr);
     if (argc==3)
     {

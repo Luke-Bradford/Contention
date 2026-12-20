@@ -1,17 +1,21 @@
 // One real visual contact, admitted as a penetration for the art study only.
 #include "ardent_sides.h"
 #include "brew_capture.h"
+#include "plate_scuff.h"
 #ifdef COURT_SPUR
 #include "spur_sides.h"
 #endif
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <ostream>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 namespace
@@ -56,7 +60,8 @@ int main(int argc, char** argv)
     using namespace CourtDoor;
     using namespace CourtDoor::Capture;
     namespace A = CourtDoor::Ardent;
-    if (argc!=5) return 1;
+    const bool marks = argc==6 && std::string_view(argv[5])=="--scuffs";
+    if (argc!=5 && !marks) return 1;
     const std::filesystem::path folder = argv[1], kit = argv[2], dest = argv[4];
     const auto hull = readPart(folder/"adc_mbt_Hull.raw"), gun = readPart(folder/"adc_mbt_Turret.raw");
     const auto tube = readPart(folder/"adc_mbt_Gun.raw");
@@ -94,10 +99,36 @@ int main(int argc, char** argv)
         for (auto channel : state.panels()[i].pack(i,0)) track << ' ' << channel;
         track << '\n';
     }
+    std::ofstream skid;
+    Scuff::Trail trail;
+    if (marks)
+    {
+        skid.open(dest/"scuffs.txt");
+        skid << std::setprecision(17);
+    }
     for (int tick=0; tick<620; ++tick)
     {
         RoadHit strike;
         if (tick && free.tick(ground,&strike)==Flight::State::inactive) return 5;
+        if (marks && strike.impulse>75)
+        {
+            auto bed = [&](double x, double y)
+            {
+                const auto floor = ground(x,y);
+                return floor.normal.z>0 ? floor.height : std::numeric_limits<double>::quiet_NaN();
+            };
+            Scuff::Patch patch;
+            if (trail.record(tick,strike,Scuff::Receiver::soil,.34,916,bed,patch))
+            {
+                for (int j=0; j<patch.count; ++j)
+                {
+                    const auto& face = patch.faces[j];
+                    skid << tick;
+                    for (Vec v : {face.a,face.b,face.c,face.colour}) write(skid,v);
+                    skid << ' ' << face.roughness << '\n';
+                }
+            }
+        }
         if (tick) state.advance(Flight::step);
         pose(track,free.pose());
         track << ' ' << strike.impulse;
@@ -106,6 +137,11 @@ int main(int argc, char** argv)
             if (state.panels()[i].bend>0.) pose(track,state.mounted(body,i));
         track << '\n';
         if (strike.impulse>75) std::cout << tick << " impulse " << strike.impulse << '\n';
+    }
+    if (marks)
+    {
+        skid.close();
+        if (!skid) return 7;
     }
     track.close();
     if (!track || free.state()!=Flight::State::resting) return 6;
