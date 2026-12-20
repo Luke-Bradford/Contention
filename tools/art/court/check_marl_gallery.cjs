@@ -112,7 +112,19 @@ async function film(browser, width) {
     await page.waitForFunction(() => document.querySelector('#gamePhoto img').currentSrc.endsWith('battle-34332769d8875fa3.png'))
     await page.locator('#earlierClips').selectOption('Door hits')
     assert.ok(await page.locator('#doorPair').isVisible())
-    await click('gameClips', 'Field edge')
+    await click('gameClips', 'Fields')
+    for (const h of [40, 150]) {
+      await click('heights', h + ' m')
+      for (const key of ['Original', 'Revised']) {
+        await click('treeState', key)
+        await page.waitForFunction(name => {
+          const image = document.querySelector('#gamePhoto img')
+          return image.currentSrc.endsWith(name) && image.complete && image.naturalWidth === 1920 &&
+            image.getBoundingClientRect().width > 0 && image.parentElement.href === image.currentSrc
+        }, '/Furrow' + key + h + '.webp')
+      }
+    }
+    await page.locator('#matchView').click()
     for (const h of [150, 40]) {
       await click('heights', h + ' m')
       for (const key of ['Before', 'Now', 'Hit', 'Wreck', 'Fallen']) {
@@ -123,6 +135,8 @@ async function film(browser, width) {
         }, '/Marl' + key + h + '.webp')
       }
     }
+    await page.locator('#matchView').click()
+    await page.waitForFunction(() => document.querySelector('#gamePhoto img').currentSrc.endsWith('/FurrowRevised150.webp'))
     await click('gameClips', 'Battle tank')
     await page.locator('#matchView').click()
     await page.waitForFunction(() => {
@@ -141,23 +155,26 @@ async function film(browser, width) {
 async function run() {
   const browser = await chromium.launch({channel: process.env.COURT_BROWSER || undefined})
   try {
-    const latest = 'WattleStanding40.webp'
+    const latest = 'FurrowRevised150.webp'
+    const hedges = 'WattleStanding40.webp'
     const house = 'CourseHouseSouth40.webp'
     await check(browser, '', '', latest)
-    await check(browser, '', '?hedges', latest)
+    await check(browser, '', '?fields', latest)
+    await check(browser, '', '?hedges', hedges)
+    await check(browser, 'FurrowOriginal40.webp', '', hedges)
     await check(browser, '', '?houses', house)
-    await check(browser, 'WattleCut150.webp', '', house)
-    await check(browser, ['Wattle', 'CourseFarmNorth150.webp'], '', field)
-    await check(browser, ['Wattle', 'Course'], '', field)
+    await check(browser, ['Furrow', 'WattleCut150.webp'], '', house)
+    await check(browser, ['Furrow', 'Wattle', 'CourseFarmNorth150.webp'], '', field)
+    await check(browser, ['Furrow', 'Wattle', 'Course'], '', field)
     await check(browser, '', '?trees', field)
     await check(browser, '', '?battle', 'battle-761e7b9203d99b54.png')
     await check(browser, '', '?smoke', smoke)
     await check(browser, 'MarlFallen150.webp', '', latest)
     await check(browser, 'Marl', '', latest)
     await check(browser, 'Coal', '', latest)
-    await check(browser, ['Wattle', 'Course', 'MarlFallen150.webp'], '', smoke)
-    await check(browser, ['Wattle', 'Course', 'Marl'], '', smoke)
-    await check(browser, ['Wattle', 'Course', 'Coal'], '', field)
+    await check(browser, ['Furrow', 'Wattle', 'Course', 'MarlFallen150.webp'], '', smoke)
+    await check(browser, ['Furrow', 'Wattle', 'Course', 'Marl'], '', smoke)
+    await check(browser, ['Furrow', 'Wattle', 'Course', 'Coal'], '', field)
     for (const width of [375, 1440]) await film(browser, width)
   } finally {
     await browser.close()
