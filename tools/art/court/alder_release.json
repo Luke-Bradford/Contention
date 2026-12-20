@@ -1,0 +1,133 @@
+{
+  "manifest": "a98e9b3af40b327d39e452020c4ad44b891d963ac62f30d372878e6228c04f1f",
+  "meshes": {
+    "SM_tree_oak_0": [
+      30519,
+      19620
+    ],
+    "SM_tree_oak_0_down": [
+      30519,
+      19620
+    ],
+    "SM_tree_oak_1": [
+      25827,
+      12582
+    ],
+    "SM_tree_oak_1_down": [
+      25827,
+      12582
+    ],
+    "SM_shrub_0": [
+      902,
+      108
+    ],
+    "SM_shrub_1": [
+      992,
+      216
+    ],
+    "SM_shrub_2": [
+      1082,
+      324
+    ],
+    "SM_grass_0": [
+      90,
+      90
+    ],
+    "SM_grass_1": [
+      90,
+      90
+    ],
+    "SM_grass_2": [
+      90,
+      90
+    ],
+    "SM_Reed_Bent_0": [
+      276,
+      276
+    ],
+    "SM_Reed_Bent_1": [
+      288,
+      288
+    ],
+    "SM_Reed_Straw_0": [
+      308,
+      308
+    ],
+    "SM_Reed_Straw_1": [
+      308,
+      308
+    ],
+    "SM_Reed_Seed_0": [
+      84,
+      84
+    ],
+    "SM_Reed_Seed_1": [
+      84,
+      84
+    ],
+    "SM_Reed_Trash_0": [
+      84,
+      84
+    ],
+    "SM_Reed_Trash_1": [
+      84,
+      84
+    ],
+    "SM_Reed_Thorn_0": [
+      2720,
+      2448
+    ],
+    "SM_Reed_Thorn_1": [
+      2720,
+      2448
+    ],
+    "SM_Reed_Briar_0": [
+      2720,
+      2448
+    ],
+    "SM_Reed_Briar_1": [
+      2720,
+      2448
+    ],
+    "SM_hedge_0": [
+      3886,
+      2614
+    ],
+    "SM_hedge_1": [
+      3886,
+      2614
+    ],
+    "SM_hedge_2": [
+      3882,
+      2622
+    ],
+    "SM_hedge_3": [
+      3888,
+      2610
+    ],
+    "SM_hedge_4": [
+      3878,
+      2630
+    ],
+    "SM_hedge_5": [
+      3884,
+      2618
+    ],
+    "SM_hedge_6": [
+      3807,
+      2772
+    ],
+    "SM_hedge_cut_0": [
+      634,
+      238
+    ],
+    "SM_hedge_cut_1": [
+      634,
+      238
+    ],
+    "SM_hedge_cut_2": [
+      346,
+      190
+    ]
+  }
+}

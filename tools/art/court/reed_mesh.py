@@ -27,12 +27,14 @@ class Clump:
         self.xyz = []
         self.paint = []
         self.faces = []
+        self.thin = []
 
-    def strip(self, points, edges, colour, factors):
+    def strip(self, points, edges, colour, factors, *, woody=False):
         # Alternate sides share vertices so the bend catches a continuous highlight.
         start = len(self.xyz)
         for k, (p, e, f) in enumerate(zip(points, edges, factors, strict=True)):
             self.xyz.extend((p - e, p + e))
+            self.thin.extend((not woody, not woody))
             self.paint.extend((colour * f, colour * f * 0.91))
             j = start + 2 * k
             if k:
@@ -90,13 +92,13 @@ class Clump:
             elbow = root + axis * 0.35 * fan + UP * height * 0.77
             end = root + axis * fan + UP * height
             width = cross * self.r(0.013, 0.031)
-            self.strip([root, elbow, end], [width, 0.68 * width, 0.19 * width], wood, (0.29, 0.63, 1.18))
+            self.strip([root, elbow, end], [width, 0.68 * width, 0.19 * width], wood, (0.29, 0.63, 1.18), woody=True)
             for j in range(6):
                 anchor = elbow + (end - elbow) * self.r(0.03, 1.0)
                 branch = axis * self.r(-0.24, 0.31) + cross * self.r(-0.42, 0.42) + UP * self.r(-0.32, 0.34)
                 tip = anchor + branch
                 w = 0.01 * ray(self.r(0, pi))
-                self.strip([anchor, tip], [w, 0.31 * w], wood, (0.54, 1.1))
+                self.strip([anchor, tip], [w, 0.31 * w], wood, (0.54, 1.1), woody=True)
                 tone = (leaf if self.r(0, 1) < (0.19 if thorn else 0.64) else old) * self.r(0.49, 1.13)
                 for k in range(6):
                     d = self.r(0, 2 * pi)
