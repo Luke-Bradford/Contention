@@ -81,7 +81,9 @@ opacity = Σ over intermediate cells c of:
 
 "Within k cells" always means **Chebyshev distance** `max(|cx − ex|, |cy − ey|) ≤ k`.
 Smoke adds one more term (section 6.6, #181, built #195); weather and blast dust add theirs in
-`weather.md` §4-§5 (#913, designed, not built). LOS is **clear** when `opacity < 1`. Opacity is not clamped for the test; for use as a multiplier,
+`weather.md` §4-§5 (#913, designed, not built). One test, and only that one, drops a term: the indirect-fire
+**observed** check skips the feature term of the cells of the building or prop the aim point is in
+(`indirect-fire.md` §1.1, #1208); spotting, engaging and hit chance read the sum above. LOS is **clear** when `opacity < 1`. Opacity is not clamped for the test; for use as a multiplier,
 `clear = 1 − min(opacity, 1)`.
 
 What blocks and what does not (values in `combat_rules.json`):

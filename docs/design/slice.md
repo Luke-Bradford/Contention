@@ -1238,6 +1238,23 @@ long shots at 500 m, and a hazy, open field by six minutes.
 Reference runs that load this scenario: slice `7eec3d62e9432752` → `10cc8d939d4da23d` and breach
 `6cc9cbc32857826e` → `49c1e5a57e2b9c17`; the other eleven hold.
 
+### 9.15 Seeing the house the mortar aims at (#1208), main `d1b912d`
+`indirect-fire.md` §1.1: a fire mission aimed into a building or prop is observed when an observer sees
+that building or prop (its own cells add no opacity to the observed ray). Measured on a design prototype
+(the rule behind a switch), seeds 1-1,800, `--scenario slice --ai 0,1 --ticks 36000`; every match decided.
+
+| Observed check | ADC % of decided (sets of 600) | ADC / EDP wins | hashes changed | winners changed |
+| --- | --- | --- | --- | --- |
+| today (main) | 46.4 (46.0 / 45.7 / 47.7) | 836 / 964 | – | – |
+| §1.1 | 46.6 (46.2 / 45.8 / 47.7) | 838 / 962 | 15 | 2 (both EDP → ADC) |
+
+**Which §9 numbers may move: none beyond noise.** The AI aims at the mean of a contact's spotted men
+(`opponent-ai.md` §3.2, §7), which is rarely inside a house: 1,453 of 141,947 launches (1.0 %), and only 39
+of them changed from blind to observed. The slice and breach reference runs hold (both re-run on the
+prototype: slice `10cc8d939d4da23d`, breach `49c1e5a57e2b9c17`). The rule matters to the **player**, who clicks on houses: a watched house now takes
+lased or adjusted rounds where he clicked. The village garrison reference run moves (`indirect-fire.md`
+§1.1 "Measured").
+
 ## 10. Tests
 Sim (#329): **T-SLICE-1** (load: 28 forces, 13 + 15, soldiers per side derived from the file since #519, now
 62 + 58; force 13 an `edp_mg_team`; three neutral points. History of the soldier counts: v1 29 forces, 13 + 16, 62 + 71;

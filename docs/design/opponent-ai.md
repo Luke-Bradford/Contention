@@ -564,7 +564,9 @@ Rules that need commands not built yet. The S1 commander leaves them out; nothin
   most `men` whose `pos` is within its weapon's `[min_range_m, range_m]` of the tube and was seen within
   `fresh_s` (ties: nearest the tube, then lower squad index). **Danger close:** skip a contact with any
   living soldier of P within `spread_first_m + outer_m` of its `pos` (`he.weapons`; `mortar_120`: 60 + 28 =
-  88 m). Send `FireMission(pos, HE)`. Only spotted-then-remembered contacts: never a `lastThreat`.
+  88 m). Send `FireMission(pos, HE)`. Only spotted-then-remembered contacts: never a `lastThreat`. A `pos`
+  inside a house is observed when one of P's men sees that house (`indirect-fire.md` §1.1, #1208); the
+  pick itself does not look at observation.
 - **Mortar smoke:** at the think a plan goes `Stage → Assault`, a mortar with a smoke shell (`smoke.shells`)
   fires `FireMission(pos, Smoke)` at the contact with the most `men` within `threat_radius_m` of the target
   (no danger-close rule: smoke hurts no one). That think it sends no HE. **"Smoke the enemy's eyes"**
