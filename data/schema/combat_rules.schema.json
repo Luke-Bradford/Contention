@@ -777,6 +777,18 @@
         }
       }
     },
+    "casevac": {
+      "description": "Casualty carry (#1248): a squad with carry on picks up its wounded and carries them; carried wounded ride a carrier with their bearers. Rules: docs/design/crossing.md section 5. Optional: absent = no squad ever carries (the drag of drills.md section 6 is unchanged). Read by the sim from S-CARRY (crossing.md section 9).",
+      "type": "object",
+      "required": ["doc", "carry_mps", "pickup_s", "reach_m"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"type": "string"},
+        "carry_mps": {"type": "number", "exclusiveMinimum": 0, "maximum": 2, "description": "A bearer's speed while he carries a wounded man, whatever the pace; the squad's leader walks no faster while any bearer carries."},
+        "pickup_s": {"type": "number", "minimum": 0, "maximum": 10, "description": "Seconds a bearer stands still lifting his man before he can carry him."},
+        "reach_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 50, "description": "Farthest a bearer goes to fetch a wounded man of his squad."}
+      }
+    },
     "building_fire": {
       "description": "Building fire (#714): fire points from HE impacts, ignition per fire class, four stages, the garrison driven out, the fall to a burnt damage state, one fire smoke cloud per burning building, spread to close neighbours. Rules, worked examples and tests: docs/design/building-fire.md. Optional: absent (or no constructions.json) = no building ever burns. Read by the sim from its sim issue (building-fire.md 17). Cross-value checks (validator, lead issue): per class 0 < untenable_s < fall_s < burn_s; fall_s - untenable_s >= garrison.max_capacity x garrison.door_interval_s; smoke.build_s + smoke.fade_s <= every class's burn_s; burnt_state is a building_damage.states index.",
       "type": "object",

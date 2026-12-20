@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "id": "crossing",
+  "map": "greybox_01",
+  "doc": "Crossing test (#1248), docs/design/crossing.md: a cut-off ADC platoon (player 0, north, by the road copses) must get its Bulwark carrier and four wounded into the village (the exit zone) past one EDP Kordan tank (player 1) beside the ridge copse, which watches about 110 m of the main road (y 618-742) at 390 m. The way round to the west is hidden from the tank but slower. Kills score nothing. No victory block, so no AI commander runs: the tank holds where it is and fires at what it sees. The `crossing` block and force 0's `wounded` are read by the sim from S-CROSS and S-CARRY (crossing.md section 9); until then they are inert and the scenario plays as a sandbox.",
+  "sides": [
+    {"player": 0, "faction": "adc", "start_zone": [[440, 850], [600, 850], [600, 980], [440, 980]]},
+    {"player": 1, "faction": "edp", "start_zone": [[880, 640], [960, 640], [960, 720], [880, 720]]}
+  ],
+  "crossing": {
+    "side": 0,
+    "exit_zone": [[440, 440], [580, 440], [580, 570], [440, 570]],
+    "vehicles": [3],
+    "deadlines_s": [120, 360, 360, 900],
+    "wounded_needed": 3,
+    "time_limit_s": 900
+  },
+  "forces": [
+    {"player": 0, "unit": "adc_rifle_squad", "at": [500, 900], "face": [500, 700], "wounded": 4},
+    {"player": 0, "unit": "adc_rifle_squad", "at": [560, 930], "face": [560, 700]},
+    {"player": 0, "unit": "adc_at_team", "at": [470, 940], "face": [470, 700]},
+    {"player": 0, "unit": "adc_apc", "at": [521, 925], "face": [519, 800]},
+    {"player": 1, "unit": "edp_mbt", "at": [900, 680], "face": [514, 680]}
+  ]
+}
