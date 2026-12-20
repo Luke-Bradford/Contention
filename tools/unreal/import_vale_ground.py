@@ -1,12 +1,17 @@
 """Brodek Vale's battle ground (#934): Codex's unique ground maps under the battle's own material.
 
 Run headless from the worktree root, under the editor lock (Saved/Court/Editor.lock):
-  set CONTENTION_VALE_GROUND=D:/Repos/Contention/Saved/Court/Organic     (ground.json and its two PNGs, vale_ground.py)
+  set CONTENTION_VALE_GROUND=<main checkout>/Saved/Court/Furrow916Kit  (ground.json and its two PNGs; the default, found from git)
   set CONTENTION_CC0=D:/Contention/tools/cc0/ambientcg
   UnrealEditor-Cmd.exe <worktree>/Contention.uproject -run=pythonscript -unattended -nullrhi -script="<worktree>/tools/unreal/import_vale_ground.py"
 
-Checks first (tools/art/court/GROUND.md): each PNG's SHA-256 against ground.json, and ground.json's map_sha256 against the
-map the game loads (data/maps/brodek_vale/map.json, in the LF or the CRLF form, as the art study records). Then imports
+The default delivery is Codex's Furrow kit (tools/art/court/FURROW.md), promoted by the #1234 trial over the earlier Organic one
+(GROUND.md, still imported as the variant Organic for A/B runs). Brodek Vale's moisture.bin is still Organic's
+(import_vale_moisture.py's own default): the trial changed the ground maps only.
+
+Checks first (tools/art/court/GROUND.md): each PNG's SHA-256 against ground.json, ground.json's map_sha256 against the
+map the game loads (data/maps/brodek_vale/map.json, in the LF or the CRLF form, as the art study records), and for a delivery with
+a release record in the repo (RELEASES) ground.json against that record. Then imports
   /Game/Environment/Vale/T_ValeGround_Albedo      4096 square, sRGB, 0.25 m a pixel
   /Game/Environment/Vale/T_ValeGround_Substrate   4096 square, linear: R roughness, G exposed soil, B moisture
   /Game/Environment/Vale/M_ValeGround             AContentionMapView::BuildTerrain draws the Vale ground with it
@@ -19,6 +24,14 @@ exactly what it drew before). A wheel path is the soil and mud scans darkened by
 wet; broken turf is the soil scan lightened by ApronTint. The default ValeTraffic is a 4 x 4 "far from any path" texture,
 T_ValeTraffic_Default, written here. The material is rebuilt in place: delete_asset is a force delete that nulls every reader, so an existing M_ValeGround keeps its package.
 
+#1234 (ground trials): the two maps are texture parameters, ValeAlbedo and ValeSubstrate, whose defaults are the imported maps, so a
+map view can draw another delivery through the same material (AContentionMapView::SetValeGroundVariant, -ContentionValeGround=<tag>,
+Contention.ValeGround <tag>). With CONTENTION_VALE_GROUND_VARIANT=<tag> (letters and digits) this script only verifies the delivery
+and imports its two maps as T_ValeGround_Albedo_<tag> and T_ValeGround_Substrate_<tag>, with the same settings; the material, the
+scans and the default maps are left as they are:
+  set CONTENTION_VALE_GROUND=D:/Repos/Contention/Saved/Court/Furrow916Kit
+  set CONTENTION_VALE_GROUND_VARIANT=Furrow
+
 M_ValeGround: base colour is the unique albedo; the three CC0 scans (Grass004 meadow, Ground109 soil, Ground112 mud;
 GROUND.md) add the fine grain as a ratio to their own mean colour (a read of the scan's smallest mip), so they change the
 texture of the ground and leave Codex's colour alone. Soil is mixed over grass by the substrate's green and mud over both by
@@ -30,6 +43,7 @@ import hashlib
 import json
 import math
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -39,7 +53,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vale_ground_rules  # noqa: E402
 
 REPO = Path(os.environ.get("CONTENTION_REPO", Path(__file__).resolve().parents[2]))
-SRC = Path(os.environ.get("CONTENTION_VALE_GROUND", "D:/Repos/Contention/Saved/Court/Organic"))
+DELIVERY = "Furrow916Kit"  # #1234: the default delivery, in the main checkout's Saved/Court (was "Organic")
+# Deliveries whose ground.json the repo records (folder name -> record, from the repo root).
+RELEASES = {"Furrow916Kit": "tools/art/court/furrow_release.json"}
+VARIANT = os.environ.get("CONTENTION_VALE_GROUND_VARIANT", "")
 CC0 = Path(os.environ.get("CONTENTION_CC0", "D:/Contention/tools/cc0/ambientcg"))
 MAP = REPO / "data/maps/brodek_vale/map.json"
 FOLDER = "/Game/Environment/Vale"
@@ -73,12 +90,28 @@ def sha(path_or_bytes):
     return hashlib.sha256(data).hexdigest()
 
 
-def verify():
-    info = json.loads((SRC / "ground.json").read_text())
+def delivery():
+    """The art delivery folder: CONTENTION_VALE_GROUND, or Saved/Court/<DELIVERY> in the main checkout (git's common dir, so a
+    lane worktree reads the shared one). Called from run(), not at import."""
+    if os.environ.get("CONTENTION_VALE_GROUND"):
+        return Path(os.environ["CONTENTION_VALE_GROUND"])
+    try:
+        out = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=Path(__file__).resolve().parent,
+                             capture_output=True, text=True, check=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise ValueError(f"cannot find the main checkout ({e}); set CONTENTION_VALE_GROUND") from e
+    return Path(out.stdout.strip()).parent / "Saved/Court" / DELIVERY
+
+
+def verify(src):
+    info = json.loads((src / "ground.json").read_text(encoding="utf-8"))
+    if src.name in RELEASES:
+        record = json.loads((REPO / RELEASES[src.name]).read_text(encoding="utf-8"))
+        vale_ground_rules.check_release(info, record, RELEASES[src.name])
     for key in ("albedo", "substrate"):
         if Path(info[key]["file"]).name != info[key]["file"]:
             raise ValueError(f"ground.json names {info[key]['file']!r}: a file name beside ground.json is expected")
-        got = sha(SRC / info[key]["file"])
+        got = sha(src / info[key]["file"])
         if got != info[key]["sha256"]:
             raise ValueError(f"{info[key]['file']}: sha256 {got} does not match ground.json {info[key]['sha256']}")
     lf = MAP.read_bytes().replace(b"\r\n", b"\n")
@@ -236,8 +269,13 @@ def build_material(albedo, substrate, sets, warp_tex, traffic_tex):
     mx, my = g.chan(9, metres, "R"), g.chan(9, metres, "G")
     # The two maps: u = x / 1024, v = y / 1024 (the first row is the south).
     map_uv = g.vec(8, g.mul(8, mx, 1.0 / MAP_M), g.mul(8, my, -1.0 / MAP_M))
-    alb = g.tex(7, albedo, map_uv, "colour", CLAMP)
-    sub = g.tex(7, substrate, map_uv, "mask", CLAMP)
+    # #1234: parameters, so a map view can swap in a trial delivery's maps (same size, format and sampling).
+    alb = g.node(unreal.MaterialExpressionTextureSampleParameter2D, 7, parameter_name="ValeAlbedo", texture=albedo,
+                 sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, sampler_source=CLAMP)
+    g.link(map_uv, "", alb, "UVs")
+    sub = g.node(unreal.MaterialExpressionTextureSampleParameter2D, 7, parameter_name="ValeSubstrate", texture=substrate,
+                 sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, sampler_source=CLAMP)
+    g.link(map_uv, "", sub, "UVs")
     rough_map, soil_map, mud_map = (g.chan(6, sub, c) for c in "RGB")
 
     # #1188: the traffic mask. Off (TrafficOn 0) every term below is 0 and soil, mud, colour and roughness are the maps' own.
@@ -315,9 +353,15 @@ def build_material(albedo, substrate, sets, warp_tex, traffic_tex):
 
 
 def run():
-    info = verify()
-    albedo = import_texture(SRC / info["albedo"]["file"], "T_ValeGround_Albedo", "colour")
-    substrate = import_texture(SRC / info["substrate"]["file"], "T_ValeGround_Substrate", "mask")
+    albedo_name, substrate_name = vale_ground_rules.variant_names(VARIANT)  # refuses a tag that is not a plain name
+    src = delivery()
+    info = verify(src)
+    albedo = import_texture(src / info["albedo"]["file"], albedo_name, "colour")
+    substrate = import_texture(src / info["substrate"]["file"], substrate_name, "mask")
+    if VARIANT:
+        # A trial delivery: its two maps only, beside the default ones; M_ValeGround draws them through a material instance.
+        print("CONTENTION vale ground variant ready:", f"{FOLDER}/{albedo_name}", f"{FOLDER}/{substrate_name}", "from", src)
+        return
     sets = {}
     for key, (aid, tile_a, tile_b) in SETS.items():
         base = CC0 / aid / f"{aid}_2K-JPG_"
@@ -326,7 +370,7 @@ def run():
         sets[key] = (aid, tile_a, tile_b, colour, normal)
     warp_tex = import_texture(str(CC0 / WARP_SET / f"{WARP_SET}_2K-JPG_Displacement.jpg"), f"T_{WARP_SET}_Height", "mask")
     build_material(albedo, substrate, sets, warp_tex, traffic_default())
-    print("CONTENTION vale ground ready:", f"{FOLDER}/M_ValeGround")
+    print("CONTENTION vale ground ready:", f"{FOLDER}/M_ValeGround", "from", src)
 
 
 if __name__ in ("__main__", "__builtin__"):

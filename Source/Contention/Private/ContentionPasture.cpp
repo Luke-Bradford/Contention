@@ -594,4 +594,22 @@ float FMoisture::At(FVector2f P) const
 	const auto C = [this](int32 X, int32 Y) { return Cells[Y * Size + X] / 255.f; };
 	return FMath::Lerp(FMath::Lerp(C(X0, Y0), C(X1, Y0), FU), FMath::Lerp(C(X0, Y1), C(X1, Y1), FU), FV);
 }
+
+bool GroundVariantNames(const FString& Tag, FString& OutAlbedo, FString& OutSubstrate)
+{
+	if (Tag.Len() > GroundVariantMax)
+	{
+		return false;
+	}
+	for (const TCHAR Ch : Tag)
+	{
+		if (!((Ch >= TEXT('A') && Ch <= TEXT('Z')) || (Ch >= TEXT('a') && Ch <= TEXT('z')) || (Ch >= TEXT('0') && Ch <= TEXT('9'))))
+		{
+			return false;
+		}
+	}
+	OutAlbedo = Tag.IsEmpty() ? FString(TEXT("T_ValeGround_Albedo")) : TEXT("T_ValeGround_Albedo_") + Tag;
+	OutSubstrate = Tag.IsEmpty() ? FString(TEXT("T_ValeGround_Substrate")) : TEXT("T_ValeGround_Substrate_") + Tag;
+	return true;
+}
 } // namespace ContentionPasture
