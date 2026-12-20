@@ -8,6 +8,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <fstream>
 #include <memory>
 #include <sstream>
@@ -16,6 +17,7 @@
 
 #include "simcore/data.h"
 #include "simcore/grid.h"
+#include "simcore/los.h"
 #include "simcore/map.h"
 #include "simcore/world.h"
 #include "test_helpers.h"
@@ -526,4 +528,133 @@ TEST_CASE("optics: T-OPT-5 the block is optional, and tables without entries has
     w.stepN(3);
     CHECK(WorldTestAccess::posture(w, 0) == empty.tables.combat->postureStationary);
     CHECK(w.soldierEye(0) == Scalar(400));
+}
+
+namespace {
+
+// #1206: the #713 capture's guided mission at greybox_01's garage_e1, on an open 640 m grid with only that
+// shed on it (the map's polygon, rasterised by the map loader's polygonCells), the tube where the capture
+// spawned it, (480, 200), and the capture's watching rifle squad. Every launch's impact, in order.
+struct GuidedRun {
+    bool observed = false; // indirect-fire.md 1 at P on the first launch tick
+    Scalar spread = 0;     // missionSpread on that tick: the spread the first launch used
+    Vec2 tube{};           // where the tube stood (scatter's `from`)
+    Vec2 point{};          // the squad's mission point after the order
+    std::vector<Vec2> impacts;
+};
+
+const std::vector<MapPoint> kGarageE1 = {{530, 456}, {536, 456}, {536, 460}, {530, 460}};
+
+GuidedRun guidedAtGarage(const DataTables& data, Vec2 p, const std::vector<Vec2>& watchers) {
+    GameplayGrid g = openGrid(320, 320);
+    for (const CellXY c : polygonCells(kGarageE1, 320))
+        g.setFeature(std::uint32_t(c.x), std::uint32_t(c.y), Feature::Shed);
+    g.rebuildCosts(openRules());
+    World w({.seed = 1, .data = &data, .grid = &g});
+    spawnHolding(w, 0, {480, 200}, unit(data, "adc_guided_mortar"));
+    for (const Vec2 at : watchers)
+        spawnHolding(w, 0, at, unit(data, "adc_rifle_squad"));
+    w.submit({.tick = w.tick(), .player = 0, .type = CommandType::FireMission, .squad = 0, .target = p});
+    w.step();
+    GuidedRun run;
+    run.point = w.squads()[0].missionPoint;
+    run.tube = w.soldierPosition(w.squads()[0].leader);
+    bool launched = false, done = false;
+    for (int k = 0; k < 6000 && !done; ++k) {
+        w.step();
+        for (const CombatEvent& e : w.events()) {
+            if (e.type == CombatEventType::RoundLaunched && !launched) {
+                launched = true; // nobody moves: the state after the launch step is the state it read
+                run.observed = WorldTestAccess::observed(w, 0, p);
+                run.spread = w.missionSpread(0);
+            }
+            if (e.type == CombatEventType::Impact && e.indirect) run.impacts.push_back(e.at);
+            done = done || e.type == CombatEventType::FireMissionComplete;
+        }
+    }
+    // Rounds still in flight after the last launch.
+    for (int k = 0; k < 400 && !w.roundsInFlight().empty(); ++k) {
+        w.step();
+        for (const CombatEvent& e : w.events())
+            if (e.type == CombatEventType::Impact && e.indirect) run.impacts.push_back(e.at);
+    }
+    REQUIRE(done);
+    return run;
+}
+
+// indirect-fire.md 4: I = P + u x tri(s) + v x tri(s x deflection_ratio), u along the line of fire.
+bool withinScatter(const GuidedRun& run, Vec2 i, Scalar s, Scalar deflectionRatio) {
+    const Vec2 d = run.point - run.tube;
+    const Vec2 u = d * (Scalar(1) / length(d));
+    const Vec2 v{-u.y, u.x};
+    const Vec2 off = i - run.point;
+    const Scalar along = off.x * u.x + off.y * u.y, across = off.x * v.x + off.y * v.y;
+    return std::abs(along) <= s && std::abs(across) <= s * deflectionRatio;
+}
+
+} // namespace
+
+TEST_CASE(
+    "optics: #1206 a guided mission aimed into a shed's far cells is blind, not homing on the watchers") {
+    const DataTables& data = tables();
+    const HeWeaponRule* rule = nullptr;
+    for (const HeWeaponRule& r : data.combat->he.weapons)
+        if (r.weapon == "mortar_120_guided") rule = &r;
+    REQUIRE(rule);
+    REQUIRE(rule->adjustRounds == 0);
+    const Scalar ratio = data.combat->he.deflectionRatio;
+    REQUIRE(!data.combat->featureSight(Feature::Shed).peek); // props.md 2.1: a shed is opaque, no peek
+    REQUIRE(data.combat->featureSight(Feature::Shed).opacity >= Scalar(1));
+
+    // garage_e1 is cells x 265-267, y 228-229. Its centre (533, 458), the capture's aim point, lies on the
+    // line between the two rows and floors into the north (far) row: cell (266, 229).
+    const Vec2 centre{533, 458};
+    REQUIRE(cellOf(centre) == CellXY{266, 229});
+    const auto garage = polygonCells(kGarageE1, 320);
+    REQUIRE(garage.size() == 6);
+
+    // The capture: the watching squad 23 m (run 1) or 17 m (run 2) south of P, on the tube's side.
+    const GuidedRun far23 = guidedAtGarage(data, centre, {{533, 435}});
+    const GuidedRun far17 = guidedAtGarage(data, centre, {{533, 441}});
+    for (const GuidedRun* run : {&far23, &far17}) {
+        CHECK(run->point == centre); // the order keeps the ground point: nothing resolves it to a unit
+        // From the south the ray to (266, 229) crosses the garage's south row (266, 228): opacity 1, so
+        // nobody observes P and the guided round has spread_first_m (60), not spread_final_m (4).
+        CHECK_FALSE(run->observed);
+        CHECK(run->spread == rule->spreadFirstM);
+        REQUIRE(run->impacts.size() == std::size_t(rule->missionRounds));
+        for (const Vec2 i : run->impacts)
+            CHECK(withinScatter(*run, i, rule->spreadFirstM, ratio));
+    }
+    // Not homing: the first round, drawn before any blast draws, lands on the same point wherever the
+    // squad stands (the capture logged (504.8, 442.2) in both runs, on the same tick), also 150 m away from
+    // the garage. (A run with no squad at all lands elsewhere: the spawn jitter draws two RNG units a man.)
+    CHECK(far23.impacts.front() == far17.impacts.front());
+    const GuidedRun away = guidedAtGarage(data, centre, {{383, 458}});
+    CHECK(away.impacts.front() == far23.impacts.front());
+    // ...and the blind spread is the whole story: at least one round of the capture's mission falls outside
+    // the 4 m a lased round keeps to.
+    bool wide = false;
+    for (const Vec2 i : far23.impacts)
+        wide = wide || !withinScatter(far23, i, rule->spreadFinalM, ratio);
+    CHECK(wide);
+
+    // Control 1: aim at the garage's south (near) row, (533, 457) in cell (266, 228): the watcher sees it,
+    // and every round falls within the 4 m guided spread.
+    const Vec2 near{533, 457};
+    REQUIRE(cellOf(near) == CellXY{266, 228});
+    const GuidedRun lased = guidedAtGarage(data, near, {{533, 438}});
+    CHECK(lased.observed);
+    CHECK(lased.spread == rule->spreadFinalM);
+    REQUIRE(lased.impacts.size() == std::size_t(rule->missionRounds));
+    for (const Vec2 i : lased.impacts)
+        CHECK(withinScatter(lased, i, rule->spreadFinalM, ratio));
+
+    // Control 2: the far row itself is observed by a second squad 20 m north of it: sight, not the shed, is
+    // what makes a guided round blind.
+    const GuidedRun twoSides = guidedAtGarage(data, centre, {{533, 438}, {533, 478}});
+    CHECK(twoSides.observed);
+    CHECK(twoSides.spread == rule->spreadFinalM);
+    for (const Vec2 i : twoSides.impacts)
+        CHECK(withinScatter(twoSides, i, rule->spreadFinalM, ratio));
 }
