@@ -334,3 +334,25 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      set by the capture loop (#916, PR #1178).
 143. Test a shader gain against the complete colour and alpha expression, including
      grouping and placement relative to normalisation (#916, PR #1178).
+144. After changing when a console variable is read, re-read the comment above its declaration as well as its help
+     text; both describe the timing (#1173, PR #1177).
+145. A test that pins a generated table checks every order tuple the generator emits against the C++ enums, not
+     just one; a comment is not a check (#1174, PR #1181).
+146. `Contention.FrameWindow` counts real seconds, one window at a time; an uncapped fixed-step run runs game time
+     ahead, so windows set in game time can overlap. After a run, check every window label is in the log (#1174).
+147. An instanced-mesh batch is updated in place each frame, writing transforms or custom data only when they
+     changed; rebuilding it every frame cost +1.4 ms GPU and doubled draw calls (#1187, PR #1192).
+148. Shared art is picked by an explicit key, never by `TMap` iteration order (#1187, PR #1192).
+149. A cull distance that comes from the art is read every frame, not set once at creation (#1187, PR #1192).
+150. A command queue fed from the console has a cap (#1187, PR #1192).
+151. A batch guards on every asset it draws with (the mesh as well as the art entry) (#1187, PR #1192).
+152. A new `FFrameWindow` field is reset where the window starts; grep the start for every field you add
+     (#1186, PR #1191).
+153. Test a delete guard against an asset you know is referenced before relying on it, and in a commandlet scan
+     `/Game` into the asset registry first, or every asset looks unreferenced (#1186, PR #1191).
+154. A polygon's inward direction comes from its winding (signed area), never from a probe point beside an edge,
+     which lands outside a concave part or a sliver; test a sliver in both ring orders (#1188, PR #1194).
+155. An editor script that writes a temporary file for an import deletes it in a `finally` that cannot raise
+     (#1188, PR #1194).
+156. A test that reads a number out of a script compares it as text (e.g. against `FString::SanitizeFloat`), not
+     through `Atof`, which depends on the locale (#1188, PR #1194).

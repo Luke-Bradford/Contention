@@ -41,6 +41,18 @@ public class Contention : ModuleRules
 		}
 		PublicIncludePaths.Add(SimcoreInclude);
 
+		// #1187: Codex's moving Ardent plates, used as he ships them (tools/art/court/ardent_sides.h, spur_sides.h and the
+		// headers they include), and the shape tables tools/unreal/plates_table.py generates into Private/Court. Only
+		// ContentionPlates.cpp includes them.
+		string CourtInclude = Path.GetFullPath(Path.Combine(ModuleDirectory, "..", "..", "tools", "art", "court"));
+		string CourtTables = Path.Combine(ModuleDirectory, "Private", "Court");
+		PrivateIncludePaths.Add(CourtInclude);
+		PrivateIncludePaths.Add(CourtTables);
+		foreach (string Header in new string[] { "ardent_sides.h", "spur_sides.h", "steel_strike.h", "steel_surface.h", "door_flight.h" })
+		{
+			ExternalDependencies.Add(Path.Combine(CourtInclude, Header));
+		}
+
 		// Determinism (ADR-0003): match simcore's CMake build (/fp:precise). Unreal's MSVC default is
 		// /fp:fast, which lets the compiler reorder float maths and would change results between builds.
 		FPSemantics = FPSemanticsMode.Precise;

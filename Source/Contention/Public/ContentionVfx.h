@@ -322,6 +322,13 @@ inline constexpr float HullFaceLowZ = 0.3f;
 // (the line would reach it through the hull): the caller keeps its aim point.
 CONTENTION_API TOptional<FVector> HullContactLocal(const FBox& Hull, simcore::ArmourFacing Facing, int32 Side,
 	const FVector& FromLocal, float AimZ);
+// The outward unit normal (vehicle frame) of the face HullContactLocal puts that contact on; zero where it puts none (a side hit
+// with no side, an unknown facing).
+CONTENTION_API FVector HullFaceNormalLocal(simcore::ArmourFacing Facing, int32 Side);
+// #1187: may the Bounce or Penetration at ArmourIndex tear a moving plate off (ContentionPlates)? Only a penetration the sim also
+// damaged the vehicle with (ARDENT.md 4: "Use the game destruction event to permit any loss"): a VehicleDamaged on the same target
+// in the same step carrying the same contact. False for a bounce, a bad index, or a penetration that changed nothing.
+CONTENTION_API bool PlateLossAdmitted(TConstArrayView<simcore::CombatEvent> Events, int32 ArmourIndex);
 // The penetration's smoke (vfx.json hits.armour_pen smoke_s): VentPuffs puffs, the k-th due at k / VentSpacing of smoke_s after
 // the strike, each let out where the hole is on the hull at that moment (the vehicle may be driving on), then left to drift.
 inline constexpr int32 VentPuffs = 6;

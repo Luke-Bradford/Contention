@@ -123,6 +123,14 @@ bool FContentionBuildingFireRoofTest::RunTest(const FString&)
 	Cell.State = DrawnRoof(ERoofState::Holed, StageFallen);
 	Cell.bRoofGone = RoofGone(StageFallen);
 	TestEqual(TEXT("the same cell once the fire has fallen: none"), RoofMarkerM(Cell), 0.f);
+	// #616: nor over a building drawn in state 2 or more (buildings.md 19.1: the roof is gone from structural on; state 3 is the half
+	// that fell): those markers hung in the air over the farmhouse's fallen half in the battle run.
+	TestTrue(TEXT("states 0 and 1 have a roof"), RoofStanding(0, false) && RoofStanding(1, false));
+	TestFalse(TEXT("state 2 has none"), RoofStanding(2, false));
+	TestFalse(TEXT("state 3 (half fallen) has none"), RoofStanding(3, false));
+	TestFalse(TEXT("state 4 has none"), RoofStanding(4, false));
+	TestFalse(TEXT("a fallen fire takes it at state 0"), RoofStanding(0, RoofGone(StageFallen)));
+	TestTrue(TEXT("a fire before its fall leaves it"), RoofStanding(1, RoofGone(StageUntenable)));
 	// The fall reaches the view as a whole read: a BuildingFire at stage 3 rebuilds the building (once), stages 1, 2 and 4 do not.
 	FLedger Ledger;
 	simcore::CombatEvent Fire;

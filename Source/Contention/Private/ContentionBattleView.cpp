@@ -2,8 +2,10 @@
 #include "ContentionArcs.h"
 #include "ContentionBore.h"
 
+#include "Algo/StableSort.h"
 #include "Animation/AnimSequence.h"
 #include "Components/DecalComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Contention.h"
@@ -22,6 +24,7 @@
 #include "ContentionSoldierAnimInstance.h"
 #include "ContentionUnitArt.h"
 #include "ContentionBreachComponent.h"
+#include "ContentionCameraSettings.h"
 #include "ContentionDestructionFxComponent.h"
 #include "ContentionVfxComponent.h"
 #include "ContentionWeatherComponent.h"
@@ -30,6 +33,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
+#include "StaticMeshResources.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -401,6 +405,119 @@ FAutoConsoleVariableRef WreckKitVar(TEXT("Contention.WreckKit"), GWreckKit,
 		 "step-2 kit; 1: the step-2 kit only; 0: the older wreck hull."));
 // The Wreck13 pairs a wreck may draw under Contention.WreckKit.
 uint8 Wreck13PairsAllowed(uint8 Pairs) { return GWreckKit >= 2 ? Pairs : 0; }
+
+// Codex's close-camera fittings (#1175): Contention.Fittings 0 draws vehicles without them, for before/after shots and frame time
+// in one run. Read when a vehicle is made (a battle's vehicles, a new look-dev lineup): vehicles already drawn keep theirs.
+bool GFittings = true;
+#if !UE_BUILD_SHIPPING
+FAutoConsoleVariableRef FittingsVar(TEXT("Contention.Fittings"), GFittings,
+	TEXT("1 (default): vehicles with Codex's close-camera fittings draw them (#1175); 0: without. Read when a vehicle is made."));
+#endif
+// Codex's moving plates (#1187, ContentionPlates): the set an ADC tank is made with. 2 (the default, the lead's pick in #1187: the
+// running gear shows under them at 40 m) Codex's shorter Spur plates, 1 the original ArdentDamage916 plates (kept for comparison),
+// 0 #1175's fixed fittings instead. One set per vehicle (ARDENT.md: "Choose one set of fittings per vehicle"), read when a vehicle
+// is made: vehicles already drawn keep theirs, so a battle is run once per set for the same hit stream.
+int32 GPlates = 2;
+#if !UE_BUILD_SHIPPING
+FAutoConsoleVariableRef PlatesVar(TEXT("Contention.Plates"), GPlates,
+	TEXT("Codex's moving side plates on the ADC tank (#1187): 2 (default) the shorter Spur plates, 1 the original ArdentDamage916 "
+		 "plates, 0 #1175's fixed fittings instead. Read when a vehicle is made."));
+// Contention.PlateHit's queue, applied by the next Tick (developer builds only).
+struct FLookDevPlateHit
+{
+	int32 Side = 0;
+	double X = 0.0, Z = 0.0, Along = 0.0;
+	bool bPenetration = false;
+	bool bLoss = false;
+};
+TArray<FLookDevPlateHit> GLookDevPlateHits;
+constexpr int32 MaxLookDevPlateHits = 64; // per tick: more than every seat of a column of four tanks
+int32 GPlateHitSquad = -1;
+FAutoConsoleVariableRef PlateHitSquadVar(TEXT("Contention.PlateHitSquad"), GPlateHitSquad,
+	TEXT("Contention.PlateHit's target (#1187): -1 (default) every tank it can reach, else only that battle squad's (staging one tank "
+		 "while others stand on the map)."));
+FAutoConsoleCommandWithArgsAndOutputDevice PlateHitCommand(TEXT("Contention.PlateHit"),
+	TEXT("Contention.PlateHit <left|right> <x cm> <z cm> <bounce|pen|loss> [along]: a confirmed armour hit through the battle's plate "
+		 "path (#1187) on every living, drawn ADC tank with moving plates: on its hull box's left or right face, x cm along the hull "
+		 "from its centre (forward +, within 1000), z cm above its foot (0..500), from outside that side, travelling along (default 0, "
+		 "within 3) cm along the hull per cm inward. bounce scrapes, pen tears a hole, loss is a penetration the sim also damaged the "
+		 "vehicle with (the plate may come off). The look-dev lineup's tanks and the battle's alike; a developer command (not in shipping)."),
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Out) {
+		FLookDevPlateHit Hit;
+		bool bOk = Args.Num() == 4 || Args.Num() == 5;
+		if (bOk)
+		{
+			Hit.Side = Args[0].Equals(TEXT("left"), ESearchCase::IgnoreCase) ? 1 : Args[0].Equals(TEXT("right"), ESearchCase::IgnoreCase) ? -1 : 0;
+			// A NaN fails every comparison below, so only finite values within the bounds pass.
+			bOk = Hit.Side != 0 && LexTryParseString(Hit.X, *Args[1]) && LexTryParseString(Hit.Z, *Args[2]) && FMath::Abs(Hit.X) <= 1000.0
+				&& Hit.Z >= 0.0 && Hit.Z <= 500.0;
+		}
+		if (bOk)
+		{
+			Hit.bLoss = Args[3].Equals(TEXT("loss"), ESearchCase::IgnoreCase);
+			Hit.bPenetration = Hit.bLoss || Args[3].Equals(TEXT("pen"), ESearchCase::IgnoreCase);
+			bOk = Hit.bPenetration || Args[3].Equals(TEXT("bounce"), ESearchCase::IgnoreCase);
+		}
+		if (bOk && Args.Num() == 5)
+		{
+			bOk = LexTryParseString(Hit.Along, *Args[4]) && FMath::Abs(Hit.Along) <= 3.0;
+		}
+		if (!bOk)
+		{
+			Out.Log(TEXT("usage: Contention.PlateHit <left|right> <x cm> <z cm> <bounce|pen|loss> [along]"));
+			return;
+		}
+		// A cap on what one tick applies: a script cannot grow the queue without limit between ticks.
+		if (GLookDevPlateHits.Num() >= MaxLookDevPlateHits)
+		{
+			Out.Log(FString::Printf(TEXT("Contention.PlateHit: %d hits already queued for this tick; this one is dropped"), MaxLookDevPlateHits));
+			return;
+		}
+		GLookDevPlateHits.Add(Hit);
+	}));
+#endif
+// The look-dev column (#1175): Contention.LookDevColumn puts Count copies of one vehicle in a column in place of the lineup (no
+// soldiers, no other vehicles), for a unit's close look and its frame time; with wrecks, its three Wreck13 fates beside it. Read
+// when Contention.LookDev builds. Look-dev only.
+struct FLookDevColumn
+{
+	FString UnitId;
+	int32 Count = 0;
+	float TraverseDeg = 0.f; // every other turret (the 2nd, 4th, ...) turned this far off the hull's heading, and every wreck's
+	bool bWrecks = false;
+};
+TOptional<FLookDevColumn> GLookDevColumn;
+#if !UE_BUILD_SHIPPING
+FAutoConsoleCommandWithArgsAndOutputDevice LookDevColumnCommand(TEXT("Contention.LookDevColumn"),
+	TEXT("Contention.LookDevColumn <unit> <count 1..16> <traverse degrees> <wrecks 0|1> | off: the next Contention.LookDev <x> <y> "
+		 "stands <count> of that vehicle facing south in a column 12 m apart from 10 m north of the point, every other turret turned "
+		 "<traverse> degrees; with wrecks, the unit knocked out, knocked out after immobilisation and brewed up (its turret thrown and "
+		 "landed) 16 m east of the column's first three, turrets at the same traverse (#1175). off: the usual lineup. Look-dev only."),
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Out) {
+		if (Args.Num() == 1 && Args[0].Equals(TEXT("off"), ESearchCase::IgnoreCase))
+		{
+			GLookDevColumn.Reset();
+			return;
+		}
+		FLookDevColumn Column;
+		// LexTryParseString is lenient ("8x" reads as 8), so the count is one or two digits before it is read.
+		bool bCountDigits = Args.Num() == 4 && Args[1].Len() >= 1 && Args[1].Len() <= 2;
+		for (int32 I = 0; bCountDigits && I < Args[1].Len(); ++I)
+		{
+			bCountDigits = FChar::IsDigit(Args[1][I]);
+		}
+		if (!bCountDigits || Args[0].IsEmpty() || !LexTryParseString(Column.Count, *Args[1]) || Column.Count < 1 || Column.Count > 16
+			|| !LexTryParseString(Column.TraverseDeg, *Args[2]) || !FMath::IsFinite(Column.TraverseDeg) || FMath::Abs(Column.TraverseDeg) > 360.f
+			|| (Args[3] != TEXT("0") && Args[3] != TEXT("1")))
+		{
+			Out.Log(TEXT("usage: Contention.LookDevColumn <unit> <count 1..16> <traverse degrees, -360..360> <wrecks 0|1> | off"));
+			return;
+		}
+		Column.UnitId = Args[0];
+		Column.bWrecks = Args[3] == TEXT("1");
+		GLookDevColumn = Column;
+	}));
+#endif
 
 // The split-door wreck bodies (#907 step 4, FVehicleArt::WreckDoorCarrier order): Codex's labels and the Wreck13 pair each stands
 // in for; the set a wreck draws picks one (INDEX_NONE: a set without split-door bodies).
@@ -835,6 +952,69 @@ const AContentionBattleView::FVehicleArt& AContentionBattleView::VehicleArtFor(c
 				*UnitId, Missing.IsEmpty() ? TEXT("a marks material") : *Missing);
 		}
 	}
+	// Codex's close-camera fittings (#1175, setup_ardent_fittings.py), for a vehicle drawn with a model; each part on its own (a
+	// turret fitting needs the turret). Drawn while the hull is above its last LOD (ContentionFittings::MaxDrawCm).
+	FString Fittings = TEXT("none");
+	for (int32 P = 0; Art.Hull && P < ContentionFittings::PartCount; ++P)
+	{
+		const ContentionFittings::EPart Part = static_cast<ContentionFittings::EPart>(P);
+		const FString Path = Part == ContentionFittings::EPart::Turret && !Art.Turret ? FString() : ContentionFittings::MeshPath(UnitId, Part);
+		Art.Fitting[P] = Path.IsEmpty() ? nullptr : LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (Art.Fitting[P])
+		{
+			Loaded.Add(Art.Fitting[P]);
+			Fittings = (Fittings == TEXT("none") ? FString() : Fittings + TEXT(", ")) + ContentionFittings::PartName(Part);
+		}
+	}
+	// The hull's last-LOD distance (ContentionFittings::MaxDrawCm): the fittings and the moving plates are drawn nearer than it. Without
+	// one (no render data, one LOD, a bad bound) there is nowhere to stop them: they are not drawn rather than drawn at every range.
+	auto LastLodCm = [&Art]() -> float
+	{
+		const FStaticMeshRenderData* Render = Art.Hull->GetRenderData();
+		const int32 Lods = Render ? FMath::Min(Render->LODResources.Num(), MAX_STATIC_MESH_LODS) : 0;
+		return Lods > 1 ? ContentionFittings::MaxDrawCm(static_cast<float>(Art.Hull->GetBounds().SphereRadius),
+							  Render->ScreenSize[Lods - 1].GetValue(), GetDefault<UContentionCameraSettings>()->FieldOfView, ContentionFittings::DrawAspect)
+						: 0.f;
+	};
+	if (Art.Fitting[0] || Art.Fitting[1])
+	{
+		Art.FittingDrawCm = LastLodCm();
+		if (Art.FittingDrawCm > 0.f)
+		{
+			Fittings += FString::Printf(TEXT(" to %.0f m"), Art.FittingDrawCm / 100.f);
+		}
+		else
+		{
+			Art.Fitting[0] = Art.Fitting[1] = nullptr;
+			Fittings = FString::Printf(TEXT("none (the hull has no last-LOD distance to draw %s to)"), *Fittings);
+		}
+	}
+	// Codex's moving plates (#1187, setup_ardent_plates.py): the whole kit or none, and only on the ADC tank's hull and turret models.
+	FString Plates = TEXT("none");
+	if (Art.Hull && Art.Turret && ContentionPlates::HasKit(UnitId))
+	{
+		FString Missing;
+		for (int32 M = 0; M < ContentionPlates::MeshCount; ++M)
+		{
+			const FString Path = ContentionPlates::MeshPath(static_cast<ContentionPlates::EMesh>(M));
+			Art.PlateMesh[M] = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (Art.PlateMesh[M])
+			{
+				Loaded.Add(Art.PlateMesh[M]);
+			}
+			else if (Missing.IsEmpty())
+			{
+				Missing = Path;
+			}
+		}
+		Art.PlateDrawCm = Missing.IsEmpty() ? LastLodCm() : 0.f;
+		Art.bPlates = Missing.IsEmpty() && ContentionPlates::TablesReady() && Art.PlateDrawCm > 0.f;
+		Plates = Art.bPlates ? FString::Printf(TEXT("rail and rack to %.0f m, %d plates at every range (Contention.Plates %d)"),
+								   Art.PlateDrawCm / 100.f, ContentionPlates::Stations, GPlates)
+			: !Missing.IsEmpty()			 ? FString::Printf(TEXT("none (%s did not load: tools/unreal/setup_ardent_plates.py)"), *Missing)
+			: !ContentionPlates::TablesReady() ? FString(TEXT("none (the compiled-in contact tables did not load)"))
+											   : FString(TEXT("none (the hull has no last-LOD distance to draw them to)"));
+	}
 	for (UStaticMesh* Mesh : {Art.Hull, Art.Turret, Art.HullImmobilised, Art.TurretImmobilised, Art.HullWreck, Art.WreckBurnt,
 			 Art.WreckTurretOff, Art.WreckTurret})
 	{
@@ -897,11 +1077,11 @@ const AContentionBattleView::FVehicleArt& AContentionBattleView::VehicleArtFor(c
 		}
 	}
 	UE_LOG(LogContention, Display, TEXT("Battle view: vehicle %s drawn with %s (immobilised model %s, wreck model %s, wreck kit %s, Wreck13 %s, "
-		"split doors %s)"),
+		"split doors %s, fittings %s, moving plates %s)"),
 		*UnitId, Art.Hull ? (Art.Turret ? TEXT("its hull and turret models") : TEXT("its hull model")) : TEXT("placeholder boxes"),
 		Art.HullImmobilised ? TEXT("yes") : TEXT("no"), Art.HullWreck ? TEXT("yes") : TEXT("no"),
 		!Art.WreckBurnt ? TEXT("none") : Art.WreckTurret ? TEXT("burnt, turret off and thrown turret") : TEXT("burnt"),
-		Pairs.IsEmpty() ? TEXT("none") : *Pairs, *DoorKit);
+		Pairs.IsEmpty() ? TEXT("none") : *Pairs, *DoorKit, *Fittings, *Plates);
 	return Art;
 }
 
@@ -1211,6 +1391,30 @@ void AContentionBattleView::MakeVehicle(FSoldierView& V, int32 Side, const FStri
 			}
 			V.Turret = Turret;
 		}
+		// Codex's moving plates (#1187): one set per vehicle, chosen now; drawn in the shared instanced batches (UpdatePlates), in
+		// place of the fixed fittings (SPUR.md: "Exclude the fixed fittings in Ardent916 throughout").
+		const ContentionPlates::ESet PlateSet = !Art.bPlates || GPlates <= 0 ? ContentionPlates::ESet::Fixed
+			: GPlates >= 2 ? ContentionPlates::ESet::Spur : ContentionPlates::ESet::Original;
+		if (PlateSet != ContentionPlates::ESet::Fixed)
+		{
+			V.Plates = MakeShared<ContentionPlates::FTank>(PlateSet);
+		}
+		// The fittings (#1175): plain components with the mesh's own material, on the live parts (PlaceFittings); the battle view
+		// makes their instances with the others' when the look changes (a wreck chars them).
+		for (int32 P = 0; GFittings && !V.Plates && P < ContentionFittings::PartCount; ++P)
+		{
+			if (Art.Fitting[P])
+			{
+				UStaticMeshComponent* Fitting = NewObject<UStaticMeshComponent>(this);
+				Fitting->SetStaticMesh(Art.Fitting[P]);
+				Fitting->SetCollisionEnabled(ECollisionEnabled::NoCollision); // presentation only (rule 3)
+				Fitting->SetCullDistance(Art.FittingDrawCm);
+				Fitting->SetupAttachment(Hull);
+				Fitting->RegisterComponent();
+				V.Fitting[P] = Fitting;
+			}
+		}
+		PlaceFittings(V);
 		return;
 	}
 	// Placeholder vehicle: hull, turret and gun from engine basic shapes (1 m cubes and cylinders).
@@ -1252,6 +1456,10 @@ void AContentionBattleView::BuildLookDev(FVector2f At, int32 Crowd)
 {
 	for (FSoldierView& V : LookDev)
 	{
+		if (V.Plates)
+		{
+			LoosePlates.Retire(V.Plates->Lifetime()); // its torn plates go with it (ARDENT.md 3: "retire loose bodies ... on reset")
+		}
 		if (V.Rifle && V.bRifleDown)
 		{
 			V.Rifle->DestroyComponent(); // on the ground: no longer under the body
@@ -1280,6 +1488,60 @@ void AContentionBattleView::BuildLookDev(FVector2f At, int32 Crowd)
 		Factions.AddUnique(UTF8_TO_TCHAR(U.faction.c_str()));
 	}
 	const float South = ContentionCoords::YawOf(0.f, -1.f);
+	if (GLookDevColumn.IsSet())
+	{
+		// Contention.LookDevColumn (#1175): one vehicle, Count times in a column, and its three wreck fates beside it.
+		const FLookDevColumn& C = *GLookDevColumn;
+		const simcore::UnitDef* Unit = nullptr;
+		for (const simcore::UnitDef& U : Data->units)
+		{
+			if (IsVehicle(U.unitClass) && C.UnitId.Equals(UTF8_TO_TCHAR(U.id.c_str()), ESearchCase::IgnoreCase))
+			{
+				Unit = &U;
+			}
+		}
+		const FString Id = Unit ? FString(UTF8_TO_TCHAR(Unit->id.c_str())) : FString();
+		if (Id.IsEmpty() || !VehicleArtFor(Id).Hull)
+		{
+			UE_LOG(LogContention, Warning, TEXT("Battle view: Contention.LookDevColumn %s is not a vehicle drawn with a model"), *C.UnitId);
+			return;
+		}
+		const int32 Side = Factions.IndexOfByKey(FString(UTF8_TO_TCHAR(Unit->faction.c_str()))) == 0 ? 0 : 1;
+		for (int32 I = 0; I < C.Count; ++I)
+		{
+			FSoldierView& V = LookDev.AddDefaulted_GetRef();
+			MakeVehicle(V, Side, Id);
+			const FVector2f P(At.X, At.Y + 10.f + 12.f * I);
+			V.Vehicle->SetWorldLocationAndRotation(ContentionCoords::ToWorld(P, GroundAt(P)), FRotator(0, South, 0));
+			V.Yaw = South;
+			V.TurretYaw = South + (I % 2 == 1 ? C.TraverseDeg : 0.f);
+			if (V.Turret)
+			{
+				V.Turret->SetWorldRotation(FRotator(0, V.TurretYaw, 0));
+			}
+			if (GLookDevImmobilised)
+			{
+				SetVehicleLook(V, ContentionUnitArt::EVehicleLook::Immobilised);
+			}
+		}
+		for (int32 K = 0; C.bWrecks && K < 3; ++K)
+		{
+			// Knocked out, knocked out after immobilisation, brewed up (its turret landed where the throw put it).
+			FSoldierView& V = LookDev.AddDefaulted_GetRef();
+			MakeVehicle(V, Side, Id);
+			const FVector2f P(At.X + 16.f, At.Y + 10.f + 12.f * K);
+			V.Vehicle->SetWorldLocationAndRotation(ContentionCoords::ToWorld(P, GroundAt(P)), FRotator(0, South, 0));
+			V.Yaw = South;
+			V.TurretYaw = South + C.TraverseDeg;
+			V.bImmobilisedWreck = K == 1;
+			V.bBrewedUp = K == 2;
+			Wreck(V, static_cast<uint32>(K), 0.f);
+			UpdateThrownTurret(V, 1e4f);
+		}
+		UE_LOG(LogContention, Display, TEXT("Battle view: look-dev column of %d %s at (%.0f, %.0f)%s"), C.Count, *Id, At.X, At.Y,
+			C.bWrecks ? TEXT(" with its three wrecks") : TEXT(""));
+		return;
+	}
 	if (Crowd > 0 && Factions.Num() > 0)
 	{
 		// Contention.LookDevCrowd (#818): the factions and roles in turn, a grid 2 m apart, each man in a clip of the mix.
@@ -1934,7 +2196,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	{
 		if (const std::optional<simcore::SoldierSlot> Slot = Sim->soldierSlot(S))
 		{
-			SetWindow(V, *Slot);
+			SetWindow(V, S, *Slot);
 		}
 		else
 		{
@@ -2493,6 +2755,7 @@ void AContentionBattleView::SetVehicleLook(FSoldierView& V, ContentionUnitArt::E
 	V.Hull->SetStaticMesh(Hull);
 	// The hull's own rotation is otherwise always zero (MakeVehicle; the heading is on V.Vehicle): only the kit turns it.
 	V.Hull->SetRelativeRotation(FRotator(0.f, Kit ? ContentionUnitArt::WreckKitYawDeg : 0.f, 0.f));
+	ParkFittings(V); // off the turret before it may go, and off the old mesh's frame
 	if (Look == EVehicleLook::Wreck)
 	{
 		if (V.Turret)
@@ -2508,7 +2771,7 @@ void AContentionBattleView::SetVehicleLook(FSoldierView& V, ContentionUnitArt::E
 	// A new mesh brings its own materials: the instances made for the old one are no longer on it. SetStaticMesh keeps a
 	// component's override materials, so they are cleared first: otherwise the wreck wears the sound hull's atlas (#634).
 	V.Paint.Reset();
-	for (UStaticMeshComponent* C : {V.Hull, Cast<UStaticMeshComponent>(V.Turret)})
+	for (UStaticMeshComponent* C : {V.Hull, Cast<UStaticMeshComponent>(V.Turret), V.Fitting[0], V.Fitting[1]})
 	{
 		if (C)
 		{
@@ -2523,6 +2786,108 @@ void AContentionBattleView::SetVehicleLook(FSoldierView& V, ContentionUnitArt::E
 	// vehicle next moves (a wreck never does); the split carriers keep the bodies' Turret socket (DOORS.md).
 	V.Hull->UpdateChildTransforms();
 	PlaceDoorPanels(V);
+	PlaceFittings(V);
+}
+
+void AContentionBattleView::ParkFittings(FSoldierView& V) const
+{
+	// Under the vehicle (destroyed with it by BuildLookDev, like every component under V.Vehicle) and hidden until placed again.
+	for (UStaticMeshComponent* Fitting : V.Fitting)
+	{
+		if (Fitting && V.Vehicle)
+		{
+			Fitting->AttachToComponent(V.Vehicle, FAttachmentTransformRules::KeepRelativeTransform);
+			Fitting->SetHiddenInGame(true);
+		}
+	}
+}
+
+void AContentionBattleView::PlaceFittings(FSoldierView& V) const
+{
+	for (int32 P = 0; P < ContentionFittings::PartCount; ++P)
+	{
+		UStaticMeshComponent* Fitting = V.Fitting[P];
+		if (!Fitting)
+		{
+			continue;
+		}
+		FTransform Rel;
+		UStaticMeshComponent* Parent = FittingParent(V, static_cast<ContentionFittings::EPart>(P), false, Rel);
+		// Fitted or not is bHiddenInGame: fog shows and hides the whole vehicle with SetVisibility(bShown, true), which reaches
+		// every child and would bring back a fitting hidden here.
+		if (Parent)
+		{
+			Fitting->AttachToComponent(Parent, FAttachmentTransformRules::KeepRelativeTransform);
+			Fitting->SetRelativeTransform(Rel);
+		}
+		Fitting->SetHiddenInGame(!Parent);
+	}
+}
+
+UStaticMeshComponent* AContentionBattleView::FittingParent(const FSoldierView& V, ContentionFittings::EPart Part, bool bMoving,
+	FTransform& OutRelative) const
+{
+	using ContentionFittings::EPart;
+	using ContentionFittings::EPose;
+	using ContentionUnitArt::EWreck13Part;
+	using ContentionUnitArt::EWreckSet;
+	const FVehicleArt* Art = V.Hull ? VehicleArts.Find(V.UnitId) : nullptr;
+	if (!Art)
+	{
+		return nullptr;
+	}
+	const bool bWreck = V.Look == ContentionUnitArt::EVehicleLook::Wreck;
+	auto Wreck13 = [Art](EWreck13Part P) { return Art->Wreck13[static_cast<int32>(P)]; };
+	// The parent this part fits and the run-13 state its mesh was cut from. The hull's: the live hulls, and the Wreck13 bodies
+	// cut from them; the brewed-up turret_off body is stripped for the fixed fittings (BREW.md: the study "drops the side equipment
+	// when changing hulls") but keeps the moving plates' rail (bMoving; ARDENT.md: "The carrier stays with the hull", through the
+	// throw in Codex's film), and the other wreck hulls are other models. The turret's: the live turrets, a Wreck13 top seated on
+	// the ring or thrown (BREW.md: "retains the upper equipment through the throw"; ARDENT.md: "The rack stays with the turret"),
+	// on its Turret socket.
+	UStaticMeshComponent* Parent = nullptr;
+	EPose Pose = EPose::Intact;
+	bool bKit = false;
+	if (Part == EPart::Hull)
+	{
+		const UStaticMesh* Mesh = V.Hull->GetStaticMesh();
+		const bool bBurnt = bWreck && V.WreckSet == EWreckSet::Burnt13 && Mesh == Wreck13(EWreck13Part::Burnt);
+		const bool bDisabled = bWreck && V.WreckSet == EWreckSet::Disabled13 && Mesh == Wreck13(EWreck13Part::Disabled);
+		const bool bStripped = bMoving && bWreck && V.WreckSet == EWreckSet::Thrown13 && Mesh == Wreck13(EWreck13Part::TurretOff);
+		if ((!bWreck && Mesh && (Mesh == Art->Hull || Mesh == Art->HullImmobilised)) || bBurnt || bDisabled || bStripped)
+		{
+			Parent = V.Hull;
+			Pose = Mesh == Art->HullImmobilised || bDisabled ? EPose::Damaged : EPose::Intact;
+			bKit = bWreck;
+		}
+	}
+	else if (UStaticMeshComponent* Live = !bWreck ? Cast<UStaticMeshComponent>(V.Turret) : nullptr)
+	{
+		const UStaticMesh* Mesh = Live->GetStaticMesh();
+		Parent = Mesh && (Mesh == Art->Turret || Mesh == Art->TurretImmobilised) ? Live : nullptr;
+		Pose = Mesh == Art->TurretImmobilised ? EPose::Damaged : EPose::Intact;
+	}
+	else if (bWreck && V.Seated && (V.WreckSet == EWreckSet::Burnt13 || V.WreckSet == EWreckSet::Disabled13))
+	{
+		Parent = V.Seated;
+		Pose = V.WreckSet == EWreckSet::Disabled13 ? EPose::Damaged : EPose::Intact;
+		bKit = true;
+	}
+	else if (bWreck && V.Thrown && V.WreckSet == EWreckSet::Thrown13)
+	{
+		Parent = V.Thrown; // the knocked-out turret, unturned in its own frame
+		bKit = true;
+	}
+	const UStaticMeshSocket* Socket = bKit && Parent && Parent != V.Hull && Parent->GetStaticMesh()
+		? Parent->GetStaticMesh()->FindSocket(ContentionUnitArt::TurretSocket) : nullptr;
+	const TOptional<FTransform> Rel = Parent && (!bKit || Parent == V.Hull || Socket)
+		? ContentionFittings::OnParent(V.UnitId, Pose, Part, bKit, Socket ? Socket->RelativeLocation : FVector::ZeroVector)
+		: TOptional<FTransform>();
+	if (!Rel.IsSet())
+	{
+		return nullptr;
+	}
+	OutRelative = *Rel;
+	return Parent;
 }
 
 UStaticMesh* AContentionBattleView::DoorCarrierFor(const FSoldierView& V, const FVehicleArt& Art, ContentionUnitArt::EVehicleLook Look) const
@@ -2808,6 +3173,302 @@ int32 AContentionBattleView::SetLookDevSplit(bool bSplit)
 	return Changed;
 }
 
+TOptional<FTransform> AContentionBattleView::PlateHull(const FSoldierView& V) const
+{
+	FTransform Rel;
+	const UStaticMeshComponent* Parent = V.Plates ? FittingParent(V, ContentionFittings::EPart::Hull, true, Rel) : nullptr;
+	if (!Parent)
+	{
+		return {};
+	}
+	return ContentionPlates::HullFromRail(Rel * Parent->GetComponentTransform());
+}
+
+TOptional<FVector> AContentionBattleView::QueuePlateHit(uint32 Target, const FVector& From, const FVector& Wear, const FVector& WearNormal,
+	bool bPenetration, bool bLoss, float At)
+{
+	FSoldierView* V = Views.IsValidIndex(static_cast<int32>(Target)) ? &Views[Target] : nullptr;
+	if (!V || !V->bPlaced)
+	{
+		return {};
+	}
+	return QueuePlateHitOn(*V, From, Wear, WearNormal, bPenetration, bLoss, At);
+}
+
+TOptional<FVector> AContentionBattleView::QueuePlateHitOn(FSoldierView& V, const FVector& From, const FVector& Wear, const FVector& WearNormal,
+	bool bPenetration, bool bLoss, float At) const
+{
+	if (!V.Plates || !FMath::IsFinite(At) || From.ContainsNaN() || Wear.ContainsNaN() || !WearNormal.IsUnit(1e-4))
+	{
+		return {};
+	}
+	const TOptional<FTransform> Hull = PlateHull(V);
+	if (!Hull)
+	{
+		return {}; // an older wreck model: no rail to hang plates on
+	}
+	// Kept in the hull's frame: on arrival it is the same line on the hull as it is drawn then (it may have driven on).
+	FSoldierView::FPlateHit Hit;
+	Hit.At = At;
+	Hit.From = Hull->InverseTransformPosition(From);
+	Hit.Wear = Hull->InverseTransformPosition(Wear);
+	Hit.Normal = Hull->InverseTransformVectorNoScale(WearNormal);
+	Hit.bPenetration = bPenetration;
+	Hit.bLoss = bLoss;
+	// By arrival; an equal time after those already queued (the sim's event order: ARDENT.md 2, "Feed admitted events in order").
+	const int32 Before = V.PlateHits.IndexOfByPredicate([At](const FSoldierView::FPlateHit& H) { return H.At > At; });
+	V.PlateHits.Insert(Hit, Before == INDEX_NONE ? V.PlateHits.Num() : Before);
+	const ContentionPlates::FHit Now = V.Plates->Predict(*Hull, From, Wear, WearNormal, bPenetration);
+	return Now.Station == INDEX_NONE ? TOptional<FVector>() : TOptional<FVector>(Now.Point);
+}
+
+int32 AContentionBattleView::LookDevPlateHit(int32 Side, double X, double Z, bool bPenetration, bool bLoss, double AlongPerInward,
+	int32 OnlySquad)
+{
+	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
+	int32 Took = 0;
+	for (TArray<FSoldierView>* List : {&Views, &LookDev})
+	{
+		for (int32 I = 0; I < List->Num(); ++I)
+		{
+			FSoldierView& V = (*List)[I];
+			if (!V.Plates || !V.Vehicle || !V.Hull || !V.Hull->GetStaticMesh() || V.Pose == EPose::Dead || !V.bShown
+				|| (List == &Views && !V.bPlaced))
+			{
+				continue;
+			}
+			// One battle squad only: a battle view's index is its soldier's.
+			if (OnlySquad >= 0
+				&& (List != &Views || !Sim || static_cast<uint32>(I) >= Sim->soldierCount()
+					|| Sim->soldierSquad(static_cast<uint32>(I)) != static_cast<uint32>(OnlySquad)))
+			{
+				continue;
+			}
+			// The hull box as GetVehicleHull gives it (the face HullContactLocal puts a real hit on), without its height clamp: a
+			// look-dev hit may go under the plates.
+			const FTransform Frame = V.Vehicle->GetComponentTransform();
+			const FBox Box = V.Hull->CalcBounds(V.Hull->GetRelativeTransform()).GetBox();
+			const FVector Wear(X, Side > 0 ? Box.Min.Y : Box.Max.Y, Box.Min.Z + Z); // +1: the hull's left, -Y
+			const FVector Inward(AlongPerInward, Side > 0 ? 1.0 : -1.0, 0.0);
+			const FVector Normal(0.0, Side > 0 ? -1.0 : 1.0, 0.0);
+			QueuePlateHitOn(V, Frame.TransformPosition(Wear - Inward * 3000.0), Frame.TransformPosition(Wear),
+				Frame.TransformVectorNoScale(Normal), bPenetration, bLoss, Now);
+			++Took;
+		}
+	}
+	return Took;
+}
+
+void AContentionBattleView::UpdatePlates(float Now, float DeltaSeconds)
+{
+	using ContentionPlates::FInstance;
+	PlateInstances.Reset();
+	const int32 Falling = LoosePlates.Moving();
+	if (Falling > 0)
+	{
+		TArray<ContentionPlates::FLoose::FLanding> Landed;
+		LoosePlates.Tick(DeltaSeconds, [this](double X, double Y) {
+			return static_cast<double>(GroundAt(ContentionCoords::ToSim(FVector(X, Y, 0.0))));
+		}, &Landed);
+		for (const ContentionPlates::FLoose::FLanding& L : Landed)
+		{
+			const FVector2f Sim = ContentionCoords::ToSim(L.At);
+			UE_LOG(LogContention, Display, TEXT("Ardent plate: a loose plate came to rest at (%.1f, %.1f) m on ground tilted %.1f deg; %d "
+				"loose falling, %d lying, game time %.2f s"), Sim.X, Sim.Y, L.TiltDeg, LoosePlates.Moving(), LoosePlates.Resting(), Now);
+		}
+	}
+	for (int32 I = 0; I < Views.Num(); ++I)
+	{
+		if (Views[I].Plates)
+		{
+			UpdateVehiclePlates(Views[I], static_cast<uint32>(I), Now, DeltaSeconds, PlateInstances);
+		}
+	}
+	for (FSoldierView& V : LookDev)
+	{
+		if (V.Plates)
+		{
+			UpdateVehiclePlates(V, MAX_uint32, Now, DeltaSeconds, PlateInstances);
+		}
+	}
+	PeakLoosePlates = FMath::Max(PeakLoosePlates, LoosePlates.Moving());
+	LoosePlates.Draw([this](const FInstance& I) { PlateInstances.Add(I); });
+
+	// One batch per mesh, from this frame's instances (world space). A batch whose instances did not change is left alone, and one
+	// whose count did not change is updated in place (its render proxy kept: rebuilding all six every frame cost 1.4 ms of GPU on
+	// eight standing tanks in the #1187 frame-time runs); only a count change rebuilds it.
+	// The kit is one unit's (ContentionPlates::KitUnit): its art gives the meshes and the rail and rack's cut, never a map order.
+	const FVehicleArt* Art = VehicleArts.Find(ContentionPlates::KitUnit);
+	Art = Art && Art->bPlates ? Art : nullptr;
+	TArray<FTransform> Transforms;
+	TArray<float> Data;
+	for (int32 M = 0; M < ContentionPlates::MeshCount; ++M)
+	{
+		TObjectPtr<UInstancedStaticMeshComponent>& Batch = PlateBatches[M];
+		Transforms.Reset();
+		Data.Reset();
+		for (const FInstance& I : PlateInstances)
+		{
+			if (static_cast<int32>(I.Mesh) == M)
+			{
+				Transforms.Add(I.Transform);
+				Data.Append(I.Data, ContentionPlates::CustomFloats);
+			}
+		}
+		if (!Batch && (Transforms.IsEmpty() || !Art || !Art->PlateMesh[M]))
+		{
+			continue;
+		}
+		if (!Batch)
+		{
+			Batch = NewObject<UInstancedStaticMeshComponent>(this);
+			Batch->SetStaticMesh(Art->PlateMesh[M]);
+			Batch->SetMobility(EComponentMobility::Movable);
+			Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision); // presentation only (rule 3)
+			Batch->SetCanEverAffectNavigation(false);
+			Batch->SetNumCustomDataFloats(ContentionPlates::CustomFloats);
+			Batch->RegisterComponent();
+		}
+		if (!Art || !Art->PlateMesh[M])
+		{
+			// Nothing sizes, cuts or shapes the batch without the kit's art and its mesh, so it draws nothing. Not expected:
+			// VehicleArtFor only adds to VehicleArts and nothing removes an entry, bPlates needs all six meshes loaded, and a tank
+			// has plates only while its art has them.
+			if (Batch->GetInstanceCount() > 0)
+			{
+				Batch->ClearInstances();
+				Batch->MarkRenderStateDirty();
+			}
+			PlateDrawnTransforms[M].Reset();
+			PlateDrawnData[M].Reset();
+			continue;
+		}
+		if (Batch->GetStaticMesh() != Art->PlateMesh[M])
+		{
+			Batch->SetStaticMesh(Art->PlateMesh[M]); // the batch draws the art's mesh, whichever art made it
+		}
+		// The rail and the rack are close-camera detail, cut where the fittings are (the hull's last LOD, read from the art each frame
+		// so a rebuilt art is followed); the plates are the hull's skirt, part of its outline at every range (cut with them, the tank
+		// lost its skirts past 130 m in the #1187 stills).
+		if (M == static_cast<int32>(ContentionPlates::EMesh::Rail) || M == static_cast<int32>(ContentionPlates::EMesh::Rack))
+		{
+			int32 Start = 0;
+			int32 End = 0;
+			Batch->GetCullDistances(Start, End);
+			const int32 Cut = FMath::CeilToInt32(Art->PlateDrawCm); // > 0: bPlates needs a positive PlateDrawCm (VehicleArtFor)
+			if (Start != 0 || End != Cut)
+			{
+				Batch->SetCullDistances(0, Cut);
+			}
+		}
+		TArray<FTransform>& DrawnTransforms = PlateDrawnTransforms[M];
+		TArray<float>& DrawnData = PlateDrawnData[M];
+		const bool bSameCount = Batch->GetInstanceCount() == Transforms.Num() && DrawnTransforms.Num() == Transforms.Num();
+		bool bMoved = !bSameCount;
+		for (int32 N = 0; N < Transforms.Num() && !bMoved; ++N)
+		{
+			bMoved = !Transforms[N].Equals(DrawnTransforms[N], 0.01);
+		}
+		const bool bNewData = !bSameCount || DrawnData != Data;
+		if (!bMoved && !bNewData)
+		{
+			continue; // as drawn last frame
+		}
+		if (!bSameCount)
+		{
+			Batch->ClearInstances();
+			Batch->AddInstances(Transforms, false, true, false);
+		}
+		else if (bMoved)
+		{
+			Batch->BatchUpdateInstancesTransforms(0, Transforms, true, false, true);
+		}
+		if (bNewData)
+		{
+			for (int32 N = 0; N < Transforms.Num(); ++N)
+			{
+				Batch->SetCustomData(N, TArrayView<const float>(&Data[N * ContentionPlates::CustomFloats], ContentionPlates::CustomFloats),
+					false);
+			}
+		}
+		if (!bSameCount)
+		{
+			Batch->MarkRenderStateDirty();
+		}
+		DrawnTransforms = Transforms;
+		DrawnData = Data;
+	}
+}
+
+void AContentionBattleView::UpdateVehiclePlates(FSoldierView& V, uint32 Soldier, float Now, float DeltaSeconds,
+	TArray<ContentionPlates::FInstance>& Out)
+{
+	using ContentionPlates::FInstance;
+	const TOptional<FTransform> Hull = PlateHull(V);
+	if (Hull)
+	{
+		V.Plates->Observe(*Hull, Now);
+	}
+	V.Plates->Advance(DeltaSeconds); // the hinges swing on while unseen too (ARDENT.md 3)
+	while (V.PlateHits.Num() > 0 && V.PlateHits[0].At <= Now)
+	{
+		const FSoldierView::FPlateHit Hit = V.PlateHits[0];
+		V.PlateHits.RemoveAt(0);
+		if (!Hull)
+		{
+			continue; // its rail went with an older wreck model: nothing to strike
+		}
+		const ContentionPlates::FHit R = V.Plates->Record(*Hull, Hull->TransformPosition(Hit.From), Hull->TransformPosition(Hit.Wear),
+			Hull->TransformVectorNoScale(Hit.Normal), Hit.bPenetration, Hit.bLoss ? &LoosePlates : nullptr);
+		++PlateHitsApplied;
+		PlateContacts += R.Station != INDEX_NONE ? 1 : 0;
+		PlatesReleased += R.bReleased ? 1 : 0;
+		const FString Who = Soldier == MAX_uint32 ? FString(TEXT("look-dev")) : FString::Printf(TEXT("soldier %u"), Soldier);
+		const TCHAR* Verdict = Hit.bLoss ? TEXT("penetration with damage") : Hit.bPenetration ? TEXT("penetration") : TEXT("bounce");
+		if (R.Station == INDEX_NONE)
+		{
+			UE_LOG(LogContention, Display, TEXT("Ardent plate: %s (%s), %s at hull (%.0f, %.0f, %.0f) meets no plate: the hull contact "
+				"stands, game time %.2f s"), *Who, ContentionPlates::SetName(V.Plates->GetSet()), Verdict, Hit.Wear.X, Hit.Wear.Y,
+				Hit.Wear.Z, Now);
+			continue;
+		}
+		const FVector At = Hull->InverseTransformPosition(R.Point);
+		static const TCHAR* const Marks[] = {TEXT("clean"), TEXT("scrape"), TEXT("hole")};
+		UE_LOG(LogContention, Display, TEXT("Ardent plate: %s (%s), %s on station %d (%s) at hull (%.0f, %.0f, %.0f): %s%s; %d seats lost, "
+			"%d loose falling, game time %.2f s"), *Who, ContentionPlates::SetName(V.Plates->GetSet()), Verdict, R.Station,
+			ContentionPlates::MeshName(ContentionPlates::StationMesh(V.Plates->GetSet(), R.Station)), At.X, At.Y, At.Z,
+			Marks[FMath::Clamp(V.Plates->Damage(R.Station), 0, 2)], R.bReleased ? TEXT(", torn off") : Hit.bLoss ? TEXT(", kept (no loose slot or no release)") : TEXT(""),
+			V.Plates->Lost(), LoosePlates.Moving(), Now);
+	}
+	if (!Hull || !V.bShown)
+	{
+		return; // fog: as the vehicle (the batches are not under it, so its SetVisibility does not reach them)
+	}
+	// A wreck chars over time (ardent_study.py: the rail's heat min(.92, .35 t), the rack's min(.73, .91 t), t seconds since the hit).
+	const float Burning = V.WreckedAt >= 0.f ? Now - V.WreckedAt : 0.f;
+	const float RailHeat = FMath::Min(0.92f, 0.35f * Burning);
+	const float RackHeat = FMath::Min(0.73f, 0.91f * Burning);
+	FInstance Rail;
+	Rail.Mesh = ContentionPlates::EMesh::Rail;
+	Rail.Transform = ContentionPlates::RenderTransform(Hull->GetLocation(), Hull->GetUnitAxis(EAxis::X), Hull->GetUnitAxis(EAxis::Y),
+		Hull->GetUnitAxis(EAxis::Z));
+	Rail.Data[0] = 0.17f; // ardent_study.py: the rail's and the rack's paint seeds; no damage on either
+	Rail.Data[4] = RailHeat;
+	Out.Add(Rail);
+	FTransform Rel;
+	if (const UStaticMeshComponent* Turret = FittingParent(V, ContentionFittings::EPart::Turret, true, Rel))
+	{
+		FInstance Rack;
+		Rack.Mesh = ContentionPlates::EMesh::Rack;
+		Rack.Transform = Rel * Turret->GetComponentTransform();
+		Rack.Data[0] = 0.35f;
+		Rack.Data[4] = RackHeat;
+		Out.Add(Rack);
+	}
+	V.Plates->DrawPlates(*Hull, RailHeat, [&Out](const FInstance& I) { Out.Add(I); });
+}
+
 bool AContentionBattleView::GetVehicleHull(uint32 Soldier, FTransform& OutFrame, FBox& OutHull) const
 {
 	const FSoldierView* V = Views.IsValidIndex(static_cast<int32>(Soldier)) ? &Views[Soldier] : nullptr;
@@ -2991,6 +3652,7 @@ void AContentionBattleView::Wreck(FSoldierView& V, uint32 Seed, float Now)
 {
 	using ContentionUnitArt::EWreckSet;
 	V.Pose = EPose::Dead;
+	V.WreckedAt = Now; // the plates' char starts (#1187)
 	V.Wreck = ContentionUnitArt::WreckPose(Seed);
 	const FVehicleArt* Art = V.Hull ? VehicleArts.Find(V.UnitId) : nullptr;
 	// The set for the sim's fate (#907 steps 2-3): read once, so Contention.WreckKit changes only wrecks to come.
@@ -3054,6 +3716,7 @@ void AContentionBattleView::Wreck(FSoldierView& V, uint32 Seed, float Now)
 		V.ThrowDropCm = FMath::Max(0.f, V.ThrowDropCm - Rise);
 		UpdateThrownTurret(V, Now);
 	}
+	PlaceFittings(V); // on the seated or thrown top made above (#1175)
 	// The ground scorch (#1041), under a kit body only: the older Hull_Wreck carries its own residue quad.
 	if (bBodyDrawn && !V.Scorch)
 	{
@@ -3164,8 +3827,13 @@ void AContentionBattleView::PresentBuildingDamaged(uint32 Building, int32 State,
 	}
 	const AContentionMapView* MapView = Subsystem->GetMapView();
 	const float GroundM = MapView ? MapView->DrawnGroundM(Centre.X, Centre.Y) : 0.f;
+	TArray<FLinearColor> Dust; // #713: the skin's and the structure's dust (construction.md 7.3)
+	if (MapView)
+	{
+		MapView->GetCollapseDust(static_cast<int32>(Building), Dust);
+	}
 	Vfx->BuildingDamaged(ContentionCoords::ToWorld(Centre.X, Centre.Y, GroundM * ContentionCoords::CmPerMetre), RadiusM, State, Now,
-		HashCombine(Building, static_cast<uint32>(State)));
+		HashCombine(Building, static_cast<uint32>(State)), Dust);
 }
 
 void AContentionBattleView::DrawEvents(float Now)
@@ -3447,8 +4115,156 @@ bool AContentionBattleView::GetSideCentre(int32 Side, FVector& Out) const
 	return true;
 }
 
-void AContentionBattleView::SetWindow(FSoldierView& V, const simcore::SoldierSlot& Slot) const
+int32 AContentionBattleView::FModelWindows::SlotIndex(const simcore::SoldierSlot& Slot) const
 {
+	const int32* Facade = FacadeIndex.Find(FIntPoint(Slot.cell.x, Slot.cell.y));
+	return Facade && Floors > 0 ? *Facade * Floors + FMath::Clamp(Slot.floor, 0, Floors - 1) : INDEX_NONE;
+}
+
+AContentionBattleView::FModelWindows* AContentionBattleView::ModelWindowsFor(uint32 Building)
+{
+	const AContentionMapView* Map = Subsystem->GetMapView();
+	const simcore::World* Sim = Subsystem->GetSim();
+	const UStaticMeshComponent* Model = Map ? Map->GetBuildingModel(static_cast<int32>(Building)) : nullptr;
+	const UStaticMesh* Mesh = Model ? Model->GetStaticMesh().Get() : nullptr;
+	if (!Mesh || !Sim || Building >= Sim->buildingCount())
+	{
+		return nullptr;
+	}
+	FModelWindows* Found = ModelWindows.Find(Building);
+	if (Found && Found->Model.Get() == Model)
+	{
+		return Found->Book.NumPanes() == 0 ? nullptr : Found;
+	}
+	// Kept for this component even when it has no panes: its mesh's sockets do not change while it is drawn, so it is not read again.
+	// A table made for an earlier component is replaced, book and all: SyncModelWindows places the men inside afresh.
+	FModelWindows& Table = ModelWindows.Add(Building);
+	Table.Model = Model;
+	Table.MeshName = Mesh->GetName();
+	// The model's panes, from its Window_00.. sockets (tools/unreal/setup_building_windows.py), in world space.
+	TArray<ContentionGarrisonWindows::FPane> Panes;
+	for (int32 I = 0; I < ContentionGarrisonWindows::MaxSockets; ++I)
+	{
+		const FName Name(*FString::Printf(TEXT("%s%02d"), ContentionGarrisonWindows::SocketPrefix, I));
+		if (!Mesh->FindSocket(Name))
+		{
+			break;
+		}
+		Panes.Add(ContentionGarrisonWindows::PaneFromSocket(Model->GetSocketTransform(Name, RTS_World)));
+	}
+	if (Panes.IsEmpty())
+	{
+		return nullptr;
+	}
+	// Every slot of the building (buildings.md 1: facade cell x floor), in facade order then floor.
+	const simcore::BuildingInfo& Info = Sim->buildingInfo(Building);
+	Table.Floors = FMath::Max(1, Info.floors);
+	TArray<ContentionGarrisonWindows::FSlot> Slots;
+	for (int32 F = 0; F < static_cast<int32>(Info.facade.size()); ++F)
+	{
+		const simcore::CellXY Cell = Info.facade[F];
+		Table.FacadeIndex.Add(FIntPoint(Cell.x, Cell.y), F);
+		const simcore::Vec2 Centre = simcore::GameplayGrid::cellCentre(static_cast<uint32>(Cell.x), static_cast<uint32>(Cell.y));
+		ContentionGarrisonWindows::FSlot Slot;
+		Slot.CellM = FVector2f(static_cast<float>(Centre.x), static_cast<float>(Centre.y));
+		const uint32 Face = F < static_cast<int32>(Info.facadeFace.size()) ? Info.facadeFace[F] : simcore::kNoFace;
+		if (Face != simcore::kNoFace && Face < Info.faces.size() && Face < Info.faceNormal.size())
+		{
+			Slot.OutM = FVector2f(static_cast<float>(Info.faceNormal[Face].x), static_cast<float>(Info.faceNormal[Face].y));
+			Slot.FaceFromM = FVector2f(static_cast<float>(Info.faces[Face].a.x), static_cast<float>(Info.faces[Face].a.y));
+			Slot.FaceToM = FVector2f(static_cast<float>(Info.faces[Face].b.x), static_cast<float>(Info.faces[Face].b.y));
+		}
+		else
+		{
+			const auto Outside = [&](int32 Dx, int32 Dy) {
+				const std::optional<std::uint32_t> B = Sim->buildingAt({Cell.x + Dx, Cell.y + Dy});
+				return !B || *B != Building;
+			};
+			Slot.OutM = ContentionBuildingHud::WindowOffset(Outside(1, 0), Outside(0, 1), Outside(-1, 0), Outside(0, -1)).GetSafeNormal();
+		}
+		for (int32 Floor = 0; Floor < Table.Floors; ++Floor)
+		{
+			Slot.Floor = Floor;
+			Slots.Add(Slot);
+		}
+	}
+	const int32 NumPanes = Panes.Num();
+	Table.Book = ContentionGarrisonWindows::FWindowBook(MoveTemp(Panes), MoveTemp(Slots));
+	// Evidence for a capture run: the slot count is the sim's (facade x floors), unchanged.
+	UE_LOG(LogContention, Display, TEXT("Garrison windows: building %u drawn by %s: %d panes, %d slots (%d facade cells x %d floors)"),
+		Building, *Table.MeshName, NumPanes, Table.Book.NumSlots(), static_cast<int32>(Info.facade.size()), Table.Floors);
+	return &Table;
+}
+
+void AContentionBattleView::SyncModelWindows()
+{
+	const simcore::World* Sim = Subsystem->GetSim();
+	if (!Sim)
+	{
+		return;
+	}
+	// Every man inside, in soldier order, then grouped by building (a stable sort keeps soldier order within each building).
+	WindowEntries.Reset();
+	const uint32 Soldiers = static_cast<uint32>(Sim->soldierCount());
+	for (uint32 S = 0; S < Soldiers; ++S)
+	{
+		if (const std::optional<simcore::SoldierSlot> Slot = Sim->soldierSlot(S)) // the dead hold none
+		{
+			WindowEntries.Emplace(S, *Slot);
+		}
+	}
+	Algo::StableSortBy(WindowEntries, [](const TPair<uint32, simcore::SoldierSlot>& E) { return E.Value.building; });
+	const uint32 Buildings = static_cast<uint32>(Sim->buildingCount());
+	int32 E = 0;
+	for (uint32 B = 0; B < Buildings; ++B)
+	{
+		const int32 First = E;
+		while (E < WindowEntries.Num() && WindowEntries[E].Value.building == B)
+		{
+			++E;
+		}
+		FModelWindows* Table = E > First ? ModelWindowsFor(B) : nullptr;
+		if (!Table)
+		{
+			// Nobody inside, or no model with panes now (it went away while men were inside): whoever the old table holds is released,
+			// and SetWindow draws anyone still inside by the shell's rule.
+			FModelWindows* Old = ModelWindows.Find(B);
+			if (Old && Old->Book.MenInside() > 0)
+			{
+				Old->Book.Update(TConstArrayView<ContentionGarrisonWindows::FOccupant>());
+				UE_LOG(LogContention, Display, TEXT("Garrison windows: building %u (%s): all released"), B, *Old->MeshName);
+			}
+			continue;
+		}
+		WindowOccupants.Reset();
+		for (int32 I = First; I < E; ++I)
+		{
+			WindowOccupants.Add({WindowEntries[I].Key, Table->SlotIndex(WindowEntries[I].Value)});
+		}
+		if (Table->Book.Update(WindowOccupants))
+		{
+			// Evidence for a capture run (#1202): a newcomer shares only when no pane is free, so while men only come in,
+			// "sharing" stays 0 until "free" is 0. Men who shared keep sharing when a pane frees later (nobody moves).
+			const int32 Used = Table->Book.PanesUsed();
+			UE_LOG(LogContention, Display, TEXT("Garrison windows: building %u (%s): %d men at %d of %d panes (%d free), %d sharing"), B,
+				*Table->MeshName, Table->Book.MenInside(), Used, Table->Book.NumPanes(), Table->Book.NumPanes() - Used,
+				Table->Book.MenSharing());
+		}
+	}
+}
+
+void AContentionBattleView::SetWindow(FSoldierView& V, uint32 S, const simcore::SoldierSlot& Slot) const
+{
+	if (const FModelWindows* Table = ModelWindows.Find(Slot.building))
+	{
+		if (const ContentionGarrisonWindows::FPlace* Place = Table->Book.PlaceOf(S))
+		{
+			V.bInWindow = true;
+			V.WindowAt = Place->AtM;
+			V.LiftCm = Place->FeetCm - GroundAt(Place->AtM);
+			return;
+		}
+	}
 	const simcore::World* Sim = Subsystem->GetSim();
 	// The slot cell's centre moved onto the wall face: toward its first 4-neighbour outside the building, E, N, W, S.
 	const auto Outside = [&](int32 Dx, int32 Dy) {
@@ -3874,6 +4690,16 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 			ContentionLtvDoors::KeyName(Hit.Key), Hit.bPenetration ? TEXT("pen") : TEXT("bounce"), Hit.U, Hit.V, Changed);
 	}
 	GLookDevDoorHits.Reset();
+#if !UE_BUILD_SHIPPING
+	for (const FLookDevPlateHit& Hit : GLookDevPlateHits)
+	{
+		const int32 Took = LookDevPlateHit(Hit.Side, Hit.X, Hit.Z, Hit.bPenetration, Hit.bLoss, Hit.Along, GPlateHitSquad);
+		UE_LOG(LogContention, Display, TEXT("Contention.PlateHit: %s x %.0f z %.0f %s along %.2f (squad %d): %d vehicle(s)"),
+			Hit.Side > 0 ? TEXT("left") : TEXT("right"), Hit.X, Hit.Z, Hit.bLoss ? TEXT("loss") : Hit.bPenetration ? TEXT("pen") : TEXT("bounce"),
+			Hit.Along, GPlateHitSquad, Took);
+	}
+	GLookDevPlateHits.Reset();
+#endif
 	if (GLookDevSplit.IsSet())
 	{
 		const int32 Changed = SetLookDevSplit(*GLookDevSplit);
@@ -3882,12 +4708,14 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 	}
 	int32 Hidden = 0;
 	UpdateTubes(Now);
+	SyncModelWindows(); // before the soldiers: each man's pane for this frame (#1202)
 	for (int32 I = 0; I < Views.Num(); ++I)
 	{
 		UpdateSoldier(I, Now, DeltaSeconds);
 		Hidden += Views[I].bShown ? 0 : 1;
 	}
 	PlaceTubes(Now);
+	UpdatePlates(Now, DeltaSeconds);
 	MaxHidden = FMath::Max(MaxHidden, Hidden);
 	FadeCrowns(DeltaSeconds);
 	if (GSoldierTint != bSideTintOn) // Contention.SoldierTint
@@ -3950,6 +4778,9 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 			RagdollsStarted - RagdollsSettled);
 		UE_LOG(LogContention, Display, TEXT("Crew bail-outs (#907): %d crews, %d men drawn climbing out (%d from a model's hatch), "
 			"%d killed before or while getting out (drawn fallen beside the hull)"), BailOutsDrawn, BailMenDrawn, BailFromHatch, BailDied);
+		UE_LOG(LogContention, Display, TEXT("Ardent plates (#1187): %d hits applied, %d met a plate, %d plates torn off; %d loose at most, "
+			"%d falling and %d lying at the end"), PlateHitsApplied, PlateContacts, PlatesReleased, PeakLoosePlates, LoosePlates.Moving(),
+			LoosePlates.Resting());
 		UE_LOG(LogContention, Display, TEXT("%s"), *Vfx->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *Audio->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *DestructionFx->Summary());

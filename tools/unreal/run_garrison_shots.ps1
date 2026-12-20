@@ -4,18 +4,23 @@
 # the server has no AI to do it). Views at 150 m and 40 m while entering, once garrisoned, leaving, and the church with fog on (the
 # enemy marker shows only for a spotted man) and off. Slice scenario, off screen, below normal priority, 60 fps cap
 # (ContentionCapture.ps1, #461).
+# -Building farmhouse (#708) sends the squad into the farmhouse (building 0) instead, to check the men at a second model's
+# windows; the views and the church shots are the same.
 # Usage (PowerShell tool, from the repo root):
-#   & tools/unreal/run_garrison_shots.ps1 -Out D:\Contention\work\228\a [-Name garrison]
+#   & tools/unreal/run_garrison_shots.ps1 -Out D:\Contention\work\228\a [-Name garrison] [-Building village_house_1|farmhouse]
 # The game log (<Name>.log in -Out) has "Orders: squads ... garrison ... at <pace> pace" and "Garrison: squad N is in building B"
-# lines with their ticks.
+# lines with their ticks. On a building drawn by a model with window sockets, every change of the men inside logs
+# "Garrison windows: building B (SM_...): N men at U of P panes (F free), S sharing" (#1202: S stays 0 while F > 0 as men come in).
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [string]$Name = "garrison",
+    [ValidateSet("village_house_1", "farmhouse")][string]$Building = "village_house_1",
     [string]$Engine = "D:\UE\5.8"
 )
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\ContentionCapture.ps1"
 $X = 487; $Y = 466      # village_house_1, building 3
+if ($Building -eq "farmhouse") { $X = 184; $Y = 402 }   # farmhouse, building 0 (its polygon's centre, the house's south wall at 400)
 $CX = 480; $CY = 528    # village_church, building 5
 $scenario = Get-Content (Join-Path $PSScriptRoot "..\..\data\maps\greybox_01\scenario_slice.json") -Raw | ConvertFrom-Json
 $rifle = @($scenario.forces).Count   # the first spawned squad: after the scenario's own

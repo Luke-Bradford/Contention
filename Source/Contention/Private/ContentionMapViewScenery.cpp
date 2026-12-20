@@ -149,7 +149,8 @@ void AContentionMapView::SyncScenery()
 		}
 		if (Swapped > 0)
 		{
-			UE_LOG(LogContention, Display, TEXT("Map view: scenery %d cell states drawn (%d tracked, %d craters)"), Swapped, DrawnCells.Num(), CratersDrawn);
+			UE_LOG(LogContention, Display, TEXT("Map view: scenery %d cell states drawn (%d tracked, %d craters, %d wall and fence cells in their construction's material)"),
+				Swapped, DrawnCells.Num(), CratersDrawn, LineCellsByRecord);
 		}
 	}
 	if (CVarDestructionDebug.GetValueOnGameThread() != 0)
@@ -177,6 +178,7 @@ void AContentionMapView::ApplyPropState(int32 Index, int32 State)
 	const FTransform At = ContentionProps::StateTransform(P.Piece.Base, Look, Ratio, Mesh ? Mesh->GetBounds() : FBoxSphereBounds(ForceInit));
 	Ism->UpdateInstanceTransform(P.Piece.Index, At, true, true, true);
 	UE_LOG(LogContention, Display, TEXT("Map view: prop %d (class %d) drawn as %s"), P.SimProp, static_cast<int32>(P.Class), *Id);
+	LayPropRubble(Index, Id); // #713: a shed's holed and flattened steps in what it is built of
 }
 
 bool AContentionMapView::ApplyCellState(FIntPoint Cell, simcore::DestructionClass Class, int32 State, bool& bWallsCut)
@@ -264,6 +266,18 @@ bool AContentionMapView::ApplyCellState(FIntPoint Cell, simcore::DestructionClas
 			{
 				Hide({F.Piece.Ism, F.Piece.Index});
 			}
+		}
+		if (FenceRubbleColour.Contains(Cell) && !bBreached)
+		{
+			// #713 (construction.md 9.2): a fence down leaves its pickets on the ground, in its asset's material.
+			TArray<FTransform> Pickets;
+			for (int32 K = 0; K < 5; ++K)
+			{
+				Pickets.Add(OnCell(0.03f, FRotator(R.FRandRange(-4.f, 4.f), R.FRandRange(0.f, 360.f), R.FRandRange(-4.f, 4.f)),
+					FVector(R.FRandRange(0.6f, 1.1f), 0.08f, 0.025f), 0.8f));
+			}
+			RubbleBlocksIn(FenceRubbleColour[Cell])->AddInstances(Pickets, false, true);
+			++LineCellsByRecord;
 		}
 		break;
 	case simcore::DestructionClass::Forest:
@@ -355,6 +369,12 @@ bool AContentionMapView::ApplyCellState(FIntPoint Cell, simcore::DestructionClas
 	}
 	default:
 		break;
+	}
+	if (Class == simcore::DestructionClass::Wall && WallRubbleColour.Contains(Cell) && !RubbleAt.IsEmpty())
+	{
+		RubbleBlocksIn(WallRubbleColour[Cell])->AddInstances(RubbleAt, false, true); // #713: in the wall asset's material
+		RubbleAt.Reset();
+		++LineCellsByRecord;
 	}
 	Lay(RubbleBlocks, FLinearColor(0.2f, 0.18f, 0.16f), RubbleAt);
 	Lay(BranchSticks, FLinearColor(0.22f, 0.15f, 0.09f), SticksAt);

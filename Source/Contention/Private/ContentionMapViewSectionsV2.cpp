@@ -29,6 +29,12 @@ constexpr float RoofSlabM = 0.05f;
 // are 3 m or less over the eaves). The real roof is the model's; the square only has to sit on top of it.
 constexpr float RoofRisePerM = 0.58f;
 constexpr float RoofRiseMaxM = 3.f;
+// On a model (#1199): a wall's top is read this far in from its wall line (so a part that only meets the wall at a corner is not
+// taken for it), a part holds a point to within ModelSlackM, and a hit on a wall is aimed at least WallTopClearM under its top.
+constexpr float WallInsetM = 0.3f;
+constexpr float ModelSlackM = 0.05f;
+constexpr float WallHitSlackM = 0.5f;
+constexpr float WallTopClearM = 0.3f;
 
 const FLinearColor OpeningColour(0.015f, 0.013f, 0.012f);
 
@@ -57,7 +63,7 @@ float DistToEdges(TConstArrayView<FVector2f> Poly, FVector2f P)
 }
 } // namespace
 
-UStaticMeshComponent* AContentionMapView::AddSectionBox(uint32 Building, uint64 Key, const FVector& CentreWorld, float YawDeg, const FVector& SizeM)
+UStaticMeshComponent* AContentionMapView::AddSectionBox(uint32 Building, uint64 Key, const FVector& CentreWorld, const FRotator& Rotation, const FVector& SizeM)
 {
 	if (!Cube)
 	{
@@ -69,7 +75,7 @@ UStaticMeshComponent* AContentionMapView::AddSectionBox(uint32 Building, uint64 
 	C->SetCollisionEnabled(ECollisionEnabled::NoCollision); // presentation only: the sim decides cover and sight
 	C->CastShadow = false;
 	C->SetupAttachment(RootComponent);
-	C->SetWorldTransform(FTransform(FRotator(0.f, YawDeg, 0.f), CentreWorld, SizeM)); // the engine cube is 1 m: scale = metres
+	C->SetWorldTransform(FTransform(Rotation, CentreWorld, SizeM)); // the engine cube is 1 m: scale = metres
 	C->RegisterComponent();
 	SectionPieces.FindOrAdd(Building).FindOrAdd(Key).Add(C);
 	++SectionPiecesDrawn;
@@ -133,10 +139,27 @@ void AContentionMapView::DrawSection(const FSectionDraw& Draw)
 	}
 	const FBuildingDraw& B = BuildingDraws[Draw.Building];
 	const FSectionFrame& F = Draw.Frame;
+	float UpM = O.UpM, HeightM = O.HeightM;
+	if (DrawnByModel(Draw.Building))
+	{
+		// On a model the wall stops at its part's eaves (#1199: a 3 m wing under the sim's 9 m prism), or at the gable's slope: an
+		// opening centred over that top has no wall to sit in (it would float on the roof), and one under it is cut at the top.
+		float WallTopM = 0.f;
+		const float CentreM = F.BaseHeightM + O.UpM;
+		if (!ModelWallTopAt(Draw.Building, F.OriginM + F.TangentM * O.AlongM, F.NormalM, WallTopM) || CentreM >= WallTopM)
+		{
+			++SectionPiecesOffModel;
+			return;
+		}
+		const float TopM = FMath::Min(CentreM + O.HeightM * 0.5f, WallTopM);
+		const float BottomM = CentreM - O.HeightM * 0.5f;
+		HeightM = TopM - BottomM;
+		UpM = (TopM + BottomM) * 0.5f - F.BaseHeightM;
+	}
 	const FVector2f At = F.OriginM + F.TangentM * O.AlongM + F.NormalM * (OutsetM + BoxThicknessM * 0.5f - 0.05f);
-	const float ZCm = (B.Spec.BaseM + F.BaseHeightM + O.UpM) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+	const float ZCm = (B.Spec.BaseM + F.BaseHeightM + UpM) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
 	const float YawDeg = -FMath::RadiansToDegrees(FMath::Atan2(F.TangentM.Y, F.TangentM.X)); // sim y flips into world -Y
-	AddSectionBox(Draw.Building, Key, ContentionCoords::ToWorld(At, ZCm), YawDeg, FVector(O.WidthM, BoxThicknessM, O.HeightM));
+	AddSectionBox(Draw.Building, Key, ContentionCoords::ToWorld(At, ZCm), FRotator(0.f, YawDeg, 0.f), FVector(O.WidthM, BoxThicknessM, HeightM));
 	SectionSigs.FindOrAdd(Draw.Building).Add(Key, Sig);
 	if (RebuildKeep)
 	{
@@ -164,7 +187,7 @@ bool AContentionMapView::KeepPiece(uint32 Building, uint64 Key, uint32 Sig)
 void AContentionMapView::DrawRoofCell(const FRoofDraw& Draw)
 {
 	const uint64 Key = RoofPieceKey(Draw.CellX, Draw.CellY);
-	const float Side = RoofMarkerM(Draw); // none once the fire has fallen: the roof is gone whole
+	const float Side = RoofMarkerM(Draw); // none once the roof is gone whole (the fire has fallen, or the building stands in state 2+)
 	const uint32 Sig = static_cast<uint32>(Draw.State);
 	if (Side > 0.f && KeepPiece(Draw.Building, Key, Sig))
 	{
@@ -174,12 +197,21 @@ void AContentionMapView::DrawRoofCell(const FRoofDraw& Draw)
 	SectionSigs.FindOrAdd(Draw.Building).Remove(Key);
 	if (Side <= 0.f || !BuildingDraws.IsValidIndex(static_cast<int32>(Draw.Building)))
 	{
+		SectionPiecesOffModel += Draw.bOffRoof && !Draw.bRoofGone && RoofOpeningM(Draw.State) > 0.f ? 1 : 0;
 		return;
 	}
 	const FBuildingDraw& B = BuildingDraws[Draw.Building];
 	const FVector2f Centre = Draw.CellMinM + FVector2f(1.f, 1.f);
-	const float ZCm = (B.Spec.BaseM + Draw.TopM) * CmPerMetre + ContentionMapMesh::GroundLiftCm + RoofSlabM * CmPerMetre * 0.5f; // half the slab above the roof
-	AddSectionBox(Draw.Building, Key, ContentionCoords::ToWorld(Centre, ZCm), 0.f, FVector(Side, Side, RoofSlabM));
+	// Laid on the roof plane (#1199: a model's pitched roof; the shell's marker lies flat, SlopeM zero), half the slab above it.
+	const double ZCm = (B.Spec.BaseM + Draw.TopM) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+	const FVector OnRoof = ContentionCoords::ToWorld(Centre, ZCm);
+	// The roof plane's two tangents through ToWorld (sim y north is world -Y there), so the normal follows the one convention.
+	const FVector AlongX = ContentionCoords::ToWorld(Centre + FVector2f(1.f, 0.f), ZCm + Draw.SlopeM.X * CmPerMetre) - OnRoof;
+	const FVector AlongY = ContentionCoords::ToWorld(Centre + FVector2f(0.f, 1.f), ZCm + Draw.SlopeM.Y * CmPerMetre) - OnRoof;
+	FVector Up = FVector::CrossProduct(AlongX, AlongY).GetSafeNormal();
+	Up = Up.Z < 0.0 ? -Up : Up; // the side facing the sky, whatever the handedness of the cross product
+	AddSectionBox(Draw.Building, Key, OnRoof + Up * (RoofSlabM * CmPerMetre * 0.5f), FRotationMatrix::MakeFromZX(Up, FVector::ForwardVector).Rotator(),
+		FVector(Side, Side, RoofSlabM));
 	SectionSigs.FindOrAdd(Draw.Building).Add(Key, Sig);
 	if (RebuildKeep)
 	{
@@ -195,7 +227,34 @@ bool AContentionMapView::BuildingSurfacePoint(uint32 Building, bool bRoof, FVect
 	}
 	const FBuildingDraw& B = BuildingDraws[Building];
 	float HeightM = 0.f;
-	if (bRoof)
+	FVector2f Slope;
+	if (DrawnByModel(Building))
+	{
+		// The model's roof (#1199): a roof hit off it has nowhere to land. A wall hit stays under the wall's top there; the wall's side
+		// is not known here, so the top is read across both axes and the lower one kept (by a wing that is the wing's, never the house's).
+		float TopM = 0.f;
+		if (bRoof)
+		{
+			if (!ModelRoofAt(Building, AtM, ModelSlackM, TopM, Slope))
+			{
+				return false;
+			}
+			HeightM = TopM;
+		}
+		else
+		{
+			float AcrossY = 0.f;
+			const bool bX = ModelWallTopAt(Building, AtM, FVector2f(1.f, 0.f), TopM);
+			const bool bY = ModelWallTopAt(Building, AtM, FVector2f(0.f, 1.f), AcrossY);
+			TopM = bX && bY ? FMath::Min(TopM, AcrossY) : (bX ? TopM : AcrossY);
+			if (!bX && !bY && !ModelRoofAt(Building, AtM, WallHitSlackM, TopM, Slope))
+			{
+				return false;
+			}
+			HeightM = FMath::Max(0.5f, FMath::Min(static_cast<float>(Storey) * B.Spec.StoreyM + 1.2f, TopM - WallTopClearM));
+		}
+	}
+	else if (bRoof)
 	{
 		HeightM = B.Spec.HeightM + FMath::Min(RoofRiseMaxM, DistToEdges(B.Spec.Polygon, AtM) * RoofRisePerM);
 	}
@@ -253,14 +312,62 @@ bool AContentionMapView::FillRoofDraw(uint32 Building, const FRoofRec& R, FRoofD
 	D.CellY = R.CellY;
 	D.CellMinM = FVector2f(R.CellX * 2.f, R.CellY * 2.f);
 	D.State = R.State;
-	D.bRoofGone = Subsystem && Subsystem->GetSim() && ContentionBuildingFire::RoofGone(Subsystem->GetSim()->buildingFireStage(Building));
+	const bool bFireRoofGone = Subsystem && Subsystem->GetSim() && ContentionBuildingFire::RoofGone(Subsystem->GetSim()->buildingFireStage(Building));
+	D.bRoofGone = !RoofStanding(B.Drawn, bFireRoofGone); // no marker over a roof that is not drawn (#616: state 2+, the fallen half)
 	D.CosmeticSeed = CosmeticSeed(MapId, D.BuildingId, RoofIdString(D.BuildingId, R.CellX, R.CellY));
+	const FVector2f Centre = D.CellMinM + FVector2f(1.f, 1.f);
+	if (DrawnByModel(Building))
+	{
+		// The model's roof (#1199), not the shell's: the shell's eaves are the sim's height_m (the main range's ridge), and its roof stood
+		// 1.3 to 6.2 m over the models' (village_house_1, farmhouse), so from the game camera its markers hung behind the model. A cell
+		// no part covers has none.
+		D.bOffRoof = !ModelRoofAt(Building, Centre, ModelSlackM, D.TopM, D.SlopeM);
+		return true;
+	}
 	FVector Top;
-	if (!BuildingSurfacePoint(Building, true, D.CellMinM + FVector2f(1.f, 1.f), 0, Top))
+	if (!BuildingSurfacePoint(Building, true, Centre, 0, Top))
 	{
 		return false;
 	}
 	D.TopM = (static_cast<float>(Top.Z) - ContentionMapMesh::GroundLiftCm) / CmPerMetre - B.Spec.BaseM;
+	return true;
+}
+
+bool AContentionMapView::DrawnByModel(uint32 Building) const
+{
+	return BuildingDraws.IsValidIndex(static_cast<int32>(Building)) && BuildingDraws[Building].Model.IsValid();
+}
+
+bool AContentionMapView::ModelWallTopAt(uint32 Building, FVector2f OnWallM, FVector2f AcrossM, float& OutTopM) const
+{
+	const FVector2f Across = AcrossM.GetSafeNormal();
+	bool bFound = false;
+	for (const float Side : {1.f, -1.f})
+	{
+		float H = 0.f;
+		FVector2f Slope;
+		if (ModelRoofAt(Building, OnWallM + Across * (Side * WallInsetM), ModelSlackM, H, Slope))
+		{
+			OutTopM = bFound ? FMath::Min(OutTopM, H) : H;
+			bFound = true;
+		}
+	}
+	return bFound;
+}
+
+bool AContentionMapView::ModelRoofAt(uint32 Building, FVector2f AtM, float SlackM, float& OutHeightM, FVector2f& OutSlope) const
+{
+	if (!DrawnByModel(Building))
+	{
+		return false;
+	}
+	const FBuildingDraw& B = BuildingDraws[Building];
+	float H = 0.f;
+	if (!ContentionBuildingParts::RoofAt(B.Massing, AtM, SlackM, H, OutSlope))
+	{
+		return false; // off every part, or no massing in the plan: no roof of the model's to mark
+	}
+	OutHeightM = H - ContentionBuildingModel::GroundSinkM; // the model stands that far under the building's ground
 	return true;
 }
 

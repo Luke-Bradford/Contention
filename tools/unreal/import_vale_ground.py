@@ -12,6 +12,13 @@ map the game loads (data/maps/brodek_vale/map.json, in the LF or the CRLF form, 
   /Game/Environment/Vale/M_ValeGround             AContentionMapView::BuildTerrain draws the Vale ground with it
 The first pixel is the south-west corner and rows run north, so v = y / 1024 in sim metres (world Y is -y, hence the sign).
 
+#1188 adds the turnouts' traffic pass (ContentionPasture, AContentionMapView::ValeGroundWithTraffic): a map-wide mask set at run
+time as the texture parameter ValeTraffic (R distance to the nearest wheel path's centre over TRAFFIC_REACH_M, G its wear,
+B broken turf beside the turns), TrafficMapM its side in metres, TrafficOn 0 or 1 (default 0: with it off the material draws
+exactly what it drew before). A wheel path is the soil and mud scans darkened by RutTint, wetter (shinier) where the ground is
+wet; broken turf is the soil scan lightened by ApronTint. The default ValeTraffic is a 4 x 4 "far from any path" texture,
+T_ValeTraffic_Default, written here. The material is rebuilt in place: delete_asset is a force delete that nulls every reader, so an existing M_ValeGround keeps its package.
+
 M_ValeGround: base colour is the unique albedo; the three CC0 scans (Grass004 meadow, Ground109 soil, Ground112 mud;
 GROUND.md) add the fine grain as a ratio to their own mean colour (a read of the scan's smallest mip), so they change the
 texture of the ground and leave Codex's colour alone. Soil is mixed over grass by the substrate's green and mud over both by
@@ -23,9 +30,13 @@ import hashlib
 import json
 import math
 import os
+import sys
 from pathlib import Path
 
 import unreal
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import vale_ground_rules  # noqa: E402
 
 REPO = Path(os.environ.get("CONTENTION_REPO", Path(__file__).resolve().parents[2]))
 SRC = Path(os.environ.get("CONTENTION_VALE_GROUND", "D:/Repos/Contention/Saved/Court/Organic"))
@@ -41,6 +52,14 @@ WARP_SET, WARP_TILE_M, WARP_M = "Ground109", 41.0, 1.7   # the slow warp: a disp
 DETAIL = 0.9          # share of the scan's own contrast kept in the ratio (1 = all of it)
 NORMAL_NEAR = 0.7     # scan normal strength
 SPECULAR = 0.35       # as M_Terrain
+# #1188 traffic pass. TRAFFIC_REACH_M is ContentionPasture::MaskReachM (Contention.Pasture.MaterialTable reads both).
+TRAFFIC_REACH_M = 2.0
+RUT_FULL_M, RUT_ZERO_M = 0.13, 0.28   # a wheel path is full within 0.13 m of its centre, gone at 0.28 (RutHalfM is 0.24)
+RUT_TINT = (0.62, 0.56, 0.50)         # multiplies the ground's colour in a worn wheel path
+APRON_TINT = (1.08, 1.03, 0.96)       # and beside the turns, by APRON_SHARE of the broken-turf mask
+APRON_SHARE = 0.55
+APRON_SOIL = 0.7                      # the soil scan's share in broken turf
+RUT_WET_ROUGH = 0.78                  # a wet rut's roughness, times the ground's
 
 mel = unreal.MaterialEditingLibrary
 eal = unreal.EditorAssetLibrary
@@ -170,11 +189,45 @@ class G:
         return s
 
 
-def build_material(albedo, substrate, sets, warp_tex):
+def traffic_default():
+    """T_ValeTraffic_Default: 4 x 4 linear texels "far from any wheel path" (R 255), uncompressed, imported over itself."""
+    tmp = Path(unreal.Paths.project_saved_dir()) / "vale_traffic_default.png"
+    try:
+        tmp.write_bytes(vale_ground_rules.tiny_png(4, 4, (255, 0, 0, 255)))
+        task = unreal.AssetImportTask()
+        task.filename = str(tmp)
+        task.destination_path = FOLDER
+        task.destination_name = "T_ValeTraffic_Default"
+        task.automated = True
+        task.replace_existing = True
+        task.save = False
+        tools.import_asset_tasks([task])
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)  # the import has read it; never left behind, also on failure
+        except OSError:
+            pass
+    tex = unreal.load_asset(f"{FOLDER}/T_ValeTraffic_Default")
+    if not isinstance(tex, unreal.Texture2D):
+        raise ValueError(f"import of {tmp} failed")
+    tex.set_editor_property("srgb", False)
+    tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP)
+    tex.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
+    tex.modify(True)
+    eal.save_loaded_asset(tex, only_if_is_dirty=False)
+    return tex
+
+
+def build_material(albedo, substrate, sets, warp_tex, traffic_tex):
     path = f"{FOLDER}/M_ValeGround"
     if eal.does_asset_exist(path):
-        eal.delete_asset(path)
-    mat = tools.create_asset("M_ValeGround", FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+        # In place: delete_asset is a force delete and would null anything that reads the material.
+        mat = unreal.load_asset(path)
+        if not isinstance(mat, unreal.Material):
+            raise ValueError(f"{path} is not a Material")
+        mel.delete_all_material_expressions(mat)
+    else:
+        mat = tools.create_asset("M_ValeGround", FOLDER, unreal.Material, unreal.MaterialFactoryNew())
     g = G(mat)
     wp = g.node(unreal.MaterialExpressionWorldPosition, 12)
     xy = g.node(unreal.MaterialExpressionComponentMask, 11, r=True, g=True, b=False, a=False)
@@ -185,7 +238,26 @@ def build_material(albedo, substrate, sets, warp_tex):
     map_uv = g.vec(8, g.mul(8, mx, 1.0 / MAP_M), g.mul(8, my, -1.0 / MAP_M))
     alb = g.tex(7, albedo, map_uv, "colour", CLAMP)
     sub = g.tex(7, substrate, map_uv, "mask", CLAMP)
-    rough_map, soil, mud = (g.chan(6, sub, c) for c in "RGB")
+    rough_map, soil_map, mud_map = (g.chan(6, sub, c) for c in "RGB")
+
+    # #1188: the traffic mask. Off (TrafficOn 0) every term below is 0 and soil, mud, colour and roughness are the maps' own.
+    on = g.node(unreal.MaterialExpressionScalarParameter, 8, parameter_name="TrafficOn", default_value=0.0)
+    span = g.node(unreal.MaterialExpressionScalarParameter, 9, parameter_name="TrafficMapM", default_value=MAP_M)
+    traffic_uv = g.vec(8, g.div(8, mx, span), g.div(8, g.mul(8, my, -1.0), span))
+    trf = g.node(unreal.MaterialExpressionTextureSampleParameter2D, 7, parameter_name="ValeTraffic", texture=traffic_tex,
+                 sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR, sampler_source=CLAMP)
+    g.link(traffic_uv, "", trf, "UVs")
+    dist_m = g.mul(6, g.chan(6, trf, "R"), TRAFFIC_REACH_M)
+    edge = g.node(unreal.MaterialExpressionSaturate, 5)
+    g.link(g.mul(5, g.sub(5, RUT_ZERO_M, dist_m), 1.0 / (RUT_ZERO_M - RUT_FULL_M)), "", edge, "")
+    rut = g.mul(4, g.mul(4, edge, g.chan(6, trf, "G")), on)
+    apron = g.mul(4, g.chan(6, trf, "B"), on)
+
+    def max_of(col, a, b):
+        return g.op(unreal.MaterialExpressionMax, col, a, b)
+
+    soil = max_of(3, soil_map, max_of(3, g.mul(3, rut, 0.9), g.mul(3, apron, APRON_SOIL)))
+    mud = max_of(3, mud_map, g.mul(3, rut, g.add(3, 0.35, g.mul(3, mud_map, 0.65))))
 
     # A slow warp, so no two reads of a scan line up: a 41 m scan read at unrelated tiles gives a shift in metres, each axis
     # from its own read.
@@ -221,17 +293,24 @@ def build_material(albedo, substrate, sets, warp_tex):
         over_soil = g.lerp(1, parts["grass"], parts["soil"], soil)
         return g.lerp(1, over_soil, parts["mud"], mud)
 
-    base = g.mul(0, alb, mix(ratios))
+    ground = g.mul(1, alb, mix(ratios))
+    rut_tint = g.node(unreal.MaterialExpressionVectorParameter, 2, parameter_name="RutTint", default_value=unreal.LinearColor(*RUT_TINT, 1.0))
+    apron_tint = g.node(unreal.MaterialExpressionVectorParameter, 2, parameter_name="ApronTint",
+                        default_value=unreal.LinearColor(*APRON_TINT, 1.0))
+    worn = g.lerp(1, ground, g.mul(1, ground, rut_tint, b_out=""), rut)
+    base = g.lerp(0, worn, g.mul(0, worn, apron_tint), g.mul(0, apron, APRON_SHARE))
     mel.connect_material_property(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
     flat = g.const3(0, (0.0, 0.0, 1.0))
     nrm = g.lerp(0, flat, mix(normals), NORMAL_NEAR)
     nrm_n = g.node(unreal.MaterialExpressionNormalize, 0)
     g.link(nrm, "", nrm_n, "")
     mel.connect_material_property(nrm_n, "", unreal.MaterialProperty.MP_NORMAL)
-    mel.connect_material_property(rough_map, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    rough = g.lerp(0, rough_map, g.mul(0, rough_map, RUT_WET_ROUGH), g.mul(0, rut, mud_map))
+    mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(g.node(unreal.MaterialExpressionConstant, 0, r=SPECULAR), "", unreal.MaterialProperty.MP_SPECULAR)
     mel.recompile_material(mat)
-    eal.save_loaded_asset(mat)
+    mat.modify(True)
+    eal.save_loaded_asset(mat, only_if_is_dirty=False)
     return mat
 
 
@@ -246,7 +325,7 @@ def run():
         normal = import_texture(str(base) + "NormalDX.jpg", f"T_{aid}_NormalDX", "normal")
         sets[key] = (aid, tile_a, tile_b, colour, normal)
     warp_tex = import_texture(str(CC0 / WARP_SET / f"{WARP_SET}_2K-JPG_Displacement.jpg"), f"T_{WARP_SET}_Height", "mask")
-    build_material(albedo, substrate, sets, warp_tex)
+    build_material(albedo, substrate, sets, warp_tex, traffic_default())
     print("CONTENTION vale ground ready:", f"{FOLDER}/M_ValeGround")
 
 

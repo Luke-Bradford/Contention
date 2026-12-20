@@ -42,6 +42,9 @@ struct FPiece
 	float YawRad = 0.f;  // sim yaw: the piece's +x points along (cos, sin)
 	float PitchRad = 0.f; // tilt about the piece's own x: raises its +y (roof bays on a pitched roof); 0 for everything the plan makes
 	FVector Scale = FVector::OneVector;
+	// #713: the construction material a heap is made of (constructions.json materials id); None for every other piece, and for heaps
+	// of a building with no record (drawn in the wall family as before).
+	FName Material;
 };
 
 struct FDecal
@@ -66,8 +69,25 @@ struct FPlan
 	int32 Roofs = 0;
 };
 
-// The pieces and decals of Spec in Spec.State (2 to 4; state 1 gets decals and debris only; 0 gets none).
-FPlan PlanRuin(const ContentionBuildingMesh::FBuildingSpec& Spec, EFamily Family);
+// #713 (construction.md 7.3, 8.2): what a building's heaps are made of and whether its timbers burnt, from its construction record
+// (ContentionConstruction) and the sim's fire. Each heap draws one material of Mix by share, in that material's kit family.
+struct FMound
+{
+	FName Material;
+	EFamily Family = EFamily::Render;
+	float Share = 0.f; // the shares of a mix sum to 1
+};
+struct FRecordLook
+{
+	TArray<FMound> Mix;
+	// The roof bays fall as burnt timber (roof_burnt) and the ground under them is scorched: the roof's or floors' structure burns
+	// and the sim's fire burnt it. False: the bays fall unburnt (roof_sagged) in every state.
+	bool bCharred = false;
+};
+
+// The pieces and decals of Spec in Spec.State (2 to 4; state 1 gets decals and debris only; 0 gets none). Record null (no
+// constructions.json, or a building with no record): every heap in Family, and the state-4 roof bays burnt, as before #713.
+FPlan PlanRuin(const ContentionBuildingMesh::FBuildingSpec& Spec, EFamily Family, const FRecordLook* Record = nullptr);
 
 // Piece ids, one place for the manifest's naming (the test reads manifest.json's pattern from these).
 FString WallId(EFamily Family, int32 WidthM, int32 Floors, const TCHAR* Profile, TCHAR Variant);

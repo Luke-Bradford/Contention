@@ -15,11 +15,13 @@
 #include "ContentionFactions.h"
 #include "ContentionGroundMask.h"
 #include "ContentionMapMesh.h"
+#include "ContentionPasture.h"
 #include "ContentionRelief.h"
 #include "ContentionProps.h"
 #include "ContentionSimSubsystem.h"
 #include "ContentionStartZones.h"
 #include "ContentionStreetTrees.h"
+#include "ContentionValeBough.h"
 #include "ContentionTerrainMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
@@ -103,12 +105,14 @@ void AContentionMapView::BeginPlay()
 		: LoadObject<UMaterialInterface>(nullptr, TerrainMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	const double Start = FPlatformTime::Seconds();
 	bDressed = TerrainMaterial && LoadDressing();
+	DecideValeBough();
 	BuildGround();
 	BuildFeatures();
 	BuildProps();
 	if (bDressed)
 	{
 		BuildWalls();
+		BuildLineRubbleColours(); // #713: wall and fence rubble in their assets' materials
 		BuildScatter();
 		BuildCover();
 		BuildDecals();
@@ -117,6 +121,12 @@ void AContentionMapView::BeginPlay()
 	BuildBuildings();
 	BuildValeStreet();
 	BuildValePlants();
+	// #1188: the plant pass's inputs and spacing grids are only needed while the cover and the planting are built. BuildValeTraffic
+	// (from BuildTerrain, from BuildGround above) makes them; BuildCover runs only when dressed, which needs TerrainMaterial, which
+	// BuildTerrain needs too. Without them (no terrain material, not Vale) ShapePasturePlant keeps every plant unchanged.
+	LogPasture();
+	Pasture.Reset();
+	bPasture = false;
 	BuildStartZones();
 	UE_LOG(LogContention, Display, TEXT("Map view: %hs drawn in %.0f ms"), Sim->GetMap()->id.c_str(),
 		(FPlatformTime::Seconds() - Start) * 1000.0);
@@ -282,6 +292,7 @@ void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
 	const ContentionTerrain::FPaint* PaintPtr = bDressed ? &Paint : nullptr;
 	// The baked ground mask (#665): wear, field rows and edges, hedge feet, at 0.5 m, read by M_Terrain.
 	TerrainDrawMaterial = TerrainMaterial;
+	BuildValeTraffic(Grid); // #1188: the turnouts and the plant pass's inputs, Vale only, before the ground takes its material
 	GroundMaskTexture = nullptr;
 	GroundDetailTexture = nullptr;
 	GroundMoistureTexture = nullptr;
@@ -291,7 +302,8 @@ void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
 	{
 		if (UMaterialInterface* Vale = LoadObject<UMaterialInterface>(nullptr, ValeGroundPath, nullptr, LOAD_NoWarn | LOAD_Quiet))
 		{
-			TerrainDrawMaterial = Vale; // its own world-space maps: no baked mask, nothing from the mesh paint
+			// Its own world-space maps: no baked mask, nothing from the mesh paint; #1188's traffic mask when it has the reader.
+			TerrainDrawMaterial = ValeGroundWithTraffic(Vale);
 			UE_LOG(LogContention, Display, TEXT("Map view: Vale ground %s"), ValeGroundPath);
 		}
 		else
@@ -511,6 +523,7 @@ void AContentionMapView::BuildBuildings()
 			if (Look)
 			{
 				Draw.Spec.Entrances = Look->Entrances;
+				Draw.Massing = Look->Massing; // the model's roof, for the section marks on it (#1199)
 			}
 			Draw.Spec.Seed = ContentionDressing::StableHash(Draw.Spec.Id, static_cast<uint32>(Plan.Seed));
 			Draw.Spec.Variant = LookCount.FindOrAdd(Draw.Spec.Look)++;
@@ -537,10 +550,11 @@ FString AContentionMapView::ModelIdOf(const FString& BuildingId) const
 	return Sim && Sim->GetMap() ? ContentionBuildingModel::ModelId(UTF8_TO_TCHAR(Sim->GetMap()->id.c_str()), BuildingId) : BuildingId;
 }
 
-UStaticMesh* AContentionMapView::BuildingModel(const FString& BuildingId, int32 State)
+UStaticMesh* AContentionMapView::BuildingModel(const FString& BuildingId, int32 State, uint8 FallenHalf)
 {
 	const FString Id = ModelIdOf(BuildingId); // Vale's plots share models: one cache entry per model, not per plot
-	const FString Key = State > 0 ? FString::Printf(TEXT("%s_s%d"), *Id, State) : Id; // the asset name, so each state caches on its own
+	const FString Path = ContentionBuildingModel::MeshPath(Id, State, FallenHalf);
+	const FString& Key = Path; // the asset path, so each state (and half) caches on its own
 	if (const TObjectPtr<UStaticMesh>* Found = BuildingModels.Find(Key))
 	{
 		return *Found;
@@ -549,7 +563,7 @@ UStaticMesh* AContentionMapView::BuildingModel(const FString& BuildingId, int32 
 	{
 		return nullptr;
 	}
-	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *ContentionBuildingModel::MeshPath(Id, State), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	if (!Mesh)
 	{
 		BuildingModelsTried.Add(Key);
@@ -559,10 +573,10 @@ UStaticMesh* AContentionMapView::BuildingModel(const FString& BuildingId, int32 
 	return Mesh;
 }
 
-bool AContentionMapView::DrawBuildingModel(int32 Index, int32 State)
+bool AContentionMapView::DrawBuildingModel(int32 Index, int32 State, uint8 FallenHalf)
 {
 	FBuildingDraw& Draw = BuildingDraws[Index];
-	UStaticMesh* Mesh = BuildingModel(Draw.Spec.Id, State);
+	UStaticMesh* Mesh = BuildingModel(Draw.Spec.Id, State, FallenHalf);
 	if (!Mesh)
 	{
 		return false;
@@ -582,7 +596,7 @@ bool AContentionMapView::DrawBuildingModel(int32 Index, int32 State)
 		return false;
 	}
 	// Stands on the lowest ground under the footprint, sunk a little so a slope shows no gap under the plinth.
-	const float GroundM = Draw.Spec.BaseM - 0.1f;
+	const float GroundM = Draw.Spec.BaseM - ContentionBuildingModel::GroundSinkM;
 	UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(this,
 		MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("BuildingModel_%s_s%d"), *Draw.Spec.Id, State))); // a redraw must not reuse the name of the component being destroyed
 	Component->SetStaticMesh(Mesh);
@@ -636,6 +650,7 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 	checkSlow(Spec.State == State); // set above: PlanRuin and DrawRuinKit read Spec.State
 	Spec.bNoSoot = Draw.bFireSoot; // #1105: Codex's soot instead of the panels and the kit's soot decals (not on a model, below)
 	FaceStatesFor(Index, State, Spec.FaceState);
+	LogFaces(Index, State);
 	ClearRuinKit(Index);
 	ClearSections(Index);
 	if (bDressed)
@@ -655,18 +670,27 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 		}
 		// The run-20 model (#683) is the building at state 0, and at state 1 (light damage: the kit's soot and debris on its
 		// walls, no torn shell) when the kit is imported. States 2 to 4 are drawn by the procedural shell and the ruin kit; the
-		// model has no torn variant. A face damaged on its own (FaceState) also falls back to the shell.
-		const bool bModelState = State == ContentionBuildingMesh::StateIntact || (State == ContentionBuildingMesh::StateLight && Spec.bKitRuin);
+		// model has no torn variant. A holed face keeps the model (the sections draw its holes on it, #616); a face torn down falls back
+		// to the shell.
+		const bool bModelState = ContentionBuildingModel::IntactModelDraws(State, Spec.bKitRuin, Spec.FaceState);
 		const bool bModels = CVarBuildingModels.GetValueOnGameThread() != 0;
 		// An authored model of this very state (SM_<id>_s<N>, #760) wins over the shell and the ruin kit, at the same pivot; the
 		// face-by-face damage of a standing building is the shell's, so it does not apply to a model that is the whole state.
-		if (bModels && State > ContentionBuildingMesh::StateIntact && DrawBuildingModel(Index, State))
+		// At state 3 the model with the sim's fallen half down comes first (SM_<model>_s3_low / _high, #616, destruction.md 8.3), then
+		// the plain state model.
+		if (bModels && State > ContentionBuildingMesh::StateIntact)
 		{
-			UE_LOG(LogContention, Display, TEXT("Map view: building %s (%s, %d floors, state %d): authored model SM_%s_s%d"), *Spec.Id, *Spec.Look, Spec.Floors, State, *Spec.Id, State);
-			DrawSections(Index);
-			return;
+			const uint8 Half = State == ContentionBuildingMesh::StatePartial ? FallenHalfOf(Index) : ContentionBuildingModel::HalfNone;
+			const bool bHalfModel = Half != ContentionBuildingModel::HalfNone && DrawBuildingModel(Index, State, Half);
+			if (bHalfModel || DrawBuildingModel(Index, State))
+			{
+				UE_LOG(LogContention, Display, TEXT("Map view: building %s (%s, %d floors, state %d): authored model %s"), *Spec.Id, *Spec.Look,
+					Spec.Floors, State, *FPaths::GetBaseFilename(ContentionBuildingModel::MeshPath(ModelIdOf(Spec.Id), State, bHalfModel ? Half : ContentionBuildingModel::HalfNone)));
+				DrawSections(Index);
+				return;
+			}
 		}
-		if (bModelState && Spec.FaceState.IsEmpty() && bModels && DrawBuildingModel(Index, ContentionBuildingMesh::StateIntact))
+		if (bModelState && bModels && DrawBuildingModel(Index, ContentionBuildingMesh::StateIntact))
 		{
 			Spec.bNoSoot = false; // a model keeps the #1073 fire (ContentionHearth binds no pane to it): its kit soot stays
 			if (State == ContentionBuildingMesh::StateLight)
@@ -820,12 +844,52 @@ void AContentionMapView::FaceStatesFor(int32 Index, int32 State, TArray<uint8>& 
 	}
 }
 
+uint8 AContentionMapView::FallenHalfOf(int32 Index) const
+{
+	static_assert(ContentionBuildingModel::HalfLow == simcore::kHalfLow && ContentionBuildingModel::HalfHigh == simcore::kHalfHigh
+		&& ContentionBuildingModel::HalfNone == simcore::kHalfNeither, "the model halves are the sim's");
+	const UContentionSimSubsystem* Sim = SimSubsystem();
+	const simcore::World* SimWorld = Sim ? Sim->GetSim() : nullptr;
+	if (!SimWorld || ForcedStates.Contains(Index) || Index < 0 || static_cast<uint32>(Index) >= SimWorld->buildingCount())
+	{
+		return ContentionBuildingModel::HalfNone;
+	}
+	const uint8 Half = SimWorld->buildingFallenHalf(static_cast<uint32>(Index));
+	return Half == simcore::kHalfLow || Half == simcore::kHalfHigh ? Half : ContentionBuildingModel::HalfNone;
+}
+
+void AContentionMapView::LogFaces(int32 Index, int32 State) const
+{
+	const UContentionSimSubsystem* Sim = SimSubsystem();
+	const simcore::World* SimWorld = Sim ? Sim->GetSim() : nullptr;
+	const TArray<uint8>& Faces = BuildingDraws[Index].Spec.FaceState;
+	if (!SimWorld || Faces.IsEmpty() || static_cast<uint32>(Index) >= SimWorld->buildingCount())
+	{
+		return;
+	}
+	const uint32 B = static_cast<uint32>(Index);
+	int32 Holed = 0;
+	FString States;
+	for (int32 F = 0; F < Faces.Num(); ++F)
+	{
+		Holed += SimWorld->buildingFaceHoled(B, static_cast<uint32>(F)) ? 1 : 0;
+		States.AppendInt(Faces[F]);
+	}
+	static const TCHAR* const Halves[] = {TEXT("none"), TEXT("low"), TEXT("high")};
+	const uint8 Fallen = SimWorld->buildingFallenHalf(B);
+	UE_LOG(LogContention, Display, TEXT("Map view: building %s faces (state %d, tick %u): %d holed, fallen half %s, face states %s"),
+		*BuildingDraws[Index].Spec.Id, State, SimWorld->tick(), Holed, Fallen < UE_ARRAY_COUNT(Halves) ? Halves[Fallen] : TEXT("?"), *States);
+}
+
 bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildingMesh::FRoofHole>& RoofHoles)
 {
 	FBuildingDraw& Draw = BuildingDraws[Index];
 	const ContentionBuildingMesh::FBuildingSpec& Spec = Draw.Spec;
 	const ContentionRuinKit::EFamily Family = ContentionRuinKit::FamilyFor(ContentionBuildingMesh::LookWallSurface(Spec));
-	ContentionRuinKit::FPlan KitPlan = ContentionRuinKit::PlanRuin(Spec, Family);
+	ContentionRuinKit::FRecordLook Record;
+	const bool bRecord = RecordLookFor(Index, Record); // #713: heaps of its own materials, charred timbers when it burnt
+	Draw.bKitCharred = bRecord && Record.bCharred;
+	ContentionRuinKit::FPlan KitPlan = ContentionRuinKit::PlanRuin(Spec, Family, bRecord ? &Record : nullptr);
 	// A burnt roof bay under each hole cut in the roof (light damage): the bay's charred timbers show through, tilted to the roof's
 	// pitch (a piece's +y runs uphill, its roll raises +y) and sunk a little below the plane; 4 m bay scaled to the hole.
 	for (const ContentionBuildingMesh::FRoofHole& H : RoofHoles)
@@ -844,8 +908,9 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 		return false;
 	}
 	const float BaseCm = Spec.BaseM * CmPerMetre + ContentionMapMesh::GroundLiftCm;
-	// One instanced component per piece id: a wall of eight 4 m segments is one draw call.
+	// One instanced component per piece id (and heap material, #713): a wall of eight 4 m segments is one draw call.
 	TMap<FString, TArray<FTransform>> ById;
+	TMap<FString, TPair<FString, FName>> GroupPiece; // group key -> piece id and heap material
 	for (const ContentionRuinKit::FPiece& P : KitPlan.Pieces)
 	{
 		// Pieces standing on the ground (wall feet, mounds) follow the drawn ground; a piece up on a wall or a roof
@@ -856,13 +921,16 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 								  : BaseCm + P.ZM * CmPerMetre - (P.ZM < 0.05f ? 8.f : 0.f);
 		// The kit's frame is the sim's (x east, y north): imported, the interior of a wall is +Y of the sim = -Y of the
 		// world, so a sim yaw is the world yaw turned the other way (ContentionCoords).
-		ById.FindOrAdd(P.Id).Emplace(FRotator(0.f, -FMath::RadiansToDegrees(P.YawRad), FMath::RadiansToDegrees(P.PitchRad)), ContentionCoords::ToWorld(P.AtM, Z), P.Scale);
+		const FString Key = P.Material.IsNone() ? P.Id : FString::Printf(TEXT("%s|%s"), *P.Id, *P.Material.ToString());
+		GroupPiece.FindOrAdd(Key, TPair<FString, FName>(P.Id, P.Material));
+		ById.FindOrAdd(Key).Emplace(FRotator(0.f, -FMath::RadiansToDegrees(P.YawRad), FMath::RadiansToDegrees(P.PitchRad)), ContentionCoords::ToWorld(P.AtM, Z), P.Scale);
 	}
 	ById.KeySort([](const FString& A, const FString& B) { return A < B; });
-	int32 Missing = 0;
+	int32 Missing = 0, Tinted = 0;
 	for (TPair<FString, TArray<FTransform>>& Group : ById)
 	{
-		UStaticMesh* Mesh = RuinMesh(Group.Key);
+		const TPair<FString, FName>& Piece = GroupPiece[Group.Key];
+		UStaticMesh* Mesh = RuinMesh(Piece.Key);
 		if (!Mesh)
 		{
 			++Missing;
@@ -870,12 +938,33 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 		}
 		UInstancedStaticMeshComponent* Ism = NewObject<UInstancedStaticMeshComponent>(this);
 		Ism->SetStaticMesh(Mesh);
+		if (!Piece.Value.IsNone())
+		{
+			// #713: the heap's solid slot in its material's tint (the dust skirt keeps the kit's).
+			ContentionConstruction::FLook Look;
+			const FString Id = Piece.Value.ToString();
+			const ContentionRuinKit::EFamily HeapFamily = ContentionConstruction::LookOf(Id, Look) ? Look.Family : Family;
+			if (UMaterialInterface* Rubble = RubbleMaterial(HeapFamily, Piece.Value))
+			{
+				const FString Solid = FString::Printf(TEXT("M_Ruin_%s"), ContentionRuinKit::FamilyName(HeapFamily));
+				for (int32 Slot = 0; Slot < Mesh->GetStaticMaterials().Num(); ++Slot)
+				{
+					const UMaterialInterface* Own = Mesh->GetMaterial(Slot);
+					if (Own && Own->GetName() == Solid)
+					{
+						Ism->SetMaterial(Slot, Rubble);
+						++Tinted;
+					}
+				}
+			}
+		}
 		Ism->SetCollisionEnabled(ECollisionEnabled::NoCollision); // presentation only: the sim decides cover and sight
 		Ism->SetupAttachment(RootComponent);
 		Ism->RegisterComponent();
 		Ism->AddInstances(Group.Value, false);
 		Draw.KitParts.Add(Ism);
 	}
+	int32 DecalsOffModel = 0;
 	for (const ContentionRuinKit::FDecal& D : KitPlan.Decals)
 	{
 		UMaterialInterface* Material = RuinDecalMaterial(D.Id);
@@ -885,16 +974,31 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 		}
 		const float GroundCm = DrawnGroundM(D.AtM.X, D.AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
 		const FVector2f U(FMath::Cos(D.YawRad), FMath::Sin(D.YawRad));
-		UDecalComponent* Decal = NewObject<UDecalComponent>(this);
-		UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Material, Decal); // owned by the decal: collected with it
-		Instance->SetScalarParameterValue(TEXT("Opacity"), D.Opacity);
-		Decal->SetDecalMaterial(Instance);
 		// Sizes are the manifest's (width, height, depth) in metres; the extent is half of each.
 		static const TMap<FName, FVector> SizeM = {{TEXT("soot_plume"), {1.9, 2.6, 0.5}}, {TEXT("scorch_ground"), {3.8, 3.0, 0.5}},
 			{TEXT("dust_layer"), {4.2, 3.0, 0.5}}, {TEXT("shell_pocks_small"), {1.35, 0.95, 0.5}},
 			{TEXT("shell_pocks_blast"), {2.4, 1.85, 0.5}}};
 		const FVector* Size = SizeM.Find(D.Id);
 		const FVector Extent = (Size ? *Size : FVector(1, 1, 0.5)) * 0.5 * CmPerMetre;
+		float ZM = D.ZM;
+		if (D.bWall && Draw.Model.IsValid())
+		{
+			// #1199: the plan follows the sim's storeys; the model's wall may stop lower (a 3 m wing under a 9 m prism). A mark centred
+			// over the wall's top there has no wall to sit on (projected onto the roof it smears into a dark slab); one that only
+			// reaches past the top is lowered under it.
+			const float HalfM = static_cast<float>(Extent.Y) * D.Scale / CmPerMetre;
+			float TopM = 0.f;
+			if (!ModelWallTopAt(static_cast<uint32>(Index), D.AtM, FVector2f(-U.Y, U.X), TopM) || ZM >= TopM)
+			{
+				++DecalsOffModel;
+				continue;
+			}
+			ZM = FMath::Min(ZM, TopM - HalfM);
+		}
+		UDecalComponent* Decal = NewObject<UDecalComponent>(this);
+		UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Material, Decal); // owned by the decal: collected with it
+		Instance->SetScalarParameterValue(TEXT("Opacity"), D.Opacity);
+		Decal->SetDecalMaterial(Instance);
 		Decal->DecalSize = FVector(Extent.Z, Extent.X * D.Scale, Extent.Y * D.Scale);
 		FRotator Rot;
 		FVector At;
@@ -903,7 +1007,7 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 			// Projects into the wall: the decal's X is the wall's inward direction, Z up, in world space (sim y flips).
 			const FVector2f In(-U.Y, U.X);
 			Rot = FRotationMatrix::MakeFromXZ(FVector(In.X, -In.Y, 0.f), FVector::UpVector).Rotator();
-			At = ContentionCoords::ToWorld(D.AtM, BaseCm + D.ZM * CmPerMetre);
+			At = ContentionCoords::ToWorld(D.AtM, BaseCm + ZM * CmPerMetre);
 		}
 		else
 		{
@@ -921,8 +1025,9 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 		UE_LOG(LogContention, Warning, TEXT("Map view: building %s state %d: %d ruin kit pieces missing (run tools/unreal/setup_ruins.py)"),
 			*Spec.Id, Spec.State, Missing);
 	}
-	UE_LOG(LogContention, Display, TEXT("Map view: building %s ruin kit: %d pieces in %d groups, %d decals, %d walls, %d breaches, %d mounds, %d roofs, body %.1f m"),
-		*Spec.Id, KitPlan.Pieces.Num(), ById.Num(), KitPlan.Decals.Num(), KitPlan.Walls, KitPlan.Breaches, KitPlan.Mounds, KitPlan.Roofs, KitPlan.BodyM);
+	UE_LOG(LogContention, Display, TEXT("Map view: building %s ruin kit: %d pieces in %d groups, %d decals (%d off the model), %d walls, %d breaches, %d mounds, %d roofs, body %.1f m%s"),
+		*Spec.Id, KitPlan.Pieces.Num(), ById.Num(), KitPlan.Decals.Num(), DecalsOffModel, KitPlan.Walls, KitPlan.Breaches, KitPlan.Mounds, KitPlan.Roofs,
+		KitPlan.BodyM, bRecord ? *FString::Printf(TEXT(", %d heap slots tinted, timbers %s"), Tinted, Record.bCharred ? TEXT("charred") : TEXT("unburnt")) : TEXT(""));
 	return true;
 }
 
@@ -966,13 +1071,49 @@ void AContentionMapView::SyncBuildings()
 		const bool bFireSoot = SimWorld->buildingFireStage(static_cast<uint32>(I)) != ContentionBuildingFire::StageNone && HearthSootOn();
 		const bool bSootChanged = bFireSoot != BuildingDraws[I].bFireSoot;
 		BuildingDraws[I].bFireSoot = bFireSoot;
+		if (State != BuildingDraws[I].Drawn && State > ContentionBuildingMesh::StateIntact && !ConstructionLogged.Contains(I))
+		{
+			// #713: the construction a building is drawn by, named once, when it first changes state.
+			ConstructionLogged.Add(I);
+			const ContentionConstruction::FConstruction* Con = Constructions.Building(BuildingDraws[I].Spec.Id);
+			ContentionRuinKit::FRecordLook Look;
+			RecordLookFor(I, Look);
+			FString Mix;
+			for (const ContentionRuinKit::FMound& M : Look.Mix)
+			{
+				Mix += FString::Printf(TEXT("%s%s %.0f%%"), Mix.IsEmpty() ? TEXT("") : TEXT(", "), *M.Material.ToString(), M.Share * 100.f);
+			}
+			const TArray<FString> DustIds = Con ? ContentionConstruction::DustOrder(Constructions.Records, *Con) : TArray<FString>();
+			UE_LOG(LogContention, Display, TEXT("Map view: building %s construction (state %d, tick %u): %s; rubble %s; dust %s; timber roof or floor %s"),
+				*BuildingDraws[I].Spec.Id, State, SimWorld->tick(), Con ? *ContentionConstruction::Describe(*Con) : TEXT("none (drawn as before)"),
+				Mix.IsEmpty() ? TEXT("-") : *Mix, DustIds.IsEmpty() ? TEXT("-") : *FString::Join(DustIds, TEXT(" then ")),
+				Con && ContentionConstruction::TimberRoofOrFloor(Constructions.Records, *Con) ? TEXT("yes") : TEXT("no"));
+		}
 		if (State != BuildingDraws[I].Drawn || bModelsChanged || FaceScratch != BuildingDraws[I].Spec.FaceState
 			|| (bBurntChanged && BuildingDraws[I].bCharred) || bSootChanged)
 		{
+			const bool bRoofWas = ContentionSections::RoofStanding(BuildingDraws[I].Drawn, false);
+			const bool bModelWas = DrawnByModel(static_cast<uint32>(I));
 			DrawBuilding(I, State);
+			if (bRoofWas != ContentionSections::RoofStanding(BuildingDraws[I].Drawn, false) || bModelWas != DrawnByModel(static_cast<uint32>(I)))
+			{
+				// The drawn roof came or went (state 2 has none, #616), or the model and the shell swapped (their roofs differ, #1199): the
+				// section pieces are read again, so the roof markers and wall openings follow what is drawn.
+				SectionLedger.MarkStale(static_cast<uint32>(I));
+			}
 		}
 		// The burnt look from fire stage 3 (building-fire.md 8, #1035); a fire that is gone (a new battle, a load) draws it fresh.
 		const bool bBurnt = ContentionBuildingFire::RoofGone(SimWorld->buildingFireStage(static_cast<uint32>(I)));
+		if (bBurnt && !BuildingDraws[I].bCharred && !BuildingDraws[I].KitParts.IsEmpty())
+		{
+			// #713 (construction.md 8.2): the kit drawn before the fire fell in has unburnt roof bays; a timber roof or floor that burnt
+			// falls as charred timber, so the kit is planned again first.
+			ContentionRuinKit::FRecordLook Look;
+			if (RecordLookFor(I, Look) && Look.bCharred != BuildingDraws[I].bKitCharred)
+			{
+				DrawBuilding(I, State);
+			}
+		}
 		if (bBurnt && !BuildingDraws[I].bCharred)
 		{
 			int32 Burnt = 0;
@@ -1029,6 +1170,11 @@ int32 AContentionMapView::CharBuilding(int32 Index, int32& OutBurnt)
 			if (!Material)
 			{
 				continue;
+			}
+			// A tinted heap (#713) burns as the kit material it stands for.
+			if (const TObjectPtr<UMaterialInterface>* Original = RubbleOriginals.Find(Material))
+			{
+				Material = *Original;
 			}
 			// A ruin kit slot: Codex's burnt material first (#1073), before the tint and the flat fallback.
 			if (UMaterialInterface* Burnt = bBurntKit ? BurntRuinMaterial(Material, Mesh) : nullptr)
@@ -1429,12 +1575,32 @@ bool AContentionMapView::LoadDressing()
 			*Error);
 		return false;
 	}
+	// #713: what each building, part and asset is made of (construction.md 4), read once here. Without the file every building is
+	// drawn as before.
+	FString RecordsText;
+	if (FFileHelper::LoadFileToString(RecordsText, *FPaths::Combine(FPaths::ProjectDir(), TEXT("data"), TEXT("constructions.json"))))
+	{
+		TArray<FString> Problems;
+		const bool bRead = ContentionConstruction::BuildTable(RecordsText, MapText, PlanText, Constructions, Problems);
+		for (const FString& P : Problems)
+		{
+			UE_LOG(LogContention, Warning, TEXT("Map view: construction %s does not resolve"), *P);
+		}
+		UE_LOG(LogContention, Display, TEXT("Map view: constructions for %hs: %d buildings, %d with parts, %d assets%s"), Map.id.c_str(),
+			Constructions.Buildings.Num(), Constructions.Parts.Num(), Constructions.Assets.Num(), bRead ? TEXT("") : TEXT(" (unreadable)"));
+		if (!bRead)
+		{
+			Constructions = ContentionConstruction::FTable();
+		}
+	}
 	return true;
 }
 
 UStaticMesh* AContentionMapView::DressingMesh(FName Name) const
 {
-	const FString Path = FString::Printf(TEXT("%s/Meshes/SM_%s.SM_%s"), DressingDir, *Name.ToString(), *Name.ToString());
+	const FString Path = ContentionValeBough::IsKit(Name)
+		? ContentionValeBough::MeshPath(Name)
+		: FString::Printf(TEXT("%s/Meshes/SM_%s.SM_%s"), DressingDir, *Name.ToString(), *Name.ToString());
 	return LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
 }
 
@@ -1445,14 +1611,49 @@ void AContentionMapView::BuildCover()
 	const ContentionDressing::FScatter Cover = ContentionDressing::ScatterCover(Plan, Layout, Grid, Paint,
 		!FParse::Param(FCommandLine::Get(), TEXT("ContentionGroundCells")));
 	TMap<FName, TArray<FTransform>> ByMesh;
-	for (const ContentionDressing::FInstance& I : Cover.Instances)
+	// Vale's kit grass (#1176) is drawn as tall as the dressing clump it replaces at the scatter's scale: one factor per mesh.
+	TMap<FName, float> KeepByMesh;
+	TMap<FName, FName> SourceOf; // kit name -> the dressing clump it replaces (its cull distances)
+	int32 KitClumps = 0;
+	for (int32 Index = 0; Index < Cover.Instances.Num(); ++Index)
 	{
-		const float GroundCm = GroundM(Grid, I.AtM.X, I.AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
-		ByMesh.FindOrAdd(I.Mesh).Emplace(FRotator(0.f, -I.YawDeg, 0.f), ContentionCoords::ToWorld(I.AtM, GroundCm - 2.f),
-			FVector(I.Scale));
+		const ContentionDressing::FInstance& I = Cover.Instances[Index];
+		// #1188 (Vale): the plant pass keeps roots off the turnouts' wheel paths, the ways and the sim's trees, and crops, leans and
+		// spaces the grass from its place.
+		FQuat Rotation = FRotator(0.f, -I.YawDeg, 0.f).Quaternion();
+		FVector Shaped(1.f);
+		if (const ContentionPasture::ERole PlantRole = ContentionPasture::CoverRole(I.Asset); bPasture && PlantRole != ContentionPasture::ERole::Untouched
+			&& !ShapePasturePlant(static_cast<uint8>(ContentionPasture::ELayer::Grass), PlantRole == ContentionPasture::ERole::Shape, I.AtM,
+				ContentionPasture::PlaceHash(I.AtM, static_cast<uint32>(Index)), Rotation, Shaped))
+		{
+			continue;
+		}
+		float GroundCm = GroundM(Grid, I.AtM.X, I.AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+		const FName Kit = ValeBoughName(I.Mesh);
+		float Keep = 1.f;
+		if (Kit != I.Mesh)
+		{
+			if (const float* Found = KeepByMesh.Find(I.Mesh))
+			{
+				Keep = *Found;
+			}
+			else
+			{
+				const UStaticMesh* Old = DressingMesh(I.Mesh);
+				const UStaticMesh* New = DressingMesh(Kit);
+				Keep = Old && New ? ContentionValeBough::KeepHeight(Old->GetBoundingBox().Max.Z, New->GetBoundingBox().Max.Z) : 1.f;
+				KeepByMesh.Add(I.Mesh, Keep);
+				SourceOf.Add(Kit, I.Mesh);
+			}
+			++KitClumps;
+			// Seated on the lowest ground under its base: on a slope the kit's wider clump would hang over the downhill side.
+			GroundCm = FMath::Min(GroundCm, BaseGroundCm(I.AtM, ContentionValeBough::BaseRadiusCm(Kit) * I.Scale * Keep));
+		}
+		ByMesh.FindOrAdd(Kit).Emplace(Rotation, ContentionCoords::ToWorld(I.AtM, GroundCm - 2.f), FVector(I.Scale * Keep) * Shaped);
 	}
 	ByMesh.KeySort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
 	int32 Drawn = 0;
+	FBoughContact CoverContact;
 	for (TPair<FName, TArray<FTransform>>& M : ByMesh)
 	{
 		UStaticMesh* Mesh = DressingMesh(M.Key);
@@ -1468,13 +1669,25 @@ void AContentionMapView::BuildCover()
 		Hism->SetStaticMesh(Mesh);
 		Hism->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Hism->SetCastShadow(false);
-		const FVector2f* Cull = Cover.CullM.Find(M.Key);
+		const FName* Source = SourceOf.Find(M.Key);
+		const FVector2f* Cull = Cover.CullM.Find(Source ? *Source : M.Key);
 		const FVector2f CullM = Cull ? *Cull : FVector2f(120.f, 180.f);
 		Hism->SetCullDistances(static_cast<int32>(CullM.X * CmPerMetre), static_cast<int32>(CullM.Y * CmPerMetre));
 		Hism->SetupAttachment(RootComponent);
 		Hism->RegisterComponent();
 		Hism->AddInstances(M.Value, false);
 		Drawn += M.Value.Num();
+		if (bBoughContact)
+		{
+			for (const FTransform& Placed : M.Value)
+			{
+				NoteBoughContact(CoverContact, Placed, ContentionValeBough::BaseRadiusCm(M.Key), Mesh->GetBoundingBox().Min.Z);
+			}
+		}
+	}
+	if (bBoughContact)
+	{
+		LogBoughContact(TEXT("ground cover"), CoverContact);
 	}
 	TArray<FString> Keys;
 	Cover.Placed.GetKeys(Keys);
@@ -1485,6 +1698,10 @@ void AContentionMapView::BuildCover()
 		Counts += FString::Printf(TEXT(" %s %d"), *K, Cover.Placed[K]);
 	}
 	UE_LOG(LogContention, Display, TEXT("Map view: ground cover %d clumps:%s"), Drawn, *Counts);
+	if (bValeBough)
+	{
+		UE_LOG(LogContention, Display, TEXT("Map view: Vale Bough: %d ground cover clumps drawn as the kit's grass"), KitClumps);
+	}
 }
 
 UMaterialInterface* AContentionMapView::SurfaceMaterial(FName SurfaceName)
@@ -1646,10 +1863,20 @@ void AContentionMapView::SyncBreaches()
 		};
 		if (F == simcore::Feature::Wall)
 		{
+			TArray<FTransform> WallRubble; // #713: in the wall asset's material
 			for (int32 K = 0; K < 8; ++K)
 			{
 				const FVector Size(R.FRandRange(0.25f, 0.7f), R.FRandRange(0.2f, 0.5f), R.FRandRange(0.12f, 0.38f));
-				RubbleAt.Add(OnCell(Size.Z * 0.4f, FRotator(R.FRandRange(-12.f, 12.f), R.FRandRange(0.f, 360.f), R.FRandRange(-12.f, 12.f)), Size, 0.9f));
+				WallRubble.Add(OnCell(Size.Z * 0.4f, FRotator(R.FRandRange(-12.f, 12.f), R.FRandRange(0.f, 360.f), R.FRandRange(-12.f, 12.f)), Size, 0.9f));
+			}
+			if (WallRubbleColour.Contains(C))
+			{
+				RubbleBlocksIn(WallRubbleColour[C])->AddInstances(WallRubble, false, true);
+				++LineCellsByRecord;
+			}
+			else
+			{
+				RubbleAt.Append(WallRubble);
 			}
 		}
 		else if (F == simcore::Feature::Hedge)
@@ -1760,6 +1987,8 @@ void AContentionMapView::BuildScatter()
 		return false;
 	};
 	int32 StreetTreesDrawn = 0;
+	FBoughContact ScatterContact; // -ContentionBoughContact (#1176)
+	TMap<FString, int32> BoughSelection; // "<edge> <asset> -> <mesh drawn>" -> count, Vale only (#1176)
 	const bool bOldTrees = FParse::Param(FCommandLine::Get(), TEXT("ContentionOldTrees")); // A/B: the dressing's own tree meshes
 	for (const ContentionDressing::FInstance& I : Scatter.Instances)
 	{
@@ -1800,6 +2029,30 @@ void AContentionMapView::BuildScatter()
 				}
 			}
 		}
+		// Vale's Bough kit (#1176): a dressing tree or shrub the street models did not take is drawn as the kit's, as tall as the
+		// dressing mesh would have been at the scatter's scale (a sim tree is sized from the map's height below either way).
+		if (bValeBough && !ContentionStreetTrees::IsStreetModel(UseMesh))
+		{
+			const FName Kit = ValeBoughName(UseMesh);
+			if (Kit != UseMesh)
+			{
+				UseScale *= ContentionValeBough::KeepHeight(HeightOfMeshM(UseMesh) * CmPerMetre, HeightOfMeshM(Kit) * CmPerMetre);
+				UseMesh = Kit;
+			}
+		}
+		if (bValeBough && (I.Asset.StartsWith(TEXT("tree_")) || I.Asset == TEXT("hedge_standard") || I.Asset == TEXT("shrub_understorey")))
+		{
+			// The record of what Vale draws where (BOUGH.md: report the mesh actually selected), logged below.
+			using ContentionValeBough::EEdge;
+			const simcore::CellXY C = simcore::cellOf(simcore::Vec2{I.AtM.X, I.AtM.Y});
+			const bool bForest = Grid.inBounds(C.x, C.y)
+				&& Grid.terrainAt(static_cast<uint32>(C.x), static_cast<uint32>(C.y)) == simcore::TerrainClass::Forest;
+			const EEdge Edge = I.SimTree >= 0 || I.HeightM > 0.f ? EEdge::Lone
+				: I.Asset == TEXT("hedge_standard")             ? EEdge::Hedge
+				: bForest                                       ? (OnWoodEdge(C.x, C.y) ? EEdge::WoodEdge : EEdge::Wood)
+																: EEdge::Open;
+			++BoughSelection.FindOrAdd(FString::Printf(TEXT("%s %s -> %s"), ContentionValeBough::EdgeName(Edge), *I.Asset, *UseMesh.ToString()));
+		}
 		if (I.Asset == TEXT("gravestone"))
 		{
 			// Stones stand; years of frost give them a small lean, stable per place (#697).
@@ -1823,6 +2076,8 @@ void AContentionMapView::BuildScatter()
 				T.MeshHeightCm = DrawnM * CmPerMetre;
 			}
 			T.LeanDeg = LeanDeg;
+			UE_LOG(LogContention, Verbose, TEXT("Map view: lone tree %d (%s) at (%.1f, %.1f), %.1f m, draws %s"), I.SimTree, *I.Asset, I.AtM.X,
+				I.AtM.Y, I.HeightM, *UseMesh.ToString());
 		}
 		SimTreeByMesh.FindOrAdd(UseMesh).Add(I.SimTree);
 		// Sim yaw turns from +x toward +y (north); Unreal's y points south, so the world yaw is its negative. Sunk 5 cm
@@ -1864,6 +2119,12 @@ void AContentionMapView::BuildScatter()
 			Missing.Add(M.Key);
 			continue;
 		}
+		if (ContentionValeBough::IsKit(M.Key))
+		{
+			// Preload a kit tree's folded piece once: never request an asset on the frame a tree falls (#1176).
+			float Unused = 0.f;
+			TreePieceMesh(ContentionValeBough::LyingMesh(M.Key), Unused);
+		}
 		// A sim tree is drawn as tall as the map says (its mesh's top, pivot at the foot): the dressing's own random scale
 		// is not used for it.
 		const FBoxSphereBounds MeshBounds = Mesh->GetBounds();
@@ -1881,6 +2142,13 @@ void AContentionMapView::BuildScatter()
 		}
 		UInstancedStaticMeshComponent* Ism = NewTreeIsm(Mesh, M.Key);
 		Ism->AddInstances(M.Value, false);
+		if (bBoughContact)
+		{
+			for (const FTransform& Placed : M.Value)
+			{
+				NoteBoughContact(ScatterContact, Placed, ContentionValeBough::BaseRadiusCm(M.Key), Mesh->GetBoundingBox().Min.Z);
+			}
+		}
 		for (int32 I = 0; I < TreeIds.Num(); ++I)
 		{
 			if (TreeIds[I] >= 0 && SimTrees.IsValidIndex(TreeIds[I]))
@@ -1927,6 +2195,18 @@ void AContentionMapView::BuildScatter()
 	}
 	UE_LOG(LogContention, Display, TEXT("Map view: lone trees %d of the sim's %d drawn (#641)"), SimTreesDrawn, SimTrees.Num());
 	UE_LOG(LogContention, Display, TEXT("Map view: %d trees drawn as the street's winter trees (#692)"), StreetTreesDrawn);
+	if (bValeBough)
+	{
+		BoughSelection.KeySort([](const FString& A, const FString& B) { return A < B; });
+		for (const TPair<FString, int32>& Row : BoughSelection)
+		{
+			UE_LOG(LogContention, Display, TEXT("Map view: Vale Bough selection: %s: %d"), *Row.Key, Row.Value);
+		}
+		if (bBoughContact)
+		{
+			LogBoughContact(TEXT("scatter"), ScatterContact);
+		}
+	}
 	UE_LOG(LogContention, Display, TEXT("Map view: dressing %d objects:%s"), Drawn, *Counts);
 	UE_LOG(LogContention, Display, TEXT("Map view: dressing not drawn yet: %s"), *FString::Join(Scatter.NotDrawn, TEXT(", ")));
 	UE_LOG(LogContention, Display, TEXT("Map view: wire clearance (2.6.1): %d trees moved, %d dropped"), Scatter.WireMoved,

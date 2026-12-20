@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "ContentionBuildingMesh.h"
+#include "ContentionBuildingModel.h"
+#include "ContentionConstruction.h"
 #include "ContentionDestructionFx.h"
 #include "ContentionDressing.h"
 #include "ContentionSections.h"
@@ -78,6 +80,11 @@ public:
 	// Building damage (#297): the state building `Index` (sim index) is drawn in, -1 if it is not drawn; and its spec.
 	int32 GetBuildingStateDrawn(int32 Index) const;
 	const ContentionBuildingMesh::FBuildingSpec* GetBuildingSpec(int32 Index) const;
+	// #713 (construction.md 7.3): the colours of building `Index`'s collapse dust, in order (its skin's, then its structure's), as
+	// vfx.json surface colours (linear); empty when it has no construction record (the plaster dust as before).
+	void GetCollapseDust(int32 Index, TArray<FLinearColor>& Out) const;
+	// #713: the map's construction records (empty without data/constructions.json or a dressed map).
+	const ContentionConstruction::FTable& GetConstructions() const { return Constructions; }
 	// Building fire (#1073): bumped every time building `Index` is drawn anew (DrawBuilding), so the fire's window anchors are
 	// remade when the drawn kit changes, even at the same state and storeys; -1 if it is not drawn.
 	int32 GetBuildingDrawSerial(int32 Index) const;
@@ -122,10 +129,13 @@ public:
 	// (this actor is the grey-box one until Codex's section kit fills ContentionSections::IPresenter).
 	bool AcceptSectionEvent(const simcore::CombatEvent& E) { return SectionLedger.Accept(E); }
 	// Where a hit lands, for the cosmetic marks: the point on the building's wall (at the storey's aim height) or roof, in world cm.
+	// On a building drawn by its model (#1199) the roof is the model's (its dressing parts): false off the model, and a wall point
+	// stays under the model's wall top there.
 	bool BuildingSurfacePoint(uint32 Building, bool bRoof, FVector2f AtM, int32 Storey, FVector& OutWorld) const;
 	// What the grey box has drawn: sections, roof cells (the tests and the -ContentionSeconds line read these).
 	int32 GetSectionPiecesDrawn() const { return SectionPiecesDrawn; }
 	int32 GetSectionRebuilds() const { return SectionRebuilds; }
+	int32 GetSectionPiecesOffModel() const { return SectionPiecesOffModel; }
 	// ContentionSections::IPresenter, the grey box: a dark opening box per holed or breached section, a dark square per holed
 	// or open roof cell; a fallen section is hidden; state 4 keeps the ruin.
 	virtual void DrawSection(const ContentionSections::FSectionDraw& Draw) override;
@@ -160,6 +170,10 @@ public:
 	// lasts and releases them once.
 	void SetStartZonesHeld(bool bHeld);
 
+	// #1188: the Vale ground's material pass (the turnouts' wheel paths and broken turf) on or off in a running game, for the A/B.
+	// False when this view has no traffic mask (not Vale, or the ground material without the reader).
+	bool SetValeTrafficOn(bool bOn);
+
 private:
 	// Cuts the wall or hedge over the cells of every breach not drawn yet and lays rubble or torn branches on them.
 	void SyncBreaches();
@@ -171,6 +185,17 @@ private:
 	void BuildBuildings();
 	void BuildValePlants(); // Brodek Vale only (#935): Codex's supplemental planting as hierarchical instances, cosmetic
 	void BuildValeStreet(); // Brodek Vale only (#915): the one street mesh with its footway, signs and churchyard path
+	// Field entrances and cut pasture, Brodek Vale only (#1188, ContentionPasture, ContentionMapViewPasture.cpp). BuildValeTraffic
+	// finds the turnouts and their wheel paths from the map's shapes and readies the plant pass's inputs (wetness, hedges, the
+	// sim's trees); it runs from BuildTerrain, before the cover and the planting. ValeGroundWithTraffic gives the Vale ground
+	// material with the traffic mask (Contention.ValeTraffic turns the material pass off and on in a running game).
+	void BuildValeTraffic(const simcore::GameplayGrid& Grid);
+	UMaterialInterface* ValeGroundWithTraffic(UMaterialInterface* ValeGround);
+	// The plant pass for one cosmetic plant at AtM (Layer: ContentionPasture::ELayer): false when it is not kept; else, with bShape,
+	// its rotation gains the lean and its scale the shortened height and it takes its place in the layer's spacing. Without bShape
+	// (reeds, stubble, bracken, the planting's trees) only its root is kept off traffic and the sim's trees. Counted for LogPasture.
+	bool ShapePasturePlant(uint8 Layer, bool bShape, const FVector2f& AtM, uint32 Hash, FQuat& InOutRotation, FVector& InOutScale);
+	void LogPasture() const;
 	void DrawBuilding(int32 Index, int32 State); // (re)draws one building in a damage state
 	// The burnt look (#1035, building-fire.md 8 and 12): from fire stage 3 every material slot of the building's drawn parts is
 	// charred. A ruin kit slot (M_Ruin_<family>[_Dust]) gets Codex's burnt material with its piece's BurnTile (#1073,
@@ -189,8 +214,36 @@ private:
 	// nothing is holed or fallen yet, or the state is forced (look-dev): then State and the seed's half apply.
 	void FaceStatesFor(int32 Index, int32 State, TArray<uint8>& Out) const;
 	mutable TArray<uint8> FaceScratch; // SyncBuildings compares into this every frame: no allocation once it has grown
+	// One log line per redraw of a building the sim has holed or split (#616): holed faces, the fallen half and the face states, so
+	// a battle run shows the live sim events reaching the drawing.
+	void LogFaces(int32 Index, int32 State) const;
 	bool DrawRuinKit(int32 Index, const TArray<ContentionBuildingMesh::FRoofHole>& RoofHoles);
 	void ClearRuinKit(int32 Index);
+	// #713: building `Index`'s record look (its heaps' mix and whether its timbers burnt: a timber roof or floor, and the sim's fire at
+	// stage 3 or past); false when it has no construction record (the kit as before #713).
+	bool RecordLookFor(int32 Index, ContentionRuinKit::FRecordLook& Out) const;
+	// #713: M_RuinRubble (tools/unreal/setup_construction_rubble.py) with Family's kit textures and construction material Material's
+	// tint, one instance per pair shared by every building; null when it is not built or Material has no look (the kit's own then).
+	UMaterialInterface* RubbleMaterial(ContentionRuinKit::EFamily Family, FName Material);
+	// #713: the colours rubble of the map's walls and fences takes from their assets' constructions (structure material), by cell.
+	void BuildLineRubbleColours();
+	FLinearColor LineRubbleColour(FIntPoint Cell, simcore::DestructionClass Class) const;
+	// #713: a shed prop's construction steps (construction.md 9.2): holed lays a few chips of its walls, flattened a heap of its
+	// mix (walls, roof covering, frame) round the squashed mesh, in the materials' colours.
+	void LayPropRubble(int32 Index, const FString& StateId);
+	ContentionConstruction::FTable Constructions;
+	UPROPERTY() TMap<FString, TObjectPtr<UMaterialInstanceDynamic>> RubbleMaterials; // "<family>/<material>"
+	// Each rubble instance and the kit material it stands for (CharBuilding puts Codex's burnt one of the original on it).
+	UPROPERTY() TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<UMaterialInterface>> RubbleOriginals;
+	int32 RubbleMaterialState = -1; // -1 not looked for, 0 M_RuinRubble missing, 1 built
+	TSet<FString> RubbleMissing;    // "<family>/<material>" whose textures or kit material did not load (not tried again)
+	UPROPERTY() TObjectPtr<UMaterialInterface> RubbleParent; // M_RuinRubble, once loaded
+	TSet<int32> ConstructionLogged; // buildings whose construction the log named when they first changed state
+	TMap<FIntPoint, FLinearColor> WallRubbleColour, FenceRubbleColour; // line cells -> their asset's structure colour
+	int32 LineCellsByRecord = 0; // wall and fence cells (cell states and breaches) whose rubble took their record's colour
+	// Rubble blocks by colour (walls, fences, props): one instanced component per colour.
+	UPROPERTY() TMap<uint32, TObjectPtr<UInstancedStaticMeshComponent>> RubbleByColour;
+	UInstancedStaticMeshComponent* RubbleBlocksIn(const FLinearColor& Colour);
 	UStaticMesh* RuinMesh(const FString& Id);       // SM_<Id> of the kit, loaded once (a missing one is not tried again)
 	UMaterialInterface* RuinDecalMaterial(FName Id); // M_RuinDecal_<Id>, once
 	void SyncBuildings();                        // redraws every building whose sim state differs from the drawn one
@@ -243,12 +296,14 @@ private:
 		FString Kind;                               // the map's building kind, for the grey box's colour
 		int32 Drawn = -1;                           // the state the mesh shows
 		TWeakObjectPtr<UStaticMeshComponent> Model; // the run-20 model drawn instead of the procedural mesh at state 0 (#683)
+		ContentionBuildingParts::FMassing Massing;  // the dressing plan's parts the model was built from: its roof (#1199)
 		TArray<TWeakObjectPtr<UActorComponent>> KitParts; // the ruin kit's instanced pieces and decals (DrawRuinKit)
 		// Destruction B (#616): the sections the war has marked, and what is drawn for them in the drawn state.
 		ContentionDestructionFx::FSectionMarks Marks;
 		TMap<uint32, ContentionDestructionFx::FSection> MarkedAt; // FSection::Key -> where
 		TArray<TWeakObjectPtr<UActorComponent>> SectionParts;
 		bool bCharred = false; // CharBuilding ran on what is drawn now (DrawBuilding draws it fresh, uncharred)
+		bool bKitCharred = false; // #713: the drawn kit's roof bays are burnt timber (FRecordLook::bCharred)
 		bool bFireSoot = false; // #1105: the building burns with Codex's soot (FBuildingSpec::bNoSoot on what is drawn, but a model's)
 		bool bStreak = false;   // #1105: SetKitStreak put M_Streak on the kit drawn now
 		TArray<ContentionBuildingMesh::FWindowFrame> Frames; // #1105: the procedural mesh's windows (none while a model is drawn)
@@ -272,7 +327,17 @@ private:
 	const void* SectionsSimPtr = nullptr;                                              // identity of the sim the ledger follows
 	uint64 SectionsLastTick = 0;
 	int32 SectionPiecesDrawn = 0, SectionRebuilds = 0;
-	UStaticMeshComponent* AddSectionBox(uint32 Building, uint64 Key, const FVector& CentreWorld, float YawDeg, const FVector& SizeM);
+	int32 SectionPiecesOffModel = 0; // #1199: openings and roof cells not drawn because the model has no wall or roof there
+	UStaticMeshComponent* AddSectionBox(uint32 Building, uint64 Key, const FVector& CentreWorld, const FRotator& Rotation, const FVector& SizeM);
+	// Whether a building's marks follow its model (#1199): it is drawn by a model now. Its roof is then the model's, from the dressing
+	// plan's parts (FBuildingDraw::Massing), never the procedural shell's.
+	bool DrawnByModel(uint32 Building) const;
+	// The model's roof over a sim point, above the building's ground (Spec.BaseM), and its slope (rise per metre along sim x, y). False
+	// when the building is not drawn by a model, has no massing, or no part holds the point to within SlackM (off the model).
+	bool ModelRoofAt(uint32 Building, FVector2f AtM, float SlackM, float& OutHeightM, FVector2f& OutSlope) const;
+	// The top of a model's wall at a point on its wall line (above Spec.BaseM): its part's eaves, or the gable's slope on an end wall,
+	// read a little in from the line on whichever side of AcrossM the model is (the lower if both are). False off the model.
+	bool ModelWallTopAt(uint32 Building, FVector2f OnWallM, FVector2f AcrossM, float& OutTopM) const;
 	void DrawSections(int32 Index); // (re)draws the marked sections of a building that are still standing in its drawn state
 	void ClearSections(int32 Index);
 	// A tilted plant: its instance, the transform it had, and the one this view last wrote (so a swap by anyone else is seen).
@@ -348,8 +413,13 @@ private:
 	TSet<FString> BuildingModelsTried;
 	int32 BuildingModelsSeen = 1; // Contention.BuildingModels as last drawn: a change redraws the intact buildings
 	FString ModelIdOf(const FString& BuildingId) const; // the model a building is drawn with: Vale shares map 01's (#915)
-	UStaticMesh* BuildingModel(const FString& Id, int32 State); // SM_<id> (state 0) or SM_<id>_s<state>; null when not imported
-	bool DrawBuildingModel(int32 Index, int32 State); // the model of that state; false (nothing drawn) when not imported or not fitting the polygon
+	// SM_<id> (state 0), SM_<id>_s<state>, or with a fallen half SM_<id>_s<state>_low / _high (#616); null when not imported
+	UStaticMesh* BuildingModel(const FString& Id, int32 State, uint8 FallenHalf = ContentionBuildingModel::HalfNone);
+	// The model of that state (and half); false (nothing drawn) when not imported or not fitting the polygon
+	bool DrawBuildingModel(int32 Index, int32 State, uint8 FallenHalf = ContentionBuildingModel::HalfNone);
+	// The sim's fallen half of a building (ContentionBuildingModel::HalfLow / HalfHigh), HalfNone when none fell, the sim has no faces
+	// for it or its state is forced (look-dev).
+	uint8 FallenHalfOf(int32 Index) const;
 	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Terrain;
 	// Ground damage (#853): the coarse chunks kept for their holes, the fine tiles by tile key, the cell offsets and what waits.
 	TArray<ContentionTerrain::FChunk> GroundChunks; // the coarse terrain chunks (Terrain[0..], row by row); the skirt is not here
@@ -368,6 +438,14 @@ private:
 	UPROPERTY() TObjectPtr<UTexture2D> GroundMaskTexture;
 	UPROPERTY() TObjectPtr<UTexture2D> GroundDetailTexture;   // #883: road and track edges, lawn, ruts
 	UPROPERTY() TObjectPtr<UTexture2D> GroundMoistureTexture; // #883: wet hollows, dry rises
+	// #1188, Vale only: the traffic mask (ContentionPasture::FTraffic::Rasterise) and the ground material instance reading it.
+	UPROPERTY() TObjectPtr<UTexture2D> ValeTrafficTexture;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ValeGroundMid;
+	// The plant pass's inputs and its record, built by BuildValeTraffic, used by BuildCover and BuildValePlants and released after
+	// BuildValePlants. bPasture: Vale, the pass not turned off (-ContentionNoPasture).
+	struct FPastureState;
+	TSharedPtr<FPastureState> Pasture;
+	bool bPasture = false;
 	ContentionTerrain::FSurfaceHeights Surface; // the lit terrain's corner heights, for DrawnGroundM every frame
 	UPROPERTY() TObjectPtr<UStaticMesh> Cube;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ShapeMaterial;
@@ -382,11 +460,35 @@ private:
 	TMap<FIntPoint, TArray<FCellInstance>> CellInstances;
 	// Draws a tree (a lone one or one of a wood) in a sim state: hides its last pieces, then either stands it or lays the state's
 	// pieces (snag, stump, lying) on its foot. One instance of the standing mesh is the tree; it is hidden while pieces show.
+	// LogTree >= 0: a lone tree's sim index, whose lying piece's ground contact is logged at Display (else Verbose, kit pieces only).
 	void DrawTreeState(UInstancedStaticMeshComponent* Standing, int32 StandingIndex, const FVector2f& AtM, float GroundCm, float HeightM,
 		float MeshHeightCm, float YawDeg, int32 Variant, FName TreeMesh, int32 State, int32 Dir, int32 Cells, bool bCleared,
-		TArray<FCellInstance>& PiecesDrawn, const FVector2f& LeanDeg = FVector2f::ZeroVector);
-	// A tree mesh by name: the dressing set's, or one of the street's winter trees (#692, ContentionStreetTrees), cached.
+		TArray<FCellInstance>& PiecesDrawn, const FVector2f& LeanDeg = FVector2f::ZeroVector, int32 LogTree = -1);
+	// The tilt of a tree lying from AtM along sim yaw YawDeg for LengthM onto the drawn ground under its crown (#1176).
+	FQuat LyingTilt(const FVector2f& AtM, float YawDeg, float LengthM) const;
+	// A tree mesh by name: the dressing set's, one of the street's winter trees (#692, ContentionStreetTrees) or one of Vale's
+	// Bough kit (#1176, ContentionValeBough), cached.
 	UStaticMesh* LoadTreeMesh(FName Name);
+	// Brodek Vale draws Codex's Bough kit in place of the dressing set's birch, alder, oak, pine, shrubs and grass (#1176): decided
+	// once per map (Vale, the kit imported, no -ContentionOldBough), before the dressing is built.
+	bool bValeBough = false;
+	void DecideValeBough();
+	// The name to draw dressing mesh `Name` with: its kit name on Vale when the kit has it, else `Name`.
+	FName ValeBoughName(FName Name) const;
+	// -ContentionBoughContact: how far the base of each standing kit plant (a ring of BaseRadiusCm times its scale round its foot)
+	// stands above the drawn ground on its downhill side, logged per builder (#1176: no floating meshes on slopes).
+	struct FBoughContact
+	{
+		int32 Plants = 0;
+		int32 Over5 = 0;
+		float WorstCm = -1000.f;
+	};
+	// The lowest drawn ground (world cm, GroundLiftCm included) at AtM and on a ring of RadiusCm round it (four points): where a
+	// kit clump or shrub on a slope is seated, so its downhill side does not hang in the air (#1176).
+	float BaseGroundCm(const FVector2f& AtM, float RadiusCm) const;
+	void NoteBoughContact(FBoughContact& Contact, const FTransform& At, float BaseRadiusCm, float MeshBottomCm) const;
+	bool bBoughContact = false;
+	void LogBoughContact(const TCHAR* Where, const FBoughContact& Contact) const;
 	// A new instanced component for a tree mesh: no collision, and a street model gets its bark override and no distance-field shadow.
 	UInstancedStaticMeshComponent* NewTreeIsm(UStaticMesh* Mesh, FName Name);
 	// One lone tree of the map's `trees` (#641): its standing instance, and what is drawn for its sim state now.
@@ -427,6 +529,10 @@ private:
 		FScenePiece Piece;
 		float StandHeightM = 1.f; // the state 0 row's height
 		int32 Drawn = 0;
+		FString Asset;            // #713: the dressing asset it draws (garden_shed, garage, ...): its construction
+		FVector2f CentreM = FVector2f::ZeroVector; // #713: where its rubble goes
+		float RadiusM = 1.f;
+		TSet<FString> Laid;       // #713: the steps whose rubble is laid already (holed, flattened)
 	};
 	TArray<FPropDraw> PropDraws;
 	struct FFencePanel

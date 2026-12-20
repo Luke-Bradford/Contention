@@ -1,5 +1,6 @@
 #include "ContentionBuildingModel.h"
 
+#include "ContentionBuildingMesh.h"
 #include "ContentionCoords.h"
 
 namespace ContentionBuildingModel
@@ -8,6 +9,33 @@ FString MeshPath(const FString& Id, int32 State)
 {
 	const FString Name = State > 0 ? FString::Printf(TEXT("%s_s%d"), *Id, State) : Id;
 	return FString::Printf(TEXT("%s/SM_%s.SM_%s"), MeshFolder, *Name, *Name);
+}
+
+FString MeshPath(const FString& Id, int32 State, uint8 FallenHalf)
+{
+	if (State <= 0 || (FallenHalf != HalfLow && FallenHalf != HalfHigh))
+	{
+		return MeshPath(Id, State);
+	}
+	const FString Name = FString::Printf(TEXT("%s_s%d_%s"), *Id, State, FallenHalf == HalfLow ? TEXT("low") : TEXT("high"));
+	return FString::Printf(TEXT("%s/SM_%s.SM_%s"), MeshFolder, *Name, *Name);
+}
+
+bool IntactModelDraws(int32 State, bool bKitRuin, TConstArrayView<uint8> FaceStates)
+{
+	using namespace ContentionBuildingMesh;
+	if (State != StateIntact && !(State == StateLight && bKitRuin))
+	{
+		return false;
+	}
+	for (const uint8 Face : FaceStates)
+	{
+		if (Face >= StatePartial) // a fallen or ruined face: the shell draws it
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 namespace

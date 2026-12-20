@@ -53,7 +53,9 @@
 # -Set smoke (#1163, BILLOW.md): the lingering smoke over a burst, when it hides the chips: one mortar_81 hit on -Field at the 40 m
 #   camera, stills smoke_40_055, smoke_40_110, smoke_40_165 0.55, 1.1 and 1.65 s after it; Contention.FxEject 0 then 1 drops
 #   that burst, then one hit 9 m back along the field pattern at the 150 m camera, stills smoke_150_055, _110, _165. Fixed 60 fps
-#   steps, so two runs (two smoke textures, tools/unreal/setup_smoke_heavy.py) picture the same instants.
+#   steps, so two runs (two smoke textures, tools/unreal/setup_smoke_heavy.py) picture the same instants. -LightPreset lowsun (#1186,
+#   -Set smoke only): the same under the low evening sun's fixed exposure (EV100 12), to compare the verge burst with the wreck smoke
+#   that COAL.md corrects.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [ValidateSet("probe", "live", "shots", "budget", "smoke")][string]$Set = "shots",
@@ -67,6 +69,7 @@ param(
     [ValidateSet("mixed", "grid")][string]$Layout = "mixed",
     [ValidateSet("on", "off")][string]$Eject = "on",
     [ValidateSet("on", "off")][string]$Plane = "on",
+    [ValidateSet("", "lowsun")][string]$LightPreset = "",
     [string]$Engine = "D:\UE\5.8"
 )
 $ErrorActionPreference = "Stop"
@@ -76,6 +79,7 @@ function F([double]$x) { $x.ToString("0.###", $inv) }
 if ($Field.Count -ne 2 -or $Road.Count -ne 2 -or $RoadDir.Count -ne 2) { throw "-Field, -Road and -RoadDir are X,Y pairs" }
 if ($Round.Count -gt 0 -and $Set -ne "live") { throw "-Round is for -Set live only" }
 if ($Layout -ne "mixed" -and $Set -ne "budget") { throw "-Layout is for -Set budget only" }
+if ($LightPreset -ne "" -and $Set -ne "smoke") { throw "-LightPreset is for -Set smoke only" }
 # Brodek Vale is 1024 m square (map.json size_m); a pattern reaches 12 m from its point.
 foreach ($v in @($Field) + @($Road)) {
     if (-not ($v -ge 12 -and $v -le 1012)) { throw "-Field and -Road: sim metres, 12 to 1012 (the pattern stays on the map)" }
@@ -226,8 +230,10 @@ if ($Set -eq "smoke") {
         $t0 += 16
     }
     $schedule = @($schedule | Sort-Object { [double]($_ -split '=', 2)[0] })
-    $run = Invoke-ContentionCapture -Out $Out -Name "eject_smoke_$($Eject)_plane$planeCvar" -Schedule $schedule -ShotNames $names `
-        -Seconds ([int][math]::Ceiling($t0)) -GameArgs ($base + "-ContentionNoAI" + "-UseFixedTimeStep" + "-FPS=60") -LogPattern $pattern -Engine $Engine
+    $light = if ($LightPreset -eq "") { "" } else { "_$LightPreset" }
+    $run = Invoke-ContentionCapture -Out $Out -Name "eject_smoke_$($Eject)_plane$planeCvar$light" -Schedule $schedule -ShotNames $names `
+        -Seconds ([int][math]::Ceiling($t0)) -GameArgs ($base + "-ContentionNoAI" + "-UseFixedTimeStep" + "-FPS=60") -LightPreset $LightPreset `
+        -LogPattern $pattern -Engine $Engine
     Write-Output "stills: $($run.Stills.Count) ($($names -join ', '))"
     return
 }
