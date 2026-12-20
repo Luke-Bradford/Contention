@@ -394,3 +394,20 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      padding slots explicitly (#916, PR #1265).
 175. Exercise geometry pins on both sides of rounding ties by perturbing every generated vertex
      channel within the stated tolerance (#916, PR #1265).
+176. A validator that indexes a list with a data value rejects `v < 0` as well as `v >= len` (Python reads -1
+     from the end), and never skips a check behind `isinstance` on a `load_rows` field: report the bad value
+     (#1254, PR #1266).
+177. When a shared helper replaces inline code and relies on a property the old code didn't (a unit vector, a
+     sorted list), assert that property in a test in the same diff (#1231, PR #1253).
+178. A test over shipped assets fails or warns when it finds none, or when an asset lacks what it checks, rather than
+     logging a quiet skip (#1231, PR #1253).
+179. Grep every comment that names a C++ symbol against the declarations in the diff: renamed symbols leave stale
+     comments that review catches late (#1234, PR #1264).
+180. A console argument meant to be a plain decimal rejects `+`, `e` and `E`: `FCString::IsNumeric` accepts a sign
+     (#1234, PR #1264).
+181. A design doc's derived figures (route lengths, counts worked out from runs) show their sums from the measured
+     inputs, not round estimates (#1248, PR #1261).
+182. A spec that adds riders or carried men to a carrier states how every existing seat check counts them,
+     including men at hp 0 (#1248, PR #1261).
+183. A new per-step sim rule names exactly where it runs in the tick, relative to `++tick_` and the existing steps
+     (#1248, PR #1261).
