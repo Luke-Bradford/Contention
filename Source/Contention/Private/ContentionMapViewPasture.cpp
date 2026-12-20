@@ -4,6 +4,7 @@
 #include "ContentionMapView.h"
 #include "ContentionPasture.h"
 #include "ContentionSimSubsystem.h"
+#include "DynamicRHI.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -11,6 +12,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "RHIStats.h"
 #include "simcore/map.h"
 
 // Field entrances and cut pasture on Brodek Vale (#1188): the map view's side of ContentionPasture. The turnouts and their wheel
@@ -20,6 +22,7 @@
 //
 // -ContentionNoTurnoutGround: the ground material's traffic pass starts off (Contention.ValeTraffic 1 turns it on).
 // -ContentionNoPasture: no plant pass: the cover and the planting are drawn as before.
+// -ContentionValeGround=<tag>: the ground draws a trial delivery's maps, imported under that variant tag (#1234; below).
 
 using ContentionCoords::CmPerMetre;
 namespace CP = ContentionPasture;
@@ -45,6 +48,27 @@ namespace
 {
 const TCHAR* const MoistureFile = TEXT("Environment/Vale/moisture.bin");
 const FName TrafficOnName(TEXT("TrafficOn"));
+// #1234: M_ValeGround's two maps as parameters (tools/unreal/import_vale_ground.py), and the tints its traffic pass multiplies by.
+const FName ValeAlbedoName(TEXT("ValeAlbedo"));
+const FName ValeSubstrateName(TEXT("ValeSubstrate"));
+const TCHAR* const ValeGroundFolder = TEXT("/Game/Environment/Vale");
+const FName RutTintName(TEXT("RutTint"));
+const FName ApronTintName(TEXT("ApronTint"));
+// "default" on the command line or the console is the material's own maps (the empty tag).
+FString VariantTag(const FString& Arg) { return Arg == TEXT("default") ? FString() : Arg; }
+// A console number: a plain decimal only, digits with at most one '.' and no sign or exponent (LexTryParseString alone takes "1x"
+// as 1), finite, within [Lo, Hi].
+bool ParseNumber(const FString& Arg, float Lo, float Hi, float& Out)
+{
+	int32 Dots = 0, Digits = 0;
+	for (const TCHAR Ch : Arg)
+	{
+		Dots += Ch == TEXT('.') ? 1 : 0;
+		Digits += (Ch >= TEXT('0') && Ch <= TEXT('9')) ? 1 : 0;
+	}
+	return Arg.Len() <= 16 && Digits > 0 && Dots <= 1 && Digits + Dots == Arg.Len() && LexTryParseString(Out, *Arg) && FMath::IsFinite(Out)
+		&& Out >= Lo && Out <= Hi;
+}
 
 UTexture2D* MaskTexture(int32 Size, const TArray<FColor>& Texels)
 {
@@ -91,6 +115,69 @@ FAutoConsoleCommandWithWorldAndArgs ValeTrafficCommand(TEXT("Contention.ValeTraf
 		UE_LOG(LogContention, Display, TEXT("Contention.ValeTraffic %s: %s"), *Args[0],
 			Set > 0 ? TEXT("set") : TEXT("no Vale ground with the traffic mask in this world"));
 	}));
+
+#if !UE_BUILD_SHIPPING
+// #1234: the ground trial's switches. Look-dev only: presentation, nothing the sim reads.
+FAutoConsoleCommandWithWorldAndArgs ValeGroundCommand(TEXT("Contention.ValeGround"),
+	TEXT("Contention.ValeGround [<tag>|default] | hold <tag>|default <seconds>: Brodek Vale's ground maps (#1234). No argument logs the "
+		 "maps drawn, their resident mips and the texture memory; a tag draws the maps imported under it (import_vale_ground.py with "
+		 "CONTENTION_VALE_GROUND_VARIANT), default the material's own; hold loads a variant and keeps every mip resident for that long."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		float HoldS = 0.f;
+		const bool bHold = Args.Num() == 3 && Args[0] == TEXT("hold");
+		// "hold" alone is the command missing its arguments, never a tag.
+		if (!World || !(Args.Num() <= 1 || bHold) || (Args.Num() == 1 && Args[0] == TEXT("hold"))
+			|| (bHold && (!ParseNumber(Args[2], 0.f, 3600.f, HoldS) || HoldS <= 0.f)))
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.ValeGround [<tag>|default] | hold <tag>|default <seconds 0..3600>"));
+			return;
+		}
+		for (TActorIterator<AContentionMapView> It(World); It; ++It)
+		{
+			FString Error;
+			if (Args.Num() == 0)
+			{
+				UE_LOG(LogContention, Display, TEXT("Contention.ValeGround: %s"), *It->DescribeValeGround());
+			}
+			else if (It->SetValeGroundVariant(VariantTag(Args[bHold ? 1 : 0]), !bHold, HoldS, Error))
+			{
+				// After a hold the mips are still streaming in: the report would show a count from before they arrive.
+				const FString Said = bHold ? FString(TEXT("loaded, every mip held resident (they stream in over the next frames; "
+														  "Contention.ValeGround reports them)"))
+										   : It->DescribeValeGround();
+				UE_LOG(LogContention, Display, TEXT("Contention.ValeGround %s: %s"), *FString::Join(Args, TEXT(" ")), *Said);
+			}
+			else
+			{
+				UE_LOG(LogContention, Warning, TEXT("Contention.ValeGround %s: %s"), *FString::Join(Args, TEXT(" ")), *Error);
+			}
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs ValeGroundTintCommand(TEXT("Contention.ValeGroundTint"),
+	TEXT("Contention.ValeGroundTint <RutTint|ApronTint> <r> <g> <b>: the colour the Vale ground's traffic pass multiplies a wheel path "
+		 "(RutTint) or broken turf (ApronTint) by, each 0..4 (#1234 trial; the material's defaults are import_vale_ground.py's)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		float Rgb[3] = {};
+		bool bOk = World && Args.Num() == 4 && (Args[0] == RutTintName.ToString() || Args[0] == ApronTintName.ToString());
+		for (int32 I = 0; bOk && I < 3; ++I)
+		{
+			bOk = ParseNumber(Args[I + 1], 0.f, 4.f, Rgb[I]);
+		}
+		if (!bOk)
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.ValeGroundTint <RutTint|ApronTint> <r> <g> <b> (each 0..4)"));
+			return;
+		}
+		int32 Set = 0;
+		for (TActorIterator<AContentionMapView> It(World); It; ++It)
+		{
+			Set += It->SetValeGroundTint(FName(*Args[0]), FLinearColor(Rgb[0], Rgb[1], Rgb[2], 1.f)) ? 1 : 0;
+		}
+		UE_LOG(LogContention, Display, TEXT("Contention.ValeGroundTint %s %.3f %.3f %.3f: %s"), *Args[0], Rgb[0], Rgb[1], Rgb[2],
+			Set > 0 ? TEXT("set") : TEXT("no Vale ground instance in this world"));
+	}));
+#endif
 } // namespace
 
 void AContentionMapView::BuildValeTraffic(const simcore::GameplayGrid& Grid)
@@ -185,7 +272,111 @@ UMaterialInterface* AContentionMapView::ValeGroundWithTraffic(UMaterialInterface
 	const bool bOn = !FParse::Param(FCommandLine::Get(), TEXT("ContentionNoTurnoutGround"));
 	ValeGroundMid->SetScalarParameterValue(TrafficOnName, bOn ? 1.f : 0.f);
 	UE_LOG(LogContention, Display, TEXT("Map view: Vale ground traffic pass %s"), bOn ? TEXT("on") : TEXT("off (-ContentionNoTurnoutGround)"));
+	ValeGroundTag.Reset();
+	FString Tag;
+	if (FParse::Value(FCommandLine::Get(), TEXT("ContentionValeGround="), Tag)) // #1234: a trial delivery's maps from the start
+	{
+		FString Error;
+		if (SetValeGroundVariant(VariantTag(Tag), true, 0.f, Error))
+		{
+			UE_LOG(LogContention, Display, TEXT("Map view: Vale ground maps %s (-ContentionValeGround)"), Tag.IsEmpty() ? TEXT("default") : *Tag);
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("Map view: -ContentionValeGround=%s not used: %s"), *Tag, *Error);
+		}
+	}
 	return ValeGroundMid;
+}
+
+bool AContentionMapView::SetValeGroundVariant(const FString& Tag, bool bApply, float HoldS, FString& Error)
+{
+	FString AlbedoName, SubstrateName;
+	if (!CP::GroundVariantNames(Tag, AlbedoName, SubstrateName))
+	{
+		Error = FString::Printf(TEXT("'%s' is not a variant tag (letters and digits, at most %d)"), *Tag, CP::GroundVariantMax);
+		return false;
+	}
+	if (!ValeGroundMid)
+	{
+		Error = TEXT("no Vale ground instance in this view (not Vale, or the ground material without the traffic reader)");
+		return false;
+	}
+	UTexture* Probe = nullptr;
+	if (!ValeGroundMid->GetTextureParameterValue(FHashedMaterialParameterInfo(ValeAlbedoName), Probe)
+		|| !ValeGroundMid->GetTextureParameterValue(FHashedMaterialParameterInfo(ValeSubstrateName), Probe))
+	{
+		Error = TEXT("the Vale ground material has no ValeAlbedo and ValeSubstrate parameters (rebuild it with tools/unreal/import_vale_ground.py)");
+		return false;
+	}
+	UTexture2D* Albedo = ValeGroundAlbedos.FindRef(Tag);
+	UTexture2D* Substrate = ValeGroundSubstrates.FindRef(Tag);
+	if (!Albedo || !Substrate)
+	{
+		const auto Load = [](const FString& Name) {
+			return LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("%s/%s.%s"), ValeGroundFolder, *Name, *Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		};
+		Albedo = Load(AlbedoName);
+		Substrate = Load(SubstrateName);
+		if (!Albedo || !Substrate)
+		{
+			Error = FString::Printf(TEXT("%s/%s or %s is not imported (import_vale_ground.py with CONTENTION_VALE_GROUND_VARIANT=%s)"),
+				ValeGroundFolder, *AlbedoName, *SubstrateName, *Tag);
+			return false;
+		}
+		ValeGroundAlbedos.Add(Tag, Albedo);
+		ValeGroundSubstrates.Add(Tag, Substrate);
+	}
+	if (HoldS > 0.f)
+	{
+		Albedo->SetForceMipLevelsToBeResident(HoldS);
+		Substrate->SetForceMipLevelsToBeResident(HoldS);
+	}
+	if (bApply)
+	{
+		ValeGroundMid->SetTextureParameterValue(ValeAlbedoName, Albedo);
+		ValeGroundMid->SetTextureParameterValue(ValeSubstrateName, Substrate);
+		ValeGroundTag = Tag;
+	}
+	return true;
+}
+
+bool AContentionMapView::SetValeGroundTint(FName Parameter, const FLinearColor& Tint)
+{
+	if (!ValeGroundMid || (Parameter != RutTintName && Parameter != ApronTintName))
+	{
+		return false;
+	}
+	ValeGroundMid->SetVectorParameterValue(Parameter, Tint);
+	return true;
+}
+
+FString AContentionMapView::DescribeValeGround() const
+{
+	if (!ValeGroundMid)
+	{
+		return TEXT("no Vale ground instance");
+	}
+	constexpr double MiB = 1024.0 * 1024.0;
+	FString Out = FString::Printf(TEXT("maps %s"), ValeGroundTag.IsEmpty() ? TEXT("default") : *ValeGroundTag);
+	for (const FName Name : {ValeAlbedoName, ValeSubstrateName})
+	{
+		UTexture* Tex = nullptr;
+		const UTexture2D* Tex2D = ValeGroundMid->GetTextureParameterValue(FHashedMaterialParameterInfo(Name), Tex) ? Cast<UTexture2D>(Tex) : nullptr;
+		if (!Tex2D)
+		{
+			Out += FString::Printf(TEXT("; %s none"), *Name.ToString());
+			continue;
+		}
+		Out += FString::Printf(TEXT("; %s %s %dx%d, %d of %d mips resident, %.1f of %.1f MiB"), *Name.ToString(), *Tex2D->GetName(),
+			Tex2D->GetSizeX(), Tex2D->GetSizeY(), Tex2D->GetNumResidentMips(), Tex2D->GetNumMips(),
+			Tex2D->CalcTextureMemorySizeEnum(TMC_ResidentMips) / MiB, Tex2D->CalcTextureMemorySizeEnum(TMC_AllMips) / MiB);
+	}
+	FTextureMemoryStats Stats;
+	RHIGetTextureMemoryStats(Stats);
+	Out += FString::Printf(TEXT("; RHI textures streaming %.0f MiB, non-streaming %.0f MiB; process %.0f MiB"), Stats.StreamingMemorySize / MiB,
+		Stats.NonStreamingMemorySize / MiB, FPlatformMemory::GetStats().UsedPhysical / MiB);
+	return Out;
 }
 
 bool AContentionMapView::SetValeTrafficOn(bool bOn)

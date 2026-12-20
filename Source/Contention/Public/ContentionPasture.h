@@ -248,4 +248,11 @@ struct FMoisture
 	bool Set(TArray<uint8>&& Bytes, float MapM);
 	float At(FVector2f P) const;
 };
+
+// #1234: Vale ground trials. A trial delivery's two maps are imported beside the default ones under a variant tag
+// (tools/unreal/import_vale_ground.py with CONTENTION_VALE_GROUND_VARIANT; vale_ground_rules.variant_names): the asset names for
+// Tag, or false when Tag is not letters and digits (at most GroundVariantMax), which the Python refuses too. An empty tag names the
+// default maps.
+inline constexpr int32 GroundVariantMax = 24;
+bool GroundVariantNames(const FString& Tag, FString& OutAlbedo, FString& OutSubstrate);
 } // namespace ContentionPasture
