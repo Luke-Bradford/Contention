@@ -2,12 +2,10 @@
 
 19 December 2026 · #916 · Unreal staging
 
-At `Saved/Art/index.html?trees`, use **Before** and **Now** at 150 m
-for the harvest, junction and low ground. At 40 m follow the two
-wheel cuts past the damp patches. **Before** retains the earlier long
-skirts. **Now** also shows the [short plates](SPUR.md). **Tank film**
-uses the new field. The isolated field control in the measurements below
-uses short plates in both views.
+At `Saved/Art/index.html?trees`, **Before** now shows this pasture
+with the [short plates](SPUR.md). **Now** and **Tank film** show the
+[later contact study](KEEL.md). The original field comparison and
+measurements below use the short plates in both views.
 
 The surface, camera, lighting, impact, flight and sound are the same as
 the short plate test. This is a private strip. No new gameplay trees,
