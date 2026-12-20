@@ -14,18 +14,18 @@ async function check(browser, omit, query, expected) {
     const errors = []
     page.on('pageerror', err => errors.push(err.message))
     if (omit) {
-      await page.addInitScript(prefix => {
+      await page.addInitScript(prefixes => {
         let show
         Object.defineProperty(window, 'artNow', {
           set(fn) { show = fn },
           get() {
             return packet => {
-              packet.data.reviews = packet.data.reviews.filter(name => !name.startsWith(prefix))
+              packet.data.reviews = packet.data.reviews.filter(name => !prefixes.some(p => name.startsWith(p)))
               show(packet)
             }
           }
         })
-      }, 'playback/' + omit)
+      }, [omit].flat().map(key => 'playback/' + key))
     }
     await page.goto(home + query)
     await page.waitForFunction(name => {
@@ -69,6 +69,29 @@ async function film(browser, width) {
       const v = document.querySelector('#gamePlayback')
       return !v.paused && v.currentTime > 2.86
     })
+    await click('gameClips', 'Houses')
+    for (const kind of ['House', 'Farm']) {
+      if (kind === 'Farm') await page.locator('#matchView').click()
+      for (const h of [150, 40]) {
+        await click('heights', h + ' m')
+        for (const key of ['Intact', 'South down', 'North down']) {
+          await click('treeState', key)
+          await page.waitForFunction(name => {
+            const image = document.querySelector('#gamePhoto img')
+            return image.currentSrc.endsWith(name) && image.complete && image.naturalWidth === 1920 &&
+              image.getBoundingClientRect().width > 0 && image.parentElement.href === image.currentSrc
+          }, '/Course' + kind + key.split(' ')[0] + h + '.webp')
+        }
+      }
+    }
+    await page.locator('#matchView').click()
+    assert.equal(await page.locator('#matchView').textContent(), 'View farmhouse')
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await page.locator('#earlierClips').selectOption('House fire')
+    await page.locator('#matchView').click()
+    await page.waitForFunction(() => document.querySelector('#gamePhoto img').currentSrc.endsWith('battle-34332769d8875fa3.png'))
+    await page.locator('#earlierClips').selectOption('Door hits')
+    assert.ok(await page.locator('#doorPair').isVisible())
     await click('gameClips', 'Field edge')
     for (const h of [150, 40]) {
       await click('heights', h + ' m')
@@ -98,20 +121,27 @@ async function film(browser, width) {
 async function run() {
   const browser = await chromium.launch({channel: process.env.COURT_BROWSER || undefined})
   try {
-    await check(browser, '', '', field)
+    const latest = 'CourseHouseSouth40.webp'
+    await check(browser, '', '', latest)
+    await check(browser, '', '?houses', latest)
+    await check(browser, 'CourseFarmNorth150.webp', '', field)
+    await check(browser, 'Course', '', field)
     await check(browser, '', '?trees', field)
     await check(browser, '', '?battle', 'battle-761e7b9203d99b54.png')
     await check(browser, '', '?smoke', smoke)
-    await check(browser, 'MarlFallen150.webp', '', smoke)
-    await check(browser, 'Marl', '', smoke)
-    await check(browser, 'Coal', '', field)
+    await check(browser, 'MarlFallen150.webp', '', latest)
+    await check(browser, 'Marl', '', latest)
+    await check(browser, 'Coal', '', latest)
+    await check(browser, ['Course', 'MarlFallen150.webp'], '', smoke)
+    await check(browser, ['Course', 'Marl'], '', smoke)
+    await check(browser, ['Course', 'Coal'], '', field)
     for (const width of [375, 1440]) await film(browser, width)
   } finally {
     await browser.close()
   }
 }
 
-run().then(() => console.log('Field, smoke and tank film routes OK')).catch(error => {
+run().then(() => console.log('House, field, smoke and tank film routes OK')).catch(error => {
   console.error(error)
   process.exitCode = 1
 })
