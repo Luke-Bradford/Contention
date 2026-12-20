@@ -3,7 +3,6 @@
 #include "ContentionBattleView.h"
 #include "ContentionCoords.h"
 #include "ContentionFog.h"
-#include "ContentionMapMesh.h"
 #include "ContentionMapView.h"
 #include "ContentionPlates.h"
 #include "ContentionSimSubsystem.h"
@@ -53,13 +52,13 @@ int32 PageBudget()
 	return ContentionTread::DefaultPageBudget;
 }
 
-// The drawn ground under a map point (metres, lifted as everything standing on it is: GroundAt / 100) and NaN off the grid (RIDE.md:
-// "return NaN for unknown samples"). The map view is given the grid, so the thousands of samples a tick need no subsystem lookups.
+// The drawn ground under a map point in metres (GroundAt's, through the one function it uses) and NaN off the grid (RIDE.md:
+// "return NaN for unknown samples"). The grid and map view are given, so the thousands of samples a tick need no subsystem lookups.
 double DrawnHeightM(const AContentionMapView& Map, const simcore::GameplayGrid& Grid, double X, double Y)
 {
-	const float XF = static_cast<float>(X), YF = static_cast<float>(Y);
-	const simcore::CellXY C = simcore::cellOf({XF, YF});
-	return Grid.inBounds(C.x, C.y) ? static_cast<double>(Map.DrawnGroundM(Grid, XF, YF) * CmPerMetre + ContentionMapMesh::GroundLiftCm) / CmPerMetre
+	const FVector2f At(static_cast<float>(X), static_cast<float>(Y));
+	const simcore::CellXY C = simcore::cellOf({At.X, At.Y});
+	return Grid.inBounds(C.x, C.y) ? static_cast<double>(AContentionBattleView::GroundOnMapCm(&Map, Grid, At)) / CmPerMetre
 								   : std::numeric_limits<double>::quiet_NaN();
 }
 

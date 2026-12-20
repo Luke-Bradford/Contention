@@ -34,6 +34,7 @@ class UContentionVfxComponent;
 class UContentionAudioComponent;
 class UContentionBreachComponent;
 class UContentionWeatherComponent;
+class AContentionMapView;
 namespace simcore
 {
 class GameplayGrid;
@@ -107,6 +108,9 @@ public:
 	float DrawnLiftCm(uint32 Soldier) const;
 	// The drawn ground's height under a point (sim metres), world cm. For markers placed where nobody stands (ghosts).
 	float GroundAt(FVector2f Metres) const;
+	// The same on a map, with the grid and map view (null on the grey box) given: what GroundAt returns there, and what the track
+	// contact asks for its thousands of samples a tick (#1235) without a subsystem lookup each.
+	static float GroundOnMapCm(const AContentionMapView* Map, const simcore::GameplayGrid& Grid, FVector2f Metres);
 	// Where vehicle Soldier's wreck burns, smokes and cooks off (world cm, #907 step 2): its kit body's Fire, Smoke and Hatch_N
 	// sockets for that fate (and, #907 step 3, whether the sim immobilised it first), on the vehicle as drawn now; a wreck
 	// already drawn uses the body it draws. False without a kit body or sockets (the effects then use the roof).

@@ -17,9 +17,11 @@
 #     turn      1 s after the move order: swinging from south back to the drive's heading
 #     roll      under way to (381, 790)
 #     stop      1.5 s after Contention.Stop half way (then on again)
-#     plate     0.6 s after a plate loss on left and right seat 2 (Contention.PlateHit, the battle's plate path)
+#     plate     0.6 s after a plate loss on each side, 106 cm aft of the hull centre and 150 cm up (Contention.PlateHit, the
+#               battle's plate path)
 #     hit       the enemy's fire: the hull as the sim leaves it (the scenario's forces are 150 m north; in these runs the sim
-#               knocks the tank out at about 50 s, so every case above comes before it; the log's Vehicle damage lines say when)
+#               knocks the tank out at tick 1216, about 61 s, so every case above comes before it; the log's Vehicle damage
+#               lines say when)
 #     return    after the camera went to the village centre at 150 m and came back
 #     fog       after Contention.Fog off and on again: the layer cleared (TREAD.md 2), new prints only from then
 #     fresh     a fresh battle (Contention.Battle brodek_vale valley): nothing of the old battle's prints

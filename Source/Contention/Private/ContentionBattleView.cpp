@@ -1722,16 +1722,19 @@ void AContentionBattleView::CreateViews()
 	}
 }
 
+float AContentionBattleView::GroundOnMapCm(const AContentionMapView* Map, const simcore::GameplayGrid& Grid, FVector2f Metres)
+{
+	const float HeightM = Map ? Map->DrawnGroundM(Grid, Metres.X, Metres.Y) : ContentionMapMesh::GroundHeightM(Grid, Metres.X, Metres.Y);
+	return HeightM * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+}
+
 float AContentionBattleView::GroundAt(FVector2f Metres) const
 {
 	// On a map: the drawn ground's height, from the sim's grid as the map view draws it (a trace would land on hedges
 	// and roofs). The lit terrain (#221) adds a small undulation to the sim's heights, so ask the map view.
 	if (const simcore::GameplayGrid* Grid = Subsystem ? Subsystem->GetGrid() : nullptr)
 	{
-		const AContentionMapView* MapView = Subsystem->GetMapView();
-		const float HeightM = MapView ? MapView->DrawnGroundM(Metres.X, Metres.Y)
-									  : ContentionMapMesh::GroundHeightM(*Grid, Metres.X, Metres.Y);
-		return HeightM * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+		return GroundOnMapCm(Subsystem->GetMapView(), *Grid, Metres);
 	}
 	const FVector From = ContentionCoords::ToWorld(Metres, 500000.0);
 	const FVector To(From.X, From.Y, -500000.0);
