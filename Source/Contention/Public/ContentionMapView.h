@@ -198,6 +198,16 @@ public:
 	// False when this view has no traffic mask (not Vale, or the ground material without the reader).
 	bool SetValeTrafficOn(bool bOn);
 
+	// #1234, Vale ground trials (Contention.ValeGround, -ContentionValeGround=<tag>). SetValeGroundVariant draws the maps imported
+	// under Tag (ContentionPasture::GroundVariantNames; an empty tag: the material's own maps) through the same material, scans and
+	// traffic pass; with bApply false it only loads them. HoldS > 0 keeps every mip of the two maps resident for that many seconds, for
+	// stills that pair two deliveries in one run (a map swapped in mid-run is otherwise still streaming in). False, with Error set,
+	// when this view has no Vale ground instance or the maps are not imported. SetValeGroundTint sets RutTint or ApronTint.
+	bool SetValeGroundVariant(const FString& Tag, bool bApply, float HoldS, FString& Error);
+	bool SetValeGroundTint(FName Parameter, const FLinearColor& Tint);
+	// The maps drawn now, their resident mips and memory, and the RHI's texture memory, for the trial's log.
+	FString DescribeValeGround() const;
+
 private:
 	// Cuts the wall or hedge over the cells of every breach not drawn yet and lays rubble or torn branches on them.
 	void SyncBreaches();
@@ -469,6 +479,10 @@ private:
 	// #1188, Vale only: the traffic mask (ContentionPasture::FTraffic::Rasterise) and the ground material instance reading it.
 	UPROPERTY() TObjectPtr<UTexture2D> ValeTrafficTexture;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ValeGroundMid;
+	FString ValeGroundTag; // #1234: the variant drawn ("" = the material's own maps)
+	// #1234: every variant loaded this run (tag -> albedo, substrate), kept referenced so a swap back needs no reload.
+	UPROPERTY() TMap<FString, TObjectPtr<UTexture2D>> ValeGroundAlbedos;
+	UPROPERTY() TMap<FString, TObjectPtr<UTexture2D>> ValeGroundSubstrates;
 	// The plant pass's inputs and its record, built by BuildValeTraffic, used by BuildCover and BuildValePlants and released after
 	// BuildValePlants. bPasture: Vale, the pass not turned off (-ContentionNoPasture).
 	struct FPastureState;

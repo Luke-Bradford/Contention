@@ -4,6 +4,8 @@
 
 The art delivery (ground.json and its two PNGs, vale_ground.py) is read from CONTENTION_VALE_GROUND, or by default from
 Saved/Court/Organic in the main checkout (found with `git rev-parse --git-common-dir`, so a lane worktree reads the shared one).
+Organic stays this tool's default though the ground maps are Furrow's since #1234 (import_vale_ground.py): the trial measured the
+ground maps only, and Furrow's wetter substrate would change the plant pass and the skid marks' wetness (#1263).
 CONTENTION_REPO overrides the checkout whose map is checked and whose Content/ is written (default: this file's).
 
 Reads the substrate map the Vale ground material draws (import_vale_ground.py; its blue channel is moisture, GROUND.md), checks

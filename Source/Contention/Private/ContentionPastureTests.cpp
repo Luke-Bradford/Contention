@@ -398,6 +398,45 @@ bool FContentionPastureMaterialTableTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionPastureGroundVariantTest, "Contention.Pasture.GroundVariant",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionPastureGroundVariantTest::RunTest(const FString&)
+{
+	// #1234: the trial maps' names, as tools/unreal/vale_ground_rules.py's variant_names gives them to the import.
+	FString A, S;
+	TestTrue(TEXT("no tag"), GroundVariantNames(FString(), A, S) && A == TEXT("T_ValeGround_Albedo") && S == TEXT("T_ValeGround_Substrate"));
+	TestTrue(TEXT("Furrow"), GroundVariantNames(TEXT("Furrow"), A, S) && A == TEXT("T_ValeGround_Albedo_Furrow")
+		&& S == TEXT("T_ValeGround_Substrate_Furrow"));
+	TestTrue(TEXT("letters and digits"), GroundVariantNames(TEXT("Organic2"), A, S) && A == TEXT("T_ValeGround_Albedo_Organic2"));
+	for (const TCHAR* Bad : {TEXT("Fur row"), TEXT("../x"), TEXT("a/b"), TEXT("x_y"), TEXT("x.y"), TEXT("Furrow\n"), TEXT("\u00e9t\u00e9")})
+	{
+		TestFalse(FString::Printf(TEXT("refuses '%s'"), Bad), GroundVariantNames(Bad, A, S));
+	}
+	TestTrue(TEXT("24 is the longest"), GroundVariantNames(FString::ChrN(GroundVariantMax, TEXT('x')), A, S));
+	TestFalse(TEXT("25 is too long"), GroundVariantNames(FString::ChrN(GroundVariantMax + 1, TEXT('x')), A, S));
+	// The Python refuses the same lengths: VARIANT_MAX there is GroundVariantMax here (compared as text, as MaterialTable does).
+	FString Script;
+	if (!TestTrue(TEXT("rules read"), FFileHelper::LoadFileToString(Script, *FPaths::Combine(FPaths::ProjectDir(), TEXT("tools/unreal/vale_ground_rules.py")))))
+	{
+		return false;
+	}
+	const FString Key = TEXT("\nVARIANT_MAX = ");
+	const int32 At = Script.Find(Key);
+	if (!TestTrue(TEXT("VARIANT_MAX is there"), At != INDEX_NONE))
+	{
+		return false;
+	}
+	const FString Rest = Script.Mid(At + Key.Len());
+	FString Value;
+	if (!Rest.Split(TEXT("\n"), &Value, nullptr))
+	{
+		Value = Rest;
+	}
+	TestEqual(TEXT("VARIANT_MAX == GroundVariantMax"), Value.TrimStartAndEnd(), FString::FromInt(GroundVariantMax));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionPastureValeTest, "Contention.Pasture.ValeTurnouts",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
