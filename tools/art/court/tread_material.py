@@ -51,7 +51,7 @@ return any(relief) ? normalize(float3(Prior.xy-relief,Prior.z)) : Prior;
 """
 
 
-def connect(mat, default_tex, *, prefix="Tread", surface=SURFACE, height=TRACK_HEIGHT):
+def connect(mat, default_tex, *, prefix="Tread", surface=SURFACE, height=TRACK_HEIGHT, surface_inputs=None):
     """Call once after the normal ground graph is built, before recompile and save."""
     base = ue.MaterialProperty.MP_BASE_COLOR
     rough = ue.MaterialProperty.MP_ROUGHNESS
@@ -125,6 +125,7 @@ def connect(mat, default_tex, *, prefix="Tread", surface=SURFACE, height=TRACK_H
         TrackData=(mask, "RGB"),
         Amount=(amount, ""),
         AreaUV=(uv, ""),
+        **(surface_inputs or {}),
     )
     groove = code(
         4440,
