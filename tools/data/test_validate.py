@@ -1316,6 +1316,14 @@ class Crossing(unittest.TestCase):
         self.scn["crossing"]["vehicles"] = [9]
         self.assertOneError("is not a force index")
 
+    def test_vehicle_negative_index(self):                              # 2 (schema says minimum 0)
+        self.scn["crossing"]["vehicles"] = [-1]  # would read the EDP tank from the end of forces
+        self.assertOneError("vehicles entry -1 is not a force index")
+
+    def test_vehicle_listed_twice(self):                                # 2 (schema says uniqueItems)
+        self.scn["crossing"]["vehicles"] = [3, 3]
+        self.assertOneError("vehicles entry 3 is listed twice")
+
     def test_vehicle_of_other_player(self):                             # 2
         self.scn["crossing"]["vehicles"] = [4]  # the EDP tank
         self.assertOneError("is player 1's, not side 0's")
@@ -1340,6 +1348,18 @@ class Crossing(unittest.TestCase):
         self.scn["crossing"]["exit_zone"][1] = [self.map["size_m"], 440]
         self.assertOneError("is outside the map")
 
+    def test_exit_zone_point_y_outside_map(self):                       # 5
+        self.scn["crossing"]["exit_zone"][2] = [580, self.map["size_m"]]
+        self.assertOneError("is outside the map")
+
+    def test_exit_zone_point_below_zero(self):                          # 5
+        self.scn["crossing"]["exit_zone"][0] = [-1, 440]
+        self.assertOneError("exit_zone point (-1, 440) is outside the map")
+
+    def test_exit_zone_on_lower_edge_is_clean(self):                    # 5: 0 is inside, size_m is not
+        self.scn["crossing"]["exit_zone"][0] = [0, 0]
+        self.assertEqual(self.errors(), [])
+
     def test_vehicle_starts_in_exit_zone(self):                         # 5
         self.scn["forces"][3]["at"] = [500, 500]
         self.assertOneError("starts inside the exit zone")
@@ -1357,6 +1377,12 @@ class Crossing(unittest.TestCase):
         self.scn["forces"][2]["wounded"] = 3  # AT team of 3: no fit leader left
         self.scn["crossing"]["deadlines_s"] = [120, 360, 360]
         self.assertOneError("wounded 3 is not below the unit's size 3")
+
+    def test_unit_size_not_an_integer(self):                            # 6
+        for bad in (None, "9", True):
+            with self.subTest(size=bad):
+                self.units["adc_rifle_squad"]["size"] = bad
+                self.assertOneError("is not an integer, so wounded 4 can't be checked")
 
     def test_wounded_without_crossing(self):
         del self.scn["crossing"]

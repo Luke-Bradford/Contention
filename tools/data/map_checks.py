@@ -405,11 +405,16 @@ def crossing_errors(s: dict, file_stem: str, folder: str, m: dict, units: dict[s
     side = c["side"]
     if side not in [sd["player"] for sd in s["sides"]]:                                   # 1
         errors.append(f"{where}: crossing: side {side} is not a sides player")
+    listed: list[int] = []  # the valid, distinct force indices of `vehicles`, for check 5
     for v in c["vehicles"]:                                                                # 2
         label = f"{where}: crossing: vehicles entry {v}"
-        if v >= len(forces):
+        if not 0 <= v < len(forces):  # the schema says minimum 0; a negative index would read from the end
             errors.append(f"{label} is not a force index (there are {len(forces)} forces)")
             continue
+        if v in listed:
+            errors.append(f"{label} is listed twice")
+            continue
+        listed.append(v)
         f = forces[v]
         if f["player"] != side:
             errors.append(f"{label} ({f['unit']}) is player {f['player']}'s, not side {side}'s")
@@ -433,7 +438,9 @@ def crossing_errors(s: dict, file_stem: str, folder: str, m: dict, units: dict[s
             if u.get("class") not in WOUNDED_CLASSES:
                 errors.append(f"{label}: wounded on class '{u.get('class')}', not one of {list(WOUNDED_CLASSES)}")
             size = u.get("size")
-            if isinstance(size, int) and k >= size:
+            if not isinstance(size, int) or isinstance(size, bool):  # load_rows keeps schema-invalid rows
+                errors.append(f"{label}: unit size {size!r} is not an integer, so wounded {k} can't be checked")
+            elif k >= size:
                 errors.append(f"{label}: wounded {k} is not below the unit's size {size} (the leader must be fit)")
     if side_wounded != deadlines:                                                          # 3
         errors.append(f"{where}: crossing: side {side}'s forces have {side_wounded} wounded "
@@ -446,8 +453,8 @@ def crossing_errors(s: dict, file_stem: str, folder: str, m: dict, units: dict[s
     for x, y in zone:                                                                      # 5
         if not (0 <= x < size_m and 0 <= y < size_m):
             errors.append(f"{where}: crossing: exit_zone point ({x}, {y}) is outside the map")
-    for v in c["vehicles"]:
-        if v < len(forces) and inside(tuple(forces[v]["at"]), zone):
+    for v in listed:
+        if inside(tuple(forces[v]["at"]), zone):
             errors.append(f"{where}: crossing: vehicles entry {v} starts inside the exit zone")
     return errors
 
