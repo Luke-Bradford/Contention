@@ -577,11 +577,6 @@ void FLayer::Observe(uint32 Key, int64 Tick, double XM, double YM, double YawRad
 	M.TickSeconds += Spent;
 }
 
-void FLayer::Forget(uint32 Key)
-{
-	Impl->Tracks.Remove(Key);
-}
-
 void FLayer::EndTick()
 {
 	Impl->Stats.WorstTickMs = FMath::Max(Impl->Stats.WorstTickMs, Impl->TickSeconds * 1000.0);

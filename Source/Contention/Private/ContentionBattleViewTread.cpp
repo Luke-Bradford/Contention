@@ -151,6 +151,8 @@ void AContentionBattleView::UpdateTread()
 		TreadViewer = static_cast<int32>(UContentionSimSubsystem::GetLocalPlayer());
 		bTreadFog = ContentionFog::IsFogOn();
 		TreadTick = -1;
+		TreadLastAt.Reset(); // the motion log starts again with the layer: a fresh battle reuses soldier indices
+		TreadMotion.Reset();
 		UE_LOG(LogContention, Display, TEXT("Track contact: layer on, %d pages of 16 m (%.1f MiB of ink), a %d x %d window of %.0f m"),
 			Tread->PageBudget(), Tread->PageBudget() * ContentionTread::PageTexels * ContentionTread::PageTexels * 3.0 / (1024.0 * 1024.0),
 			ContentionTread::WindowTexels, ContentionTread::WindowTexels, ContentionTread::WindowM);
@@ -171,6 +173,8 @@ void AContentionBattleView::UpdateTread()
 		TreadViewer = Viewer;
 		bTreadFog = bFog;
 		TreadTick = -1;
+		TreadLastAt.Reset();
+		TreadMotion.Reset();
 	}
 	if (Tick != TreadTick)
 	{
@@ -183,7 +187,9 @@ void AContentionBattleView::UpdateTread()
 			{
 				return ContentionTread::EBed::None;
 			}
-			const int64 Key = (static_cast<int64>(FMath::FloorToInt32(Y)) << 32) | static_cast<uint32>(FMath::FloorToInt32(X));
+			// Both fields are 32 bits (|X|, |Y| <= 1e6 above); packed unsigned, so a negative Y is never shifted.
+			const int64 Key = static_cast<int64>((static_cast<uint64>(static_cast<uint32>(FMath::FloorToInt32(Y))) << 32)
+				| static_cast<uint32>(FMath::FloorToInt32(X)));
 			if (const ContentionTread::EBed* Known = Beds.Find(Key))
 			{
 				return *Known;

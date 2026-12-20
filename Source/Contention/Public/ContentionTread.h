@@ -124,8 +124,6 @@ public:
 	// One observed sim tick of one tank (Key: its soldier index). bVisible false resets its trail and support (TREAD.md 2: "call
 	// with visibility false or reset on lost contact"). Ticks must rise by one to join prints; anything else starts a new stretch.
 	void Observe(uint32 Key, int64 Tick, double XM, double YM, double YawRad, bool bVisible, FBedFn Bed, FHeightFn Height);
-	// A tank gone (its view removed or its id reused): drops its trail.
-	void Forget(uint32 Key);
 	// Closes one tick's observations (the worst-tick timer).
 	void EndTick();
 
