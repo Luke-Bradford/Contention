@@ -1,7 +1,28 @@
 """Seat the rigid Ardent study mesh on the triangles drawn by furrow_study."""
 
-from math import atan, cos, degrees, hypot, sin
+from math import atan, cos, degrees, hypot, isfinite, sin
 from typing import NamedTuple
+
+
+def route_from(text):
+    """Accept only this contiguous, bounded trace. The study is fully observed."""
+    route = []
+    for step, row in enumerate(text.splitlines(), 100):
+        tick, x, y, heading, pages = map(float, row.split())
+        if not (
+            tick == step
+            and 340 < x < 396
+            and 756 < y < 812
+            and isfinite(heading)
+            and abs(heading) <= 3.142
+            and 0 <= pages <= 24
+            and pages.is_integer()
+        ):
+            raise ValueError("Invalid trace")
+        route.append((x, y, heading))
+    if len(route) != 501 or not pages:
+        raise ValueError("Incomplete trace")
+    return route
 
 
 def on_mesh(z, east, north):
@@ -11,6 +32,34 @@ def on_mesh(z, east, north):
     u, v = (east - i) / 2, (north - j) / 2
     far = z(i + 2, j) if u > v else z(i, j + 2)
     return (1 - max(u, v)) * z(i, j) + min(u, v) * z(i + 2, j + 2) + abs(u - v) * far
+
+
+def pressure(rgba, x, y):
+    """Coverage over the root and its four neighbours. Same SW window as the study material."""
+    i, j = int((x - 336) * 16), int((y - 752) * 16)
+    if not (2 <= i < 1022 and 2 <= j < 1022):
+        return 0.0
+    idx = i + 1024 * j
+    offsets = (0, 0, 0, -2, 2, -2048, 2048)
+    force = sum(255 - rgba[4 * (idx + d)] for d in offsets) / (255 * len(offsets))
+    return min(1.0, force * 1.48)
+
+
+def scrub_contact(x, y, route):
+    """Branches can strike the belly or skirts between and outside the prints."""
+    best = 0.0
+    direction = 0.0
+    for px, py, heading in route:
+        dx, dy = x - px, y - py
+        if abs(dx) > 5 or abs(dy) > 5:
+            continue
+        c, s = cos(heading), sin(heading)
+        u, v = dx * c + dy * s, dy * c - dx * s
+        clearance = hypot(max(0.0, abs(u) - 3.32), max(0.0, abs(v) - 1.92))
+        amount = max(0.0, 1.0 - clearance / 0.72)
+        if amount > best:
+            best, direction = amount, heading
+    return best, direction
 
 
 class Support(NamedTuple):

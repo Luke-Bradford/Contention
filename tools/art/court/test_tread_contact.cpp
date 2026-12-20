@@ -5,6 +5,7 @@
 #include <iostream>
 #include <limits>
 #include <numbers>
+#include <utility>
 
 #ifdef NDEBUG
 #error Run test_tread_contact with assertions enabled
@@ -115,6 +116,28 @@ static void belts() {
     assert(!f.read(36 * density, 40 * density).pressure);
 }
 
+static void pivot_load() {
+    // During a skid, compare two short strips of the same upper belt.
+    // During a straight move, both strips should receive full pressure.
+    auto sum = [](double yaw) {
+        Trail t;
+        Field<4> f;
+        t.advance(0, {40, 40, 0}, true, turf, f);
+        t.advance(1, {yaw ? 40. : 40.3, 40, yaw}, true, turf, f);
+        int tip = 0, middle = 0;
+        for (int j = 40 * density + 22; j <= 40 * density + 26; ++j)
+            for (int i = 0; i < 6; ++i) {
+                middle += f.read(40 * density + i, j).pressure;
+                tip += f.read(40 * density + 38 + i, j).pressure;
+            }
+        return std::pair{middle, tip};
+    };
+    auto [mid, tip] = sum(.04);
+    assert(mid > 0 && tip < mid / 3);
+    auto [centre, end] = sum(0.);
+    assert(centre > 0 && end > centre / 2);
+}
+
 static void surfaces() {
     auto trace = [](Bed bed) {
         Field<4> f;
@@ -148,6 +171,7 @@ int main() {
     storage();
     cuts();
     belts();
+    pivot_load();
     surfaces();
     std::cout << "Tread contact passed\n";
 }

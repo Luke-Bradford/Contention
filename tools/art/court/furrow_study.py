@@ -17,7 +17,7 @@ from vale_map_digest import map_digests
 E, N = 381, 786
 
 
-def record(root, organic, dest):
+def record(root, organic, dest, *, travel=None):
     brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
     src = Path(os.environ["CONTENTION_REPO"])
     plan = (src / "data/maps/brodek_vale/map.json").read_bytes()
@@ -66,6 +66,8 @@ def record(root, organic, dest):
             raise ValueError("Load M_ValeGround first")
         c.create_mesh_section(0, pts, faces, normals, uv, [], [], False)
         c.set_material(0, mat)
+        if travel is not None:
+            travel.attach(c, component)
         batches = {}
         rng = Random(3312)
 
@@ -84,7 +86,15 @@ def record(root, organic, dest):
             if ht <= 0:
                 raise ValueError(f"Empty plant bounds for {name}")
             scale = h / ht
-            batch.add_instance(transform(x, -y, z(x, y) - 0.055, (scale, scale, scale), -yaw))
+            if travel is not None and name.startswith("shrub_"):
+                travel.scrub(batch, x, y, yaw, scale, z)
+            elif travel is not None and name.startswith("grass_"):
+                travel.blades(batch, x, y, yaw, scale, z)
+            else:
+                batch.add_instance(transform(x, -y, z(x, y) - 0.055, (scale, scale, scale), -yaw))
+
+        if travel is not None:
+            travel.sow(add, wanted, plants["instances"], json.loads(plan)["trees"])
 
         for plant in plants["instances"]:
             name = ("grass_" if plant["kind"] in ("grass", "rush") else "shrub_") + str(rng.randrange(3))
@@ -100,16 +110,21 @@ def record(root, organic, dest):
                 "tree_" + k + "_" + str(rng.randrange(2)), *plant["at"], rng.uniform(0, 6.28), plant["height_m"]
             )
 
-    world, spawn, _, frame = scene(dest, surface=yard, origin=(E, -N, z(E, N)))
+    east, north = (E, N) if travel is None else travel.centre
+    world, spawn, _, frame = scene(dest, surface=yard, origin=(east, -north, z(east, north)))
 
-    def armour(name, position, yaw):
+    def armour(name, position, yaw, pitch=0.0, roll=0.0):
         actor = spawn(ue.StaticMeshActor)
         mesh = actor.static_mesh_component
         mesh.set_mobility(ue.ComponentMobility.MOVABLE)
         mesh.set_static_mesh(full_detail("/Game/Units/Vehicles/SM_adc_mbt_" + name))
         mesh.set_forced_lod_model(1)
-        actor.set_actor_location_and_rotation(position, Rot(yaw=yaw), False, True)
+        actor.set_actor_location_and_rotation(position, Rot(yaw=yaw, pitch=pitch, roll=roll), False, True)
         return mesh
+
+    if travel is not None:
+        travel.render(world, frame, armour, z)
+        return
 
     x, y = 376, 789.45
     hull = armour("Hull", V(100 * x, -100 * y, 100 * z(x, y) - 5), -11.4)

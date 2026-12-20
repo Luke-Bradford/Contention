@@ -58,7 +58,7 @@ template <int Limit> class Field {
     }
 
     // Store the strongest disturbance independently per channel. Revisiting
-    // an identical trail has no additive darkening and cannot exhaust a pool.
+    // a resident page has no additive darkening or extra page allocation.
     void operator()(int x, int y, Ink stamp) {
         if (!inside(x, y) || !(stamp.pressure || stamp.earth || stamp.straw)) return;
         int& ref = slots[key(x, y)];

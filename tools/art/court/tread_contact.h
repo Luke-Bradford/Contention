@@ -53,7 +53,7 @@ class Trail {
 
     // Terrain and visibility are looked up per receiving texel. Never carry a
     // classification from the middle of a vehicle across a verge or waterline.
-    static Ink shade(Bed bed, double forward, double side, double skid, int i, int j) {
+    static Ink shade(Bed bed, double forward, double side, double skid, double station, int i, int j) {
         if (!(bed.wet >= 0 && bed.wet <= 1) ||
             (bed.kind != Ground::turf && bed.kind != Ground::soil && bed.kind != Ground::paving))
             return {};
@@ -61,7 +61,13 @@ class Trail {
         const double clod = noise(i / 4, j / 4);
         const double scatter = .054 * stone + .074 * clod;
         const double edge = std::abs(side) - width * .5 + scatter;
-        const double contact = clamp01(.54 - 12. * edge);
+        // On a skid the unloaded ends of the run sweep through a much wider
+        // arc than the loaded middle. Taper their contribution at each pose.
+        // A straight roll reuses the same shoe load along the entire run.
+        const double pivot = clamp01((skid - .30) / .65);
+        const double end = clamp01((std::abs(station + .095) - .73 + .52 * clod + .28 * stone) / 2.12);
+        const double load = 1. - pivot * end * (2. - end);
+        const double contact = load * clamp01(.54 - 12. * edge);
         // A steel crossbar with two rubber pads. Sliding smears the fine detail.
         const double cycle = (forward + .022 * stone + .057 * std::abs(side)) / pitch;
         const double bar = clamp01((std::abs(cycle - std::floor(cycle) - .5) - .216) * 6.);
@@ -77,8 +83,8 @@ class Trail {
         const double press = contact * (.50 + relief + .19 * wet + .16 * skid + patch);
         const double groove = contact * (.20 + .55 * relief + soft + .32 * wet + .34 * skid + patch);
         // The loose lip is interrupted even on a continuous print.
-        const double lip =
-            clamp01(1. - 12.5 * std::abs(edge - .049)) * clamp01(.26 + .97 * clod + .88 * stone + .32 * skid);
+        const double lip = load * clamp01(1. - 12.5 * std::abs(edge - .049)) *
+                           clamp01(.26 + .97 * clod + .88 * stone + .32 * skid);
         return {channel(press), channel(groove + lip * (.24 + soft)), channel(lip * (.91 - wet * .63))};
     }
 
@@ -103,7 +109,7 @@ class Trail {
                 const double u = (wx - x) * c + (wy - y) * s;
                 const double v = (wy - y) * c - (wx - x) * s;
                 if (u < start || u > end || std::abs(v) > radius) continue;
-                const Ink ink = shade(sample(wx, wy), u + phase, v, skid, i, j);
+                const Ink ink = shade(sample(wx, wy), u + phase, v, skid, u, i, j);
                 if (ink.pressure || ink.earth || ink.straw) write(i, j, ink);
             }
         }
