@@ -71,7 +71,7 @@ def surfaces(points, cross, wheel, pool):
     drift = noise(x, y, 5.7, 491)
     loose = noise(x, y, 1.17, 182)
     grind = smooth(.55 + .57 * loose + .42 * patch + .39 * drift - .24 * clod)
-    half = .211 + .086 * grind + .061 * patch + .052 * clod + .048 * grit
+    half = .193 + .103 * grind + .061 * patch + .063 * clod + .062 * grit
     rut = smooth((half + .152 - wheel) / .30)
     lip = smooth(1 - abs(wheel - half - .096 - .046 * clod) / .212)
     crown = smooth((.67 - cross) / .52) * smooth(.44 + .61 * drift - .48 * loose + .47 * clod)
@@ -79,24 +79,27 @@ def surfaces(points, cross, wheel, pool):
     weeds = np.maximum(crown, shoulder) * (1 - rut)
     # The old blue puddle mask is sparse. Use it as one input, with
     # larger, less regular patches of damp clay along the same wheel.
-    hollow = .34 + .63 * drift - .64 * loose + .29 * patch + .21 * grit
-    water = smooth((np.maximum(2.6 * pool, hollow) - .57) * 1.64)
-    water *= smooth((half + .093 - wheel + .093 * loose) / .203)
+    hollow = .32 + .53 * drift - .49 * loose + .26 * patch + .22 * grit
+    # A saturated brush stroke must still taper. Its blurred trace
+    # raises the chance of ponding without becoming the outline.
+    hollow += .78 * pool + .18 * clod
+    water = smooth((hollow - .49) * 1.52)
+    water *= smooth((half + .092 - wheel + .075 * loose + .061 * clod) / .217)
     wet = saturate(.45 + .53 * patch + .39 * loose - .16 * grit + .39 * water)
     wet *= .22 + .78 * rut
     # A washed or grassed-over length still has a trace. Interrupt
     # both the hard lip and the dark cut, keeping wet hollows intact.
-    wear = np.maximum(.17 + .83 * grind, water)
+    wear = np.maximum(.22 + .78 * grind, water)
     rut *= wear
     lip *= wear
-    dry = .795 + .14 * clod + .15 * patch + .14 * grit + .108 * lip + .067 * loose
+    dry = .796 + .108 * clod + .097 * patch + .113 * grit + .198 * lip + .045 * loose
     dirt = np.array([137, 111, 84]) * dry[:, None]
     cut = np.array([105, 89, 74]) * (.91 + .16 * grit + .14 * loose - .27 * wet)[:, None]
     grass = np.array([102, 99, 63]) * (.88 + .22 * loose + .17 * clod + .18 * grit)[:, None]
     albedo = dirt + (cut - dirt) * rut[:, None]
     albedo += (grass - albedo) * weeds[:, None]
-    albedo += (np.array([58, 52, 44]) - albedo) * water[:, None]
-    rough = np.clip(.84 - .34 * wet + .049 * grit - .55 * water, .083, .975)
+    albedo += (np.array([71, 65, 54]) - albedo) * water[:, None]
+    rough = np.clip(.84 - .34 * wet + .049 * grit - .54 * water, .09, .975)
     soil = saturate(.82 + .2 * rut - .65 * weeds + .16 * clod)
     return albedo, 255 * np.column_stack((rough, soil)), rut, water
 
@@ -108,7 +111,7 @@ def apply(world, marks, colour, mix):
     cross = measure(points, centre)
     wheel = measure(points, tracks)
     street = measure(points, roads, 3.7)
-    blur = Image.fromarray(marks[..., 2]).filter(ImageFilter.GaussianBlur(1.05))
+    blur = Image.fromarray(marks[..., 2]).filter(ImageFilter.GaussianBlur(1.65))
     pool = np.asarray(blur)[iy, ix] / 255.
     rgb, rg, rut, water = surfaces(points, cross, wheel, pool)
     blend = smooth((2.13 - cross) / .67) * smooth((street - 3.) / .7)

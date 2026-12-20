@@ -93,6 +93,9 @@ class WetTracks(unittest.TestCase):
         wet = surfaces(p, depth, np.zeros(n), np.ones(n))
         shoulder = surfaces(p, depth, np.full(n, .72), np.ones(n))
         self.assertLess(wet[1][:, 0].mean(), dry[1][:, 0].mean())
+        # Even continuous strong paint has dry interruptions along a wheel.
+        self.assertGreater((wet[3] < .1).mean(), .05)
+        self.assertGreater((wet[3] > .8).mean(), .5)
         self.assertTrue(np.all(shoulder[3] == 0))
         self.assertTrue(np.all(shoulder[2] == 0))
         self.assertGreater(np.ptp(dry[2]), .5)

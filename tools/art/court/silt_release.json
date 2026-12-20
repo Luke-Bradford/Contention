@@ -9,11 +9,11 @@
   "moisture"
  ],
  "albedo": {
-  "file": "albedo-e212ecac36645e23.png",
-  "sha256": "e212ecac36645e2318d648b4734401202b95689240f36a196808764fa698f75a"
+  "file": "albedo-2e8ed74c8c52aa8a.png",
+  "sha256": "2e8ed74c8c52aa8afeed9c19d015cd33e9e15d6e58e9c0b93ad5171f8e78d3ea"
  },
  "substrate": {
-  "file": "substrate-030f7ceeb96c1523.png",
-  "sha256": "030f7ceeb96c1523a0f2b420830547324183d71fd1b9c88b3a03ba3a9e8e1dff"
+  "file": "substrate-7b7b539e0aa0f734.png",
+  "sha256": "7b7b539e0aa0f73461befd5d0bec2531dbfba2b417fa3520a3fa855010749d8b"
  }
 }
