@@ -592,14 +592,18 @@ void FLoose::Retire(uint64 Lifetime)
 
 void FLoose::Reset()
 {
-	// The serial and the numbers keep rising (a batch drawn from the old marks sees the change; FMark::Id is never reused).
+	// The serial and the numbers keep rising (a batch drawn from the old marks sees the change; FMark::Id is never reused), and the
+	// counts run on with the cleared marks counted as dropped, so Made - Dropped is always the marks held.
 	const uint64 Serial = State->Serial + 1;
 	const uint64 LastPiece = State->LastPiece;
 	const uint64 LastMark = State->LastMark;
+	FMarkStats Stats = State->Stats;
+	Stats.Dropped += State->Marks.Num();
 	*State = FState();
 	State->Serial = Serial;
 	State->LastPiece = LastPiece;
 	State->LastMark = LastMark;
+	State->Stats = Stats;
 }
 
 TConstArrayView<FMark> FLoose::Marks() const

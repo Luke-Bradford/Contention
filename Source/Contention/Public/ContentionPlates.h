@@ -136,7 +136,8 @@ struct FMark
 	TArray<FVector3f> Corners;
 	TArray<FColor> Colours;
 };
-// What the mark pass did, for the summary line and the on/off measurements (counts since the pool was made or Reset).
+// What the mark pass did, for the summary line and the on/off measurements: counts since the pool was made (Reset keeps them and
+// counts the marks it clears as dropped, so Made - Dropped is always the marks held).
 struct FMarkStats
 {
 	int32 Offered = 0;      // strikes above MarkImpulse from a sheet that can mark

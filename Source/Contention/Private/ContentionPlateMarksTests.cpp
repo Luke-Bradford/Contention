@@ -143,6 +143,13 @@ bool FContentionPlateMarksTest::RunTest(const FString&)
 			}
 		}
 		TestTrue(TEXT("wet soil marked, glossier"), Pool.Marks().Num() > 0 && bWet);
+		// A reset clears the marks, counts them as dropped and moves the serial.
+		const int32 Held = Pool.Marks().Num();
+		const uint64 Serial = Pool.MarkSerial();
+		Pool.Reset();
+		const FMarkStats& S = Pool.MarkStats();
+		TestTrue(TEXT("reset: no marks, the serial moved"), Pool.Marks().Num() == 0 && Pool.MarkSerial() != Serial);
+		TestTrue(TEXT("reset: made less dropped is the marks held"), S.Made == Held && S.Made - S.Dropped == Pool.Marks().Num());
 	}
 
 	// No mark: an original plate (the marks are the Spur sheets'), a vehicle the player cannot see, water, no ground under the mark.
