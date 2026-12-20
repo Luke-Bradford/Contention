@@ -2274,8 +2274,7 @@ void AContentionMapView::BuildScatter()
 		}
 		UInstancedStaticMeshComponent* Ism = NewTreeIsm(Mesh, M.Key);
 		Ism->AddInstances(M.Value, false);
-		const FString Key = M.Key.ToString();
-		if ((Key.StartsWith(TEXT("hedge_")) || ContentionValeWattle::IsKit(M.Key)) && !Key.Contains(TEXT("_cut_")))
+		if (ContentionValeWattle::IsSection(M.Key))
 		{
 			++HedgeContact.Meshes;
 			HedgeContact.NaniteMeshes += Mesh->IsNaniteEnabled() ? 1 : 0;

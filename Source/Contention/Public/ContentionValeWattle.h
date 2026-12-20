@@ -28,6 +28,10 @@ bool IsKit(FName Name);
 // not a kit name.
 FString MeshPath(FName KitName);
 
+// True for a standing hedge-mass section, the dressing's (hedge_0..6) or the kit's (wattle_hedge_0..6); false for a sheared piece
+// and anything else (hedge_standard is a tree asset, never a section).
+bool IsSection(FName Mesh);
+
 // The sheared piece the breach loader draws on blown hedge cell `Cell`: hedge_cut_<(x + 2y) mod 3>, so the three cells of a
 // straight cut along either axis get three different pieces, and the same cell the same piece in every run and replay. The dressing
 // name; KitName gives Vale's.

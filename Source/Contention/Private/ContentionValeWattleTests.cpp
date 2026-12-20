@@ -38,6 +38,16 @@ bool FContentionValeWattleNamesTest::RunTest(const FString&)
 	TestEqual(TEXT("sheared path"), MeshPath(TEXT("wattle_hedge_cut_1")),
 		FString(TEXT("/Game/Environment/Vale/Wattle/SM_hedge_cut_1.SM_hedge_cut_1")));
 	TestTrue(TEXT("no path for a dressing name"), MeshPath(TEXT("hedge_4")).IsEmpty());
+	// The hedge-mass sections, either set's; never a sheared piece or another hedge_ name.
+	for (const TCHAR* N : {TEXT("hedge_0"), TEXT("hedge_6"), TEXT("wattle_hedge_0"), TEXT("wattle_hedge_6")})
+	{
+		TestTrue(*FString::Printf(TEXT("%s is a section"), N), IsSection(N));
+	}
+	for (const TCHAR* N : {TEXT("hedge_standard"), TEXT("hedge_7"), TEXT("hedge_cut_0"), TEXT("wattle_hedge_cut_2"), TEXT("wattle_hedge_standard"),
+			 TEXT("tree_oak_0"), TEXT("bough_shrub_0")})
+	{
+		TestFalse(*FString::Printf(TEXT("%s is not a section"), N), IsSection(N));
+	}
 	return true;
 }
 

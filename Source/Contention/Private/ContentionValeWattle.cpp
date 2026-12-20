@@ -36,6 +36,16 @@ bool IsKit(FName Name)
 	return Name.ToString().StartsWith(Prefix, ESearchCase::CaseSensitive);
 }
 
+bool IsSection(FName Mesh)
+{
+	FString N = Mesh.ToString();
+	if (IsKit(Mesh))
+	{
+		N.RightChopInline(FCString::Strlen(Prefix));
+	}
+	return InKit(N) && !N.Contains(TEXT("_cut_"), ESearchCase::CaseSensitive);
+}
+
 FString MeshPath(FName KitName)
 {
 	if (!IsKit(KitName))
