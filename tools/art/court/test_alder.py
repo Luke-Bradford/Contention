@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import runpy
+from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
@@ -46,6 +47,13 @@ class Alder(TestCase):
                 install(None, None)
             self.assertEqual(editor.mock_calls, [])
             script["private_stage"].side_effect = None
+            with TemporaryDirectory() as tmp, patch.dict(install.__globals__, DEST=dest + "Test"):
+                ue.Paths.convert_relative_path_to_full.return_value = tmp
+                (Path(tmp) / "Content/Bench/Court/AlderTest").mkdir(parents=True)
+                with self.assertRaises(FileExistsError):
+                    install(None, None)
+                self.assertEqual(editor.mock_calls, [])
+            ue.Paths.convert_relative_path_to_full.return_value = str(Path(__file__).parent)
             editor.does_asset_exist.return_value = True
             with self.assertRaises(FileExistsError):
                 install(None, None)

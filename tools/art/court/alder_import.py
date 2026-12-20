@@ -68,7 +68,8 @@ def install(root, folder):
     stage = Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir())).resolve(strict=True)
     private_stage(root, stage)
     assets = ue.EditorAssetLibrary
-    if (stage / "Content/Bench/Court/Alder").exists() or assets.does_directory_exist(DEST):
+    package = stage / "Content" / DEST.removeprefix("/Game/")
+    if package.exists() or assets.does_directory_exist(DEST):
         raise FileExistsError(DEST)
     jobs = inputs(folder)
     names = {key: DEST + "/M_Alder_" + key for key in SOURCES}
