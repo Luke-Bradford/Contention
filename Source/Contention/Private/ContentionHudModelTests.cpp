@@ -494,6 +494,19 @@ bool FContentionHudKeysTest::RunTest(const FString&)
 	SmokeOnCamera->SmokeKeys = {EKeys::W};
 	TestTrue(TEXT("smoke on a camera key"), !SmokeOnCamera->Validate(Camera).IsEmpty());
 
+	// #1257 (crossing.md 5.2): J (CARRY) is required and may not clash with an order, the camera or another list.
+	UContentionOrderSettings* NoCarry = DuplicateObject(Shipped, GetTransientPackage());
+	NoCarry->CarryKeys.Reset();
+	TestTrue(TEXT("J (carry) needs a key"), !NoCarry->Validate(Camera).IsEmpty());
+	TestTrue(TEXT("J is the shipped carry key"), Shipped->CarryKeys.Contains(EKeys::J));
+	for (const FKey& Taken : {EKeys::K, EKeys::X, EKeys::B, EKeys::T, EKeys::Z, EKeys::V, EKeys::R, EKeys::U, EKeys::N, EKeys::W, EKeys::F,
+			 EKeys::Q, EKeys::SpaceBar, EKeys::Escape, EKeys::Enter, EKeys::LeftAlt, EKeys::LeftControl, EKeys::LeftShift})
+	{
+		UContentionOrderSettings* Clash = DuplicateObject(Shipped, GetTransientPackage());
+		Clash->CarryKeys = {Taken};
+		TestTrue(*FString::Printf(TEXT("carry on %s is a clash"), *Taken.ToString()), !Clash->Validate(Camera).IsEmpty());
+	}
+
 	// #840 (drills.md 10 H-7): K (SCREEN) is required and may not clash with an order, the camera or another list.
 	UContentionOrderSettings* NoScreen = DuplicateObject(Shipped, GetTransientPackage());
 	NoScreen->ScreenKeys.Reset();
@@ -852,7 +865,7 @@ float RefTextWidth(const FString& Text, float PxRef)
 }
 
 TArray<FOrderButtonRect> ShippedOrderBar(const UContentionHudSettings& S, float ScreenWidth, bool bSmokeShown = true, bool bFireMissionShown = true,
-	bool bScreenShown = true)
+	bool bScreenShown = true, bool bCarryShown = true)
 {
 	const UContentionOrderSettings* Orders = GetDefault<UContentionOrderSettings>();
 	FOrderBarMetrics M;
@@ -864,7 +877,7 @@ TArray<FOrderButtonRect> ShippedOrderBar(const UContentionHudSettings& S, float 
 	M.KeyPx = S.TextPixels * 0.85f;
 	M.Margin = S.MarginPixels;
 	return LayoutOrderBar(ScreenWidth, S.ReferenceHeightPixels, M, RefTextWidth,
-		[Orders](EOrderButton B) { return OrderButtonKey(*Orders, B); }, bSmokeShown, bFireMissionShown, bScreenShown);
+		[Orders](EOrderButton B) { return OrderButtonKey(*Orders, B); }, bSmokeShown, bFireMissionShown, bScreenShown, bCarryShown);
 }
 } // namespace
 
@@ -969,6 +982,20 @@ bool FContentionHudPanelLayoutTest::RunTest(const FString&)
 		const TArray<FOrderButtonRect> NoScreenBar = ShippedOrderBar(*S, W, true, true, false);
 		TestEqual(TEXT("without grenades, one button fewer"), NoScreenBar.Num(), static_cast<int32>(EOrderButton::Count) - 1);
 		TestFalse(TEXT("and it is not SCREEN"), NoScreenBar.ContainsByPredicate([](const FOrderButtonRect& B) { return B.Button == EOrderButton::Screen; }));
+		// #1257: CARRY (J) is the last button of row 2, after SCREEN, left out while no selected squad has wounded to carry.
+		const FOrderButtonRect* Carry = Bar.FindByPredicate([](const FOrderButtonRect& B) { return B.Button == EOrderButton::Carry; });
+		if (TestTrue(TEXT("CARRY is placed"), Carry != nullptr && Screen != nullptr))
+		{
+			TestEqual(TEXT("CARRY is on row 2"), ButtonRow(EOrderButton::Carry), 1);
+			TestTrue(TEXT("CARRY is right of SCREEN"), Carry->Rect.Min.X >= Screen->Rect.Max.X);
+			TestEqual(TEXT("on the same line as SCREEN"), Carry->Rect.Min.Y, Screen->Rect.Min.Y);
+			TestEqual(TEXT("its key is J"), OrderButtonKey(*GetDefault<UContentionOrderSettings>(), EOrderButton::Carry), FString(TEXT("J")));
+			TestEqual(TEXT("its label"), FString(ButtonLabel(EOrderButton::Carry)), FString(TEXT("CARRY")));
+			TestTrue(TEXT("CARRY is in the sim"), IsButtonAvailable(EOrderButton::Carry));
+		}
+		const TArray<FOrderButtonRect> NoCarryBar = ShippedOrderBar(*S, W, true, true, true, false);
+		TestEqual(TEXT("without wounded, one button fewer"), NoCarryBar.Num(), static_cast<int32>(EOrderButton::Count) - 1);
+		TestFalse(TEXT("and it is not CARRY"), NoCarryBar.ContainsByPredicate([](const FOrderButtonRect& B) { return B.Button == EOrderButton::Carry; }));
 		const TArray<FOrderButtonRect> NoSmokeBar = ShippedOrderBar(*S, W, false);
 		TestEqual(TEXT("without smoke, one button fewer"), NoSmokeBar.Num(), static_cast<int32>(EOrderButton::Count) - 1);
 		TestFalse(TEXT("and it is not SMOKE"), NoSmokeBar.ContainsByPredicate([](const FOrderButtonRect& B) { return B.Button == EOrderButton::Smoke; }));

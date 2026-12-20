@@ -14,6 +14,7 @@
 #include "ContentionBreach.h"
 #include "ContentionCameraPawn.h"
 #include "ContentionCoords.h"
+#include "ContentionCrossingHud.h"
 #include "ContentionDrillHud.h"
 #include "ContentionFactions.h"
 #include "ContentionFog.h"
@@ -520,6 +521,7 @@ void AContentionHUD::DrawPlayerHud()
 	RefreshIdentity(*Sim);
 	TakeMatchEvents(*Sim);
 	DrawPointMarkers(*Sim); // on the ground: under the icons
+	DrawCrossingGround(*Sim); // the exit zone and the crossing marks (#1257): under the icons too
 	DrawBuildingBadges(*Sim); // over the roofs: under the icons too
 	TArray<FSquadView> Squads;
 	BuildSquadViews(*Sim, Squads);
@@ -1924,10 +1926,26 @@ void AContentionHUD::DrawOrderBar(const TArray<const FSquadView*>& Selected)
 		ScreenSquads.Add({Q->bGrenades, Q->bScreenOn});
 	}
 	const ContentionDrillHud::FScreenButton Screen = ContentionDrillHud::ScreenButtonFor(ScreenSquads);
-	auto IsLit = [&Selected, &Screen](EOrderButton B) {
+	// CARRY (crossing.md 5.2, #1257): shown while a selected squad has wounded to carry or the option on, lit while every such
+	// squad has it on. The same rule the order uses (ContentionCrossingHud::CarrySquadFor).
+	const UContentionSimSubsystem* CarrySim = GetWorld() ? GetWorld()->GetSubsystem<UContentionSimSubsystem>() : nullptr;
+	TArray<ContentionCrossingHud::FCarrySquad> CarrySquads;
+	for (const FSquadView* Q : Selected)
+	{
+		if (CarrySim && CarrySim->GetSim())
+		{
+			CarrySquads.Add(ContentionCrossingHud::CarrySquadFor(*CarrySim->GetSim(), Q->Index));
+		}
+	}
+	const ContentionCrossingHud::FCarryButton Carry = ContentionCrossingHud::CarryButtonFor(CarrySquads);
+	auto IsLit = [&Selected, &Screen, &Carry](EOrderButton B) {
 		if (B == EOrderButton::Screen)
 		{
 			return Screen.bLit;
+		}
+		if (B == EOrderButton::Carry)
+		{
+			return Carry.bLit;
 		}
 		if (B != EOrderButton::FireAtWill && B != EOrderButton::ReturnFire && B != EOrderButton::HoldFire)
 		{
@@ -1964,7 +1982,7 @@ void AContentionHUD::DrawOrderBar(const TArray<const FSquadView*>& Selected)
 	const bool bFireMissionShown = SmokeSim && SmokeSim->GetSim() && ContentionFireMission::ShowsButton(*SmokeSim->GetSim(), SelectedIds);
 	const TArray<FOrderButtonRect> Layout = LayoutOrderBar(
 		Canvas->ClipX / Scale, HudSettings->ReferenceHeightPixels, Metrics, RefWidth, KeyText, bSmokeShown, bFireMissionShown,
-		Screen.bShown);
+		Screen.bShown, Carry.bShown);
 	FBox2D BarRect(ForceInit);
 	for (const FOrderButtonRect& Placed : Layout)
 	{

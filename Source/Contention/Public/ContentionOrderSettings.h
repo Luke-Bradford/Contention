@@ -45,6 +45,9 @@ public:
 	// Toggle smoke on the move (drills.md 5 and 10 H-7, #840): every selected squad's screenMoves option goes on, or off
 	// when all of them have it on already (the SCREEN button); required.
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> ScreenKeys;
+	// Toggle carrying the wounded (crossing.md 5.2, #1257): every selected squad with wounded to carry gets its carry option
+	// on, or off when all of them have it on already (the CARRY button); required.
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> CarryKeys;
 	// Arm a fire mission (indirect-fire.md 9, #188): then a left click on ground sends FireMission to each selected
 	// indirect squad; required. Esc or a right click disarms.
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> FireMissionKeys;

@@ -116,6 +116,11 @@ CONTENTION_API bool IsHauling(FVector2f Dragger, FVector2f Wounded);
 // Where a hauled man is drawn from his sim position: HaulBehindMetres back along Step (their move this tick); Previous when
 // they did not move (so he stays put where the drag ends).
 CONTENTION_API FVector2f HaulOffset(FVector2f Step, FVector2f Previous);
+// The carry (crossing.md 5.4, #1257): the sim puts a carried wounded man on his bearer's own position every tick. He is drawn
+// lying (the prone pose, still) across the bearer's shoulders: lifted this far and turned square to the bearer's facing. A
+// stand-in until a fireman's-carry pair clip exists, as the drag's is (#826).
+inline constexpr float CarriedLiftCm = 120.f;
+inline constexpr float CarriedYawDeg = 90.f;
 // A man getting out of a carrier walks from the hull centre to the ramp point over this long (transport.md 13).
 inline constexpr float RampExitSeconds = 1.2f;
 // #907 step 5, crew bail-out (vehicles.md 8.6): the sim puts a dead vehicle's surviving crew, a new squad, on the hull centre and

@@ -91,13 +91,14 @@ FOverlayContext GetContext(const UWorld* World)
 }
 } // namespace
 
-void AContentionHUD::DrawWorldText(const FString& Text, const FVector& Where, const FLinearColor& Colour)
+void AContentionHUD::DrawWorldText(const FString& Text, const FVector& Where, const FLinearColor& Colour, float DownPixels)
 {
-	const FVector S = Project(Where, false);
+	FVector S = Project(Where, false);
 	if (S.Z <= 0.f)
 	{
 		return;
 	}
+	S.Y += DownPixels;
 	UFont* Font = GEngine->GetSmallFont();
 	float W = 0.f;
 	float H = 0.f;

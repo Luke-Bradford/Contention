@@ -6,6 +6,7 @@
 #include "ContentionCameraPawn.h"
 #include "ContentionCameraSettings.h"
 #include "ContentionCoords.h"
+#include "ContentionCrossingHud.h"
 #include "ContentionDrillHud.h"
 #include "ContentionHUD.h"
 #include "ContentionHudSettings.h"
@@ -168,6 +169,7 @@ void AContentionPlayerController::BuildInput()
 	SmokeAction = MakeAction(this, TEXT("Smoke"));
 	FireMissionAction = MakeAction(this, TEXT("FireMission"));
 	ScreenAction = MakeAction(this, TEXT("Screen"));
+	CarryAction = MakeAction(this, TEXT("Carry"));
 	AddAction = MakeAction(this, TEXT("AddToSelection"));
 	CancelAction = MakeAction(this, TEXT("Cancel"));
 	ShowAllAction = MakeAction(this, TEXT("ShowAllMoveLines"));
@@ -186,6 +188,7 @@ void AContentionPlayerController::BuildInput()
 	MapKeys(Mapping, SmokeAction, Config->SmokeKeys);
 	MapKeys(Mapping, FireMissionAction, Config->FireMissionKeys);
 	MapKeys(Mapping, ScreenAction, Config->ScreenKeys);
+	MapKeys(Mapping, CarryAction, Config->CarryKeys);
 	MapKeys(Mapping, AddAction, Config->AddToSelectionKeys);
 	MapKeys(Mapping, CancelAction, Config->CancelKeys);
 	MapKeys(Mapping, ShowAllAction, Config->ShowAllMoveLinesKeys);
@@ -229,6 +232,7 @@ void AContentionPlayerController::SetupInputComponent()
 	Input->BindAction(SmokeAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnSmoke);
 	Input->BindAction(FireMissionAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnFireMission);
 	Input->BindAction(ScreenAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnScreen);
+	Input->BindAction(CarryAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnCarry);
 	Input->BindAction(CancelAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnCancel);
 	Input->BindAction(RestartAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnRestart);
 	Input->BindAction(JumpToToastAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnJumpToToast);
@@ -580,6 +584,9 @@ void AContentionPlayerController::PressButton(ContentionHud::EOrderButton Button
 		break;
 	case ContentionHud::EOrderButton::Screen:
 		OrderScreen();
+		break;
+	case ContentionHud::EOrderButton::Carry:
+		OrderCarry();
 		break;
 	default:
 		break;
@@ -1580,6 +1587,59 @@ bool AContentionPlayerController::OrderScreen(TOptional<bool> On)
 	return true;
 }
 
+void AContentionPlayerController::OnCarry(const FInputActionValue&)
+{
+	OrderCarry();
+}
+
+bool AContentionPlayerController::OrderCarry(TOptional<bool> On)
+{
+	FlushGarrison(false); // a held first right click on a building goes out first: this order is the later one
+	UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim || !Settings || Sim->IsMatchOver())
+	{
+		return false;
+	}
+	SetSelection(Selection);
+	const simcore::World& World = *Sim->GetSim();
+	// The same squads and the same rule as the CARRY button (ContentionCrossingHud::CarrySquadFor, CarryButtonFor).
+	TArray<ContentionCrossingHud::FCarrySquad> Squads;
+	TArray<uint32> Concerned;
+	for (const uint32 Q : Selection)
+	{
+		Squads.Add(ContentionCrossingHud::CarrySquadFor(World, Q));
+		if (Squads.Last().Concerned())
+		{
+			Concerned.Add(Q);
+		}
+	}
+	const ContentionCrossingHud::FCarryButton Button = ContentionCrossingHud::CarryButtonFor(Squads);
+	if (!Button.bShown)
+	{
+		return false; // nobody to carry
+	}
+	const bool bOn = On.IsSet() ? *On : ContentionCrossingHud::CarryPressValue(Button);
+	simcore::Tick RunsOn = 0;
+	for (const uint32 Q : Concerned)
+	{
+		simcore::Command Cmd;
+		Cmd.player = static_cast<simcore::PlayerId>(Settings->LocalPlayer);
+		Cmd.type = simcore::CommandType::SetCarry;
+		Cmd.squad = Q;
+		Cmd.on = bOn;
+		const simcore::Tick Tick = Sim->SubmitOrder(Cmd, Settings->OrderDelayTicks);
+		RunsOn = Tick != 0 ? Tick : RunsOn;
+	}
+	if (RunsOn == 0)
+	{
+		UE_LOG(LogContention, Warning, TEXT("Orders: carry for squads %s was not queued"), *SquadList(Concerned));
+		return false;
+	}
+	UE_LOG(LogContention, Display, TEXT("Orders: squads %s carry the wounded %s on tick %u"), *SquadList(Concerned),
+		bOn ? TEXT("on") : TEXT("off"), RunsOn);
+	return true;
+}
+
 bool AContentionPlayerController::IsRider(uint32 Squad) const
 {
 	const UContentionSimSubsystem* Sim = GetSim();
@@ -2274,6 +2334,22 @@ FAutoConsoleCommandWithWorldAndArgs ScreenCommand(TEXT("Contention.Screen"),
 		if (!PC || !bValid || !PC->OrderScreen(On))
 		{
 			UE_LOG(LogContention, Warning, TEXT("usage: Contention.Screen [on|off] (in a game, with a selection that carries grenades; no order sent)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs CarryCommand(TEXT("Contention.Carry"),
+	TEXT("Contention.Carry [on|off]: the J key: the selected squads' carry the wounded option (crossing.md 5.2); toggles without an argument."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		const bool bValid = Args.Num() == 0 || (Args.Num() == 1 && (Args[0] == TEXT("on") || Args[0] == TEXT("off")));
+		TOptional<bool> On;
+		if (Args.Num() == 1)
+		{
+			On = Args[0] == TEXT("on");
+		}
+		if (!PC || !bValid || !PC->OrderCarry(On))
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.Carry [on|off] (in a game, with a selection that has wounded to carry; no order sent)"));
 		}
 	}));
 

@@ -443,6 +443,8 @@ const TCHAR* ButtonLabel(EOrderButton Button)
 		return TEXT("SMOKE");
 	case EOrderButton::Screen:
 		return TEXT("SCREEN");
+	case EOrderButton::Carry:
+		return TEXT("CARRY");
 	case EOrderButton::Count:
 		break;
 	}
@@ -477,6 +479,8 @@ bool IsButtonAvailable(EOrderButton Button)
 		return true; // #197
 	case EOrderButton::Screen:
 		return true; // #838 (SetScreen), #840
+	case EOrderButton::Carry:
+		return true; // #1256 (SetCarry), #1257
 	case EOrderButton::Count:
 		break;
 	}
@@ -869,13 +873,14 @@ FString OrderButtonKey(const UContentionOrderSettings& Orders, EOrderButton Butt
 		: Button == EOrderButton::HoldFire					? &Orders.HoldFireKeys
 		: Button == EOrderButton::Smoke						? &Orders.SmokeKeys
 		: Button == EOrderButton::Screen					? &Orders.ScreenKeys
+		: Button == EOrderButton::Carry						? &Orders.CarryKeys
 		: Button == EOrderButton::FireMission				? &Orders.FireMissionKeys
 															: nullptr;
 	return Keys && !Keys->IsEmpty() ? (*Keys)[0].GetDisplayName(false).ToString() : FString();
 }
 
 TArray<FOrderButtonRect> LayoutOrderBar(float ScreenWidth, float ScreenHeight, const FOrderBarMetrics& Metrics, FTextWidth Width,
-	TFunctionRef<FString(EOrderButton)> KeyText, bool bSmokeShown, bool bFireMissionShown, bool bScreenShown)
+	TFunctionRef<FString(EOrderButton)> KeyText, bool bSmokeShown, bool bFireMissionShown, bool bScreenShown, bool bCarryShown)
 {
 	TArray<FOrderButtonRect> Out;
 	const float BarTop = ScreenHeight - Metrics.Margin - 2.f * Metrics.ButtonHeight - Metrics.Gap;
@@ -886,7 +891,8 @@ TArray<FOrderButtonRect> LayoutOrderBar(float ScreenWidth, float ScreenHeight, c
 		{
 			if (ButtonRow(static_cast<EOrderButton>(I)) == Row && (bSmokeShown || static_cast<EOrderButton>(I) != EOrderButton::Smoke)
 				&& (bFireMissionShown || static_cast<EOrderButton>(I) != EOrderButton::FireMission)
-				&& (bScreenShown || static_cast<EOrderButton>(I) != EOrderButton::Screen))
+				&& (bScreenShown || static_cast<EOrderButton>(I) != EOrderButton::Screen)
+				&& (bCarryShown || static_cast<EOrderButton>(I) != EOrderButton::Carry))
 			{
 				Buttons.Add(static_cast<EOrderButton>(I));
 			}
