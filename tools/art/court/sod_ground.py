@@ -55,7 +55,7 @@ return float4(lerp(used,lip,edge),lerp(Dry.r,min(.86-.44*damp,Dry.r),torn));
 """
 
 
-def laid_grass(route):
+def laid_grass(route, contact):
     """Sweep two runs across the grass at the 12.5 cm survey nodes."""
     result = {}
     # Sample the moving centre of each run. The footprint of a swinging
@@ -73,6 +73,10 @@ def laid_grass(route):
                     tipped = min(1., (.53-side)/.25, (.45-along)/.23)
                     if tipped > 0:
                         result[u, v] = max(result.get((u, v), 0), round(255*tipped))
+    # Yield to the soil response under load. This layer bridges weak prints.
+    for i, j in result:
+        weight = max(0., 1.-1.45*contact(i/8., j/8.))
+        result[i, j] = round(weight*result[i, j])
     return result
 
 

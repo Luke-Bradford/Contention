@@ -109,3 +109,45 @@ This is a bounded offline bake. It is unsuitable for stamping directly
 into a playable map. The Unreal lane needs to test the persistent
 traffic pages on streamed terrain, including visibility, plate
 landings, battle-scale cost and transitions back to unrefined ground.
+
+## West lane update · 20 Dec 2026
+
+The current gallery pair uses `sod=True` on the two calls to
+`strike_study.record`. The first uses `loaded=True` and the second
+`loaded=False`. Use separate fresh processes and output folders.
+The default keeps the original surface for reproducing earlier
+studies, including the side hit film. Both stills use the same
+bank survey, planting seeds and 1200 pose. The older comparison
+is available from the source revision for #1280.
+
+In [the sod layer](sod_ground.py) worn ground, damp hollows and
+rough grass draw from the existing lane, substrate, grass cover
+and surface scan inputs. The track mixes clay, stones and wet mud
+in response to the site. The original pressure channels determine
+how much to press, expose or displace. Zero ink leaves colour and
+roughness alone. The underlying pasture has a quieter colour
+transition in both views.
+
+At tick 840 the centre of one track is at about (357.09, 782.68).
+The pressure sample there is zero. Tall stems can still be brushed
+as a track bridges a hollow. The separate vertex alpha on the
+12.5 cm survey estimates that contact from the swept belt centres.
+It fades out under pressure to avoid double darkening. It affects
+stalk colour and leaves the bare lane, pressure map,
+terrain height and rules unchanged. Low plants bend near the track
+and hull. This approximation has no per-stem collision. The
+parked comparison still uses that alpha for stationary pressure.
+
+The west-lane capture adds 1,311 short clumps near the surveyed
+banks, including plants seeded from the farm lane kit. The four
+existing meshes account for 378,036 extra source triangles before
+culling. Check frame time, draw counts, visible triangles and
+streaming memory in battle before expanding the area.
+
+Run the public checks with
+`python -B -m unittest discover -s tools/art/court -p test_sod.py`.
+On the art machine compare Lane and Pivot at both heights with
+the same sun. Check the loop in the lower left, the two openings
+in the grass and where the fresh marks overlap the farm ruts.
+At 150 m the tracks can still merge visually with farm traffic.
+The hedge spacing and the isolated trees remain open.

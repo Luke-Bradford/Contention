@@ -149,7 +149,7 @@ class Passage(alloy_study.Study):
 
     def render(self, world, frame, armour, z):
         ground, mid = self.field(world, z, contact=self.contact)
-        laid = sod_ground.laid_grass(self.route) if self.sod else None
+        laid = sod_ground.laid_grass(self.route, self.grade.contact) if self.sod else None
         alloy_study.refine(self.ground, self.grade, traffic=True, laid=laid)
         self.ground.set_material(0, mid)
         if self.sod:

@@ -44,11 +44,15 @@ class Sod(unittest.TestCase):
         self.assertFalse(list(patches(WithoutLane(), [[0, 350., 776., .1, .71, .44]] * 40)))
 
     def test_belts_turn_without_filling_the_centre(self):
-        self.assertEqual(laid_grass([]), {})
+        def unloaded(x, y):
+            return 0.
+
+        self.assertEqual(laid_grass([], unloaded), {})
         origin = (350., 778., 0.)
-        run = laid_grass([origin])
-        self.assertEqual(run, laid_grass([origin, origin]))
-        turn = laid_grass([(350., 778., pi/2)])
+        run = laid_grass([origin], unloaded)
+        self.assertFalse(any(laid_grass([origin], lambda x, y: 1.).values()))
+        self.assertEqual(run, laid_grass([origin, origin], unloaded))
+        turn = laid_grass([(350., 778., pi/2)], unloaded)
         x, y = 350*8, 778*8
         self.assertNotIn((x, y), run)
         self.assertNotIn((x, y), turn)
