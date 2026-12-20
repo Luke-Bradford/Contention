@@ -544,6 +544,58 @@ TEST_CASE("T-CROSS-3: a man who died aboard a destroyed carrier is lost, not tre
     checkEnd(r, 1, MatchEndReason::VehicleLost, t);
 }
 
+TEST_CASE("crossing: a listed man who is not wounded (his wounded spawn refused) is lost if killed or at his "
+          "deadline") {
+    // A hand-built config can list a man the spawn never wounded (the loader's checks 3 and 6 rule it out for
+    // scenario files): here member 8 of a squad spawned with no wounded. He is fit, so he is pending; killed,
+    // he is lost on that step (the same pre-pass as a death aboard a carrier); at his deadline he is lost
+    // with no change to his body and no WoundedLost (dying of wounds does not kill a fit man).
+    for (const bool killed : {true, false}) {
+        CAPTURE(killed);
+        CrossingConfig cfg;
+        cfg.exitZone = kZone;
+        cfg.vehicles = {1};
+        cfg.wounded = {{.squad = 0, .member = 8}};
+        cfg.deadlineTicks = {100 * kTicksPerSecond};
+        cfg.woundedNeeded = 0;
+        cfg.timeLimitTicks = 3600 * kTicksPerSecond;
+        World w(WorldConfig{.seed = 1255, .data = &tables(), .grid = &openGrid(), .crossing = &cfg});
+        w.submit({.tick = 0,
+                  .player = 0,
+                  .type = CommandType::SpawnSquad,
+                  .target = kOutside,
+                  .unitType = unit("adc_rifle_squad"),
+                  .heading = {0, 1}});
+        w.submit({.tick = 0,
+                  .player = 0,
+                  .type = CommandType::SpawnSquad,
+                  .target = kApcOutside,
+                  .unitType = unit("adc_apc"),
+                  .heading = {0, 1}});
+        w.step();
+        const std::uint32_t man = w.crossingSoldier(0);
+        REQUIRE(man != kNoSoldier);
+        CHECK(w.soldierAlive(man));
+        CHECK_FALSE(w.soldierWounded(man));
+        CHECK(w.crossingWounded()[0].state == CrossingWoundedState::Pending);
+        if (killed) {
+            w.stepN(49);
+            WorldTestAccess::kill(w, man);
+            w.step(); // tick 51
+            CHECK(w.crossingWounded()[0].state == CrossingWoundedState::Lost);
+            CHECK(w.crossingWounded()[0].tick == 51);
+        } else {
+            w.stepN(1998);
+            CHECK(w.crossingWounded()[0].state == CrossingWoundedState::Pending);
+            w.step(); // tick 2,000
+            CHECK(w.crossingWounded()[0].state == CrossingWoundedState::Lost);
+            CHECK(w.crossingWounded()[0].tick == 2000);
+            CHECK(w.soldierAlive(man));
+            CHECK(count(w, CombatEventType::WoundedLost) == 0);
+        }
+    }
+}
+
 TEST_CASE("T-CROSS-4: a listed vehicle killed, or immobilised outside the zone, loses the crossing") {
     SUBCASE("killed outside") {
         Rig r({.deadlinesS = {900}});
@@ -795,4 +847,27 @@ TEST_CASE("T-CROSS-8: a save whose crossing state cannot be is refused") {
     CHECK(refused(CrossingWoundedState::Lost, 0));           // resolved, but never set
     CHECK(refused(CrossingWoundedState::Pending, 5));        // pending with a tick
     CHECK(refused(static_cast<CrossingWoundedState>(3), 5)); // no such state
+
+    // A reason only the other mode can set (PR #1274 review): a crossing never ends by tickets or
+    // annihilation, and a victory match never ends crossed, vehicle_lost or wounded_lost.
+    const auto reasonLoads = [](World& w, const WorldConfig& c, MatchEndReason why) {
+        WorldTestAccess::setOutcomeReason(w, why);
+        const bool loads = World::loadSnapshot(w.saveSnapshot(), c).has_value();
+        WorldTestAccess::setOutcomeReason(w, MatchEndReason::None);
+        return loads;
+    };
+    CHECK(reasonLoads(*r.w, cfg, MatchEndReason::Time));
+    CHECK(reasonLoads(*r.w, cfg, MatchEndReason::WoundedLost));
+    CHECK_FALSE(reasonLoads(*r.w, cfg, MatchEndReason::Tickets));
+    CHECK_FALSE(reasonLoads(*r.w, cfg, MatchEndReason::Annihilation));
+    VictoryConfig v;
+    v.points.push_back({.id = "p", .name = "P", .centre = {450, 450}, .radius = 20});
+    const WorldConfig vcfg{.seed = 1, .data = &tables(), .grid = &openGrid(), .victory = &v};
+    World vw(vcfg);
+    vw.step();
+    CHECK(reasonLoads(vw, vcfg, MatchEndReason::Time));
+    CHECK(reasonLoads(vw, vcfg, MatchEndReason::Tickets));
+    CHECK_FALSE(reasonLoads(vw, vcfg, MatchEndReason::Crossed));
+    CHECK_FALSE(reasonLoads(vw, vcfg, MatchEndReason::VehicleLost));
+    CHECK_FALSE(reasonLoads(vw, vcfg, MatchEndReason::WoundedLost));
 }

@@ -155,6 +155,7 @@ struct WorldTestAccess {
     static void setCrossingWounded(World& w, std::uint32_t i, CrossingWoundedState st, Tick t) {
         w.crossingWounded_[i] = {st, t};
     }
+    static void setOutcomeReason(World& w, MatchEndReason r) { w.outcome_.reason = r; }
     static void drag(World& w, std::uint32_t dragger, std::uint32_t target) {
         w.dragging_[dragger] = target;
         w.draggedBy_[target] = dragger;

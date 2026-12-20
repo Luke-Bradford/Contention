@@ -1556,6 +1556,16 @@ bool World::readSnapshot(SnapshotReader& in) {
     outcome_.winner = in.u8();
     outcome_.reason = in.enumU8<MatchEndReason>(static_cast<std::uint8_t>(MatchEndReason::WoundedLost));
     outcome_.endTick = in.u32();
+    // #1255 (PR #1274 review): a reason only its own mode can set. Annihilation and tickets end a victory
+    // match; crossed, vehicle_lost and wounded_lost end a crossing; time ends either.
+    {
+        const MatchEndReason why = outcome_.reason;
+        const bool crossingReason = why == MatchEndReason::Crossed || why == MatchEndReason::VehicleLost ||
+                                    why == MatchEndReason::WoundedLost;
+        const bool victoryReason = why == MatchEndReason::Annihilation || why == MatchEndReason::Tickets;
+        if (!in.require(!(crossingReason && !config_.crossing) && !(victoryReason && !config_.victory)))
+            return false;
+    }
     // #1255: one entry per listed wounded man of the config this World was built with. A state is set after
     // the tick counter moves (tick() >= 1), never later than the saved tick, and a pending man has tick 0.
     if (!in.require(in.count(5) == crossingWounded_.size())) return false;
