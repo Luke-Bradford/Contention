@@ -12,6 +12,7 @@ import unreal as ue
 import brew
 from course_study import full_detail, V, Rot, scene
 from muzzle_gpu import transform
+from vale_map_digest import map_digests
 
 E, N = 381, 786
 
@@ -19,8 +20,8 @@ E, N = 381, 786
 def record(root, organic, dest):
     brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
     src = Path(os.environ["CONTENTION_REPO"])
-    plan = (src / "data/maps/brodek_vale/map.json").read_bytes().replace(b"\r\n", b"\n")
-    wanted = (hashlib.sha256(plan).hexdigest(), hashlib.sha256(plan.replace(b"\n", b"\r\n")).hexdigest())
+    plan = (src / "data/maps/brodek_vale/map.json").read_bytes()
+    wanted = map_digests(plan)
     data = []
     for name in ("grade", "edges", "plants"):
         info = json.loads((organic / (name + ".json")).read_bytes())

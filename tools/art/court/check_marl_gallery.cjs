@@ -161,7 +161,10 @@ async function run() {
     await check(browser, '', '', latest)
     await check(browser, '', '?fields', latest)
     await check(browser, '', '?hedges', hedges)
-    await check(browser, 'FurrowOriginal40.webp', '', hedges)
+    await check(browser, 'Furrow', '', hedges)
+    for (const key of ['Original', 'Revised']) {
+      for (const h of [40, 150]) await check(browser, 'Furrow' + key + h + '.webp', '', hedges)
+    }
     await check(browser, '', '?houses', house)
     await check(browser, ['Furrow', 'WattleCut150.webp'], '', house)
     await check(browser, ['Furrow', 'Wattle', 'CourseFarmNorth150.webp'], '', field)

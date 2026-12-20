@@ -7,6 +7,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from vale_buildings import profile
+from vale_map_digest import map_digests
 
 HERE = Path(__file__).resolve().parent
 STUDY = json.loads((HERE/'vale_study.json').read_text(encoding='utf-8'))
@@ -22,7 +23,7 @@ def verify_wear(folder, plan):
     world = json.loads(raw)
     if (world['id'] != STUDY['survey']
             or digest(raw) not in (STUDY['map_sha256_crlf'], STUDY['map_sha256_lf'])
-            or digest(raw.replace(b'\r\n', b'\n')) != STUDY['map_sha256_lf']):
+            or map_digests(raw)[0] != STUDY['map_sha256_lf']):
         raise ValueError('Different Vale map. Recheck the study against the new survey.')
     wear = json.loads((folder/'wear.json').read_bytes())
     if wear.get('map_sha256') not in (STUDY['map_sha256_crlf'], STUDY['map_sha256_lf']):

@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 import numpy as np
 
-from furrow import boundaries, export, ground, map_digests
+from furrow import boundaries, export, ground
+from vale_map_digest import map_digests
 from vale_ground import bands
 
 
@@ -97,16 +98,36 @@ class Fields(unittest.TestCase):
         for checkout in alternatives:
             self.assertEqual(set(map_digests(checkout)), expected)
 
-    def test_gallery_without_private_media(self):
+    def test_mixed_checkout_keeps_its_record(self):
+        mixed = b"west\nlane\r\n"
+        records = map_digests(mixed)
+        self.assertEqual(records[0], hashlib.sha256(b"west\nlane\n").hexdigest())
+        self.assertIn(hashlib.sha256(mixed).hexdigest(), records)
+
+    def test_gallery_with_missing_and_complete_field_sets(self):
         from tempfile import TemporaryDirectory
+        from unittest.mock import patch
 
-        from gallery import PLAYBACK, with_battle_review
+        import gallery
 
-        names = [name for name, _ in PLAYBACK if name.startswith("playback/Furrow")]
+        names = [name for name, _ in gallery.PLAYBACK if name.startswith("playback/Furrow")]
         self.assertEqual(len(names), 4)
-        with TemporaryDirectory() as folder:
-            stripped = with_battle_review({"reviews": names}, Path(folder))
-            self.assertFalse(stripped.get("reviews"))
+        # Exercise publication with small local files, without redistributing the private renders.
+        payload = {name: name.encode("utf8") for name in names}
+        pins = tuple((name, hashlib.sha256(data).hexdigest()) for name, data in payload.items())
+        template = (gallery.HERE / "gallery.html").read_bytes()
+        with TemporaryDirectory() as tmp, patch.object(gallery, "PLAYBACK", pins):
+            folder = Path(tmp)
+            (folder / "playback").mkdir()
+            for count in range(5):
+                if count:
+                    name = names[count - 1]
+                    (folder / name).write_bytes(payload[name])
+                # Start with stale entries. The viewer requires all four for the Fields comparison.
+                gallery.publish({"items": [], "featured": [], "reviews": names}, folder)
+                data = gallery.decode((folder / "latest.js").read_bytes(), template)
+                self.assertEqual(data["reviews"], names[:count])
+                self.assertTrue((folder / "index.html").is_file())
 
     def test_current_map(self):
         p = Path(__file__).resolve().parents[3] / "data/maps/brodek_vale/map.json"

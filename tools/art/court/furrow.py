@@ -9,18 +9,13 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from vale_plan import PARCELS
+from vale_map_digest import map_digests
 from vale_edges import path, pixels
 from vale_ground import PPM, SIZE, bands, noise, saturate
 
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
-
-
-def map_digests(plan):
-    """Accept the map record from either supported checkout line ending."""
-    lf = plan.replace(b"\r\n", b"\n")
-    return digest(lf), digest(lf.replace(b"\n", b"\r\n"))
 
 
 def bearing(poly):
