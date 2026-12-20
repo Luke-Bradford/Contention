@@ -38,6 +38,12 @@ Create the empty parent directory first. Use the isolated 5.8 Reload setup in [C
 2. Copy just the seven packages beside the same dependencies in a fresh sibling Reload project. Run `spall_study.record(root, folder, new_image_directory)`. It checks the saved assets before switching off Nanite streaming for the in-memory capture, then draws the two plans. Compare First to Open, Hit to Reload, Zero to Clear and Intact to Restored. Reload reapplies the same section read after the all-open stress case. It does not load a battle save.
 3. Use the normal battle camera, cover and visibility rules for the live check. Run a single hit, a promotion and adjacent hits, then cross the fog boundary, load a save, burn through the roof and collapse a side. Watch for missing supports, tile shimmer, detached fragments and left-over boxes on both camera headings. Compare masked Nanite shading and the added components at battle scale against the original renderer.
 
+### Hash and gallery checks
+
+The import host uses Windows, Python 3.14 and NumPy 2.5.5. The host checks the exact GLB pins. CI checks the hash of each written GLB against its manifest and checks all ordered vertex channels against fixed hashes on a 0.0001 grid. Positions use metres. A 9-decimal normalization ahead of the grid removes tiny math library differences near roundoff ties. The Unreal importer always requires the exact two pins and checks the actual custom node code feeding opacity against `spall_mask.ush`.
+
+The private gallery files live under `Saved/Art/playback` on the art machine. Use its eight `Spall*.webp` files with the SHA-256 entries in `gallery.py`. To regenerate from the new image directory, take the south PNGs named `<kind><state>_<height>_-90.png` for House and Farm, Boxes and Hit, 40 and 150. Encode one frame at native resolution with FFmpeg libwebp, quality 85, compression level 6. Name each file `Spall<kind><state><height>.webp`. A different render or encoder can change bytes. Keep those results separate from the pinned set. Houses falls back to the earlier collapse views if any of the eight files is unavailable.
+
 ## Open
 
 The clean eaves and repetitive tile courses remain conspicuous on the larger breaks. The stress case removes an entire field of tiles while leaving standing timbers. The kit adds no bent gutters, falling physics, ground debris, new smoke or wall damage. Porches, ground contact on slopes, shadows in the battle sky, live cost and PO acceptance still need review.

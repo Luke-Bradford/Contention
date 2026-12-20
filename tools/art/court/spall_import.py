@@ -117,6 +117,14 @@ def run(root, folder, *, reopen=False):
     master = load(names[0]) if reopen else build_master()
     if master.get_editor_property("blend_mode") != ue.BlendMode.BLEND_MASKED:
         raise ValueError("Wrong blend mode")
+    mask = MEL.get_material_property_input_node(master, PROP.MP_OPACITY_MASK)
+    if not isinstance(mask, ue.MaterialExpressionComponentMask):
+        raise ValueError("Missing spall coverage")
+    inputs = MEL.get_inputs_for_material_expression(master, mask)
+    if len(inputs) != 1 or not isinstance(inputs[0], ue.MaterialExpressionCustom):
+        raise ValueError("Unexpected spall mask")
+    if inputs[0].get_editor_property("code").splitlines() != (HERE / "spall_mask.ush").read_text("ascii").splitlines():
+        raise ValueError("Stale spall mask")
     for row in rows:
         name = row["source"]
         file = folder / (row["asset"] + ".glb")

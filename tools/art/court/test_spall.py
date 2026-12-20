@@ -1,6 +1,9 @@
 """Public plan, removal and rebuild checks for the roof presentation."""
 
+from hashlib import sha256
 import json
+import sys
+from unittest.mock import patch
 from pathlib import Path
 import tempfile
 import unittest
@@ -25,6 +28,14 @@ class SpallTests(unittest.TestCase):
                 z, slope = plane(name, x, y)
                 self.assertTrue(3 < z <= 9 and -1 <= slope <= 1)
 
+    def test_shader_limits(self):
+        with patch.dict(GABLES, edge=((0, 0, 20, 14, 6),), wide=((0, 0, 22, 2, 6),), tall=((0, 0, 2, 16, 6),)):
+            marks = [(x, y, 2.0) for x, y in cells("edge")]
+            self.assertEqual(pack("edge", marks, 7), [0xAAAAA] * 7 + [7])
+            for name in ("wide", "tall"):
+                with self.assertRaisesRegex(ValueError, "10 by 7"):
+                    cells(name)
+
     def test_packed_read_and_clear(self):
         for name in GABLES:
             marks = [(x, y, 1 + (x + y) % 2) for x, y in sorted(cells(name))]
@@ -38,13 +49,23 @@ class SpallTests(unittest.TestCase):
             self.assertEqual([0] * 8, pack(name, marks, 2059, gone=True))
             self.assertEqual([0] * 8, pack(name, [(0, 0, 0)], 2059))
             self.assertEqual([0] * 8, pack(name, [], 2059))
-            for invalid in (marks * 2, [(0, 0, 3)], [(10, 0, 1)], [(-1, 0, 1)]):
+            for invalid in (marks * 2, [(0, 0, 3)], [(10, 0, 1)], [(-1, 0, 1)], [(0, -1, 1)], [(0, 0, 1.1)]):
                 with self.assertRaises(ValueError):
                     pack(name, invalid, 2059)
 
     def test_behind_both_slopes(self):
+        # Keep geometry coverage in CI even across floating point
+        # library changes. Round sub-nanometre noise before the 0.1 mm grid.
+        pins = {
+            "village_house_1": "589c49825f0ab4dae89ab3faa190b7ecea110b2ace362ce8f9e5824d7aecf258",
+            "farmhouse": "c482464239a1dfdbd42a5a59836dd3aebf8ee7e7b7625c238e8621924331fcb7",
+        }
         for name, parts in GABLES.items():
             m = build(name)
+            digest = sha256()
+            for batch in m.rows.values():
+                digest.update(np.rint(np.round(batch, 9) * 10000).astype("<i4").tobytes())
+            self.assertEqual(digest.hexdigest(), pins[name])
             self.assertEqual(list(m.rows), [BOARD, BRICK, TILE])
             shards = np.asarray(m.rows[TILE])
             self.assertLess(len(shards) // 3, 1800)
@@ -74,8 +95,11 @@ class SpallTests(unittest.TestCase):
             expected = json.loads(Path(__file__).with_name("spall_attics.json").read_bytes())
             rows = json.loads((dest / "attics.json").read_bytes())
             for got, want in zip(rows, expected, strict=True):
-                # Exact bytes are checked on the import host. A different
-                # NumPy or C math library can round float trig differently.
-                got.pop("sha256")
-                want.pop("sha256")
+                data = (dest / (got["asset"] + ".glb")).read_bytes()
+                self.assertEqual(sha256(data).hexdigest(), got["sha256"])
+                if sys.platform == "win32" and sys.version_info[:2] == (3, 14) and np.__version__ == "2.5.5":
+                    self.assertEqual(got["sha256"], want["sha256"])
+                else:
+                    got.pop("sha256")
+                    want.pop("sha256")
                 self.assertEqual(got, want)

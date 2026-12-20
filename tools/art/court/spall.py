@@ -19,12 +19,16 @@ def origin(name):
 
 
 def cells(name):
-    return {
+    footprint = {
         (i, j)
         for x, y, w, h, z in GABLES[name]
         for i in range(x // 2, (x + w) // 2)
         for j in range(y // 2, (y + h) // 2)
     }
+    # Seven rows of 20 bits. The eighth float is a seed, never a row.
+    if any(not (0 <= x < 10 and 0 <= y < 7) for x, y in footprint):
+        raise ValueError("Footprint exceeds the 10 by 7 roof mask")
+    return footprint
 
 
 def pack(name, pieces, seed, *, gone=False):
@@ -35,7 +39,10 @@ def pack(name, pieces, seed, *, gone=False):
         for x, y, side in pieces:
             if side == 0:
                 continue
-            if (x, y) not in footprint or side not in (1, 2) or rows[y] & (3 << (2 * x)):
+            # RoofMarkerM returns exactly 1.f or 2.f on a visible cell.
+            if type(x) is not int or type(y) is not int or (x, y) not in footprint:
+                raise ValueError("Expected integer coordinates on the roof")
+            if side not in (1, 2) or rows[y] & (3 << (2 * x)):
                 raise ValueError("Expected one current mark per covered cell")
             rows[y] |= int(side) << (2 * x)
     if any(rows):
