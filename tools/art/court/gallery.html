@@ -857,7 +857,9 @@ window.artNow=({template,data,revision})=>{
   const treeHeights=[40,150];
   const fieldFile=(key,h)=>'playback/Furrow'+key+h+'.webp';
   const treadFile=(key,h)=>'playback/Tread'+key+h+'.webp';
+  const vergeFile=(key,h)=>key==='Before'?treadFile('After',h):'playback/Reed'+key+h+'.webp';
   const hasTreads=['Before','After'].every(key=>treeHeights.every(h=>reviews.includes(treadFile(key,h))));
+  const hasVerge=hasTreads&&['Growth','After'].every(key=>treeHeights.every(h=>reviews.includes(vergeFile(key,h))));
   const hasFields=['Original','Revised'].every(key=>treeHeights.every(h=>reviews.includes(fieldFile(key,h))));
   const hasTrees=treeKeys.every(key=>treeHeights.every(h=>reviews.includes(treeFile(key,h))));
   const houses='Houses', houseStates=['Intact','South down','North down'];
@@ -1032,6 +1034,26 @@ window.artNow=({template,data,revision})=>{
    menu(state,houseStates,value=>{side=value;update()},side);
    menu(heights,treeHeights.map(v=>v+' m'),label=>{height=parseInt(label,10);update()});
   }
+  function showVerge(){
+   stopClip(false,margin);
+   const heights=$('#heights');
+   let height=40,key='After';
+   heading.textContent='Brodek Vale · West lane';
+   match.hidden=heights.hidden=state.hidden=false;
+   match.textContent='Compare tracks';match.onclick=()=>showTreads();
+   function update(){
+    date.textContent='20 Dec 2026 · Unreal staging · '+height+' m';
+    caption.textContent=key==='Before'?'Earlier field and verge. Watch the tank’s tracks where they cross the grass.':
+      key==='Growth'?'Same light and tank. Look at the crop rows, worn bank and the scrub beneath the oaks.':
+      'Lower sun over the new planting. Choose Growth to check the same view under the earlier light.';
+    photo.href=vergeFile(key,height);
+    const img=photo.querySelector('img');
+    img.alt=key+' · Brodek Vale west lane at '+height+' m. Open the full frame.';
+    img.src=photo.href;
+   }
+   menu(state,['Before','Growth','After'],value=>{key=value;update()},key);
+   menu(heights,treeHeights.map(v=>v+' m'),label=>{height=parseInt(label,10);update()},height+' m');
+  }
   function showTreads(){
    stopClip(false,margin);
    const heights=$('#heights');
@@ -1123,7 +1145,7 @@ window.artNow=({template,data,revision})=>{
    state.hidden=true;
    if(name===hedges){showHedges();return}
    if(name===houses){showHouses();return}
-   if(name===margin){if(hasTreads)showTreads();else if(hasFields)showFields();else showTrees();return}
+   if(name===margin){if(hasVerge)showVerge();else if(hasTreads)showTreads();else if(hasFields)showFields();else showTrees();return}
    if(name===doors){showDoors();return}
    if(name===battle||name===house){stopClip(false,name);return}
    if(name==='Packs'){stopClip();showPacks(true);match.onclick=()=>stopClip()}
@@ -1223,8 +1245,9 @@ window.artNow=({template,data,revision})=>{
    lead.hidden=name!==studies;
    if(!shot.hidden){
     stop();request++;panel.hidden=true;$('main').hidden=true;
-    if(hasTreads&&(location.search==='?treads'||!location.search))showTreads();
-    else if(hasFields&&(location.search==='?fields'||location.search==='?treads'||!location.search))showFields();
+    if(hasVerge&&(location.search==='?verge'||!location.search))showVerge();
+    else if(hasTreads&&(location.search==='?treads'||location.search==='?verge'||!location.search))showTreads();
+    else if(hasFields&&(location.search==='?fields'||location.search==='?treads'||location.search==='?verge'||!location.search))showFields();
     else if(hasHedges&&(location.search==='?hedges'||!location.search))showHedges();
     else if(hasHouses&&(location.search==='?houses'||!location.search))showHouses();
     else if(hasSmoke&&(location.search==='?smoke'||(!hasTrees&&!location.search)))showSmoke();

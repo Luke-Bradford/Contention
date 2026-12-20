@@ -30,13 +30,17 @@ return float4(lifted, rough);
 
 # The Vale procedural patch has +X east, +Y south tangents. Convert screen
 # derivatives of the filtered height to slopes in those axes, in metres.
+TRACK_HEIGHT = """
+float3 ink = saturate(float3(1.-TrackData.r,TrackData.g,TrackData.b));
+float rim = ink.b * (1.-smoothstep(.22,.83,ink.r));
+float heightM = .023*rim - .046*ink.g - .019*ink.r*ink.g;
+"""
+
 GROOVE = """
 float2 dx = ddx(LocationCm.xy*.01);
 float2 dy = ddy(LocationCm.xy*.01);
 float det = dx.x*dy.y - dx.y*dy.x;
-float3 ink = saturate(float3(1.-TrackData.r,TrackData.g,TrackData.b));
-float rim = ink.b * (1.-smoothstep(.22,.83,ink.r));
-float heightM = .023*rim - .046*ink.g - .019*ink.r*ink.g;
+/* HEIGHT_METRES */
 float2 slope = float2(dy.y,-dy.x)*ddx(heightM) + float2(-dx.y,dx.x)*ddy(heightM);
 float fade = 1.-smoothstep(.075,.27,max(length(dx),length(dy)));
 float2 uv = AreaUV.xy;
@@ -47,13 +51,16 @@ return any(relief) ? normalize(float3(Prior.xy-relief,Prior.z)) : Prior;
 """
 
 
-def connect(mat, default_tex):
+def connect(mat, default_tex, *, prefix="Tread", surface=SURFACE, height=TRACK_HEIGHT):
     """Call once after the normal ground graph is built, before recompile and save."""
     base = ue.MaterialProperty.MP_BASE_COLOR
     rough = ue.MaterialProperty.MP_ROUGHNESS
     normal = ue.MaterialProperty.MP_NORMAL
     old = [
-        (lib.get_material_property_input_node(mat, p), lib.get_material_property_input_node_output_name(mat, p))
+        (
+            lib.get_material_property_input_node(mat, p),
+            lib.get_material_property_input_node_output_name(mat, p),
+        )
         for p in (base, rough, normal)
     ]
     if not all(pair[0] for pair in old):
@@ -86,11 +93,11 @@ def connect(mat, default_tex):
         ue.MaterialExpressionVectorParameter,
         -750,
         3840,
-        parameter_name="TreadArea",
+        parameter_name=prefix + "Area",
         default_value=ue.LinearColor(0, 0, 0, 0),
     )
     amount = node(
-        ue.MaterialExpressionScalarParameter, -750, 4140, parameter_name="TreadAmount", default_value=0.0
+        ue.MaterialExpressionScalarParameter, -750, 4140, parameter_name=prefix + "Amount", default_value=0.0
     )
     uv = code(
         3300,
@@ -103,7 +110,7 @@ def connect(mat, default_tex):
         ue.MaterialExpressionTextureSampleParameter2D,
         850,
         3350,
-        parameter_name="TreadMask",
+        parameter_name=prefix + "Mask",
         texture=default_tex,
         sampler_type=ue.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR,
         sampler_source=ue.SamplerSourceMode.SSM_CLAMP_WORLD_GROUP_SETTINGS,
@@ -111,7 +118,7 @@ def connect(mat, default_tex):
     link(uv, mask, "UVs")
     out = code(
         3910,
-        SURFACE,
+        surface,
         ue.CustomMaterialOutputType.CMOT_FLOAT4,
         Prior=old[0],
         Dry=old[1],
@@ -121,7 +128,7 @@ def connect(mat, default_tex):
     )
     groove = code(
         4440,
-        GROOVE,
+        GROOVE.replace("/* HEIGHT_METRES */", height),
         ue.CustomMaterialOutputType.CMOT_FLOAT3,
         Prior=old[2],
         TrackData=(mask, "RGB"),
@@ -131,6 +138,7 @@ def connect(mat, default_tex):
     )
     if not lib.connect_material_property(groove, "", normal):
         raise RuntimeError("Unable to connect groove normals")
+    outputs = []
     for p, rgb in ((base, True), (rough, False)):
         chan = node(
             ue.MaterialExpressionComponentMask, 1320, 3950 if rgb else 4180, r=rgb, g=rgb, b=rgb, a=not rgb
@@ -138,3 +146,6 @@ def connect(mat, default_tex):
         link(out, chan, "")
         if not lib.connect_material_property(chan, "", p):
             raise RuntimeError("Unable to connect " + str(p))
+        outputs.append(chan)
+    outputs.append(groove)
+    return tuple(src for src, _ in old), tuple(outputs)
