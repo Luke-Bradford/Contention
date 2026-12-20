@@ -9,6 +9,7 @@ import numpy as np
 import rivet_bake
 import rivet_clock as clock
 import rivet_encode as film
+from rivet_grass import loading, sweep
 from rivet_shader import COAT
 
 
@@ -43,6 +44,17 @@ class Replay(unittest.TestCase):
             clock.tick(120)
         with self.assertRaises(ValueError):
             list(clock.streak(start, start, -1))
+
+    def test_stems_only_settle_under_the_sheet(self):
+        axes = (1., 0., 0., 0., 1., 0., 0., 0., 1.)
+        path = list(sweep({i: (0., 0., z, *axes) for i, z in enumerate((90., 40., 18., 70.))}))
+        curve = loading(path, (0., 0., 0.), 30., 34.)
+        self.assertEqual(list(curve), [1, 2])
+        self.assertLess(curve[1], curve[2])
+        self.assertEqual(curve[2], 1.)
+        self.assertFalse(loading(path, (102., 0., 0.), 30., 34.))
+        self.assertFalse(loading(path, (0., 0., -72.), 30., 34.))
+        self.assertFalse(loading(path, (0., 0., 0.), 0., 0.))
 
     def test_physical_contacts(self):
         frames = {i: [0.]*36+[force, -85., 0., 0.] for i, force in

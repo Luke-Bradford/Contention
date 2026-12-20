@@ -12,6 +12,7 @@ from muzzle_gpu import set_data, transform as box
 from patina_import import NAMES
 from rivet_bake import OBSERVED, check_models, read
 from rivet_clock import FRAMES, streak, tick, YAW
+from rivet_grass import loading, sweep
 from rivet_import import DEST, SOURCE
 from ruin_fire_import import asset
 import strike_study
@@ -91,7 +92,34 @@ class Study(strike_study.Passage):
             c.set_material(0, asset("/Game/Bench/Court/Skid/M_PlateScuff"))
             self.marks[step] = c
 
+    def stems(self, world):
+        # Test the low growth near the landing once. Never touch the tree canopy.
+        self.grass = []
+        path = list(sweep(self.frames))
+        centre = V(*self.xyz) + V(*self.frames[max(self.frames)][:3])
+        for actor in ue.GameplayStatics.get_all_actors_of_class(world, ue.StaticMeshActor):
+            for batch in actor.get_components_by_class(ue.InstancedStaticMeshComponent):
+                mesh = batch.get_editor_property("static_mesh")
+                if not mesh or not mesh.get_name().startswith(("SM_grass_", "SM_shrub_", "SM_Reed_")):
+                    continue
+                woody = mesh.get_name().startswith(("SM_shrub_", "SM_Reed_Thorn", "SM_Reed_Briar"))
+                box_size = mesh.get_bounds().box_extent
+                for i in batch.get_instances_overlapping_sphere(centre, 275., True):
+                    pose = batch.get_instance_transform(i, world_space=True)
+                    p = pose.translation - V(*self.xyz)
+                    s = pose.scale3d
+                    width = max(box_size.x*s.x, box_size.y*s.y)
+                    curve = loading(path, (p.x, p.y, p.z), width, 2.*box_size.z*s.z)
+                    if curve:
+                        self.grass.append((batch, i, pose, (s.x, s.y, s.z), curve, .61 if woody else .95))
+        ue.log("RIVET compressed plants " + str(len(self.grass)))
+
     def draw(self, step, *, prior=False, smoke=True, hit=True):
+        for batch, index, pose, (x, y, z), curve, bend in self.grass:
+            force = max((v for t, v in curve.items() if t <= step), default=0.)
+            pose.set_editor_property("scale3d", V(x, y, z*(1.-bend*force)))
+            if not batch.update_instance_transform(index, pose, True, True, True):
+                raise ValueError("Cannot press the verge")
         arrived = step >= 0
         self.bulb.set_intensity(57.*exp(-.39*step) if 0 <= step < 16 else 0.)
         for c in (self.hull, self.turret):
@@ -138,6 +166,7 @@ class Study(strike_study.Passage):
         for sun in ue.GameplayStatics.get_all_actors_of_class(world, ue.DirectionalLight):
             if sun.get_component_by_class(ue.DirectionalLightComponent).get_editor_property("intensity") > 4:
                 sun.set_actor_rotation(ue.Rotator(yaw=18, pitch=-28), False)
+        self.stems(world)
         focus = (380., -790., self.grade.height(380., 790.))
         for h in (40, 150):
             if self.film:
