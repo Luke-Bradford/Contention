@@ -35,6 +35,10 @@ class GunMount(unittest.TestCase):
             else:
                 flags = ["-std=c++20", "-O2", "-fno-fast-math", "-ffp-contract=off", "-DNDEBUG"]
                 cmd = [cc, *flags, source, "-o", exe]
+            include = str(COURT.parents[2] / "simcore" / "include")
+            take = str(COURT / "gun_take.cpp")
+            check = ["/Zs", "/I" + include] if cl else ["-fsyntax-only", "-I" + include]
+            subprocess.run([cc, *flags, *check, take], cwd=tmp, check=True)
             subprocess.run(cmd, cwd=tmp, check=True)
             proc = subprocess.run([exe], cwd=tmp, input="\n".join(inputs) + "\n", text=True,
                                   capture_output=True, check=True)

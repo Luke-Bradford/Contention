@@ -37,4 +37,17 @@ inline bool solve(Axis bore, double elevation, bool disarmed, double seconds, Po
            {x / length, bore.y / length, z / length}};
     return true;
 }
+
+// Negative age means there is no recent visible shot. Positive result is
+// metres back from battery along the posed bore. A loss during recoil
+// blends the remaining travel into the held pose.
+inline double stroke(double shotAge, double jam) {
+    if (!std::isfinite(shotAge) || !(jam >= 0 && jam <= 1)) return 0.;
+    double travel = 0.;
+    if (shotAge >= 0 && shotAge < .65) {
+        const double t = shotAge < .10 ? shotAge / .10 : (.65 - shotAge) / .55;
+        travel = .36 * t * t * (3. - 2. * t);
+    }
+    return travel + (.52 - travel) * jam;
+}
 } // namespace CourtGun

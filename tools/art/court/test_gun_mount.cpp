@@ -20,6 +20,17 @@ int main() {
     assert(!solve({4.39, 0., 0.}, 0., true, nan, p));
     assert(!solve({4.39, 0., 0.}, 19., false, 0., p));
     assert(p.yaw == 42);
+    assert(stroke(nan, 1.) == 0. && stroke(.10, nan) == 0.);
+    assert(stroke(-1., 0.) == 0. && stroke(.10, 0.) == .36 && stroke(.65, 0.) == 0.);
+    assert(stroke(0., 1.) == .52 && stroke(.10, 1.) == .52 && stroke(2., 1.) == .52);
+    double previous = 0.;
+    for (int ms = 0; ms <= 700; ++ms) {
+        const double t = ms * .001;
+        const double s = stroke(t, 0.);
+        assert(ms <= 100 ? s >= previous : s <= previous);
+        assert(stroke(t, .5) > s && stroke(t, .5) < .52);
+        previous = s;
+    }
     Axis b{};
     int loss = 0;
     double pitch = 0., age = 0.;

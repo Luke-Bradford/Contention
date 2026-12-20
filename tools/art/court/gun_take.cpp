@@ -46,7 +46,7 @@ int main() {
                   .unitType = *adc, .heading = {0, 1}});
         w.submit({.tick = 0, .player = 1, .type = CommandType::SpawnSquad, .target = {428, 789},
                   .unitType = *edp, .heading = {-1, 0}});
-        std::optional<Tick> lost;
+        std::optional<Tick> lost, fired;
         for (int step = 0; step < 600; ++step) {
             w.step();
             if (w.soldierCount() < 2 || w.soldierUnitType(0) != *adc || w.soldierUnitType(1) != *edp) return 3;
@@ -55,6 +55,8 @@ int main() {
             for (const auto& e : w.events()) {
                 if (e.type == CombatEventType::Shot && e.shooter == 0 && e.target == 1) shot = true;
             }
+            if (shot) fired = w.tick();
+            const double sinceShot = fired ? double(w.tick() - *fired) / 20 : -1.;
             const auto gun = w.soldierGunYaw(0);
             if (!gun) return 4;
             const auto p = w.soldierPosition(0), h = w.soldierHeading(0);
@@ -69,8 +71,9 @@ int main() {
             std::cout << seed << ' ' << w.tick() << ' ' << p.x << ' ' << p.y << ' ' << yaw(h) << ' '
                       << yaw(*gun) << ' ' << stopped << ' ' << disarmed << ' ' << age << ' ' << shot
                       << ' ' << w.soldierAlive(1) << ' ' << mount.yaw << ' ' << mount.pitch << ' ' << mount.jam
-                      << ' ' << mount.local.x << ' ' << mount.local.y << ' ' << mount.local.z << '\n';
-            if (!w.soldierAlive(1)) break;
+                      << ' ' << mount.local.x << ' ' << mount.local.y << ' ' << mount.local.z << ' '
+                      << CourtGun::stroke(sinceShot, mount.jam) << '\n';
+            if (sinceShot >= .8) break;
         }
     }
     return std::cout.flush() ? 0 : 6;
