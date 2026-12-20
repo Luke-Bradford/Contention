@@ -126,8 +126,23 @@ async function film(browser, width) {
         }, '/' + stem + h + '.webp')
       }
     }
-    await page.locator('#matchView').click()
-    await page.waitForFunction(() => document.querySelector('#gamePhoto img').currentSrc.endsWith('/AlderAcross150.webp'))
+    const drive = page.locator('#matchView')
+    assert.equal(await drive.innerText(), 'Watch drive · 5 s')
+    await drive.click()
+    await page.waitForFunction(() => {
+      const v = document.querySelector('#gamePlayback')
+      return !v.hidden && !v.paused && v.currentTime > .1 && v.currentSrc.endsWith('/RideBank.mp4') &&
+        v.videoWidth === 1920 && Math.abs(v.duration - 5.05) < .03 && document.documentElement.scrollWidth <= innerWidth
+    })
+    assert.equal(await drive.innerText(), 'Back to fields')
+    await drive.click()
+    await page.waitForFunction(() => {
+      const v = document.querySelector('#gamePlayback')
+      const i = document.querySelector('#gamePhoto img')
+      return v.hidden && !v.hasAttribute('src') && i.currentSrc.endsWith('/TillDrive150.webp') && i.clientWidth > 0
+    })
+    await page.locator('#earlierClips').selectOption('Foliage')
+    await page.waitForFunction(() => document.querySelector('#gamePhoto img').currentSrc.endsWith('/AlderAcross40.webp'))
     for (const h of [40, 150]) {
       await click('heights', h + ' m')
       for (const key of ['Before', 'Leaves', 'Across']) {
