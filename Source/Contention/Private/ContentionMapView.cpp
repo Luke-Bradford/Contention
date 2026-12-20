@@ -902,11 +902,12 @@ void AContentionMapView::FaceStatesFor(int32 Index, int32 State, TArray<uint8>& 
 
 void AContentionMapView::LogBodyTriangles(int32 Index, const TCHAR* DrawnBy) const
 {
-	const FBuildingDraw& Draw = BuildingDraws[Index];
-	if (Draw.Drawn != ContentionBuildingMesh::StatePartial)
+	if (!BuildingDraws.IsValidIndex(Index) || !BuildingMeshes.IsValidIndex(Index)
+		|| BuildingDraws[Index].Drawn != ContentionBuildingMesh::StatePartial)
 	{
 		return; // #1226 compares the half-down models with their fallback: state 3 only, so the log stays quiet
 	}
+	const FBuildingDraw& Draw = BuildingDraws[Index];
 	static const TCHAR* const Halves[] = {TEXT("none"), TEXT("low"), TEXT("high")};
 	UE_LOG(LogContention, Display, TEXT("Map view: building %s state 3 (fallen half %s): %d triangles, %s"), *Draw.Spec.Id,
 		Halves[FMath::Min<int32>(Draw.DrawnHalf, 2)], BodyTriangles(BuildingMeshes[Index].Get(), Draw.Model.Get(), Draw.KitParts), DrawnBy);

@@ -265,7 +265,8 @@ bool FContentionBuildingModelHalvesTest::RunTest(const FString&)
 				Polygon.Emplace(static_cast<float>(P.x), static_cast<float>(P.y));
 				Box += Polygon.Last();
 			}
-			const bool bSplitY = Box.GetSize().X >= Box.GetSize().Y; // for the distance in the message only: HalfAt decides
+			// HalfAt decides which side a socket is on; the line here only measures how far over it a socket sits (the slack below)
+			const bool bSplitY = Box.GetSize().X >= Box.GetSize().Y;
 			const float Line = bSplitY ? Box.GetCenter().Y : Box.GetCenter().X;
 			const FTransform Placement = PlacementFor(Polygon, 0.f);
 			for (const uint8 Half : {HalfLow, HalfHigh})

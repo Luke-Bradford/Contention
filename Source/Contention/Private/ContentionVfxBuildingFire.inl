@@ -80,12 +80,12 @@ bool UContentionVfxComponent::BuildingFireAnchors(FBuildingFireFx& F) const
 	int32 FallenSkipped = 0;
 	// #1226: a half-down model's standing openings are its Window_ sockets (the garrison's panes, #1202): the window fire stands in them
 	// as Codex's panes, as in the shell's drawn frames, not at footprint points out on the walls.
+	const TArray<ContentionBuildingMesh::FWindowFrame>* Frames = MapView->GetWindowFrames(Index);
 	TArray<ContentionGarrisonWindows::FPane> SocketPanes;
-	if (Fallen != ContentionBuildingModel::HalfNone)
+	if (!Frames && Fallen != ContentionBuildingModel::HalfNone)
 	{
 		MapView->GetBuildingModelPanes(Index, SocketPanes); // empty when the shell and ruin kit draw it
 	}
-	const TArray<ContentionBuildingMesh::FWindowFrame>* Frames = MapView->GetWindowFrames(Index);
 	int32 Points = 0;
 	if (Frames)
 	{

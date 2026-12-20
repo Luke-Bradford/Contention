@@ -23,6 +23,9 @@ FString MeshPath(const FString& Id, int32 State, uint8 FallenHalf)
 
 uint8 HalfAt(TConstArrayView<FVector2f> Polygon, FVector2f PointM)
 {
+	// The sim's halfOf (simcore/src/building.cpp) takes the box of the map's polygon, whose points are whole metres
+	// (simcore::MapPoint: std::int64_t x, y), and its line is (min + max) / 2: a whole or half metre, exact in a float, so the
+	// line here is the sim's to the bit. This only places cosmetic fire; the half that fell is read from the sim (FallenHalfOf).
 	if (Polygon.Num() < 3)
 	{
 		return HalfNone;
