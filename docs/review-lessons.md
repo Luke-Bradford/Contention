@@ -411,3 +411,6 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      including men at hp 0 (#1248, PR #1261).
 183. A new per-step sim rule names exactly where it runs in the tick, relative to `++tick_` and the existing steps
      (#1248, PR #1261).
+184. For every new `World` member, grep `stateHash()` and `saveSnapshot()` for it in the same diff (#1255, PR #1274).
+185. When adding enum values, tie each snapshot check on that enum's maximum to the config that can produce the new
+     values, so a save from one mode can't load another mode's value (#1255, PR #1274).
