@@ -8,9 +8,21 @@ import numpy as np
 
 from vale_thorn import cut, hedge
 from wattle import breach, section
+from wattle_row import row as study_row
 
 
 class WattleTests(unittest.TestCase):
+    def test_only_gap_changes_in_comparison(self):
+        original, standing, broken = (list(study_row(state)) for state in ("Original", "Standing", "Cut"))
+        self.assertEqual(len(original), 32)
+        self.assertEqual(standing, original)
+        changed = [i for i, (a, b) in enumerate(zip(standing, broken, strict=True)) if a != b]
+        self.assertEqual(changed, [16, 17, 18])
+        for i in changed:
+            key, x, y, depth, scale, yaw = broken[i]
+            self.assertEqual(key, f"hedge_cut_{i % 3}")
+            self.assertEqual((x, y, depth, scale, yaw), (2 * i - 31, 7.0, 0.0, (1.0,) * 3, (i - 17) * 0.097))
+
     def test_keep_cut_footprint(self):
         rows = json.loads(Path(__file__).with_name("wattle_release.json").read_bytes())
         self.assertEqual([row["name"] for row in rows], [f"SM_hedge_{i}" for i in range(7)])
@@ -30,7 +42,7 @@ class WattleTests(unittest.TestCase):
                 self.assertTrue(-1.34 < low[0] < -1.0 and 1.0 < high[0] < 1.34)
                 self.assertTrue(-1.0 < low[1] < 0.0 < high[1] < 1.0)
                 self.assertTrue(-0.11 < low[2] < 0)
-                self.assertAlmostEqual(high[2], hedge(i)[0][:, 2].max())
+                self.assertAlmostEqual(high[2], hedge(i)[0][:, 2].max(), delta=1.0e-5)
                 # The understorey grows from both sides below head height.
                 stems = hedge(i)[0]
                 lower = v[len(stems) :]

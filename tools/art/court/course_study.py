@@ -75,23 +75,24 @@ def yard(component, *, hedge=False):
             uv.append(ue.Vector2D(0.26 * x, 0.26 * y))
             along = abs(y - lane(x))
             cut = max(0.0, 1.0 - 1.58 * abs(along - 1.1))
-            apron = max(abs(x) - 8.5, abs(y) - 6.0)
             noise = 0.23 * sin(0.77 * x - 0.4 * y) + 0.14 * cos(1.44 * y) + rng.uniform(-0.16, 0.16)
-            gateway = abs(x - 1.48 + 0.39 * y + 0.81 * sin(0.39 * y))
-            bare = max(
-                cut + 0.18 * noise,
-                0.64 - 0.13 * apron + noise,
-                0.94 - 0.26 * gateway if 1 < y < lane(x) else 0.0,
-            )
             mud = max(0.61 * cut, 0.53 - abs(y - bank(x) - 2.6) * 0.41)
-            shade = max(
-                0.84 - 0.21 * abs(y - bank(x)), 0.83 - 0.16 * abs(abs(x) - 14), 0.39 - 0.19 * abs(apron)
-            )
             if hedge:
                 shade = max(
                     0.0, 0.84 - 0.21 * abs(y - bank(x)), 0.74 - 0.37 * abs(y - 7) if abs(x) < 32 else 0.0
                 )
                 bare = max(cut + 0.18 * noise, 0.12 + 0.66 * noise + 0.18 * shade)
+            else:
+                apron = max(abs(x) - 8.5, abs(y) - 6.0)
+                gateway = abs(x - 1.48 + 0.39 * y + 0.81 * sin(0.39 * y))
+                bare = max(
+                    cut + 0.18 * noise,
+                    0.64 - 0.13 * apron + noise,
+                    0.94 - 0.26 * gateway if 1 < y < lane(x) else 0.0,
+                )
+                shade = max(
+                    0.84 - 0.21 * abs(y - bank(x)), 0.83 - 0.16 * abs(abs(x) - 14), 0.39 - 0.19 * abs(apron)
+                )
             colours.append(
                 ue.Color(
                     r=round(255 * min(1.0, max(0.0, bare))),

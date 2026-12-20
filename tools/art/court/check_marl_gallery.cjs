@@ -70,6 +70,13 @@ async function film(browser, width) {
       return !v.paused && v.currentTime > 2.86
     })
     await click('gameClips', 'Hedges')
+    const tabs = await page.locator('#gameClips button').evaluateAll(buttons => buttons.map(button => {
+      const r = button.getBoundingClientRect()
+      return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth &&
+        button.scrollWidth <= button.clientWidth && document.documentElement.scrollWidth <= innerWidth
+    }))
+    assert.equal(tabs.length, 5)
+    assert.ok(tabs.every(Boolean))
     for (const h of [150, 40]) {
       await click('heights', h + ' m')
       for (const key of ['Original', 'Standing', 'Cut']) {
