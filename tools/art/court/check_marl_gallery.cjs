@@ -51,6 +51,23 @@ async function film(browser, width) {
       return v.paused && !v.seeking && v.readyState >= 2 && v.videoWidth === 1920 &&
         v.currentSrc.endsWith('/' + file + h + '.mp4') && Math.abs(v.currentTime - number / 30) < .025
     }, [height, n, filmName])
+    await page.goto(home + '?sidehit')
+    await frame(40, 0, 'Rivet')
+    await click('switches', 'Approach')
+    await frame(40, 23, 'Rivet')
+    await click('switches', 'Hit')
+    await frame(40, 24, 'Rivet')
+    await click('heights', '150 m')
+    await frame(150, 24, 'Rivet')
+    await click('switches', 'Landing')
+    await frame(150, 42, 'Rivet')
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await page.locator('#matchView').click()
+    await page.waitForFunction(() => document.querySelector('#gamePhoto img').currentSrc.endsWith('/PassageOn150.webp'))
+    assert.equal(await page.locator('#matchView').textContent(), 'Watch side hit · 4 s')
+    await page.locator('#matchView').click()
+    await click('switches', 'Rest')
+    await frame(150, 91, 'Rivet')
     await page.goto(home + '?bursts')
     await frame(40, 0, 'Strata')
     await click('switches', 'Bank')
@@ -301,6 +318,7 @@ async function run() {
   const browser = await chromium.launch({channel: process.env.COURT_BROWSER || undefined})
   try {
     const latest = 'PassageOn40.webp'
+    for (const h of [40, 150]) await check(browser, 'Rivet' + h + '.mp4', '?sidehit', latest)
     for (const state of ['Off', 'On']) {
       for (const h of [40, 150]) await check(browser, 'Passage' + state + h + '.webp', '', 'AlloyAfter40.webp')
     }

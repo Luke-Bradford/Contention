@@ -105,7 +105,7 @@ class Fields(unittest.TestCase):
         self.assertIn(hashlib.sha256(mixed).hexdigest(), records)
 
     def test_gallery_with_missing_and_complete_field_sets(self):
-        for key in ("Furrow", "Tread", "Reed", "Pannier", "Alder", "Till", "Passage"):
+        for key in ("Furrow", "Tread", "Reed", "Pannier", "Alder", "Till", "Passage", "Rivet"):
             with self.subTest(comparison=key):
                 self.check_comparison(key)
 
@@ -116,7 +116,7 @@ class Fields(unittest.TestCase):
         import gallery
 
         names = [name for name, _ in gallery.PLAYBACK if name.startswith("playback/" + key)]
-        self.assertEqual(len(names), 4)
+        self.assertEqual(len(names), 2 if key == "Rivet" else 4)
         # Exercise publication with small local files, without redistributing the private renders.
         payload = {name: name.encode("utf8") for name in names}
         pins = tuple((name, hashlib.sha256(data).hexdigest()) for name, data in payload.items())
@@ -124,11 +124,11 @@ class Fields(unittest.TestCase):
         with TemporaryDirectory() as tmp, patch.object(gallery, "PLAYBACK", pins):
             folder = Path(tmp)
             (folder / "playback").mkdir()
-            for count in range(5):
+            for count in range(len(names) + 1):
                 if count:
                     name = names[count - 1]
                     (folder / name).write_bytes(payload[name])
-                # Start with stale entries. The viewer requires all four for the Fields comparison.
+                # Start with stale entries. The viewer requires the whole set.
                 gallery.publish({"items": [], "featured": [], "reviews": names}, folder)
                 data = gallery.decode((folder / "latest.js").read_bytes(), template)
                 self.assertEqual(data["reviews"], names[:count])
