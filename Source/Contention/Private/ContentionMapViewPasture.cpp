@@ -98,6 +98,7 @@ void AContentionMapView::BuildValeTraffic(const simcore::GameplayGrid& Grid)
 	// Everything this owns, reset first: a second BeginPlay on this actor must not keep the last map's.
 	Pasture.Reset();
 	bPasture = false;
+	Wetness.Reset();
 	ValeTrafficTexture = nullptr;
 	ValeGroundMid = nullptr;
 	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
@@ -145,6 +146,10 @@ void AContentionMapView::BuildValeTraffic(const simcore::GameplayGrid& Grid)
 	if (!FFileHelper::LoadFileToArray(Bytes, *File, FILEREAD_Silent) || !Pasture->Moisture.Set(MoveTemp(Bytes), MapM))
 	{
 		UE_LOG(LogContention, Warning, TEXT("Map view: %s missing or not square (tools/unreal/import_vale_moisture.py); the pasture reads no wet ground"), *File);
+	}
+	else
+	{
+		Wetness = MakeShared<const CP::FMoisture>(Pasture->Moisture); // GroundWetness (#1229) outlives the plant pass
 	}
 	for (const CP::FPolyline& H : Vectors.Hedges)
 	{

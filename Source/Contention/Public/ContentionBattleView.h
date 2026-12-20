@@ -24,6 +24,7 @@ class USkeletalMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UInstancedStaticMeshComponent;
+class UProceduralMeshComponent;
 class USkeletalMesh;
 class UContentionSimSubsystem;
 class UContentionDestructionFxComponent;
@@ -456,6 +457,9 @@ private:
 	// #1187, each frame: the loose plates fall, every vehicle's plate hits due by Now are applied (in arrival order), its hinges
 	// swing, and the instanced batches are drawn again (rail, rack and plates of every shown vehicle, the loose plates).
 	void UpdatePlates(float Now, float DeltaSeconds);
+	// #1229: the loose sheets' ground marks, one mesh per square of ground (ContentionPlates::MarkTile) rebuilt only when its marks
+	// change; Contention.PlateMarks and Contention.PlateMarkCullM read every frame.
+	void UpdatePlateMarks();
 	void UpdateVehiclePlates(FSoldierView& V, uint32 Soldier, float Now, float DeltaSeconds, TArray<ContentionPlates::FInstance>& Out);
 	// QueuePlateHit on one view (a battle vehicle or a look-dev one).
 	TOptional<FVector> QueuePlateHitOn(FSoldierView& V, const FVector& From, const FVector& Wear, const FVector& WearNormal, bool bPenetration,
@@ -597,6 +601,19 @@ private:
 	TArray<ContentionPlates::FInstance> PlateInstances; // kept, so no allocation each frame
 	int32 PlateHitsApplied = 0, PlateContacts = 0, PlatesReleased = 0; // for the summary line
 	int32 PeakLoosePlates = 0;
+	// #1229: Codex's mark material (loaded once, on the first loose plate; null: no marks), the squares drawn (by MarkTile) and the
+	// mark ids each was last built from, the marks' serial they match, and the numbers for the summary line.
+	UPROPERTY() TObjectPtr<UMaterialInterface> PlateMarkMaterial;
+	bool bPlateMarkMaterialTried = false;
+	UPROPERTY() TMap<FIntPoint, TObjectPtr<UProceduralMeshComponent>> PlateMarkTiles;
+	TMap<FIntPoint, TArray<uint64>> PlateMarkTileIds;
+	uint64 PlateMarksDrawnSerial = 0;
+	bool bPlateMarksShown = true;
+	int32 PlateMarkCullCm = 0;
+	int32 PlateMarkSectionUpdates = 0, PeakPlateMarks = 0, PeakPlateMarkTriangles = 0;
+	double PlateMarkUploadSeconds = 0.0, PlateMarkUploadWorstMs = 0.0;
+	SIZE_T PeakPlateMarkBytes = 0;
+	ContentionPlates::FMarkSection PlateMarkScratch; // kept, so no allocation each rebuild
 
 	TArray<FSoldierArt> Placeholders; // Manny and Quinn, tinted by side
 	TMap<FString, TArray<FSoldierArt>> SoldierArts; // by faction id

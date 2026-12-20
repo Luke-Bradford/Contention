@@ -19,6 +19,10 @@
 
 #include "ContentionMapView.generated.h"
 
+namespace ContentionPasture
+{
+struct FMoisture;
+}
 class UActorComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
@@ -59,6 +63,10 @@ public:
 	// undulation) or the grey box's. What stands on the ground uses this so it meets the drawn surface.
 	// With the sim's crater depth and rubble spill added (#853): the man in a crater stands in it.
 	float DrawnGroundM(float XMetres, float YMetres) const;
+	// The drawn ground's wetness (0 dry .. 1 wet) under sim point (X, Y) (#1229, for the plate marks): Brodek Vale's substrate
+	// moisture (moisture.bin, the plant pass's) or, on a map drawn with the baked mask, its Moisture channel (#883, what M_Terrain
+	// darkens); 0 (dry) without either.
+	float GroundWetness(float XMetres, float YMetres) const;
 	// Ground damage (#853, destruction-v2.md 9, 11.4): cells whose offset the sim may have changed (a CellDamaged, or a building at
 	// state 3-4 whose door cells take the spill) are read again from World::groundOffsetCm in the next Tick, and the fine tiles
 	// over them rebuilt, TilesPerFrame a frame. groundRevision() catches up a view that missed the events (a loaded game).
@@ -466,6 +474,7 @@ private:
 	struct FPastureState;
 	TSharedPtr<FPastureState> Pasture;
 	bool bPasture = false;
+	TSharedPtr<const ContentionPasture::FMoisture> Wetness; // GroundWetness's grid, kept for the battle (Pasture is released)
 	ContentionTerrain::FSurfaceHeights Surface; // the lit terrain's corner heights, for DrawnGroundM every frame
 	UPROPERTY() TObjectPtr<UStaticMesh> Cube;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ShapeMaterial;
