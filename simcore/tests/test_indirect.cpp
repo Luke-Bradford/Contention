@@ -17,10 +17,13 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "simcore/data.h"
 #include "simcore/grid.h"
+#include "simcore/los.h"
+#include "simcore/map.h"
 #include "simcore/world.h"
 #include "test_helpers.h"
 
@@ -379,6 +382,188 @@ TEST_CASE("T-HE-4: unobserved, the mission never waits and never improves") {
         CHECK(launches[k].spread == doctest::Approx(50));
     CHECK(near(long(complete), 880));
     CHECK(m.f.w.squads()[0].rangedCount == 0);
+}
+
+namespace {
+
+// T-HE-13 (indirect-fire.md 1.1, #1212): T-HE-4's tables without building damage (no cell turns `ruin`) and
+// without building fire (a burning house's cloud is smoke, which blinds by its own rule). These tables do not
+// load data/props.json, so the shed's sight row is set as props.md 2.1 gives it: opaque, no peek.
+const DataTables& houseTables() {
+    static const DataTables t = [] {
+        DataTables out = tables();
+        out.combat->buildingDamage = {};
+        out.combat->buildingFire = {};
+        out.combat->features[static_cast<std::size_t>(Feature::Shed)].opacity = 1;
+        out.combat->features[static_cast<std::size_t>(Feature::Shed)].peek = false;
+        return out;
+    }();
+    return t;
+}
+
+enum class Eye { None, At750, InSlot };
+
+// T-HE-4's mission (the 81 mm squad at (100, 500), squad 0, tube soldier 0) on a 1,024 m grid with map
+// buildings (house, 7 m: 2 floors). The observer, soldier 4 (unit Man), stands at (750, 500), cell (375,
+// 250), or is seated by test access in H1's slot on cell (398, 250), ground floor.
+struct HouseMission {
+    std::vector<MapBuilding> houses;
+    std::vector<MapProp> props; // map prop entries, their cells Feature::Shed on the grid
+    GameplayGrid grid;
+    World w;
+    static GameplayGrid gridOf(const std::vector<MapBuilding>& houses,
+                               const std::vector<MapProp>& props = {}) {
+        auto g = GameplayGrid::create(512, 512);
+        REQUIRE(g);
+        for (const MapBuilding& b : houses)
+            for (const CellXY c : polygonCells(b.polygon, 512))
+                g->setFeature(std::uint32_t(c.x), std::uint32_t(c.y), Feature::Building);
+        for (const MapProp& mp : props)
+            for (const CellXY c : mp.cells)
+                g->setFeature(std::uint32_t(c.x), std::uint32_t(c.y), Feature::Shed);
+        g->rebuildCosts(openRules());
+        return *g;
+    }
+    HouseMission(std::vector<std::vector<MapPoint>> polygons, Vec2 p, Eye eye,
+                 std::vector<MapProp> sheds = {})
+        : houses([&] {
+              std::vector<MapBuilding> out;
+              for (std::size_t k = 0; k < polygons.size(); ++k)
+                  out.push_back(
+                      {.id = "h" + std::to_string(k), .kind = "house", .heightM = 7, .polygon = polygons[k]});
+              return out;
+          }()),
+          props(std::move(sheds)), grid(gridOf(houses, props)),
+          w(WorldConfig{
+              .seed = 1, .data = &houseTables(), .grid = &grid, .buildings = &houses, .props = &props}) {
+        REQUIRE(w.buildingCount() == polygons.size());
+        w.submit({.tick = 0,
+                  .player = 0,
+                  .type = CommandType::SpawnSquad,
+                  .target = {100, 500},
+                  .unitType = Mortar});
+        if (eye != Eye::None)
+            w.submit({.tick = 0,
+                      .player = 0,
+                      .type = CommandType::SpawnSquad,
+                      .target = {750, 500},
+                      .unitType = Man});
+        w.step();
+        WorldTestAccess::place(w, 0, {100, 500});
+        if (eye == Eye::At750) WorldTestAccess::place(w, 4, {750, 500});
+        if (eye == Eye::InSlot) WorldTestAccess::takeSlot(w, 4, 0, {398, 250}, 0);
+        w.submit({.tick = w.tick(), .player = 0, .type = CommandType::FireMission, .squad = 0, .target = p});
+    }
+};
+
+const std::vector<MapPoint> kH1 = {{796, 496}, {806, 496}, {806, 506}, {796, 506}};
+const std::vector<MapPoint> kH2 = {{796, 496}, {800, 496}, {800, 506}, {796, 506}};
+const std::vector<MapPoint> kH3 = {{800, 496}, {806, 496}, {806, 506}, {800, 506}};
+
+// T-HE-4's observed timeline: launch ticks and the spread before each launch.
+void checkObservedTimeline(World& w) {
+    std::vector<Launch> launches;
+    std::vector<Tick> impacts;
+    Tick complete = kNeverTick;
+    runMission(w, launches, impacts, complete, 1220);
+    const long want[] = {160, 322, 484, 564, 644, 724, 804, 884, 964, 1044};
+    const Scalar spread[] = {50, 31, 12, 12, 12, 12, 12, 12, 12};
+    REQUIRE(launches.size() == 10);
+    for (std::size_t k = 0; k < 10; ++k) {
+        CHECK(long(launches[k].tick) == want[k]);
+        if (k < 9) CHECK(launches[k].spread == doctest::Approx(spread[k]));
+    }
+    CHECK(w.squads()[0].rangedCount >= 2);
+}
+
+// T-HE-4's no-observer timeline.
+void checkBlindTimeline(World& w) {
+    std::vector<Launch> launches;
+    std::vector<Tick> impacts;
+    Tick complete = kNeverTick;
+    runMission(w, launches, impacts, complete, 1100);
+    REQUIRE(launches.size() == 10);
+    for (std::size_t k = 0; k < 10; ++k)
+        CHECK(near(long(launches[k].tick), 160 + 80 * long(k)));
+    for (std::size_t k = 0; k < 9; ++k)
+        CHECK(launches[k].spread == doctest::Approx(50));
+    CHECK(near(long(complete), 880));
+    CHECK(w.squads()[0].rangedCount == 0);
+}
+
+} // namespace
+
+TEST_CASE("T-HE-13: a mission aimed into a watched house ranges in; its neighbour's cells still block") {
+    REQUIRE(polygonCells(kH1, 512).size() == 25); // cells x 398-402, y 248-252
+    const CellXY eye{375, 250}, pc{400, 250};
+    REQUIRE(cellOf({750, 500}) == eye);
+    REQUIRE(cellOf({800, 500}) == pc);
+
+    // (a) H1 around P: the ray crosses H1's (398, 250) and (399, 250), which are F(P)'s: observed timeline,
+    // k counts impacts inside H1. Line of sight is unchanged: the two cells still add 2.
+    {
+        HouseMission m({kH1}, {800, 500}, Eye::At750);
+        CHECK(m.w.buildingAt(pc) == 0u);
+        CHECK(WorldTestAccess::sight(m.w, eye, pc) == doctest::Approx(2));
+        checkObservedTimeline(m.w);
+        CHECK(m.w.soldierPosition(4) == Vec2{750, 500});
+    }
+    // Isolation: the same grid's Building cells with no map entry own nothing: the no-observer timeline.
+    {
+        const std::vector<MapBuilding> none;
+        GameplayGrid g = HouseMission::gridOf({{.id = "h", .kind = "house", .heightM = 7, .polygon = kH1}});
+        World w({.seed = 1, .data = &houseTables(), .grid = &g, .buildings = &none});
+        w.submit({.tick = 0,
+                  .player = 0,
+                  .type = CommandType::SpawnSquad,
+                  .target = {100, 500},
+                  .unitType = Mortar});
+        w.submit(
+            {.tick = 0, .player = 0, .type = CommandType::SpawnSquad, .target = {750, 500}, .unitType = Man});
+        w.step();
+        WorldTestAccess::place(w, 0, {100, 500});
+        WorldTestAccess::place(w, 4, {750, 500});
+        w.submit({.tick = w.tick(),
+                  .player = 0,
+                  .type = CommandType::FireMission,
+                  .squad = 0,
+                  .target = {800, 500}});
+        CHECK_FALSE(w.buildingAt(pc));
+        checkBlindTimeline(w);
+    }
+
+    // (b) Two adjoining houses, H2 (cells x 398-399) and H3 (x 400-402); P in H3. H2's two cells add 1.0
+    // each: the no-observer timeline.
+    {
+        HouseMission m({kH2, kH3}, {800, 500}, Eye::At750);
+        CHECK(m.w.buildingAt(pc) == 1u);
+        CHECK(m.w.buildingAt({399, 250}) == 0u);
+        checkBlindTimeline(m.w);
+    }
+    // Isolation: P at (798, 500), cell (399, 250) in H2: the intermediate H2 cell (398, 250) is exempt.
+    {
+        HouseMission m({kH2, kH3}, {798, 500}, Eye::At750);
+        CHECK(m.w.buildingAt(cellOf({798, 500})) == 0u);
+        checkObservedTimeline(m.w);
+    }
+
+    // Building 0 and prop 0 are different owners: a shed entry (prop 0, no destruction rules here) on the
+    // ray at cells (390-391, 250) adds 1.0 each when P is in building 0: the no-observer timeline.
+    {
+        HouseMission m({kH1}, {800, 500}, Eye::At750,
+                       {{.id = "s", .type = Feature::Shed, .cells = {{390, 250}, {391, 250}}}});
+        CHECK(WorldTestAccess::sight(m.w, eye, pc) == doctest::Approx(4));
+        checkBlindTimeline(m.w);
+    }
+
+    // (c) The only observer seated in H1's slot on (398, 250): the ray to P crosses H1's (399, 250).
+    {
+        HouseMission m({kH1}, {800, 500}, Eye::InSlot);
+        CHECK(m.w.buildingAt(cellOf(m.w.soldierPosition(4))) == 0u);
+        CHECK(WorldTestAccess::sight(m.w, {398, 250}, pc) == doctest::Approx(1));
+        checkObservedTimeline(m.w);
+        CHECK(m.w.buildingAt(cellOf(m.w.soldierPosition(4))) == 0u); // still inside at the end
+    }
 }
 
 TEST_CASE("T-HE-5: FireMission validity, and an accepted mission halts the squad") {

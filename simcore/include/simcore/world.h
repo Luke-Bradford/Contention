@@ -19,6 +19,7 @@
 #include "simcore/command.h"
 #include "simcore/data.h"
 #include "simcore/grid.h"
+#include "simcore/los.h"
 #include "simcore/path.h"
 #include "simcore/rng.h"
 #include "simcore/types.h"
@@ -718,7 +719,8 @@ struct WorldConfig {
     // The map's props (#612, destruction.md 4): pass &LoadedMap::props with that map's grid. Not owned; read
     // only while the World is constructed. The polygon props, in file order, are the World's props 0 ..
     // propCount() - 1 (fences are lines and are ignored here). Ignored without a grid or the destruction
-    // rules. Null or empty = no props that wear.
+    // rules, except that each polygon entry owns its cells for the observed check with or without them
+    // (indirect-fire.md 1.1, #1212). Null or empty = no props that wear.
     const std::vector<MapProp>* props = nullptr;
     // The map's lone trees (#617, destruction.md 10): pass &LoadedMap::trees. Not owned; read only while the
     // World is constructed; file order = the tree index. Ignored without a grid, the destruction rules or
@@ -1651,6 +1653,9 @@ class World {
     bool propsOn() const { return !propInfo_.empty(); }
     void initDestruction();
     void initProps();
+    // indirect-fire.md 1.1 (#1212): propOwnerAt_ when the map has polygon props and initProps() built no
+    // propAt_ (no destruction rules, or rules without prop states). After initDestruction().
+    void initPropOwners();
     // 3.3 impacts: every blast (indirect, direct HE, charges) gives the props near cell(I) their points.
     void addPropImpact(std::uint32_t weapon, const HeWeaponRule& w, Vec2 at);
     // 3.3 struck rounds: the first of the target's cover cells (its own, then the ray walk toward `threat`
@@ -1825,7 +1830,16 @@ class World {
     void endMission(Squad& s, bool resetRanging);
     // The squad's indirect rule (its unit's first weapon, indirect delivery), or nullptr.
     const HeWeaponRule* indirectRule(const Squad& s) const;
-    bool observed(PlayerId side, Vec2 p) const;                                     // 1 "observed"
+    bool observed(PlayerId side, Vec2 p) const; // 1 "observed"
+    // 1.1 (#1212): the map entry that owns cell c, F(c): the building buildingAt(c) returns, else the polygon
+    // prop entry whose cells hold it (propAt_, or propOwnerAt_ without it), else none. An owner is a kind and
+    // an index: building 3 and prop 3 are different owners.
+    struct CellOwner {
+        enum class Kind : std::uint8_t { None, Building, Prop } kind = Kind::None;
+        std::uint32_t index = 0;
+        friend bool operator==(const CellOwner&, const CellOwner&) = default;
+    };
+    CellOwner cellOwner(CellXY c) const;
     Scalar spreadFor(const Squad& s, const HeWeaponRule& w, bool isObserved) const; // 3.3
     Vec2 clampToMap(Vec2 p) const; // into the edge cell centres; unchanged without a grid
     // 3.4 steps 1-3: four rng.unit() draws, I clamped into the map.
@@ -1870,8 +1884,10 @@ class World {
     Scalar sightOpacity(CellXY a, CellXY b, bool elevated = false) const;
     // weather.md 5.3 (#939): the same, but reading smoke(c) only: the observed check's ray (dust does not
     // hide the fall of shot from its observer). Equal to sightOpacity() when no dust cloud covers the ray.
-    Scalar smokeSightOpacity(CellXY a, CellXY b, bool elevated = false) const;
-    Scalar sightOpacityOver(std::span<const Scalar> layer, CellXY a, CellXY b, bool elevated) const;
+    // `exempt`: indirect-fire.md 1.1 (#1212), passed by the observed check alone (see losOpacity()).
+    Scalar smokeSightOpacity(CellXY a, CellXY b, bool elevated = false, LosExempt exempt = {}) const;
+    Scalar sightOpacityOver(std::span<const Scalar> layer, CellXY a, CellXY b, bool elevated,
+                            LosExempt exempt = {}) const;
     // weather.md 4.3: ms(tick_), 1 without weather (weather.cpp). 5.1: md(tick_), the same for dust.
     Scalar weatherSmokeMult() const;
     Scalar weatherDustMult() const;
@@ -2185,6 +2201,11 @@ class World {
     std::vector<PropState> props_;
     std::vector<std::uint8_t> propFlip_;
     std::vector<std::uint32_t> propAt_;
+    // indirect-fire.md 1.1 (#1212): propOwnerAt_[y * width + x], the polygon prop entry owning cell (x, y)
+    // (its index among the map's polygon entries, the lower entry first, as propAt_) or kNoProp. Built by
+    // initPropOwners() only when propAt_ is not; empty otherwise. Static (from WorldConfig::props): neither
+    // hashed nor saved, as propAt_.
+    std::vector<std::uint32_t> propOwnerAt_;
     std::vector<std::array<std::int32_t, kDestructionClassCount>> destrMatrix_;
     TerrainRules destrTerrain_;
     std::vector<std::pair<std::uint32_t, CellXY>> crushStart_;

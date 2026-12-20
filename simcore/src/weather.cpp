@@ -127,12 +127,13 @@ Scalar World::sightOpacity(CellXY a, CellXY b, bool elevated) const {
     return sightOpacityOver(seenLayer_.empty() ? smokeLayer_ : seenLayer_, a, b, elevated);
 }
 
-Scalar World::smokeSightOpacity(CellXY a, CellXY b, bool elevated) const {
-    return sightOpacityOver(smokeLayer_, a, b, elevated);
+Scalar World::smokeSightOpacity(CellXY a, CellXY b, bool elevated, LosExempt exempt) const {
+    return sightOpacityOver(smokeLayer_, a, b, elevated, exempt);
 }
 
-Scalar World::sightOpacityOver(std::span<const Scalar> layer, CellXY a, CellXY b, bool elevated) const {
-    const Scalar built = losOpacity(config_.grid, *rules_, a, b, layer, elevated);
+Scalar World::sightOpacityOver(std::span<const Scalar> layer, CellXY a, CellXY b, bool elevated,
+                               LosExempt exempt) const {
+    const Scalar built = losOpacity(config_.grid, *rules_, a, b, layer, elevated, exempt);
     if (!config_.weather || a == b) return built;
     const Scalar k = weatherAt(*config_.weather, tick_).k;
     if (k == 0) return built;

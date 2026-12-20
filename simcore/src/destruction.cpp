@@ -129,6 +129,26 @@ void World::initProps() {
         if (props_[p].state != 0) setPropState(p, props_[p].state);
 }
 
+// indirect-fire.md 1.1 (#1212): owners come from the map's entries whether or not the destruction rules load.
+// Without propAt_, the same table from the polygon entries alone: index among the polygon entries (as
+// propInfo_), cells outside the grid dropped, a cell two entries claim kept by the lower. Built only when
+// some polygon entry has a cell on the grid.
+void World::initPropOwners() {
+    if (!config_.grid || !config_.props || !propAt_.empty()) return;
+    const GameplayGrid& grid = *config_.grid;
+    std::uint32_t p = 0;
+    for (const MapProp& mp : *config_.props) {
+        if (!isPolygonPropType(mp.type)) continue; // fences are lines and own no cells
+        for (const CellXY c : mp.cells) {
+            if (!grid.inBounds(c.x, c.y)) continue;
+            if (propOwnerAt_.empty()) propOwnerAt_.assign(std::size_t(grid.width()) * grid.height(), kNoProp);
+            std::uint32_t& at = propOwnerAt_[std::size_t(c.y) * grid.width() + std::size_t(c.x)];
+            if (at == kNoProp) at = p;
+        }
+        ++p;
+    }
+}
+
 // The grid feature of prop p in state s: `gone` reads the terrain alone, a state with its own row has its
 // slot's feature, and a state with no row of its own is as the map made the prop.
 void World::setPropState(std::uint32_t p, std::int32_t s) {
