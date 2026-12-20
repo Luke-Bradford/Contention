@@ -1,15 +1,50 @@
 """Wet tracks stay inside the original paint and off the paved road."""
 
+from hashlib import sha256
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
 
 from silt import apply, measure, surfaces, wheel_paths
+from silt_inputs import textures
 
 
 class WetTracks(unittest.TestCase):
+    def test_mismatched_input(self):
+        with TemporaryDirectory() as name:
+            root = Path(name)
+            release = root / "release.json"
+            record = root / "ground.json"
+            info = {"map_sha256": "test"}
+            for key in ("albedo", "substrate"):
+                data = key.encode()
+                path = root / (key + ".png")
+                path.write_bytes(data)
+                info[key] = {"file": path.name, "sha256": sha256(data).hexdigest()}
+            release.write_text(json.dumps(info))
+            record.write_bytes(release.read_bytes())
+            self.assertEqual(set(textures(root, release, ["test"])), {"albedo", "substrate"})
+            with self.assertRaisesRegex(ValueError, "release.json"):
+                textures(root, release, ["different"])
+            record.write_bytes(b"{}")
+            with self.assertRaisesRegex(ValueError, "release.json"):
+                textures(root, release, ["test"])
+            record.write_bytes(release.read_bytes())
+            for key in ("albedo", "substrate"):
+                path = root / info[key]["file"]
+                path.write_bytes(b"wrong")
+                with self.assertRaisesRegex(ValueError, key):
+                    textures(root, release, ["test"])
+                path.write_bytes(key.encode())
+            info["albedo"]["file"] = "../outside.png"
+            record.write_text(json.dumps(info))
+            release.write_bytes(record.read_bytes())
+            with self.assertRaisesRegex(ValueError, "Outside package"):
+                textures(root, release, ["test"])
+
     def test_clipped_projection(self):
         # A join crosses the 6 m bin edge. Duplicate survey points add no length.
         points = np.array([[5., 1.], [6., -1.], [9., 7.], [2., 1.], [6.01, 4.5]])

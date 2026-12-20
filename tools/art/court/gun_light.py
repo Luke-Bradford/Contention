@@ -109,13 +109,14 @@ def field(study, world, z):
     mid.set_scalar_parameter_value("ReedAmount", 1.0)
 
 
-def plants(study, root, wanted, plants, trees):
+def plants(study, root, wanted, plants, trees, *, verge=None):
     info = json.loads((root / "Shoulder/reed_field.json").read_bytes())
     if info["map_sha256"] not in wanted:
         raise ValueError("Plant map")
-    shoulder, study.ruts = road(root, wanted)
+    if verge is None:
+        verge, study.ruts = road(root, wanted)
     study.data = info
-    study.data['instances'].extend(shoulder)
+    study.data['instances'].extend(verge)
     study.hedges = json.loads((root.parent / "Organic/edges.json").read_bytes())["hedge"]
     study.canopies = [
         (*t["at"], t["height_m"]) for t in trees if 254 < t["at"][0] < 480 and 710 < t["at"][1] < 866
