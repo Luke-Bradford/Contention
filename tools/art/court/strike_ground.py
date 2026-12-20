@@ -67,6 +67,29 @@ def verify(folder):
     return poses, launches, mask, (texture, "T_Passage_" + TEXTURE[:16])
 
 
+def shoulder(grade, plants):
+    """Denser growth breaks along existing verge clumps, outside the farm wheel paths."""
+    from random import Random
+    rng = Random(4412)
+    for kind, x, y, angle, width, h in plants:
+        if kind >= 4 or not (324 < x < 416 and 762 < y < 805) or width < .55:
+            continue
+        # Follow the local direction of the cut. Wider patches only near the lane.
+        if not any(grade.node(round(x * 8), round(y * 8) + dy)[1] for dy in (-64, -48, -32, -16, 0, 16, 32, 48, 64)):
+            continue
+        size = rng.uniform(.6, 1.3)
+        for k in range(rng.randrange(2, 7)):
+            u, v = rng.gauss(0., 1.18), rng.gauss(0., .34)
+            east, north = x + u, y + v + .29*u
+            mm, road, _, _ = grade.node(round(8*east), round(8*north))
+            if road or mm < -8:
+                continue
+            scale = size / (1. + abs(u) * .55)
+            key = "Straw" if kind >= 2 and k % 3 else "Bent"
+            yield (key + "_" + str(k % 2), east, north, angle + rng.uniform(-.63, .63),
+                   width * rng.uniform(.72, 1.18), h * scale * rng.uniform(.44, .98))
+
+
 def compression(mask, x, y):
     # The mesh carries the broad bed, the 16 px/m shader resolves individual shoes.
     # The 12.5 cm nodes sit between four samples, never on just one tread edge.

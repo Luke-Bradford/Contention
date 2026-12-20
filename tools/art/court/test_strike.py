@@ -8,7 +8,7 @@ import unittest
 
 from alloy_grade import Grade, fringe
 from alloy_lane import section
-from strike_ground import compression, read, verify
+from strike_ground import compression, read, shoulder, verify
 
 
 def fixture():
@@ -67,6 +67,21 @@ class Relief(unittest.TestCase):
         plan = json.loads((root / "data/maps/brodek_vale/map.json").read_bytes())
         lane, = (k for k in plan["terrain"] if k["id"] == "west_lane" and k["class"] == "track")
         cls.raw = section(lane["line"]).tobytes()
+
+    def test_plants_follow_the_lane_outside_the_wheel_paths(self):
+        grade = Grade(self.raw, lambda x, y: 0., contact=lambda x, y: 0.)
+        plants = [(2, x, 784., .3, 1., .75) for x in range(362, 388)]
+        items = list(shoulder(grade, plants))
+        self.assertEqual(items, list(shoulder(grade, plants)))
+        self.assertTrue(items)
+        for _, x, y, a, width, height in items:
+            mm, road, _, _ = grade.node(round(x * 8), round(y * 8))
+            self.assertEqual(road, 0)
+            self.assertGreaterEqual(mm, -8)
+            self.assertTrue(width > 0 and height > 0)
+        # No companions for drilled crops or plants in the distant fields.
+        self.assertFalse(list(shoulder(grade, [(4, 362., 784., 0., 1., 1.),
+                                               (0, 369., 762.5, 0., 1., 1.)])))
 
     def test_ground_and_sward_use_the_same_contact(self):
         mask = bytearray((255, 0, 0, 255)) * 1024**2

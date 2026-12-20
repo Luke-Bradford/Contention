@@ -18,7 +18,7 @@ import reed_study
 import silt_study
 import till_study
 import tread_material
-from alloy_grade import Grade, PARK, RATE, belt, fringe
+from alloy_grade import Grade, PARK, RATE, fringe
 from muzzle_gpu import transform
 from course_study import V, full_detail
 from gun_observe import verify
@@ -28,7 +28,7 @@ from tread_grade import fit, on_mesh
 from vale_map_digest import map_digests
 
 
-def refine(component, grade):
+def refine(component, grade, *, traffic=False):
     points, normals, faces, uv, colours = [], [], [], [], []
     ids = {}
 
@@ -41,7 +41,12 @@ def refine(component, grade):
         mm, apron, crown, lip = grade.node(i, j)
         points.append(V(100 * x, -100 * y, 100 * on_mesh(grade.z, x, y) + mm * .1))
         uv.append(ue.Vector2D(x / 1024, y / 1024))
-        colours.append(ue.Color(r=apron, g=crown, b=lip, a=round(255 * belt(x, y))))
+        # A moving pass gets its own final tread layer. Do not darken it a
+        # second time with the parked patch. Expose clay through sparse stems.
+        if traffic:
+            crown = round(.78 * crown * crown / 255)
+        press = 0 if traffic else round(255 * grade.contact(x, y))
+        colours.append(ue.Color(r=apron, g=crown, b=lip, a=press))
         # Preserve the existing large-scale normal even at the boundary.
         offsets = ((-1, 0), (1, 0), (0, 1), (0, -1))
         h = [on_mesh(grade.z, x + dx, y + dy) + grade.node(i + dx, j + dy)[0] * .001 * RATE
@@ -79,11 +84,8 @@ class Study(silt_study.Study):
             groups[name].add_instance(transform(x, -y, level, (w, .7 * w, h), -a))
         ue.log(f"ALLOY {sum(g.get_instance_count() for g in groups.values())} small verge clumps")
 
-    def render(self, world, frame, armour, z):
+    def field(self, world, z):
         gun_light.daylight(world)
-        x, y, heading = PARK
-        self.route = [(x, y, heading)]
-        self.mask = b"\xff" * (4 * 1024 * 1024)
         reed_study.Study.meadow(self, self.data, z, height_at=lambda _, u, v: self.grade.height(u, v))
         alder_study.replace_plants(world)
 
@@ -101,6 +103,13 @@ class Study(silt_study.Study):
         if mid.get_scalar_parameter_value("LaneAmount") != 1.0:
             raise ValueError("Lane overlay")
 
+        return ground, mid
+
+    def render(self, world, frame, armour, z):
+        x, y, heading = PARK
+        self.route = [(x, y, heading)]
+        self.mask = b"\xff" * (4 * 1024 * 1024)
+        ground, mid = self.field(world, z)
         vehicle = asset("/Game/Units/Vehicles/Run13/M_Vehicle_adc")
         gun_material.connect(vehicle)
         bed = fit(self.grade.height, x, y, heading)
@@ -149,15 +158,21 @@ class Study(silt_study.Study):
             pair(key)
 
 
-def record(root, dest, *, reopen=False):
+def layers_for(root, reopen, *, litter=None):
     brew.private_stage(root, ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir()))
     repo = Path(os.environ["CONTENTION_REPO"]).resolve(strict=True)
     wanted = map_digests((repo / "data/maps/brodek_vale/map.json").read_bytes())
     files = textures(root.parent / "Fallow916Kit", HERE / "fallow_release.json", wanted)
     _, image, digest = verify(root.parent / "Gun916Kit", wanted)
     files["detail"] = image, "T_WestLane_" + digest[:16]
-    layers, _ = till_study.inputs(root.parent / "Till916Kit")
+    layers, sprays = till_study.inputs(root.parent / "Till916Kit")
+    if litter is not None:
+        litter.extend(sprays)
     maps = silt_study.maps(files, reopen)
     maps["growth"] = silt_study.maps({"detail": layers["detail"]}, reopen)["detail"]
-    trial = Study(maps, root)
+    return maps
+
+
+def record(root, dest, *, reopen=False):
+    trial = Study(layers_for(root, reopen), root)
     furrow_study.record(root, root.parent / "Organic", dest, travel=trial, prepare=trial.arrange)

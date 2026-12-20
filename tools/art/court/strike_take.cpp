@@ -5,7 +5,7 @@
 #include "simcore/scenario.h"
 #include "simcore/world.h"
 
-#include "ride_contact.h"
+#include "strike_bed.h"
 #include "tread_field.h"
 
 #include <cmath>
@@ -13,9 +13,8 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
-#include <limits>
-#include <locale>
 #include <vector>
+#include <locale>
 
 int main(int argc, char** argv) {
     if (argc != 2 || std::filesystem::exists(argv[1])) return 1;
@@ -43,26 +42,10 @@ int main(int argc, char** argv) {
     std::cout << std::setprecision(12);
     // The staged pre-traffic terrain, with the farm lane already cut into it.
     // Sample the SW-NE triangles under each shoe, including the bank crossing.
-    constexpr int extent = 64 * 8 + 1;
-    std::vector<double> surface(extent * extent);
     std::cin.imbue(std::locale::classic());
-    for (auto& z : surface)
-        if (!(std::cin >> z) || !(std::abs(z) < 1.e4)) return 5;
-    std::cin >> std::ws;
-    if (!std::cin.eof()) return 5;
-    auto height = [&](double x, double y) {
-        const double i = (x - 336) * 8, j = (y - 752) * 8;
-        if (!(i >= 0 && i < extent - 1 && j >= 0 && j < extent - 1))
-            return std::numeric_limits<double>::quiet_NaN();
-        const double u = i - int(i), v = j - int(j);
-        const int k = int(i) + int(j) * extent;
-        return surface[k] * (1 - std::max(u, v)) + surface[k + extent + 1] * std::min(u, v)
-               + surface[k + (u > v ? 1 : extent)] * std::abs(u - v);
-    };
-    constexpr int side = 64 * CourtTread::density;
-    std::vector<std::uint8_t> coverage(side * side);
-    CourtRide::Travel travel;
-    CourtTread::Pose last{};
+    CourtStrike::Surface height;
+    if (!height.read(std::cin)) return 5;
+    CourtStrike::Contact contact;
     CourtTread::Field<24> tracks;
     CourtTread::Trail trail;
     auto sample = [&](double x, double y) {
@@ -96,19 +79,7 @@ int main(int argc, char** argv) {
         if (i <= 1200) {
             const CourtTread::Pose p{xy.x, xy.y, std::atan2(double(h.y), double(h.x))};
             trail.advance(i, p, w.soldierAlive(tank), sample, tracks);
-            if (i == 600 || last.x != p.x || last.y != p.y || last.yaw != p.yaw) {
-                if (i != 600) travel.step(last, p);
-                CourtRide::Rig rig;
-                if (!CourtRide::solve(p, travel, height, rig)) return 7;
-                CourtRide::contacts(p, rig, height, [&](int u, int v, std::uint8_t pressure) {
-                    const int x = u - 336 * CourtTread::density, y = v - 752 * CourtTread::density;
-                    if (x >= 0 && x < side && y >= 0 && y < side) {
-                        auto& pixel = coverage[x + side * y];
-                        pixel = std::max(pixel, pressure);
-                    }
-                });
-                last = p;
-            }
+            if (!contact.observe(p, height)) return 7;
         }
         auto gun = w.soldierGunYaw(tank);
         auto yaw = [](Vec2 v) { return -std::atan2(double(v.y), double(v.x)) * 57.29577951308232; };
@@ -130,14 +101,10 @@ int main(int argc, char** argv) {
                           << ' ' << int(e.contact.side) << '\n';
         }
     }
+    constexpr int side = CourtStrike::side;
     std::vector<std::uint8_t> rgba(side * side * 4);
     if (!tracks.count() || !tracks.pack(336 * CourtTread::density, 752 * CourtTread::density, side, rgba)) return 5;
-    for (int k = 0; k < side * side; ++k) {
-        auto scale = [&](int value) { return (value * coverage[k] + 127) / 255; };
-        rgba[4*k] = std::uint8_t(255 - scale(255 - rgba[4*k]));
-        rgba[4*k+1] = std::uint8_t(scale(rgba[4*k+1]));
-        rgba[4*k+2] = std::uint8_t(scale(rgba[4*k+2]));
-    }
+    if (!contact.apply(rgba)) return 7;
     std::ofstream mask(argv[1], std::ios::binary);
     mask.write(reinterpret_cast<const char*>(rgba.data()), std::streamsize(rgba.size()));
     mask.close();
