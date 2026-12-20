@@ -1,7 +1,8 @@
 # Wet wheel marks · Brodek Vale · 20 Dec 2026 · #916
 
 On the art machine open `Saved/Art/index.html`, choose **More studies**
-then **Wet tracks**, or append `?ruts`. Compare **Before** and **After**
+then **Tracks and fallow** (or **Wet tracks** on a Silt-only install),
+or append `?ruts`. Compare **Original** and **Wet tracks**
 at 40 m and 150 m. **Back to west lane** keeps the height. This pair
 isolates the two ground maps in Unreal staging. Both views have the same
 light, plants, fixed tank and underlying surface. There is no battle

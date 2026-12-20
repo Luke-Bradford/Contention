@@ -1105,15 +1105,21 @@ window.artNow=({template,data,revision})=>{
     'Gun down':'Second simulation run, side view. The gun is disabled. The lowered barrel and exposed sleeve are an artist’s interpretation.'
    }
   };
+  const fallowFile=h=>'playback/Fallow'+h+'.webp';
+  const hasFallow=hasSilt&&treeHeights.every(h=>reviews.includes(fallowFile(h)));
+  const fieldLabel=hasFallow?'Tracks and fallow':'Wet tracks';
   const wetTracks={
-   title:'Brodek Vale · Wet tracks',file:siltFile,initial:'After',link:'Back to west lane',open:h=>showVerge(latestLane(),h),
+   title:'Brodek Vale · '+fieldLabel,initial:hasFallow?'Fallow':'Wet tracks',
+   file:(key,h)=>key==='Fallow'?fallowFile(h):siltFile(key==='Original'?'Before':'After',h),
+   link:'Back to west lane',open:h=>showVerge(latestLane(),h),
    frames:{
-    Before:'Follow the two wheel marks to the right of the tank. The wet patches have square ends.',
-    After:'Wet clay follows each wheel and fades into dry soil. Same plants, daylight and tank. The ground shape is unchanged.'
+    Original:'Follow the two wheel marks to the right of the tank. The wet patches have square ends.',
+    'Wet tracks':'Wet clay follows each wheel and fades into dry soil. Look below the tank for the long stripes in the field.',
+    ...(hasFallow?{Fallow:'Compare the field below the tank with Wet tracks. Short stubble and broken wheel marks replace the broad stripes. The plants and light are unchanged.'}:{})
    }
   };
   const laneHistory=new Map();
-  for(const [available,label,study] of [[hasSilt,'Wet tracks',wetTracks],[hasGun,'Fields and drive',cultivation],[hasLeaves,'Foliage',foliage],[hasKit,'Tank fittings',tankKit],[hasVerge,'Planting',planting]]){
+  for(const [available,label,study] of [[hasSilt,fieldLabel,wetTracks],[hasGun,'Fields and drive',cultivation],[hasLeaves,'Foliage',foliage],[hasKit,'Tank fittings',tankKit],[hasVerge,'Planting',planting]]){
    if(!available)continue;
    laneHistory.set(label,study);
    earlier.add(new Option(label,label));
@@ -1355,9 +1361,10 @@ window.artNow=({template,data,revision})=>{
    lead.hidden=name!==studies;
    if(!shot.hidden){
     stop();request++;panel.hidden=true;$('main').hidden=true;
-    const olderLane=['?leaves','?kit','?verge','?ruts','?bursts'].includes(location.search);
+    const olderLane=['?leaves','?kit','?verge','?ruts','?bursts','?fallow'].includes(location.search);
     if(location.search==='?bursts'&&shots[bursts].length)showClip(bursts,0,0,true);
-    else if(hasVerge&&['?ruts','?bursts'].includes(location.search))showVerge(location.search==='?ruts'&&hasSilt?wetTracks:latestLane());
+    else if(hasSilt&&['?ruts','?fallow'].includes(location.search))showVerge(wetTracks,40,location.search==='?ruts'?'Wet tracks':wetTracks.initial);
+    else if(hasVerge&&['?ruts','?bursts','?fallow'].includes(location.search))showVerge(latestLane());
     else if(hasLeaves&&location.search==='?leaves')showVerge(foliage);
     else if(hasKit&&olderLane&&location.search!=='?verge')showVerge(tankKit);
     else if(hasVerge&&olderLane)showVerge(planting);
