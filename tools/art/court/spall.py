@@ -51,5 +51,6 @@ def plane(name, i, j):
             d = n - y
             # BuildingParts uses the specified 3 m rise, including a
             # level slope on the short wing's ridge.
-            return z + min(d, h - d) * 6 / h, (d < h / 2) * 6 / h - (d > h / 2) * 6 / h
+            direction = 0 if d == h / 2 else (1 if d < h / 2 else -1)
+            return z + min(d, h - d) * 6 / h, direction * 6 / h
     raise ValueError("Off roof")

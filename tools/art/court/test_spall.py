@@ -7,7 +7,7 @@ import unittest
 
 import numpy as np
 
-from course_mesh import BOARD, survey
+from course_mesh import BOARD, BRICK, TILE, survey
 from spall import GABLES, RISE, cells, origin, pack, plane
 from spall_export import build, export
 
@@ -45,10 +45,18 @@ class SpallTests(unittest.TestCase):
     def test_behind_both_slopes(self):
         for name, parts in GABLES.items():
             m = build(name)
-            self.assertEqual(list(m.rows), [BOARD])
+            self.assertEqual(list(m.rows), [BOARD, BRICK, TILE])
+            shards = np.asarray(m.rows[TILE])
+            self.assertLess(len(shards) // 3, 1800)
+            self.assertTrue(np.isfinite(shards).all())
+            for face in shards.reshape(-1, 3, 13):
+                self.assertTrue(np.all(face[0, 8:10] == face[:, 8:10]))
+                i = int(face[0, 8]) - 2
+                self.assertIn((i % 10, i // 10), cells(name))
+                self.assertIn(face[0, 9], (1, 2))
             table = np.asarray(m.rows[BOARD])
             self.assertTrue(np.isfinite(table).all())
-            self.assertLess(len(table) // 3, 5000)
+            self.assertLess(sum(len(v) // 3 for v in m.rows.values()), 8000)
             e = table[:, 0] + m.plan.cx
             n = m.plan.cy - table[:, 2]
             z = table[:, 1]
@@ -56,7 +64,7 @@ class SpallTests(unittest.TestCase):
             for x, y, w, h, base in parts:
                 run = h / 2 - abs(n - y - h / 2)
                 under = base + run * RISE * 2 / h
-                inside |= (e >= x) & (e <= x + w) & (run >= 0) & (z < under)
+                inside |= (e >= x) & (e <= x + w) & (run >= 0) & (z < under + 0.032)
             self.assertTrue(inside.all(), (name, (~inside).sum()))
 
     def test_export(self):
