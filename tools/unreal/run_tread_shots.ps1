@@ -26,21 +26,26 @@
 #     fog       after Contention.Fog off and on again: the layer cleared (TREAD.md 2), new prints only from then
 #     fresh     a fresh battle (Contention.Battle brodek_vale valley): nothing of the old battle's prints
 #   -Modes and -Heights pick a subset (e.g. -Modes 1 -Heights 40 to time a schedule change).
+#   -Diag sets Contention.TreadDiag for the run (#1279: 1 no texture upload, 2 no grass presses), for an ablation still.
 #   The reverse is not staged: the sim reverses a tracked hull only on a back-off from a blocked cell (vehicles.md 9.7); the
 #   "Track contact: tank N reversing" log line says when one happens.
 # -Set robust: Contention.TreadPages 24 (the smallest pool) with eight ADC tanks spread over the fields, each driven 120 m: the
 #   pool is reused (the oldest pages' ground undisturbed again); Contention.Tread 0 then 1 (the layer made again, plants stood);
 #   then a second run as player 1 (-ini LocalPlayer=1): the fleet is the enemy, and ticks the viewer does not see print nothing
 #   (the "N hidden" count in the run-end line); two of player 1's own ADC tanks drive and print.
+# -Set profile (#1279): the frametime set's drive40 window alone, with the CSV profiler on over it, once per -Configs entry
+#   ("<Contention.Tread>:<Contention.TreadDiag>", default 0:0 and 1:0), rotated over -Rounds. Summarise with tools/unreal/tread_frames.py.
 # -Set frametime: uncapped, real time step; modes 0, 2 (fit only) and 1 rotated -Rounds times (shared machine: compare medians).
 #   The eight tanks driving; windows of 5 wall seconds: drive40, drive150, volley40 (81 mm blasts among them), pan40 (a 60 m pan
 #   over the drive), each followed by Contention.TreadReport. Lines go to frametime.txt.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
-    [ValidateSet("shots", "robust", "frametime")][string]$Set = "shots",
+    [ValidateSet("shots", "robust", "frametime", "profile")][string]$Set = "shots",
     [ValidateRange(1, 8)][int]$Rounds = 3,
     [ValidateSet(0, 1, 2)][int[]]$Modes = @(0, 1),
     [ValidateSet(40, 150)][int[]]$Heights = @(40, 150),
+    [ValidatePattern("^[012]:[0-3]$")][string[]]$Configs = @("0:0", "1:0"),
+    [ValidateRange(0, 3)][int]$Diag = 0,
     [string]$Engine = "D:\UE\5.8"
 )
 $ErrorActionPreference = "Stop"
@@ -79,7 +84,7 @@ if ($Set -eq "shots") {
         foreach ($height in $Heights) {
             # The camera: from 40 m on the tank's place for each case, from 150 m always on (370, 785).
             $look = { param($t, $x, $y) if ($height -ge 150) { View $t 370 785 150 } else { View $t $x $y 40 } }
-            $s = @("2=showhud", "2.1=Contention.Tread $mode", "2.2=Contention.PlateHitSquad 28") + (& $look 3 $X0 $Y0) +
+            $s = @("2=showhud", "2.1=Contention.Tread $mode", "2.15=Contention.TreadDiag $Diag", "2.2=Contention.PlateHitSquad 28") + (& $look 3 $X0 $Y0) +
                 @("30=Contention.Order spawn adc_mbt 0 $X0 $Y0")
             $s += Order 32 28 "Contention.Face $X0 $($Y0 - 50)"   # due south: a pivot on the spot
             $s += @("35=Shot")
@@ -155,5 +160,35 @@ if ($Set -eq "frametime") {
         }
     }
     $lines | Set-Content (Join-Path $Out "frametime.txt")
+    $lines
+}
+if ($Set -eq "profile") {
+    # #1279: the drive40 case of -Set frametime with the CSV profiler on over its window (Saved/Profiling/CSV, copied to -Out as
+    # <mode>_<diag>_<round>.csv, every frame's thread and GPU pass times plus the ContentionTread stats), for tools/unreal/tread_frames.py.
+    # -Configs "<Contention.Tread>:<Contention.TreadDiag>" pairs, rotated over -Rounds.
+    $csvDir = Join-Path (Split-Path (Split-Path $PSScriptRoot)) "Saved\Profiling\CSV"
+    $s = @("2=showhud", "2.2=r.GPUCsvStatsEnabled 1") + (Fleet 20) + (View 24 420 700 40) + @("29.5=CsvProfile Start", "30=Contention.FrameWindow 5 drive40",
+        "35.3=CsvProfile Stop", "35.5=Contention.TreadReport", "37=Shot")
+    $lines = @()
+    for ($n = 1; $n -le $Rounds; $n++) {
+        $k = ($n - 1) % $Configs.Count
+        $order = @($Configs[$k..($Configs.Count - 1)]) + @(if ($k -gt 0) { $Configs[0..($k - 1)] })
+        foreach ($config in $order) {
+            $mode, $diag = $config -split ':'
+            $tag = "${mode}_${diag}_$n"
+            $run = Invoke-ContentionCapture -Out (Join-Path $Out $tag) -Name "profile" -Schedule (@("1=Contention.Tread $mode", "1.1=Contention.TreadDiag $diag") + $s) `
+                -ShotNames @("end40") -Seconds 39 -MaxFps 0 -GameArgs $vale -LogPattern $pattern -Engine $Engine
+            # Exactly one profile from this run (the editor lock keeps any other Unreal process off the machine meanwhile): none means
+            # CsvProfile Stop never wrote, more than one that something else profiled into this checkout, and either is refused.
+            $csv = @(Get-ChildItem $csvDir -Filter *.csv -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $run.Start })
+            if ($csv.Count -ne 1) { throw "$($csv.Count) CSV profiles written during $tag (expected 1) in $csvDir" }
+            $csv = $csv[0]
+            Copy-Item $csv.FullName (Join-Path $Out "$tag.csv")
+            $text = Get-Content $run.Log -Raw
+            if ($text -match "Frame window drive40: [^\r\n]*") { $lines += "$tag $($Matches[0])" }
+            foreach ($m in [regex]::Matches($text, "Contention\.TreadReport: ([^\r\n]*)")) { $lines += "$tag report: $($m.Groups[1].Value)" }
+        }
+    }
+    $lines | Set-Content (Join-Path $Out "profile.txt")
     $lines
 }

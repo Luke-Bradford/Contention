@@ -13,6 +13,7 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "simcore/grid.h"
 #include "simcore/world.h"
 
@@ -22,6 +23,8 @@
 // The battle view's side of Codex's Ardent track contact (#1235, ContentionTread; tools/art/court/TREAD.md, RIDE.md): the hull's
 // ride fit on the drawn ground, the observed poses into the track layer, the window, the upload and the pressed grass. Presentation
 // only (rule 3): every pose is one the sim already decided and the local player saw; nothing goes back.
+
+CSV_DEFINE_CATEGORY(ContentionTread, true);
 
 namespace
 {
@@ -38,6 +41,11 @@ TAutoConsoleVariable<int32> CVarTread(TEXT("Contention.Tread"), 1,
 // 16 m; another value takes the default. A change clears the layer and makes it again with the new pool.
 TAutoConsoleVariable<int32> CVarTreadPages(TEXT("Contention.TreadPages"), ContentionTread::DefaultPageBudget,
 	TEXT("Pages of 16 m the track layer keeps (#1235): 24, 48, 96 (default) or 192. A change clears the layer."), ECVF_Default);
+
+// #1279: ablation bits for profiling the layer (run_tread_shots.ps1 -Set profile): 1 sends nothing to the GPU (the CPU still packs
+// the window and its mips, the material draws what was sent before), 2 presses no grass. Read every frame; 0 (default) is the game.
+TAutoConsoleVariable<int32> CVarTreadDiag(TEXT("Contention.TreadDiag"), 0,
+	TEXT("Profiling ablations for the track layer (#1279), bits: 1 no texture upload, 2 no grass presses. 0 (default): neither."), ECVF_Default);
 
 int32 PageBudget()
 {
@@ -118,6 +126,7 @@ bool AContentionBattleView::SeatVehicle(FSoldierView& V, FVector2f Drawn)
 
 void AContentionBattleView::UpdateTread()
 {
+	CSV_SCOPED_TIMING_STAT(ContentionTread, Update);
 	const double FrameStart = FPlatformTime::Seconds();
 	AContentionMapView* Map = Subsystem ? Subsystem->GetMapViewForPresentation() : nullptr;
 	const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
@@ -231,6 +240,7 @@ void AContentionBattleView::UpdateTread()
 		}
 		Tread->EndTick();
 		TreadTick = Tick;
+		CSV_CUSTOM_STAT(ContentionTread, Observed, 1, ECsvCustomStatOp::Set);
 	}
 	// The window round the camera's ground focus: where the view's centre ray meets the ground under the camera.
 	if (const APlayerController* Player = GetWorld()->GetFirstPlayerController(); Player && Player->PlayerCameraManager)
@@ -241,7 +251,10 @@ void AContentionBattleView::UpdateTread()
 		const FVector Focus = Ray.Z < -0.05 ? Eye + Ray * ((GroundCm - Eye.Z) / Ray.Z) : Eye;
 		Tread->Recentre(ContentionCoords::ToSim(Focus));
 	}
-	Tread->Upload();
+	const int64 UploadsBefore = Tread->Stats().Uploads;
+	const int64 Sent = (CVarTreadDiag.GetValueOnGameThread() & 1) ? 0 : Tread->Upload();
+	CSV_CUSTOM_STAT(ContentionTread, UploadKB, static_cast<float>(Sent / 1024.0), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(ContentionTread, UploadRegions, static_cast<int32>(Tread->Stats().Uploads - UploadsBefore), ECsvCustomStatOp::Set);
 	const FLinearColor Area = Tread->Area();
 	if (!bTreadPassSet || Area != TreadArea)
 	{
@@ -251,7 +264,7 @@ void AContentionBattleView::UpdateTread()
 	}
 	TArray<FBox2f> Inked, Cleared;
 	Tread->TakeChanges(Inked, Cleared);
-	if (!Inked.IsEmpty() || !Cleared.IsEmpty())
+	if ((!Inked.IsEmpty() || !Cleared.IsEmpty()) && !(CVarTreadDiag.GetValueOnGameThread() & 2))
 	{
 		const double PlantStart = FPlatformTime::Seconds();
 		const ContentionTread::FLayer& Layer = *Tread;
