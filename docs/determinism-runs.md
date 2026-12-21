@@ -6,6 +6,7 @@
 
 CI runs each on Linux and Windows and fails if the two differ; it does not assert these values. The lead
 re-runs them on the home server after hash-changing merges. Recent moves (each ablation restored the old values):
+- #1324 hull-down (S-HLOS-2, PR #1349): a direct shot at a hull-down vehicle hits at `hull_down.hit_mult` 0.5; no new draw or state, data hash unchanged. Only slice moved, `a1f694f73f193339` to `55f9c2af49ba13be`; the other 15 hold, and with the line switched off the branch returns main's 15 simcli values. Slice seeds 1-1,800: ADC 831 to 832 (46.2%). Lead re-ran slice, AI vs AI and crossing way round at `eb4529c`: all match.
 - #1323 relief blocks line of sight (S-HLOS-1, PR #1340; design `height-sight.md`, #1317): 14 of 16 runs moved (movement and pathbench read no data and hold). With the `height_sight` block removed from a data copy the new binary returns main's 15 simcli values. Armed, demo, map 01, mortar duel, breach and crossing move by hash only (content hash); map 01 battle, hold_wall, smoke, AI vs AI, village garrison, slice, delegate and crossing way round play differently (slice dead 49:57 to 38:62). Slice seeds 1-1,800: ADC 46.6% to 46.2% of decided games. Lead re-ran all 16 at `cd7b998`: all match PR #1340.
 - #1318 `simcli --orders FILE` (PR #1328): simcli tool only, no `simcore/src` change; all 15 runs hold. New 16th run `crossing, way round` plays `simcore/tests/plans/the_way_round.json` (seeds 1-40: ADC crossed on 40, W1 lost each time by design). Lead re-ran it at `c9eb928`: `bad4e5e97d4e5ff4`. It is not in the cross-platform CI list yet (a `.github/` change, lead).
 - #1256 casualty carry (S-CARRY, PR #1269) and #1255 the crossing objective (S-CROSS, PR #1274; crossing.md, design #1248): no reference run moved (carry and crossing state are hashed only while a squad carries or a scenario has `crossing`). Snapshot format 33 to 34 (carry) to 35 (crossing). New 15th run `crossing` on `scenario_crossing.json` (no AI commander; ends at tick 7200, `wounded_lost`). Lead re-ran all 15 at `b69a90e`: the 14 hold, crossing matches PR #1274.
@@ -86,7 +87,7 @@ Saves (#265, PR #351): `simcli --snapshot-at TICK` saves and reloads mid-run and
 | smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `ed560f3beb0e51a2` | #1323 |
 | AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `c9e86b96736bd892` | #1323 |
 | village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `e8cf0f605ff778e8` | #1323 |
-| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `a1f694f73f193339` | #1323 |
+| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `55f9c2af49ba13be` | #1324 |
 | delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317; the flag came with PR #346) | `5d232fb578de846f` | #1323 |
 | breach | `simcli $M slice --breach 400,301 --ticks 4800` (#448, engineers.md 14.1; prints `breach dropped 0 placed 1 blasts 1 gaps 1 cells 3`) | `ae85426006d82b71` | #1323 |
 | crossing | `simcli $M crossing --ticks 18000` (#1255, crossing.md; prints `crossing won player 1 reason wounded_lost tick 7200 ...`) | `52f6ee8ba23852ba` | #1323 |
