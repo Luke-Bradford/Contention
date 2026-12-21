@@ -435,3 +435,11 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      materials to existing components (#1284, PR #1311).
 196. Every path that stands plants back up also clears their pressed state (`FTreadPlant::Brush`) (#1285, PR #1313).
 197. Map extents come from the grid or field constants, never literals like 1024 (#1285, PR #1313).
+198. When a spec changes what a sim function means, grep every caller (Unreal included) before writing the
+     call-site table (#1317, PR #1329).
+199. In a UE material script, `connect_material_expressions` takes the editor's short pin names: "Bias" for MipBias,
+     "Level" for MipLevel, "UVs" for Coordinates (#1309, PR #1331).
+200. A mark drawn lying on the ground uses a translucent material, not a masked dither: the dither darkens the
+     ground around it (#1309, PR #1331).
+201. After `gh pr update-branch --rebase` or `git reset --hard`, rebuild before any editor run, or the editor exits
+     with "game module could not be found" (#1309, PR #1331).
