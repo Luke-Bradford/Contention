@@ -74,6 +74,14 @@ struct WorldTestAccess {
     // #106: a soldier's formation side (0 right, 1 left; hash and snapshot tests).
     static void setSide(World& w, std::uint32_t i, std::uint8_t side) { w.side_[i] = side; }
     static void setBroken(World& w, std::uint32_t squad, bool broken) { w.squads_[squad].broken = broken; }
+    // #1286: the point a broken squad runs from (orders.md 6.2's "toward the threat"), and a mount state.
+    static void setRunFrom(World& w, std::uint32_t squad, Vec2 from) {
+        w.squads_[squad].hasRunFrom = true;
+        w.squads_[squad].runFrom = from;
+    }
+    static void setMountState(World& w, std::uint32_t squad, MountState m) {
+        w.squads_[squad].mountState = m;
+    }
     // #837: a squad's path and its next waypoint (the arrival check reads them), a halt as the movement
     // step's MoveFailed makes it (after the drills step), and a man's "blocked this tick" mark.
     static void setPath(World& w, std::uint32_t squad, std::vector<Vec2> path, std::uint32_t next) {

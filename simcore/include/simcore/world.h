@@ -1010,6 +1010,24 @@ class World {
     std::vector<HaltPlan> planHalts(std::span<const HaltPlanRequest> requests) const;
     HaltPlan planHalt(std::uint32_t squad, Vec2 destination, Vec2 heading,
                       Formation formation = Formation::Auto, bool hasFinalHeading = false) const;
+    // Read-only route preview (#1286, crossing.md 7's approach cue): the waypoints a Move of squad `squad` to
+    // `target` would give it now, as squadPath() lists them once its path arrives. orderMove()'s own request
+    // (moveRequest(): the map clamp, snapGoal, the leader's mobility and cell) searched at once by a copy of
+    // the world's path finder, then takePaths()'s waypoints. No state change and no Rng draw. Empty without a
+    // grid, for a squad index that is not a squad, and when the Move would not path: a target the order
+    // drops (moveTargetUsable, a broken squad's Move toward its threat, an immobilised vehicle), no living
+    // member, no enterable goal, no path within pathMaxExpansions. Also empty for a squad inside a building
+    // or boarding, aboard or dismounting a carrier: its Move leaves first and paths from there later. The
+    // search's scratch is the size of the grid: ask when the target changes, not every frame.
+    std::vector<Vec2> previewRoute(std::uint32_t squad, Vec2 target) const;
+    // The approach cue's sight test (#1286, crossing.md 7): true when an enemy of `side` that `side` has
+    // spotted now (spottedBy) would spot `soldier`, one of `side`'s men, were he standing at `at`, by
+    // updateSpotting()'s own per-pair test (spots(): eye x signature x posture, concealment, sightOpacity).
+    // Everything but his position is as it is now: posture (firing, pinned, moving, still), the upper-storey
+    // flag, a passenger's invisibility. Enemies `side` has not spotted never count, and contact marks are
+    // left out (lead, #1286): a mark is a point, not a man with an eye range. False without combat rules,
+    // for a point that is not finite or (with a grid) off the map, and for a soldier not of `side`.
+    bool knownEnemySees(PlayerId side, std::uint32_t soldier, Vec2 at) const;
     bool soldierWalkingToCover(std::uint32_t i) const;
     bool squadTakingCover(std::uint32_t s) const;
     // Drills (#836, drills.md 3.2, 8): squad `s` is on the ground after a contact (tick < reactUntil), and
@@ -1440,6 +1458,14 @@ class World {
     bool canEngage(std::uint32_t shooter, std::uint32_t target) const;
     UnitClass classOf(std::uint32_t soldier) const;  // a generic soldier counts as infantry
     Scalar spotPosture(std::uint32_t soldier) const; // combat.md 2.1, 2.6 posture(T); needs rules_
+    // combat.md 2.1 signature(T) x posture(T); 0 for the dead, air units and passengers (never spotted).
+    Scalar spotSignatureOf(std::uint32_t soldier) const;
+    bool spotsAsObserver(std::uint32_t soldier) const; // alive, on the ground, not a passenger
+    // combat.md 2.1's test for one pair (#83), shared by updateSpotting() and knownEnemySees() (#1286): does
+    // observer `o` (eye soldierEye(o), standing at `from` in `fromCell`) spot target `t` of signature x
+    // posture `signature` standing at `at`? R = eye x signature x (1 - concealment) x (1 - opacity).
+    bool spots(std::uint32_t o, Scalar eye, Vec2 from, CellXY fromCell, std::uint32_t t, Scalar signature,
+               Vec2 at) const;
     const FormationRow& formationRow(const Squad& s) const { return formations_.row(s.formation); }
     void fire(std::uint32_t shooter, std::uint32_t target, Scalar distance);
     // combat.md 3.3 from the hit roll on, for a shot of `weapon` by `shooter` that comes from `from`: u1
@@ -1533,6 +1559,27 @@ class World {
     // goalSnapCells) that has one; within that ring the cell nearest `from` (squared distance in cells), ties
     // lowest y, then lowest x.
     std::optional<CellXY> snapGoal(CellXY goal, Mobility m, CellXY from) const;
+    // orderMove()'s path request (#143, #174; shared with planHalts() and previewRoute(), #1286): `target`
+    // clamped into the map's edge cell centres; for `leader` (leaderFor()), a goal cell he cannot enter
+    // snapped by snapGoal() to the nearest enterable cell's centre, on foot pushed outside any facade, and
+    // the request from his cell. Needs a grid. `destination` is what orderMove() keeps as the squad's
+    // destination whatever the status: the clamped target for NoLeader and NoGoal, the final point else.
+    struct MoveRequest {
+        enum class Status : std::uint8_t {
+            Ok,
+            NoLeader, // nobody left to move
+            NoGoal,   // no enterable cell near the target (MoveFailed)
+            OffMap,   // the leader stands outside the grid (MoveFailed)
+        };
+        Status status = Status::NoLeader;
+        Vec2 destination{};
+        PathRequest path{}; // when Ok
+    };
+    MoveRequest moveRequest(std::uint32_t leader, Vec2 target) const;
+    // takePaths()'s waypoints for a found path (pathWaypoints(), then outside any facade for a leader on
+    // foot); shared with previewRoute().
+    std::vector<Vec2> routeWaypoints(const std::vector<GridCell>& cells, Vec2 destination,
+                                     std::uint32_t leader) const;
     Vec2 followerGoal(const Squad& s, std::uint32_t member, Vec2 slotGoal) const;
     Vec2 blockedStep(std::uint32_t soldier, Vec2 from, Vec2 to) const;
     // Taking cover (#173, formations.md 11); no-ops without a grid or combat rules.

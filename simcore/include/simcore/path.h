@@ -154,6 +154,8 @@ class PathQueue {
 
     std::size_t pending() const { return pending_.size() + (finder_.active() ? 1u : 0u); }
     Pathfinder& finder() { return finder_; }
+    // Read-only (#1286): World::previewRoute() searches a copy, so its heuristic floor is this one's.
+    const Pathfinder& finder() const { return finder_; }
 
     // Adds everything that decides future results to a state hash: queued requests, the active request
     // and its progress, results not yet taken, and the next ticket.
