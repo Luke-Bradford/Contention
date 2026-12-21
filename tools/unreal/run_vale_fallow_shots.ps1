@@ -22,7 +22,7 @@
 #   150 m slots are kept empty so every still lands on the same tick as in tread1).
 # -Set lane: the west lane cameras of #1234 and #1235 under the level's own light, a pair each: g150 and g40 on the turnout (381, 786)
 #   with #1188's units, t40 on the stopped tank at (362, 781) and t150 on (370, 785). The tank is #1235's: spawned at Codex's start
-#   (352, 775), turned due south, driven toward (381, 790), stopped at 42 s.
+#   (352, 775) at 9 s, before the units, turned due south at 32 s, driven toward (381, 790), stopped at 42 s.
 # -Set battle: the same fitted tank, stopped on its approach, 40 m, Fallow drawn (-ContentionValeGround=Fallow), level light; per
 #   render setting a 1.5 s frame window and a still, 2.2 s after the change (TSR history and shadow pages settle): base (the project's
 #   epic values; r.ScreenPercentage 0 is the engine's automatic scale, about 73 % at 1080p), shadow (virtual shadow maps one
@@ -117,9 +117,10 @@ if ($Set -eq "lane") {
     # #1188's units by the gateway, as in #1234.
     $units = @("10=Contention.Order spawn adc_rifle_squad 0 $(F ($X - 8)) $(F ($Y + 12))", "10.2=Contention.Order spawn adc_rifle_squad 0 $(F ($X + 9)) $(F ($Y + 16))",
         "10.4=Contention.Order spawn adc_mbt 0 $(F ($X + 2)) $(F ($Y + 22))")
-    # The units take squads 28..30, so the tank is squad 31 here.
-    $laneTank = @("30=Contention.Order spawn adc_mbt 0 $X0 $Y0") + (Order 32 31 "Contention.Face $X0 $($Y0 - 50)") + (Order 37 31 "Contention.Move $X1 $Y1") +
-        (Order 42 31 "Contention.Stop")
+    # The tank is spawned first (9 s), so it is squad 28 as in the battle set; ordering a squad spawned after #1188's units by its
+    # assumed index (31) moved nothing (the run's track report said 0 printed).
+    $laneTank = @("9=Contention.Order spawn adc_mbt 0 $X0 $Y0") + (Order 32 28 "Contention.Face $X0 $($Y0 - 50)") + (Order 37 28 "Contention.Move $X1 $Y1") +
+        (Order 42 28 "Contention.Stop")
     $s = @("2=showhud") + $hold + $units + $laneTank
     $names = @()
     $t = 38
