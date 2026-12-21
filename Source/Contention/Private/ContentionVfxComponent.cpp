@@ -45,7 +45,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
-#include "RenderTimer.h" // GGameThreadTime: "extern RENDERCORE_API uint32 GGameThreadTime;" (RenderCore is a private dependency)
+#include "RenderTimer.h" // GGameThreadTime, GRenderThreadTime: "extern RENDERCORE_API uint32 ..." (RenderCore is a private dependency)
 #include "simcore/data.h"
 #include "simcore/grid.h"
 #include "simcore/los.h"
@@ -165,6 +165,7 @@ struct FFrameWindow
 	TArray<float> Ms;
 	TArray<float> GpuMs; // #1081: the GPU's time of the latest frame it finished, each frame
 	TArray<float> GameMs; // #1186: the game thread's busy time of the latest drawn frame (GGameThreadTime, stat unit's "Game")
+	TArray<float> RenderMs; // #1251: the render thread's, the same way (GRenderThreadTime, stat unit's "Draw")
 	TArray<float> Draws; // #1187: the RHI's draw calls and primitives of the latest frame the GPU finished (stat rhi's counts)
 	TArray<float> Prims;
 	// #1186: the process's physical memory in use at the window's first frame, and its peak over the window. Like every field here,
@@ -191,6 +192,13 @@ void FrameStats(TArray<float> Ms, float& OutMean, float& OutP95, float& OutWorst
 	OutP95 = N > 0 ? Ms[FMath::Min(N - 1, FMath::FloorToInt(N * 0.95f))] : 0.f;
 	OutWorst = N > 0 ? Ms.Last() : 0.f;
 }
+// #1251: the frame time the slowest 1 % of a window's frames take or exceed (its "1 % low" is 1000 / this): the 99th percentile.
+float FrameP99(TArray<float> Ms)
+{
+	Ms.Sort();
+	const int32 N = Ms.Num();
+	return N > 0 ? Ms[FMath::Min(N - 1, FMath::FloorToInt(N * 0.99f))] : 0.f;
+}
 FFrameWindow GFrameWindow;
 
 bool TickFrameWindow(float)
@@ -204,6 +212,7 @@ bool TickFrameWindow(float)
 	W.Last = Now;
 	W.GpuMs.Add(static_cast<float>(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0))));
 	W.GameMs.Add(static_cast<float>(FPlatformTime::ToMilliseconds(GGameThreadTime)));
+	W.RenderMs.Add(static_cast<float>(FPlatformTime::ToMilliseconds(GRenderThreadTime)));
 	W.Draws.Add(static_cast<float>(GNumDrawCallsRHI[0]));
 	W.Prims.Add(static_cast<float>(GNumPrimitivesDrawnRHI[0]));
 	const uint64 Used = FPlatformMemory::GetStats().UsedPhysical;
@@ -226,19 +235,24 @@ bool TickFrameWindow(float)
 	FrameStats(W.Prims, PrimMean, PrimP95, PrimWorst);
 	FrameStats(W.GpuMs, GpuMean, GpuP95, GpuWorst);
 	FrameStats(W.GameMs, GameMean, GameP95, GameWorst);
+	float RenderMean, RenderP95, RenderWorst;
+	FrameStats(W.RenderMs, RenderMean, RenderP95, RenderWorst);
+	const float P99 = FrameP99(W.Ms);
 	constexpr double MiB = 1024.0 * 1024.0;
 	// No GPU timing (-nullrhi, or an RHI without timestamps): every sample is 0, logged as n/a rather than a 0 ms mean.
 	const FString Gpu = GpuWorst > 0.f ? FString::Printf(TEXT("GPU mean %.2f ms, p95 %.2f ms"), GpuMean, GpuP95) : FString(TEXT("GPU n/a"));
 	// The same for the game thread: GGameThreadTime is set where a viewport draws, so a run that draws none logs n/a.
 	const FString Game = GameWorst > 0.f ? FString::Printf(TEXT("game thread mean %.2f ms, p95 %.2f ms"), GameMean, GameP95)
 										 : FString(TEXT("game thread n/a"));
+	const FString Render = RenderWorst > 0.f ? FString::Printf(TEXT("render thread mean %.2f ms, p95 %.2f ms"), RenderMean, RenderP95)
+											 : FString(TEXT("render thread n/a"));
 	// #1186: the game thread and memory go last, so every runner's pattern over the earlier fields still matches; #1187's draw calls
-	// after them for the same reason.
+	// after them for the same reason, and #1251's 1 % low and render thread after those.
 	UE_LOG(LogContention, Display, TEXT("Frame window %s: %d frames, mean %.2f ms (%.1f fps), p95 %.2f ms, worst %.2f ms; %s; peak %d effect "
 		"particles, %d tank gun blasts, %d surface bursts; %s; memory %.0f MiB at the start, peak %.0f MiB; draw calls mean %.0f, worst %.0f, "
-		"primitives mean %.0f"),
+		"primitives mean %.0f; 1%% low %.1f fps (p99 %.2f ms); %s"),
 		*W.Label, W.Ms.Num(), Mean, Mean > 0.f ? 1000.f / Mean : 0.f, P95, Worst, *Gpu, W.PeakParticles, W.PeakBore, W.PeakEject, *Game,
-		W.FirstUsedBytes / MiB, W.PeakUsedBytes / MiB, DrawMean, DrawWorst, PrimMean);
+		W.FirstUsedBytes / MiB, W.PeakUsedBytes / MiB, DrawMean, DrawWorst, PrimMean, P99 > 0.f ? 1000.f / P99 : 0.f, P99, *Render);
 	W.bActive = false;
 	return false;
 }

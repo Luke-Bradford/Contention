@@ -51,14 +51,15 @@ def main_checkout():
     return common.parent if common.name == ".git" else Path(REPO)
 
 
-def material(name, fade):
-    """Codex's plant material, rebuilt in place (meshes keep pointing at it)."""
-    path = f"{rules.KIT_FOLDER}/{name}"
+def material(name, fade, folder=rules.KIT_FOLDER, recompile=True):
+    """Codex's plant material, rebuilt in place (meshes keep pointing at it). import_vale_alder.py builds its copies in its own folder
+    with this graph and adds one term before compiling (recompile=False)."""
+    path = f"{folder}/{name}"
     if eal.does_asset_exist(path):
         mat = unreal.load_asset(path)
         mel.delete_all_material_expressions(mat)
     else:
-        mat = tools.create_asset(name, rules.KIT_FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+        mat = tools.create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
     mat.set_editor_property("two_sided", False)
     mat.set_editor_property("used_with_instanced_static_meshes", True)
     mat.set_editor_property("used_with_nanite", not fade)
@@ -81,6 +82,8 @@ def material(name, fade):
             raise RuntimeError(f"{name}: fade")
         if not mel.connect_material_property(dither, "", prop.MP_OPACITY_MASK):
             raise RuntimeError(f"{name}: opacity mask")
+    if not recompile:
+        return mat
     mel.recompile_material(mat)
     if not eal.save_loaded_asset(mat, False):
         raise RuntimeError(f"{name}: not saved")
