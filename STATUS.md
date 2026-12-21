@@ -55,7 +55,6 @@ scene before breadth; real engine renders checked every round. Codex leads visua
 
 ## Blockers / questions for the PO
 - **Playtest the slice** when ready: `tools/playtest/play.ps1` (from #473), note in `docs/playtests/`. The look-dev street opens with `play.ps1 -Street` (#550; keys untested, the server has no desktop).
-- **`.claude/settings.json`:** the deny rules `Write(.claude/settings.json)` and `Write(scripts/merge_pr.sh)` are never matched (only `Edit(...)` rules cover file edits; every lane log warns). The `Edit(...)` rules beside them already guard both files. Deleting the two dead lines needs you: the same deny rule stops the lead's edit tools (#961).
 - **GPU volume fault on the server:** Cycles GPU volumes crash the 2080 Ti driver; Blender renders stay on
   CPU until you want to try a newer NVIDIA driver.
 - Home server reboot still pending from the VS install (not needed for builds; your call).
