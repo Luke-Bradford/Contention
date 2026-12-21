@@ -39,12 +39,13 @@ side), and starts close enough for a flank inside the fight's length (careful pa
 ## 3. Method
 A copy of the worktree's `simcore` with one read-only header added to `simcli` (`showstat.h`, called after every
 `World::step()`, printing one line to stderr at the end) and the shipped data. It reads `World::events()` and, every
-20 ticks, a few public World reads; it changes nothing (the 40 final hashes equal stock simcli's). Seeds 1–40,
-18,000 ticks, `--ai 0,1`. **Counting stops after the step whose events hold `MatchEnded`**: the sim keeps stepping
-after the end and what happens then is not the fight. The counters are the five items' definitions of
-`showcase.md` §4; #1353 builds them into simcli. Scratch: `D:\Contention\tools\scratch\design-1320` (`run.py` runs
-a seed range, `items.py` turns the lines into §4's rates, `variant.py` writes a scenario variant, `clear.py` maps
-the 40 m prop clearance of `props.md` §4.2 around the village).
+20 ticks, a few public World reads; it changes nothing (the 40 final hashes equal stock simcli's). Seeds 1–40, 18,000
+ticks, `--ai 0,1`. **Counting stops after the step whose events hold `MatchEnded`**: the sim keeps stepping after the
+end and what happens then is not the fight. The counters are the five items' definitions of `showcase.md` §4; #1353
+builds them into simcli, and its definitions are enough to rebuild them. The harness and its helper scripts (a
+seed-range runner, the rate summary, a scenario-variant writer and a map of the 40 m prop clearance of `props.md` §4.2
+around the village) are scratch files on the home server and are **not committed**; until #1353 merges, re-measuring
+means rebuilding the counters from §4's definitions.
 
 ## 4. Results (shipped scenario, `main` at eb4529c1)
 | item | seeds 1–20 | seeds 21–40 | 1–40 | median time | range |
