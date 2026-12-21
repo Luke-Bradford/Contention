@@ -6,6 +6,7 @@
 
 CI runs each on Linux and Windows and fails if the two differ; it does not assert these values. The lead
 re-runs them on the home server after hash-changing merges. Recent moves (each ablation restored the old values):
+- #1323 relief blocks line of sight (S-HLOS-1, PR #1340; design `height-sight.md`, #1317): 14 of 16 runs moved (movement and pathbench read no data and hold). With the `height_sight` block removed from a data copy the new binary returns main's 15 simcli values. Armed, demo, map 01, mortar duel, breach and crossing move by hash only (content hash); map 01 battle, hold_wall, smoke, AI vs AI, village garrison, slice, delegate and crossing way round play differently (slice dead 49:57 to 38:62). Slice seeds 1-1,800: ADC 46.6% to 46.2% of decided games. Lead re-ran all 16 at `cd7b998`: all match PR #1340.
 - #1318 `simcli --orders FILE` (PR #1328): simcli tool only, no `simcore/src` change; all 15 runs hold. New 16th run `crossing, way round` plays `simcore/tests/plans/the_way_round.json` (seeds 1-40: ADC crossed on 40, W1 lost each time by design). Lead re-ran it at `c9eb928`: `bad4e5e97d4e5ff4`. It is not in the cross-platform CI list yet (a `.github/` change, lead).
 - #1256 casualty carry (S-CARRY, PR #1269) and #1255 the crossing objective (S-CROSS, PR #1274; crossing.md, design #1248): no reference run moved (carry and crossing state are hashed only while a squad carries or a scenario has `crossing`). Snapshot format 33 to 34 (carry) to 35 (crossing). New 15th run `crossing` on `scenario_crossing.json` (no AI commander; ends at tick 7200, `wounded_lost`). Lead re-ran all 15 at `b69a90e`: the 14 hold, crossing matches PR #1274.
 - #1212 a fire mission aimed into a building or prop is observed when its observer sees it (PR #1217; indirect-fire.md 1.1, design #1208, PR #1213): only village garrison moved, `236829afca125495` to `db38bfc5a242d5c6` (5 of its mortar's 24 rounds now observed; men inside at the end 14 to 1, dead ADC:EDP 7:10 to 16:20). The same binary with the rule switched off returns main's 14 values. No new state, snapshot format unchanged. Slice seeds 1-1,800: ADC 46.4% to 46.6%, 15 hashes and 2 winners change. Lead re-ran village garrison and slice at `d07f56a`: both match.
@@ -75,18 +76,18 @@ Saves (#265, PR #351): `simcli --snapshot-at TICK` saves and reloads mid-run and
 | Run | Command | Hash | Since |
 | --- | --- | --- | --- |
 | movement | `simcli --seed 1 --squads 250 --size 8 --ticks 2400` | `dc884321ebf1f2ee` | #821 |
-| armed | `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `e721f8d926df5fea` | #939 |
+| armed | `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `e36aff4bb2dc0860` | #1323 |
 | pathbench | `pathbench --size 512 --queries 50 --seed 1` (result hash) | `19d95e23d212954e` | #156 |
-| demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `dee99ee5143e4370` | #939 |
-| map 01 | `simcli $M demo --ticks 2400` | `ff5b3faced7ce213` | #939 |
-| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `21d69923383f2462` | #939 |
-| hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `c583294f0b130296` | #939 |
-| mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `600bbec45db95598` | #939 |
-| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `bcec30e5ecf4768b` | #939 |
-| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `8c78f3719cdab2fa` | #939 |
-| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `db38bfc5a242d5c6` | #1212 |
-| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `10cc8d939d4da23d` | #1066 |
-| delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317; the flag came with PR #346) | `4f0371c3d075e9b6` | #939 |
-| breach | `simcli $M slice --breach 400,301 --ticks 4800` (#448, engineers.md 14.1; prints `breach dropped 0 placed 1 blasts 1 gaps 1 cells 3`) | `49c1e5a57e2b9c17` | #1066 |
-| crossing | `simcli $M crossing --ticks 18000` (#1255, crossing.md; prints `crossing won player 1 reason wounded_lost tick 7200 ...`) | `bff32b17f7a2b304` | #1255 |
-| crossing, way round | `simcli $M crossing --ticks 18000 --orders simcore/tests/plans/the_way_round.json` (#1318; prints `crossing won player 0 reason crossed tick 3926 ...`; not yet in the cross-platform CI list) | `bad4e5e97d4e5ff4` | #1318 |
+| demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `bed6718657ecc19a` | #1323 |
+| map 01 | `simcli $M demo --ticks 2400` | `84d779771b1baa8d` | #1323 |
+| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `c188b0d0bc3f77fe` | #1323 |
+| hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `a68fc65ee2be2fad` | #1323 |
+| mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `704765b76a587b1e` | #1323 |
+| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `ed560f3beb0e51a2` | #1323 |
+| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `c9e86b96736bd892` | #1323 |
+| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `e8cf0f605ff778e8` | #1323 |
+| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `a1f694f73f193339` | #1323 |
+| delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317; the flag came with PR #346) | `5d232fb578de846f` | #1323 |
+| breach | `simcli $M slice --breach 400,301 --ticks 4800` (#448, engineers.md 14.1; prints `breach dropped 0 placed 1 blasts 1 gaps 1 cells 3`) | `ae85426006d82b71` | #1323 |
+| crossing | `simcli $M crossing --ticks 18000` (#1255, crossing.md; prints `crossing won player 1 reason wounded_lost tick 7200 ...`) | `52f6ee8ba23852ba` | #1323 |
+| crossing, way round | `simcli $M crossing --ticks 18000 --orders simcore/tests/plans/the_way_round.json` (#1318; prints `crossing won player 0 reason crossed tick 3926 ...`; not yet in the cross-platform CI list) | `ca6d432a86ac33d3` | #1323 |
