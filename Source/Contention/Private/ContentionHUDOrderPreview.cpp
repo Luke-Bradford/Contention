@@ -1,6 +1,8 @@
 // The right-drag order preview (#911, formations.md 11.7): see AContentionHUD::DrawOrderPreview. Every position is the
-// sim's (World::planHalts through the controller's preview); only where on screen to draw is measured from the scene.
+// sim's (World::planHalts through the controller's preview; the approach cue's route and verdicts, #1257, from
+// World::previewRoute and knownEnemySees); only where on screen to draw is measured from the scene.
 
+#include "ContentionApproachCue.h"
 #include "ContentionBattleView.h"
 #include "ContentionCoords.h"
 #include "ContentionHUD.h"
@@ -30,6 +32,9 @@ FLinearColor GhostColour(ECoverGhost Cover)
 }
 
 const FLinearColor LineColour(0.95f, 0.86f, 0.35f, 1.f);
+// The approach cue (#1257): the route pale where no known enemy would see the vehicle, red where one would.
+const FLinearColor CueClearColour(0.82f, 0.84f, 0.86f, 1.f);
+const FLinearColor CueSeenColour(1.f, 0.18f, 0.12f, 1.f);
 constexpr float LiftCm = 20.f;
 constexpr float GhostHeightCm = 150.f;
 constexpr float ArrowMetres = 6.f;
@@ -46,6 +51,22 @@ void AContentionHUD::DrawOrderPreview(const AContentionPlayerController& PC, con
 	const auto OnGround = [&View](FVector2f M, float UpCm) {
 		return ContentionCoords::ToWorld(M.X, M.Y, View.GroundAt(M) + UpCm);
 	};
+	if (const TArray<AContentionPlayerController::FCueLine>* Cue = PC.GetApproachCue())
+	{
+		for (const AContentionPlayerController::FCueLine& L : *Cue)
+		{
+			for (const ContentionApproachCue::FCueRun& R : ContentionApproachCue::Runs(L.Seen))
+			{
+				// One line a cell so it follows the ground; seen stretches thicker. (A dash pattern would restart every cell.)
+				const FLinearColor& Colour = R.bSeen ? CueSeenColour : CueClearColour;
+				const float Thick = R.bSeen ? 3.f : 1.5f;
+				for (int32 I = R.First; I < R.Last; ++I)
+				{
+					DrawWorldLine(OnGround(L.Samples[I], LiftCm), OnGround(L.Samples[I + 1], LiftCm), Colour, 0.f, 0.f, Thick);
+				}
+			}
+		}
+	}
 	if (P->bLine)
 	{
 		DrawWorldLine(OnGround(P->A, LiftCm), OnGround(P->B, LiftCm), LineColour, 8.f * Scaled, 5.f * Scaled, 2.f);

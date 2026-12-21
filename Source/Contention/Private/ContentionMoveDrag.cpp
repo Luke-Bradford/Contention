@@ -3,6 +3,7 @@
 // Move command a click sends, with Command::finalHeading. Presentation never decides (CLAUDE.md rule 3).
 
 #include "Contention.h"
+#include "ContentionApproachCue.h"
 #include "ContentionCoords.h"
 #include "ContentionHUD.h"
 #include "ContentionOrderSettings.h"
@@ -18,6 +19,7 @@ void AContentionPlayerController::BeginMoveDrag(FVector2D Pixel)
 	bMoveCancelled = false;
 	MoveDragGround.Reset();
 	Preview = FOrderPreview();
+	CueLines.Reset();
 	const AContentionHUD* Hud = GetContentionHud();
 	if (Hud && Hud->HitTest(Pixel).Kind != FContentionHudHit::EKind::None)
 	{
@@ -107,7 +109,7 @@ void AContentionPlayerController::EndMoveDrag(FVector2D Pixel, bool bCareful, bo
 	}
 	// A drag is not the first click of a double click, and it spends an armed pace like any ground order.
 	LastGroundClickTime = -1.f;
-	const ContentionHud::EPace Pace = ContentionHud::GroundClickPace(ArmedPace, bCareful, bAdd, false);
+	const ContentionHud::EPace Pace = GroundMovePace(true, bCareful, bAdd, -1.f); // a drag: no double click
 	ArmedPace.Reset();
 	if (OrderMove(A, Pace, B))
 	{
@@ -122,10 +124,12 @@ void AContentionPlayerController::RebuildPreview()
 	const UContentionSimSubsystem* Sim = GetSim();
 	if (!Sim || !Sim->GetSim() || !Settings || Sim->IsMatchOver())
 	{
+		CueLines.Reset();
 		return;
 	}
 	if (Selection.IsEmpty())
 	{
+		CueLines.Reset();
 		return; // PlayerTick prunes the dead from the selection each frame
 	}
 	const simcore::World& World = *Sim->GetSim();
@@ -202,4 +206,68 @@ void AContentionPlayerController::RebuildPreview()
 			G.Men.Add(Man);
 		}
 	}
+	// The pace the release would send (EndMoveDrag, OrderMoveAt), from the keys held now.
+	UpdateApproachCue(GroundMovePace(bDrag, IsCarefulHeld(), IsAddHeld(), LastGroundClickTime));
+}
+
+void AContentionPlayerController::UpdateApproachCue(ContentionHud::EPace Pace)
+{
+	using namespace ContentionApproachCue;
+	const UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim || !Sim->GetSim() || !Settings || Settings->LocalPlayer < 0)
+	{
+		CueLines.Reset();
+		return;
+	}
+	const simcore::World& World = *Sim->GetSim();
+	TArray<FCueLine> Next;
+	for (const FGhostSquad& G : Preview.Squads)
+	{
+		const int64 Vehicle = CueVehicle(World, G.Squad);
+		if (Vehicle == INDEX_NONE)
+		{
+			continue; // infantry, or a knocked-out vehicle: no cue
+		}
+		const simcore::Vec2 P = World.soldierPosition(static_cast<uint32>(Vehicle));
+		const FVector2f Now(P.x, P.y);
+		FCueLine* Old = CueLines.FindByPredicate([&G, Vehicle](const FCueLine& L) {
+			return L.Squad == G.Squad && L.Vehicle == static_cast<uint32>(Vehicle);
+		});
+		FCueLine Line = Old ? MoveTemp(*Old) : FCueLine();
+		// previewRoute() runs a path search: asked when the target or the vehicle has moved, not every frame.
+		const bool bReroute = !Old || FVector2f::Distance(Line.Target, G.Destination) > RetargetMetres
+			|| FVector2f::Distance(Line.AskedFrom, Now) > RerouteMetres;
+		if (bReroute)
+		{
+			Line.Squad = G.Squad;
+			Line.Vehicle = static_cast<uint32>(Vehicle);
+			Line.Target = G.Destination;
+			Line.AskedFrom = Now;
+			Line.Route = CueRoute(World, G.Squad, G.Destination);
+		}
+		// Who is spotted changes with the sim tick, the posture with the pace.
+		if (bReroute || Line.SeenTick != World.tick() || Line.Pace != Pace)
+		{
+			TArray<FVector2f> Drawn = Line.Route;
+			if (!Drawn.IsEmpty())
+			{
+				Drawn[0] = Now; // the line starts where the vehicle stands now
+			}
+			Line.Samples = SampleRoute(Drawn);
+			Line.Seen = SeenAt(World, static_cast<uint8>(Settings->LocalPlayer), Line.Vehicle, Line.Samples, Pace);
+			Line.SeenTick = World.tick();
+			Line.Pace = Pace;
+			// Logged when the target, the pace or the seen stretches change (not the route's length as the vehicle drives).
+			const FString Key = FString::Printf(TEXT("%.1f %.1f %d "), Line.Target.X, Line.Target.Y, static_cast<int32>(Pace))
+				+ FString::Join(SeenStretches(Line.Samples, Line.Seen), TEXT(" ")) + (Line.Route.IsEmpty() ? TEXT("none") : TEXT(""));
+			if (Key != Line.Logged)
+			{
+				Line.Logged = Key;
+				UE_LOG(LogContention, Display, TEXT("%s on tick %u"), *CueLine(G.Squad, Line.Target, Pace, Line.Samples, Line.Seen),
+					World.tick());
+			}
+		}
+		Next.Add(MoveTemp(Line));
+	}
+	CueLines = MoveTemp(Next);
 }

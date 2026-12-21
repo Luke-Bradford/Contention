@@ -12,16 +12,20 @@
 # -Set dash: -ContentionAdvanceTo=510,500 (every squad of both sides ordered there on tick 0, as simcli --advance-to): the
 #   Bulwark drives the lane alone and is killed; the banner and the log's "Match ended: crossing ..." line, to compare
 #   with `simcli ... --scenario crossing --advance-to 510,500 --ticks 464`.
+# -Set cue: the approach cue (crossing.md 7). The Bulwark (squad 3) previews a move into the village with the right button
+#   held (Contention.RightHoldGround): first with the tank unspotted (its route drawn pale, no red: never an unspotted
+#   enemy), then once rifle squad 1, sent fast into the lane at (505, 700), has shown the tank (its road stretch red). The
+#   log's "Cue: ..." lines list the red stretches; Contention.ApproachCue.Crossing checks the same scene in the sim alone.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
-    [ValidateSet("start", "toggle", "dash")][string]$Set = "start",
+    [ValidateSet("start", "toggle", "dash", "cue")][string]$Set = "start",
     [string]$Engine = "D:\UE\5.8"
 )
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\ContentionCapture.ps1"
 
 $gameArgs = @("-ContentionMap=greybox_01", "-ContentionScenario=crossing")
-$pattern = "Orders|Match ended|Battle started|Error:|fps|hash"
+$pattern = "Orders|Match ended|Battle started|Error:|fps|hash|Cue:|usage:"
 # The casualty squad is force 0 at (500, 900); its wounded lie a few metres round it. The exit zone is (440..580, 440..570).
 $squad = @("3=Contention.Select 0", "3.2=Contention.CameraLook 505 905 -90", "3.4=Contention.CursorAt 1700 150")
 
@@ -63,4 +67,22 @@ if ($Set -eq "dash") {
         "26=Shot showui")
     $null = Invoke-ContentionCapture -Out $Out -Name "dash" -Schedule $schedule -ShotNames @("banner") -Seconds 27 `
         -GameArgs ($gameArgs + @("-ContentionAdvanceTo=510,500")) -LogPattern $pattern -Engine $Engine
+}
+if ($Set -eq "cue") {
+    # Each hold: camera, then the right button held on the target, the still, then Esc and release (nothing is sent).
+    # Screen-up is north (yaw -90). At 150 m the view spans about 140 m of road, so it is centred between the open road
+    # and the target (512, 605); at 380 m the Bulwark and the open road are in view, with a nearer target (512, 650), as
+    # (512, 605) falls just below the frame there.
+    # The tank is first spotted about 63 s after squad 1's order (the automation test: tick 1260 for an order on tick 2).
+    $hold = "Contention.RightHoldGround 512 605"
+    $schedule = @(
+        "3=Contention.Select 3", "3.2=Contention.CameraLook 513 655 -90", "3.4=Contention.CameraGame 150",
+        "6=$hold", "8=Shot showui", "8.5=Contention.Cancel", "8.6=Contention.RightRelease",
+        "9=Contention.Select 1", "9.2=Contention.Move 505 700 fast", "9.4=Contention.Select 3",
+        "80=$hold", "82=Shot showui", "82.5=Contention.Cancel", "82.6=Contention.RightRelease", "82.8=Contention.Select 3",
+        "83=Contention.CameraLook 515 755 -90", "83.2=Contention.CameraGame 380",
+        "86=Contention.RightHoldGround 512 650", "88=Shot showui", "88.5=Contention.Cancel", "88.6=Contention.RightRelease"
+    )
+    $null = Invoke-ContentionCapture -Out $Out -Name "cue" -Schedule $schedule -ShotNames @("unspotted_150", "spotted_150", "spotted_380") `
+        -Seconds 89 -GameArgs $gameArgs -LogPattern $pattern -Engine $Engine
 }

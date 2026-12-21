@@ -90,7 +90,8 @@ private:
 	void DrawMoveLines(const class AContentionPlayerController& PC, const simcore::World& World);
 	// Right button held on ground (#911): a ghost per man where he would halt, coloured by cover rank (green heavy, yellow
 	// light, red none, blue hidden), a shield at each squad that would be in cover, the facing arrow and, for several
-	// squads, the line they spread along. Reads the controller's preview, which reads the sim; draws only.
+	// squads, the line they spread along; for a vehicle, the approach cue (#1257): its route, red where an enemy the
+	// player has spotted would see it. Reads the controller's preview, which reads the sim; draws only.
 	void DrawOrderPreview(const class AContentionPlayerController& PC, const class AContentionBattleView& View);
 	void DrawDragBox();
 	// Firing arcs (arcs.md 10, #930, ContentionHUDArcs.cpp): the selected teams' fans (H-3), vehicles' guard chevrons (H-2),

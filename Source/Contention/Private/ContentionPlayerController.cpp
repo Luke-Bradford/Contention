@@ -1091,9 +1091,8 @@ void AContentionPlayerController::OrderMoveAt(FVector2D Pixel, bool bCareful, bo
 	}
 	const float Now = GetWorld()->GetRealTimeSeconds();
 	const bool bArmed = ArmedPace.IsSet();
-	const bool bSecond = PreviousGroundClick >= 0.f && LastGroundClickBattle == Sim->GetBattleSerial()
-		&& Now - PreviousGroundClick <= GetDefault<UContentionHudSettings>()->DoubleClickSeconds;
-	const ContentionHud::EPace Pace = ContentionHud::GroundClickPace(ArmedPace, bCareful, bAdd, bSecond);
+	const bool bSecond = IsSecondGroundClick(PreviousGroundClick);
+	const ContentionHud::EPace Pace = GroundMovePace(false, bCareful, bAdd, PreviousGroundClick);
 	ArmedPace.Reset();
 	if (OrderMove(ContentionCoords::ToSim(Ground), Pace))
 	{
@@ -1105,6 +1104,19 @@ void AContentionPlayerController::OrderMoveAt(FVector2D Pixel, bool bCareful, bo
 			LastGroundClickBattle = Sim->GetBattleSerial();
 		}
 	}
+}
+
+bool AContentionPlayerController::IsSecondGroundClick(float PreviousGroundClick) const
+{
+	const UContentionSimSubsystem* Sim = GetSim();
+	return Sim && PreviousGroundClick >= 0.f && LastGroundClickBattle == Sim->GetBattleSerial()
+		&& GetWorld()->GetRealTimeSeconds() - PreviousGroundClick <= GetDefault<UContentionHudSettings>()->DoubleClickSeconds;
+}
+
+ContentionHud::EPace AContentionPlayerController::GroundMovePace(bool bDrag, bool bCareful, bool bAdd, float PreviousGroundClick) const
+{
+	// A drag is never the second click of a double click (EndMoveDrag).
+	return ContentionHud::GroundClickPace(ArmedPace, bCareful, bAdd, !bDrag && IsSecondGroundClick(PreviousGroundClick));
 }
 
 TOptional<uint32> AContentionPlayerController::BuildingAtPixel(FVector2D Pixel, simcore::CellXY& OutCell) const
@@ -2465,6 +2477,29 @@ FAutoConsoleCommandWithWorldAndArgs RightHoldCommand(TEXT("Contention.RightHold"
 		else
 		{
 			UE_LOG(LogContention, Warning, TEXT("usage: Contention.RightHold <x1> <y1> <x2> <y2> (viewport pixels, in a game)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs RightHoldGroundCommand(TEXT("Contention.RightHoldGround"),
+	TEXT("Contention.RightHoldGround <x> <y>: the pointer on the pixel that shows this sim point (metres), the right button "
+		 "pressed and held there: the order preview of a click on that point (and a vehicle's approach cue, #1257) shows "
+		 "until Contention.RightRelease or Contention.Cancel. Keep the camera still: the pixel stays put."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		TArray<float> P;
+		bool bAdd = false;
+		float X = 0.f;
+		float Y = 0.f;
+		if (PC && ParsePixels(Args, 2, P, bAdd) && !bAdd && PC->SetVirtualPointerAtGround(FVector2f(P[0], P[1]))
+			&& PC->GetPointerPixel(X, Y))
+		{
+			PC->BeginMoveDrag(FVector2D(X, Y));
+			PC->UpdateMoveDrag(FVector2D(X, Y));
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning,
+				TEXT("usage: Contention.RightHoldGround <x> <y> (sim metres, in a battle, a point the camera shows)"));
 		}
 	}));
 
