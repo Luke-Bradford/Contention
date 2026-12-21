@@ -228,6 +228,46 @@ bool FContentionVfxMissTest::RunTest(const FString&)
 		TestEqual(TEXT("a man: 2.2 unchanged"), MissClearM(Unit("adc_rifle_squad")), 0.f);
 		TestEqual(TEXT("an engineer: 2.2 unchanged"), MissClearM(Unit("adc_combat_engineers")), 0.f);
 		TestEqual(TEXT("no unit"), MissClearM(nullptr), 0.f);
+
+		// #1344: near misses. S fires north (+y) at T, his cover 1 m short of him; Side is across the line of fire.
+		const FVector2f CoverAt = T - FVector2f(0.f, 1.f);
+		TestTrue(TEXT("NearMissPoint: moved across the line only"),
+			NearMissPoint(CoverAt, S, T, 0.5f).Equals(CoverAt + FVector2f(-0.5f, 0.f), 1e-3f));
+		TestTrue(TEXT("NearMissPoint: shooter on the target is finite"), NearMissPoint(T, T, T, 0.5f).Equals(T + FVector2f(0.f, 0.5f), 1e-3f));
+		FConfig Near;
+		Near.NearMissShare = 0.5f;
+		Near.NearMissSideM = 0.6f;
+		int32 NearCount = 0, TankNear = 0, NoneNear = 0;
+		bool bNearIn = true, bPastSame = true, bTankSame = true, bSameDraws = true, bAgree = true;
+		for (int32 Seed = 0; Seed < 1000; ++Seed)
+		{
+			const uint32 Step = static_cast<uint32>(Seed);
+			auto Cover = [&] { return CoverAt; };
+			FRandomStream Man = CosmeticStream(Step, 1), Audio = CosmeticStream(Step, 1), Tank = CosmeticStream(Step, 1);
+			FRandomStream Plain = CosmeticStream(Step, 1), PlainTank = CosmeticStream(Step, 1), None = CosmeticStream(Step, 1);
+			bool bNear = false, bTankNear = false, bNoneNear = false;
+			const FVector2f M = MissEnd(Man, S, T, 1.2f, 900.f, Unit("adc_rifle_squad"), Near, Cover, &bNear);
+			// The audio passes no OutNear: the same event ends at the same point.
+			bAgree &= M.Equals(MissEnd(Audio, S, T, 1.2f, 900.f, Unit("adc_rifle_squad"), Near, Cover), 0.f);
+			const FVector2f Past = MissPoint(Plain, S, T, 1.2f, 900.f);
+			bNearIn &= !bNear || (FMath::Abs(M.X - CoverAt.X) <= 0.6f + 1e-3f && FMath::IsNearlyEqual(M.Y, CoverAt.Y, 1e-3f));
+			bPastSame &= bNear || M.Equals(Past, 0.f);
+			const FVector2f V = MissEnd(Tank, S, T, 1.2f, 900.f, Unit("adc_mbt"), Near, Cover, &bTankNear);
+			bTankSame &= V.Equals(MissPoint(PlainTank, S, T, 1.2f, 900.f, VehicleMissClearM), 0.f);
+			MissEnd(None, S, T, 1.2f, 900.f, nullptr, Near, Cover, &bNoneNear);
+			NearCount += bNear ? 1 : 0;
+			TankNear += bTankNear ? 1 : 0;
+			NoneNear += bNoneNear ? 1 : 0;
+			bSameDraws &= Man.GetCurrentSeed() == Tank.GetCurrentSeed(); // whatever the target, the stream moves on alike
+		}
+		TestTrue(TEXT("near misses: about half of 1000"), NearCount > 430 && NearCount < 570);
+		TestTrue(TEXT("near misses: on his cover, within side_m of the line"), bNearIn);
+		TestTrue(TEXT("the other misses at a man end at the miss point"), bPastSame);
+		TestTrue(TEXT("a miss at a tank ends at its miss point"), bTankSame);
+		TestEqual(TEXT("no near miss at a tank"), TankNear, 0);
+		TestEqual(TEXT("no near miss with no unit"), NoneNear, 0);
+		TestTrue(TEXT("effects and audio agree"), bAgree);
+		TestTrue(TEXT("same draws for a man and a tank"), bSameDraws);
 	}
 
 	// T-VFX-5

@@ -43,6 +43,7 @@ def parse(lines):
             "impact": (int(g["in"]), float(g["ipx"])),
             "tracer": (int(g["tn"]), float(g["tlen"])),
             "tracer_width": float(g["tw"]),
+            # The game counts no smoke of its own: Muzzle lays one set of smoke with every flash it admits, so the flash tally is it.
             "spawned": {"flash": int(g["sf"]), "smoke": int(g["sf"]), "impact": int(g["si"]), "tracer": int(g["st"])},
         }
     return [frames[k] for k in sorted(frames)]
