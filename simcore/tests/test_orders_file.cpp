@@ -3,8 +3,8 @@
 // directly; a route's later legs go out once the squad has stopped moving; and the two example plans of
 // simcore/tests/plans/ reach the outcome each one documents ("expect").
 //
-// Worlds here are map 01 with scenario_crossing.json (5 forces: 0-3 player 0, 4 player 1; the map is 1,024
-// m), built as simcli builds them.
+// Worlds here are map 01 with scenario_crossing.json (5 forces: 0-3 player 0, 4 player 1), built as simcli
+// builds them; the map's edge is read from the loaded map.
 
 #include <doctest/doctest.h>
 
@@ -123,7 +123,7 @@ TEST_CASE("orders file: every order parses to its entry, sorted by tick in file 
     const auto e = parsed(R"([
         {"tick": 5, "squad": 0, "order": "stop"},
         {"tick": 2, "squad": 1, "order": "move", "to": [500, 700], "pace": "careful"},
-        {"tick": 2, "squad": 1, "order": "move", "route": [[1, 2], [3, 4], [1023, 0]]},
+        {"tick": 2, "squad": 1, "order": "move", "route": [[1, 2], [3, 4], [5, 6]]},
         {"tick": 0, "squad": 2, "order": "face", "at": [10, 20]},
         {"tick": 3, "squad": 0, "order": "fall_back"},
         {"tick": 3, "squad": 0, "order": "fire_at_will"},
@@ -158,7 +158,7 @@ TEST_CASE("orders file: every order parses to its entry, sorted by tick in file 
     CHECK(e[1].pace == MovePace::Careful);
     CHECK(e[1].points == std::vector<Vec2>{{500, 700}});
     CHECK(e[2].pace == MovePace::Normal); // the default
-    CHECK(e[2].points == std::vector<Vec2>{{1, 2}, {3, 4}, {1023, 0}});
+    CHECK(e[2].points == std::vector<Vec2>{{1, 2}, {3, 4}, {5, 6}});
     CHECK(e[8].on);
     CHECK_FALSE(e[9].on);
     CHECK(e[11].other == 3);
@@ -197,9 +197,14 @@ TEST_CASE("orders file: bad input is refused whole, naming the entry") {
             100);
     refused(R"([{"tick": -1, "squad": 0, "order": "stop"}])", "orders[0].tick", "outside the run");
     CHECK(parsed(R"([{"tick": 99, "squad": 0, "order": "stop"}])", 100).size() == 1);
-    // A point off the 1,024 m map (0 .. 1023), or not whole metres.
-    refused(R"([{"tick": 0, "squad": 0, "order": "move", "to": [1024, 5]}])", "orders[0].to",
-            "[1024, 5] is off the map");
+    // A point off the map (0 .. edge - 1, the edge from the loaded map), or not whole metres.
+    const std::string edge = std::to_string(map01().map->sizeM),
+                      last = std::to_string(map01().map->sizeM - 1);
+    refused(R"([{"tick": 0, "squad": 0, "order": "move", "to": [)" + edge + R"(, 5]}])", "orders[0].to",
+            "[" + edge + ", 5] is off the map (0 to " + last + " m)");
+    CHECK(
+        parsed(R"([{"tick": 0, "squad": 0, "order": "move", "to": [)" + last + ", " + last + "]}]").size() ==
+        1);
     refused(R"([{"tick": 0, "squad": 0, "order": "move", "route": [[5, 5], [5, -1]]}])", "orders[0].route[1]",
             "off the map");
     refused(R"([{"tick": 0, "squad": 0, "order": "smoke", "at": [5.5, 5]}])", "orders[0].at", "whole metres");
