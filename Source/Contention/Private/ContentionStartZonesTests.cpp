@@ -4,6 +4,8 @@
 #include "Misc/AutomationTest.h"
 #include "simcore/types.h"
 
+#include <limits>
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 // Run: UnrealEditor-Cmd.exe <worktree>\Contention.uproject -ExecCmds="Automation RunTests Contention.StartZones;Quit" -unattended
@@ -104,21 +106,78 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionStartZonesMaterialTest, "Contention.
 
 bool FContentionStartZonesMaterialTest::RunTest(const FString&)
 {
-	// The outline's material (tools/unreal/setup_zone_line.py): masked so Opacity can dither it out, on the instanced kerb.
-	// Without it the view logs once and the outlines stay solid until gone_by_s, then go.
+	// The outline's material (tools/unreal/setup_zone_line.py): translucent so Opacity fades it (#1309: a masked dither wrote the
+	// mark's depth, which darkened the ground round it), on the instanced ribbon. Without it the view logs once and the outlines
+	// stay solid until gone_by_s, then go.
 	UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Vfx/M_ZoneLine.M_ZoneLine"));
 	if (!TestNotNull(TEXT("M_ZoneLine (run tools/unreal/setup_zone_line.py)"), M))
 	{
 		return false;
 	}
 	const UMaterial* Base = M->GetMaterial();
-	TestEqual(TEXT("masked"), Base->BlendMode.GetValue(), BLEND_Masked);
+	TestEqual(TEXT("translucent"), Base->BlendMode.GetValue(), BLEND_Translucent);
 	TestTrue(TEXT("used with instanced static meshes"), Base->GetUsageByFlag(MATUSAGE_InstancedStaticMeshes));
 	float Opacity = 0.f;
 	TestTrue(TEXT("has an Opacity parameter"), M->GetScalarParameterValue(FName(TEXT("Opacity")), Opacity));
 	TestEqual(TEXT("Opacity defaults to solid"), Opacity, 1.f);
 	FLinearColor Colour;
 	TestTrue(TEXT("has a Color parameter"), M->GetVectorParameterValue(FName(TEXT("Color")), Colour));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionStartZonesDrapeTest, "Contention.StartZones.Drape",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionStartZonesDrapeTest::RunTest(const FString&)
+{
+	// #1309: an edge is cut into pieces of at most StepM (2 m), each lying on the ground from one point to the next.
+	TestEqual(TEXT("Brodek Vale's 1023 m edge: 512 pieces"), PieceCount(1023.f), 512);
+	TestEqual(TEXT("a short edge is one piece"), PieceCount(0.5f), 1);
+	TestEqual(TEXT("exactly one step: one piece"), PieceCount(2.f), 1);
+	TestEqual(TEXT("no length: none"), PieceCount(0.f), 0);
+	TestEqual(TEXT("negative: none"), PieceCount(-3.f), 0);
+	TestEqual(TEXT("not finite: none"), PieceCount(std::numeric_limits<float>::quiet_NaN()), 0);
+	TestEqual(TEXT("a bad step falls back to StepM"), PieceCount(8.f, 0.f), 4);
+	TestEqual(TEXT("bounded"), PieceCount(1.0e9f), 100000);
+	TestEqual(TEXT("bounded past the int range"), PieceCount(1.0e30f), 100000);
+	TestEqual(TEXT("bounded at the largest float"), PieceCount(std::numeric_limits<float>::max()), 100000);
+
+	const float W = 150.f;
+	const float T = 2.f;
+	const float Lift = 25.f;
+	// Flat, along world X: over the line's middle, its underside Lift up, exactly the line's length (no overhang asked).
+	const FTransform Flat = Piece(FVector(0.0, 0.0, 100.0), FVector(400.0, 0.0, 100.0), W, T, Lift);
+	TestTrue(TEXT("flat: centre"), Flat.GetLocation().Equals(FVector(200.0, 0.0, 126.0), 0.01));
+	TestTrue(TEXT("flat: size"), Flat.GetScale3D().Equals(FVector(4.0, 1.5, 0.02), 1e-4));
+	TestTrue(TEXT("flat: no turn"), Flat.GetRotation().Equals(FQuat::Identity, 1e-5));
+
+	// Up a 3 m rise over 4 m, heading world -Y: the piece's X axis runs along the line, no roll (its Y axis stays level), and its
+	// two ends' centres sit straight above the two points, so the next piece (from To) meets it edge to edge.
+	const FVector From(1000.0, 0.0, 0.0);
+	const FVector To(1000.0, -400.0, 300.0);
+	const FTransform Up = Piece(From, To, W, T, Lift);
+	const FVector Along = (To - From).GetSafeNormal();
+	TestTrue(TEXT("slope: X along the line"), Up.GetUnitAxis(EAxis::X).Equals(Along, 1e-4));
+	TestEqual(TEXT("slope: Y level (no roll)"), Up.GetUnitAxis(EAxis::Y).Z, 0.0, 1e-4);
+	TestTrue(TEXT("slope: length 5 m"), Up.GetScale3D().Equals(FVector(5.0, 1.5, 0.02), 1e-4));
+	const FVector Lifted(0.0, 0.0, Lift + T * 0.5);
+	TestTrue(TEXT("slope: start end over From"), Up.TransformPosition(FVector(-50.0, 0.0, 0.0)).Equals(From + Lifted, 0.01));
+	TestTrue(TEXT("slope: far end over To"), Up.TransformPosition(FVector(50.0, 0.0, 0.0)).Equals(To + Lifted, 0.01));
+	const FTransform Next = Piece(To, To + FVector(0.0, -400.0, 0.0), W, T, Lift);
+	TestTrue(TEXT("slope: the next piece starts where this one ends"),
+		Next.TransformPosition(FVector(-50.0, 0.0, 0.0)).Equals(Up.TransformPosition(FVector(50.0, 0.0, 0.0)), 0.01));
+
+	// An edge's first piece reaches back past From by the overhang, its far end unmoved.
+	const FTransform First = Piece(From, To, W, T, Lift, W * 0.5f);
+	TestTrue(TEXT("overhang: longer by it"), First.GetScale3D().Equals(FVector(5.75, 1.5, 0.02), 1e-4));
+	TestTrue(TEXT("overhang: start pushed back"),
+		First.TransformPosition(FVector(-50.0, 0.0, 0.0)).Equals(From - Along * (W * 0.5) + Lifted, 0.01));
+	TestTrue(TEXT("overhang: far end over To"), First.TransformPosition(FVector(50.0, 0.0, 0.0)).Equals(To + Lifted, 0.01));
+
+	// No length: a W square standing on the point.
+	const FTransform Dot = Piece(From, From, W, T, Lift);
+	TestTrue(TEXT("no length: square"), Dot.GetScale3D().Equals(FVector(1.5, 1.5, 0.02), 1e-4));
+	TestTrue(TEXT("no length: over the point"), Dot.GetLocation().Equals(From + Lifted, 0.01));
 	return true;
 }
 

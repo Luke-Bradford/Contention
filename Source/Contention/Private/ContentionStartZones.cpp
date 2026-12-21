@@ -78,4 +78,31 @@ bool LoadFade(FFade& Out)
 	UE_LOG(LogContention, Warning, TEXT("Start zones: %s: %s; the outlines fade on the default times"), *File, *Error);
 	return false;
 }
+
+int32 PieceCount(float LengthM, float PieceM)
+{
+	if (!FMath::IsFinite(LengthM) || LengthM <= 0.f)
+	{
+		return 0;
+	}
+	const float Step = FMath::IsFinite(PieceM) && PieceM > 0.f ? PieceM : StepM;
+	// A map is at most a few km a side: the clamp only stops a bad number from asking for millions of instances. Clamped as a float,
+	// before the conversion, so a huge finite length cannot overflow the int.
+	return static_cast<int32>(FMath::Clamp(FMath::CeilToFloat(LengthM / Step), 1.f, 100000.f));
+}
+
+FTransform Piece(const FVector& FromCm, const FVector& ToCm, float WidthCm, float ThickCm, float LiftCm, float StartOverhangCm)
+{
+	const FVector Along = ToCm - FromCm;
+	const double Length = Along.Size();
+	if (Length <= UE_KINDA_SMALL_NUMBER)
+	{
+		return FTransform(FQuat::Identity, FromCm + FVector(0.0, 0.0, LiftCm + ThickCm * 0.5), FVector(WidthCm, WidthCm, ThickCm) / 100.0);
+	}
+	// Yaw and pitch along the line, no roll (MakeFromX keeps the piece's Y axis level).
+	const FVector Dir = Along / Length;
+	const FQuat Turn = FRotationMatrix::MakeFromX(Dir).ToQuat();
+	const FVector Centre = (FromCm + ToCm) * 0.5 - Dir * (StartOverhangCm * 0.5) + FVector(0.0, 0.0, LiftCm + ThickCm * 0.5);
+	return FTransform(Turn, Centre, FVector(Length + StartOverhangCm, WidthCm, ThickCm) / 100.0);
+}
 } // namespace ContentionStartZones
