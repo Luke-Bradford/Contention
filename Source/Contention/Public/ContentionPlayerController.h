@@ -133,6 +133,25 @@ public:
 		TArray<FGhostSquad> Squads;
 	};
 	const FOrderPreview* GetOrderPreview() const { return bMoveDown && !bMoveCancelled && bMoveEligible ? &Preview : nullptr; }
+	// The approach cue (#1257, crossing.md 7, ContentionApproachCue.h): for each previewed squad that is one vehicle, the
+	// route its Move would take (World::previewRoute) sampled every cell, and for each sample whether an enemy the local
+	// player has spotted now would see the vehicle there at the move's pace (World::knownEnemySees). Kept while the
+	// preview shows; the route is asked again when the target or the vehicle moves (ContentionApproachCue::RerouteMetres),
+	// the verdicts every sim tick and whenever the pace changes.
+	struct FCueLine
+	{
+		uint32 Squad = 0;
+		uint32 Vehicle = 0;
+		FVector2f Target = FVector2f::ZeroVector;
+		FVector2f AskedFrom = FVector2f::ZeroVector; // where the vehicle stood when the route was asked
+		TArray<FVector2f> Route; // the vehicle's position then, then previewRoute()'s waypoints
+		TArray<FVector2f> Samples; // the drawn line: where the vehicle stands now, then Route past it
+		TArray<bool> Seen; // one per sample
+		uint32 SeenTick = MAX_uint32;
+		ContentionHud::EPace Pace = ContentionHud::EPace::Normal;
+		FString Logged; // what the last logged line said (target, pace, seen stretches): logged again only when it changes
+	};
+	const TArray<FCueLine>* GetApproachCue() const { return GetOrderPreview() ? &CueLines : nullptr; }
 	void BeginMoveDrag(FVector2D Pixel);
 	void UpdateMoveDrag(FVector2D Pixel);
 	// Release at Pixel: sends the order unless cancelled. bCareful and bAdd: the keys held, as OrderMoveAt.
@@ -232,6 +251,13 @@ private:
 	void OnMove(const FInputActionValue& Value);
 	void OnMoveReleased(const FInputActionValue& Value);
 	void RebuildPreview();
+	// Refreshes CueLines for the preview's squads at Pace (RebuildPreview, every frame the right button is down).
+	void UpdateApproachCue(ContentionHud::EPace Pace);
+	// The pace a ground Move sent now would carry (orders.md 2, ContentionHud::GroundClickPace): the release's own rule,
+	// shared by OrderMoveAt, EndMoveDrag and the approach cue. bDrag: a drag is never the second click of a double click.
+	// PreviousGroundClick: the last plain ground click's real time (LastGroundClickTime before the click resets it).
+	ContentionHud::EPace GroundMovePace(bool bDrag, bool bCareful, bool bAdd, float PreviousGroundClick) const;
+	bool IsSecondGroundClick(float PreviousGroundClick) const; // within DoubleClickSeconds, in this battle
 	// A right click on a standing building with infantry selected (buildings.md 13): see GarrisonClickPace. A plain first
 	// click is held until the double-click time has passed (FlushGarrison, PlayerTick), then goes out at normal pace.
 	void GarrisonClick(FVector2f TargetMetres, bool bCareful);
@@ -330,6 +356,7 @@ private:
 	FVector MovePressWorld = FVector::ZeroVector;
 	TOptional<FVector2f> MoveDragGround; // set once the pointer is past the threshold and over ground
 	FOrderPreview Preview;
+	TArray<FCueLine> CueLines;
 	FVector LastOrderWhere = FVector::ZeroVector;
 	float LastOrderTime = -1.f;
 	bool bPressOnHud = false; // the left press landed on the HUD: its release selects nothing
