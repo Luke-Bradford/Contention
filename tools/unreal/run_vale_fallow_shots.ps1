@@ -1,5 +1,6 @@
 # Brodek Vale ground trial (#1283): Codex's Fallow delivery (Saved/Court/Fallow916Kit, tools/art/court/FALLOW.md) against the default
-# ground (Furrow916Kit since #1234). Fallow changes only the five idle strips (strip_3, 7, 11, 16, 20) of the two maps; everything else,
+# ground (Furrow916Kit since #1234). Fallow is Codex's Silt maps (wet wheel tracks on the lanes) with the five idle strips (strip_3, 7,
+# 11, 16, 20) redrawn, so against Furrow those two things differ in the two maps (the moisture channel is the same); everything else,
 # the material, the scans, the traffic and track passes and moisture.bin, is the same. Off screen, BelowNormal (ContentionCapture.ps1,
 # #461); the change is about the battle map, so these runs load brodek_vale with scenario valley. Take the editor lock first
 # (Saved/Court/Editor.lock). Look only: the sim reads none of it, and every run logs its battle hashes.
@@ -38,7 +39,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Out,
     [ValidateSet("plots", "lane", "battle", "frametime")][string]$Set = "plots",
     [ValidateRange(1, 8)][int]$Rounds = 4,
-    [ValidatePattern("^[A-Za-z0-9]{1,24}$")][string]$Variant = "Fallow",
+    [ValidatePattern("^[A-Za-z0-9]{1,24}\z")][string]$Variant = "Fallow",
     [ValidateSet("tread1", "tread0")][string[]]$Runs = @("tread1", "tread0"),
     [string]$Engine = "D:\UE\5.8"
 )

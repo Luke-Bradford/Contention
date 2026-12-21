@@ -31,9 +31,10 @@ and imports its two maps as T_ValeGround_Albedo_<tag> and T_ValeGround_Substrate
 scans and the default maps are left as they are:
   set CONTENTION_VALE_GROUND=D:/Repos/Contention/Saved/Court/Furrow916Kit
   set CONTENTION_VALE_GROUND_VARIANT=Furrow
-#1283 trials Codex's Fallow kit (tools/art/court/FALLOW.md; idle strips 3, 7, 11, 16 and 20 only) the same way, as the variant
-Fallow (CONTENTION_VALE_GROUND=<main checkout>/Saved/Court/Fallow916Kit, CONTENTION_VALE_GROUND_VARIANT=Fallow); Furrow stays the
-default. Captures: tools/unreal/run_vale_fallow_shots.ps1.
+#1283 trials Codex's Fallow kit (tools/art/court/FALLOW.md) the same way, as the variant Fallow
+(CONTENTION_VALE_GROUND=<main checkout>/Saved/Court/Fallow916Kit, CONTENTION_VALE_GROUND_VARIANT=Fallow); Furrow stays the default.
+Fallow is Codex's Silt maps (wet wheel tracks on the lanes) with the idle strips 3, 7, 11, 16 and 20 redrawn, so against Furrow
+both differ. Captures: tools/unreal/run_vale_fallow_shots.ps1.
 
 #1235: the material ends with Codex's track pass (tools/art/court/tread_material.py connect(), TREAD.md 4): TreadMask, TreadArea and
 TreadAmount, set at run time by the battle view's track layer (ContentionTread). TreadAmount defaults to 0, which draws the ground
