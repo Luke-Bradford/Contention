@@ -573,6 +573,42 @@ def missiles_errors(doc: dict, weapons: dict[str, dict]) -> list[str]:
 STANCE_ORDER = ("prone", "crouched", "standing")  # height-sight.md §2.1: eye heights strictly rise in this order
 
 
+def hulks_errors(doc: dict) -> list[str]:
+    """Cross-checks on combat_rules.json `hulks` (#1334, docs/design/wrecks.md §10, #1319). The block is optional
+    (review lesson 61): absent, nothing is checked. The schema holds ranges, keys and types.
+
+    1. footprint_m: each class's length_m >= width_m.
+    2. footprint_m's classes equal vehicle_damage.crew's (the vehicle classes that can die and leave a hulk).
+    3. burning.smoke: build_s + fade_s <= burning.burn_s (the cloud is gone by the time the fire is out).
+    4. immobilised true: los.peek_cells >= 2 and features.hulk.peek, so a live immobilised vehicle is never hidden
+       by its own hulk (wrecks.md §3.1: every footprint cell is within Chebyshev 2 of its vehicle's cell)."""
+    if "hulks" not in doc:
+        return []
+    hk, where = doc["hulks"], "combat_rules.json: hulks"
+    errors: list[str] = []
+    for cls, row in hk["footprint_m"].items():                                           # 1
+        if not row["length_m"] >= row["width_m"]:
+            errors.append(f"{where}.footprint_m.{cls}: length_m {row['length_m']} is below width_m {row['width_m']}")
+    crew = set(doc["vehicle_damage"]["crew"])                                            # 2
+    for missing in sorted(crew - set(hk["footprint_m"])):
+        errors.append(f"{where}.footprint_m has no row for vehicle class '{missing}' (vehicle_damage.crew has it)")
+    for extra in sorted(set(hk["footprint_m"]) - crew):
+        errors.append(f"{where}.footprint_m: '{extra}' is not a vehicle_damage.crew class")
+    burn, smoke = hk["burning"]["burn_s"], hk["burning"]["smoke"]                        # 3
+    if not smoke["build_s"] + smoke["fade_s"] <= burn:
+        errors.append(f"{where}.burning.smoke: build_s {smoke['build_s']} + fade_s {smoke['fade_s']} "
+                      f"exceeds burning.burn_s {burn}")
+    if hk["immobilised"]:                                                                # 4
+        peek_cells = doc["los"]["peek_cells"]
+        if not peek_cells >= 2:
+            errors.append(f"{where}.immobilised: needs los.peek_cells >= 2 (is {peek_cells}), or a live "
+                          f"immobilised vehicle is hidden by its own hulk")
+        if not doc["features"]["hulk"]["peek"]:
+            errors.append(f"{where}.immobilised: needs features.hulk.peek true, or a live immobilised vehicle "
+                          f"is hidden by its own hulk")
+    return errors
+
+
 def height_sight_errors(doc: dict) -> list[str]:
     """Cross-checks on combat_rules.json `height_sight` (#1322, docs/design/height-sight.md §2.1, §14 item 1). The
     block is optional (review lesson 61): absent, nothing is checked. The schema covers shapes, ranges and keys.
@@ -1235,6 +1271,7 @@ def main() -> int:
         errors.extend(building_fire_errors(rules_doc))
         errors.extend(missiles_errors(rules_doc, {w["id"]: w for w in weapons}))
         errors.extend(height_sight_errors(rules_doc))  # #1322
+        errors.extend(hulks_errors(rules_doc))  # #1334
         errors.extend(transport_errors(rules_doc, {u["id"]: u for u in units}))
         errors.extend(optics_errors(rules_doc, {u["id"]: u for u in units}))
         errors.extend(arcs_errors(rules_doc, {u["id"]: u for u in units}, {w["id"]: w for w in weapons}))
