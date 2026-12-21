@@ -35,7 +35,7 @@ that was bent for fun says so).
 | cell | a 2 m × 2 m gameplay grid cell (`kCellSizeM`); a soldier is in the cell its position falls in |
 | tick | 1/20 s (`kTicksPerSecond = 20`); "N s" in data means `round(N × 20)` ticks |
 | ground soldier | a soldier whose class has `air: false`. Air classes (helicopter, drone) are outside everything on this page for now |
-| feature | a hedge, wall, building or hulk occupying a cell (from the map, #73; hulks later). At most one per cell |
+| feature | a hedge, wall, building or hulk occupying a cell (from the map, #73; hulks are placed by the sim when a vehicle dies or is immobilised: `wrecks.md`, #1319, designed). At most one per cell |
 | opacity | how much a ray is blocked, 0 = clear; **≥ 1 = no line of sight** |
 
 ---
@@ -96,7 +96,7 @@ What blocks and what does not (values in `combat_rules.json`):
 | Hedge | `opacity` 1.0, `peek` | blocks sight across it, **unless the hedge is within 2 cells (4 m) of either end**: a man right behind a hedge sees out and can be seen |
 | Wall (stone/brick, ~1.2 m) | `opacity` 0 | low: does not block sight. It is cover, not a screen |
 | Building | `opacity` 1.0, no peek | always blocks. Building cells stay impassable; infantry inside a building fire from its facade cells, and upper floors see over hedges (garrisons: `buildings.md`, #201, designed) |
-| Hulk (vehicle wreck, later) | `opacity` 1.0, `peek` | like a hedge you can also hide behind |
+| Hulk (vehicle wreck: `wrecks.md`, #1319, designed) | `opacity` 1.0, `peek` | like a hedge you can also hide behind; a burning one gives no cover (`wrecks.md` §5) |
 
 **Realism vs fun:** 50 m of forest is a summer European mixed wood (real sight lines vary 20–100 m).
 Hedge "peek" stands in for stance and height, which the 2D model lacks: it makes hedgerows firing lines,
