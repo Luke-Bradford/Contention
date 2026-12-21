@@ -5,8 +5,8 @@ Usage: python tools/unreal/tread_frames.py <baseline.csv> <other.csv> ...
 For each file: the frame count, mean, p95 and worst FrameTime, and the thread and GPU means, then the same split into the frames
 that observed a sim tick (ContentionTread/Observed), the rest, and the slowest 5 %. For every file after the first: the columns
 whose mean rose most against the first file, over all frames and over each file's own slowest 5 %. The profiler writes one row
-per frame; text columns (EVENTS) count as 0, a short frame row is padded with 0 so every column has one value per frame, and the
-metadata rows at the end are skipped.
+per frame; text columns (EVENTS) count as 0, and a short frame row is padded with 0 so every column has one value per frame. The
+frames end at the header row the profiler repeats after them (or at its [HasHeaderRowAtEnd] metadata row).
 """
 import csv
 import statistics
@@ -28,8 +28,10 @@ def load(path):
     head = rows[0]
     frames = []
     for row in rows[1:]:
-        if not row or row[0].startswith("[") or len(row) < len(head) // 2:
-            break  # the metadata rows after the last frame
+        if row == head or (row and row[0].startswith("[")):
+            break  # the profiler repeats the header after the last frame, then writes its [metadata] row
+        if not row:
+            continue
         # Every frame gets every column (a short row is padded with 0, a long one cut), so all columns stay frame-aligned.
         values = [number(x) for x in row[:len(head)]]
         frames.append(values + [0.0] * (len(head) - len(values)))
