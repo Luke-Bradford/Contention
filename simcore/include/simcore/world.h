@@ -1092,6 +1092,16 @@ class World {
     // enabled) and for air classes, which are outside ground sight. Pure; for Unreal's LOS overlay (U-HLOS,
     // #1325, not built yet).
     Scalar sightHeight(std::uint32_t i) const;
+    // height-sight.md 6 (#1324): the top of soldier i's hull above his ground, his class's hull_m, for a
+    // ground vehicle (a class with a class_m row: mbt, ifv, apc, truck, artillery, aa). Negative (none) for
+    // every other class and when height in sight is off.
+    Scalar hullHeight(std::uint32_t i) const;
+    // height-sight.md 6: vehicle `target` is hull-down against `shooter` now: the ray from h(shooter) to the
+    // target's sights is not relief-blocked and the same ray to its hull top (hullHeight()) is. False for a
+    // target that is not a ground vehicle, a shooter with no sight height (air), and when height in sight is
+    // off. World::fire() multiplies a direct shot's hit chance by hull_down.hit_mult (0.5 in the repository's
+    // data) on the same test. Pure.
+    bool hullDown(std::uint32_t shooter, std::uint32_t target) const;
     struct Contact {
         Vec2 point;
         Tick tick;
@@ -1672,6 +1682,10 @@ class World {
     // sightHeight() with the soldier judged moving at `projected` (2.4, the cue's projected form): standing
     // for a pace that resolves to normal or fast, crouched for careful; a vehicle its sight_m; no floor.
     Scalar sightHeightAs(std::uint32_t i, std::optional<MovePace> projected) const;
+    // height-sight.md 6: the ray from cell `from` at height `eye` to `target`'s hull top (target in cell
+    // `at`) is relief-blocked. hullDown() is this with the sights ray clear; fire() reads it alone where its
+    // opacity already says the sights are seen.
+    bool hullHidden(CellXY from, CellXY at, Scalar eye, std::uint32_t target) const;
     // 11.3 rule 3: Q toward the nearest enemy start-zone cell, or nullopt when the rule gives nothing.
     std::optional<Vec2> zoneThreat(PlayerId owner, Vec2 centroid) const;
     // 11.4 step 3: the straight walk from `at` to `c` is clear on foot and visits no feature cell.

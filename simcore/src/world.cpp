@@ -302,18 +302,23 @@ std::string worldConfigError(const WorldConfig& c) {
         }
     // height-sight.md 2.1 (#1323): sightHeight() treats a negative height as "none", so a hand-built table
     // with height in sight on must give every stance and ground vehicle class a height above 0 (the loader
-    // refuses anything else, parseHeightSight()), and an aim point that is not negative.
+    // refuses anything else, parseHeightSight()), and an aim point that is not negative. Hull-down (6,
+    // #1324): every hull_m above 0 and at most its sight_m, and hit_mult in [0, 1] (it scales a probability).
     if (c.data && c.data->combat && c.data->combat->heightSight.enabled) {
         const HeightSightRules& hs = c.data->combat->heightSight;
         const auto positive = [](Scalar v) { return std::isfinite(v) && v > 0; };
         bool ok = positive(hs.standingM) && positive(hs.crouchedM) && positive(hs.proneM) &&
-                  std::isfinite(hs.aimPointM) && hs.aimPointM >= 0;
+                  std::isfinite(hs.aimPointM) && hs.aimPointM >= 0 && hs.hullDownHitMult >= 0 &&
+                  hs.hullDownHitMult <= 1;
         for (const UnitClass k : {UnitClass::Mbt, UnitClass::Ifv, UnitClass::Apc, UnitClass::Truck,
-                                  UnitClass::Artillery, UnitClass::AirDefence})
-            ok = ok && positive(hs.classM[static_cast<std::size_t>(k)].sightM);
+                                  UnitClass::Artillery, UnitClass::AirDefence}) {
+            const VehicleSightHeight& v = hs.classM[static_cast<std::size_t>(k)];
+            ok = ok && positive(v.sightM) && positive(v.hullM) && v.hullM <= v.sightM;
+        }
         if (!ok)
-            return "combat rules height_sight: every stance and ground vehicle sight_m must be finite and "
-                   "greater than 0, and aim_point_m finite and not negative";
+            return "combat rules height_sight: every stance, ground vehicle sight_m and hull_m must be "
+                   "finite and greater than 0, every hull_m at most its sight_m, aim_point_m finite and "
+                   "not negative, and hull_down.hit_mult between 0 and 1";
     }
     return {};
 }
@@ -2912,6 +2917,40 @@ Scalar World::sightHeightAs(std::uint32_t i, std::optional<MovePace> projected) 
     return h;
 }
 
+// height-sight.md 6 (#1324): a ground vehicle's hull top; the classes of sightHeightAs()'s item 1.
+Scalar World::hullHeight(std::uint32_t i) const {
+    if (!reliefOn() || i >= posX_.size()) return Scalar(-1);
+    switch (const UnitClass c = classOf(i)) {
+    case UnitClass::Mbt:
+    case UnitClass::Ifv:
+    case UnitClass::Apc:
+    case UnitClass::Truck:
+    case UnitClass::Artillery:
+    case UnitClass::AirDefence:
+        return rules_->heightSight.classM[static_cast<std::size_t>(c)].hullM;
+    case UnitClass::Infantry:
+    case UnitClass::Engineer:
+    case UnitClass::Helicopter:
+    case UnitClass::Drone:
+        break;
+    }
+    return Scalar(-1);
+}
+
+bool World::hullHidden(CellXY from, CellXY at, Scalar eye, std::uint32_t target) const {
+    // A negative eye or hull height (air, not a vehicle, the rule off) is "none": no relief test, false.
+    return reliefBlocked(config_.grid, from, at, {eye, hullHeight(target)});
+}
+
+bool World::hullDown(std::uint32_t shooter, std::uint32_t target) const {
+    // Off, sightHeight() and hullHeight() are negative (none): no relief test runs and this is false.
+    if (shooter >= posX_.size() || target >= posX_.size()) return false;
+    const CellXY from = cellOf(soldierPosition(shooter)), at = cellOf(soldierPosition(target));
+    const Scalar eye = sightHeight(shooter);
+    return !reliefBlocked(config_.grid, from, at, {eye, sightHeight(target)}) &&
+           hullHidden(from, at, eye, target);
+}
+
 // Spotting (#83, combat.md 2.1-2.2). Every spotEveryTicks ticks, every living ground soldier O looks at
 // every living enemy ground soldier T; if O spots T, T stays spotted by O's whole side for memory_s. Only
 // state from before this tick's shots and movement is read, so the result does not depend on index order.
@@ -4048,8 +4087,9 @@ void World::fire(std::uint32_t shooter, std::uint32_t target, Scalar distance) {
     CoverEffect cover{}; // without combat rules: no cover (hit_mult 1, never blocks)
     if (rules_) {
         const CellXY from = cellOf(soldierPosition(shooter)), at = cellOf(soldierPosition(target));
-        const Scalar opacity = sightOpacity(from, at, elevatedPair(shooter, target),
-                                            {sightHeight(shooter), sightHeight(target)});
+        const Scalar eye = sightHeight(shooter);
+        const Scalar opacity =
+            sightOpacity(from, at, elevatedPair(shooter, target), {eye, sightHeight(target)});
         const bool usesCover = rules_->classSight(classOf(target)).usesCover;
         // combat.md 3.6.2: a shot at a man (his class uses cover, the weapon's kind has a half_m) loses range
         // and posture right after the lerp, in this order; no draw, no pow.
@@ -4065,6 +4105,14 @@ void World::fire(std::uint32_t shooter, std::uint32_t target, Scalar distance) {
         }
         cover = coverRow(target, from, usesCover); // buildings.md 7.3: the garrison row for a man inside
         p *= (Scalar(1) - std::min(opacity, Scalar(1))) * cover.hitMult;
+        // height-sight.md 6 (#1324): hull-down, one more factor before the shooter's acc_mult; no draw. The
+        // test needs the target's sights seen, and opacity < 1 says so: a relief-blocked ray reads at least
+        // 1 (losOpacity() returns exactly 1, and sightOpacityOver() in weather.cpp only adds
+        // `return built + k * distance;` with k = 1 / sight_m > 0). At opacity >= 1 p is already 0, so
+        // skipping the hull ray there changes nothing. hullDown() is the same test whole. Not in fireHe()
+        // (7: a burst is not a hit on the turret).
+        if (opacity < Scalar(1) && hullHidden(from, at, eye, target))
+            p *= rules_->heightSight.hullDownHitMult;
         if (const SuppressionStateRule* st = stateRule(shooter)) p *= st->accMult;
         if (shaken(shooter)) p *= rules_->vehicleDamage.shakenAccMult; // vehicles.md 8.5
         addShotSuppression(shooter, target, cover.suppMult);
