@@ -783,6 +783,21 @@ struct ManTargetRules {
     Scalar pinned = 1;
 };
 
+// Height in line of sight (combat_rules.json -> height_sight, docs/design/height-sight.md 2.1; #1323). The
+// map's relief blocks a ray from one sight height to another. The block is optional: tables without it, or
+// with `enabled` false, have no relief test anywhere and hash as before (height-sight.md 4).
+struct VehicleSightHeight {
+    Scalar sightM = 0; // the vehicle's sights: its eye, and the point an observer must see
+    Scalar hullM = 0;  // top of the hull (hull-down, height-sight.md 6; not read before S-HLOS-2)
+};
+struct HeightSightRules {
+    bool enabled = false;                            // the block was loaded and its `enabled` is true
+    Scalar standingM = 0, crouchedM = 0, proneM = 0; // stance_m
+    std::array<VehicleSightHeight, kUnitClassCount> classM{}; // by UnitClass; ground vehicle classes only
+    Scalar aimPointM = 0;                                     // the observed check's aim point (2.4)
+    Scalar hullDownHitMult = 1;                               // hull_down.hit_mult (6; S-HLOS-2)
+};
+
 // combat_rules.json -> drills (#820, drills.md 2; loaded by #836). Every sub-block is parsed, validated and
 // hashed once, though only `react` is read so far. `enabled` = the block was loaded; without it every drill
 // is off.
@@ -887,6 +902,7 @@ struct CombatRules {
     Scalar postureStationary = 0;
     Scalar posturePinned = 0;
     ManTargetRules manTarget;                               // #816 (combat.md 3.6); not enabled = no factors
+    HeightSightRules heightSight;                           // #1323 (height-sight.md 2.1); not enabled = 2D
     std::array<CoverEffect, kCoverClassCount> cover{};      // by CoverClass
     std::array<TerrainSight, kTerrainClassCount> terrain{}; // by TerrainClass
     // By Feature; [None] stays all zero. The slots from kFeatureCount on are destruction rows (#612), set by

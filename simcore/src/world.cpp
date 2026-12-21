@@ -300,6 +300,21 @@ std::string worldConfigError(const WorldConfig& c) {
                        "finite, accel and decel greater than 0, a turn rate or a turn radius greater "
                        "than 0, and a lateral limit that is not negative)";
         }
+    // height-sight.md 2.1 (#1323): sightHeight() treats a negative height as "none", so a hand-built table
+    // with height in sight on must give every stance and ground vehicle class a height above 0 (the loader
+    // refuses anything else, parseHeightSight()), and an aim point that is not negative.
+    if (c.data && c.data->combat && c.data->combat->heightSight.enabled) {
+        const HeightSightRules& hs = c.data->combat->heightSight;
+        const auto positive = [](Scalar v) { return std::isfinite(v) && v > 0; };
+        bool ok = positive(hs.standingM) && positive(hs.crouchedM) && positive(hs.proneM) &&
+                  std::isfinite(hs.aimPointM) && hs.aimPointM >= 0;
+        for (const UnitClass k : {UnitClass::Mbt, UnitClass::Ifv, UnitClass::Apc, UnitClass::Truck,
+                                  UnitClass::Artillery, UnitClass::AirDefence})
+            ok = ok && positive(hs.classM[static_cast<std::size_t>(k)].sightM);
+        if (!ok)
+            return "combat rules height_sight: every stance and ground vehicle sight_m must be finite and "
+                   "greater than 0, and aim_point_m finite and not negative";
+    }
     return {};
 }
 
@@ -1891,10 +1906,14 @@ void World::releaseCover(const Squad& s) {
 // formations.md 11.1: 2 if heavy cover against Q or Q cannot see c ("hidden"), 1 if light cover, else 0.
 // Cover is read as for a class that uses cover; the opacity walk runs only when the cover is not heavy. Smoke
 // is not cover (combat.md 6.6): the walk reads the grid only, never the smoke layer.
-std::uint32_t World::coverRank(CellXY c, CellXY q) const {
+// height-sight.md 2.4 (#1323): "hidden" reads relief, c at `hc` and Q crouched (none when height in sight is
+// off: the 2D walk).
+std::uint32_t World::coverRank(CellXY c, CellXY q, Scalar hc) const {
     const CoverClass cover = coverAgainst(config_.grid, *rules_, c, q, true).cover;
     if (cover == CoverClass::Heavy) return 2;
-    if (losOpacity(config_.grid, *rules_, c, q) >= Scalar(1)) return 2;
+    if (losOpacity(config_.grid, *rules_, c, q, {}, false, {}, {hc, stanceHeight(Stance::Crouched)}) >=
+        Scalar(1))
+        return 2;
     return cover == CoverClass::Light ? 1 : 0;
 }
 
@@ -2832,6 +2851,67 @@ Scalar World::spotPosture(std::uint32_t i) const {
     return listed > 0 ? listed : rules.postureStationary;
 }
 
+Scalar World::stanceHeight(Stance s) const {
+    if (!reliefOn()) return Scalar(-1);
+    const HeightSightRules& hs = rules_->heightSight;
+    switch (s) {
+    case Stance::Prone:
+        return hs.proneM;
+    case Stance::Crouched:
+        return hs.crouchedM;
+    case Stance::Standing:
+        return hs.standingM;
+    }
+    return Scalar(-1);
+}
+
+Scalar World::sightHeight(std::uint32_t i) const {
+    return sightHeightAs(i, std::nullopt);
+}
+
+// height-sight.md 2.1, the first that applies. Wounded men (hp 0) are never observers or targets; the
+// casualty rules pass prone themselves (2.4).
+Scalar World::sightHeightAs(std::uint32_t i, std::optional<MovePace> projected) const {
+    if (!reliefOn() || i >= posX_.size()) return Scalar(-1);
+    const UnitClass c = classOf(i);
+    switch (c) {
+    case UnitClass::Infantry:
+    case UnitClass::Engineer:
+        break;
+    case UnitClass::Mbt:
+    case UnitClass::Ifv:
+    case UnitClass::Apc:
+    case UnitClass::Truck:
+    case UnitClass::Artillery:
+    case UnitClass::AirDefence:
+        return rules_->heightSight.classM[static_cast<std::size_t>(c)].sightM; // 1: whatever it is doing
+    case UnitClass::Helicopter:
+    case UnitClass::Drone:
+        return Scalar(-1); // 4: outside ground sight
+    }
+    // Every soldier has a squad, whoever calls this public function: spawnSquad() is the one place a soldier
+    // is made (`posX_.push_back(slot.x + jx);`, beside `squadOf_.push_back(squadIndex);`), and readSnapshot()
+    // refuses `squadOf_[i] >= nSquads` (`in.require(squadOf_[i] < nSquads);`); `i` was bounds-checked above.
+    // orders.md 6.2: a broken squad moves by the Fast rule.
+    const Squad& s = squads_[squadOf_[i]];
+    const auto standingPace = [&](MovePace pace) {
+        return (s.broken ? MovePace::Fast : pace) != MovePace::Careful;
+    };
+    // 2.4, the cue's projected form: moving at that pace; pinned is not projected (#1306), and a man walking
+    // a route is not upstairs.
+    if (projected) return stanceHeight(standingPace(*projected) ? Stance::Standing : Stance::Crouched);
+    Scalar h = 0;
+    if (suppState_[i] == static_cast<std::uint8_t>(SuppressionState::Pinned))
+        h = stanceHeight(Stance::Prone); // 2.1 item 2.1: lying flat, as spotting's posture
+    else if (moved_[i] && standingPace(s.pace))
+        h = stanceHeight(Stance::Standing); // 2.1 item 2.2
+    else
+        h = stanceHeight(Stance::Crouched); // 2.1 item 2.3: careful, or not moving
+    // 2.1 item 3: inside a building, the slot's floor (his ground is H of his slot cell).
+    if (inside(i)) h += static_cast<Scalar>(slotFloor_[i]) * rules_->garrison.floorHeightM;
+    return h;
+}
+
 // Spotting (#83, combat.md 2.1-2.2). Every spotEveryTicks ticks, every living ground soldier O looks at
 // every living enemy ground soldier T; if O spots T, T stays spotted by O's whole side for memory_s. Only
 // state from before this tick's shots and movement is read, so the result does not depend on index order.
@@ -2845,8 +2925,12 @@ void World::updateSpotting() {
     const Tick until = tick_ + secondsToTicks(rules.memoryS);
     const std::size_t n = posX_.size();
     // signature x posture per soldier; 0 for the dead and air units, which are outside ground spotting.
-    for (std::uint32_t i = 0; i < n; ++i)
+    // height-sight.md 2.1 (#1323): h(s) per soldier, from the same pre-step state (scratch, not state).
+    spotHeight_.resize(n);
+    for (std::uint32_t i = 0; i < n; ++i) {
         spotSignature_[i] = spotSignatureOf(i);
+        spotHeight_[i] = sightHeight(i);
+    }
     for (std::uint32_t o = 0; o < n; ++o) {
         if (!spotsAsObserver(o)) continue;
         std::vector<Tick>& row = spottedUntil_[owner_[o]];
@@ -2855,7 +2939,9 @@ void World::updateSpotting() {
         const Scalar spotRange = soldierEye(o); // 2.6: the unit's optics, further when elevated
         for (std::uint32_t t = 0; t < n; ++t) {
             if (spotSignature_[t] <= 0 || owner_[t] == owner_[o] || row[t] == until) continue;
-            if (spots(o, spotRange, from, fromCell, t, spotSignature_[t], soldierPosition(t))) row[t] = until;
+            if (spots(o, spotRange, from, fromCell, t, spotSignature_[t], soldierPosition(t),
+                      {spotHeight_[o], spotHeight_[t]}))
+                row[t] = until;
         }
     }
 }
@@ -2880,7 +2966,7 @@ bool World::spotsAsObserver(std::uint32_t o) const {
 // The checks run cheapest first (distance against the range before concealment, then before LOS); neither
 // changes the result.
 bool World::spots(std::uint32_t o, Scalar eye, Vec2 from, CellXY fromCell, std::uint32_t t, Scalar signature,
-                  Vec2 at) const {
+                  Vec2 at, LosHeights heights) const {
     const Scalar dSq = lengthSq(at - from);
     Scalar range = eye * signature;
     if (dSq > range * range) return false;
@@ -2889,7 +2975,7 @@ bool World::spots(std::uint32_t o, Scalar eye, Vec2 from, CellXY fromCell, std::
     // to make out from upstairs; only the ray's opacity ignores the hedge (7.2).
     range *= Scalar(1) - coverAgainst(config_.grid, *rules_, atCell, fromCell, false).concealment;
     if (dSq > range * range) return false;
-    const Scalar opacity = sightOpacity(fromCell, atCell, elevatedPair(o, t));
+    const Scalar opacity = sightOpacity(fromCell, atCell, elevatedPair(o, t), heights);
     if (opacity >= Scalar(1)) return false;
     range *= Scalar(1) - opacity;
     return dSq <= range * range;
@@ -2913,10 +2999,13 @@ bool World::knownEnemySeesAs(PlayerId side, std::uint32_t soldier, Vec2 at,
     if (!onMap(at)) return false; // finite and, with a grid, on the map
     const Scalar signature = spotSignatureOf(soldier, projected);
     if (signature <= 0) return false;
+    const Scalar height =
+        sightHeightAs(soldier, projected); // height-sight.md 2.4: h(T), projected as the posture
     for (std::uint32_t o = 0; o < posX_.size(); ++o) {
         if (owner_[o] == side || !spottedBy(side, o) || !spotsAsObserver(o)) continue;
         const Vec2 from = soldierPosition(o);
-        if (spots(o, soldierEye(o), from, cellOf(from), soldier, signature, at)) return true;
+        if (spots(o, soldierEye(o), from, cellOf(from), soldier, signature, at, {sightHeight(o), height}))
+            return true;
     }
     return false;
 }
@@ -2925,7 +3014,8 @@ bool World::canEngage(std::uint32_t shooter, std::uint32_t target) const {
     if (!rules_) return true;
     if (!spottedBy(owner_[shooter], target)) return false;
     return sightOpacity(cellOf(soldierPosition(shooter)), cellOf(soldierPosition(target)),
-                        elevatedPair(shooter, target)) < Scalar(1);
+                        elevatedPair(shooter, target),
+                        {sightHeight(shooter), sightHeight(target)}) < Scalar(1);
 }
 
 bool World::firesDirect(std::uint32_t weapon) const {
@@ -3466,7 +3556,11 @@ void World::drillScreen(std::uint32_t si, bool shotNow) {
     const CellXY qc = cellOf(q);
     for (const Vec2 x : {a, b}) {
         const CellXY xc = cellOf(x);
-        if (coverRank(xc, qc) != 0 || sightOpacity(qc, xc) >= Scalar(1)) return; // not open, or screened
+        // height-sight.md 2.4: the crossing point x is judged standing in both calls, the threat crouched.
+        const Scalar hx = stanceHeight(Stance::Standing);
+        if (coverRank(xc, qc, hx) != 0 ||
+            sightOpacity(qc, xc, false, {stanceHeight(Stance::Crouched), hx}) >= Scalar(1))
+            return; // not open, or screened
     }
     // The crossing is starting (the leader is still in cover or hidden) or under fire now.
     const bool shotRecently =
@@ -3506,7 +3600,7 @@ void World::startCrawl(std::uint32_t w) {
     const Squad& s = squads_[squadOf_[w]];
     const CellXY q = cellOf(casualtyThreat(s, w));
     const CellXY at = cellOf(soldierPosition(w));
-    if (coverRank(at, q) == 2) return;
+    if (coverRank(at, q, stanceHeight(Stance::Prone)) == 2) return; // height-sight.md 2.4: he lies flat
     if (const auto c = nearestSafeCell(at, q, crawlOffsets_)) {
         const Vec2 centre = GameplayGrid::cellCentre(std::uint32_t(c->x), std::uint32_t(c->y));
         goalX_[w] = centre.x;
@@ -3531,7 +3625,8 @@ Vec2 World::casualtyThreat(const Squad& s, std::uint32_t w) const {
 
 // formations.md 11.4 steps 3-4 for one man, without reservations: the first cell of rank 2 against q in the
 // offsets' tie order (nearest first) that is in the grid, passable on foot, free of features and a clear
-// straight walk from `from`.
+// straight walk from `from`. Only the casualty rules call it (the crawl and the drag), so the rank reads a
+// man lying flat (height-sight.md 2.4).
 std::optional<CellXY> World::nearestSafeCell(CellXY from, CellXY q,
                                              const std::vector<CellXY>& offsets) const {
     const GameplayGrid& grid = *config_.grid;
@@ -3541,7 +3636,7 @@ std::optional<CellXY> World::nearestSafeCell(CellXY from, CellXY q,
             !grid.passable(std::uint32_t(c.x), std::uint32_t(c.y), Mobility::Foot) ||
             featureOfCell(config_.grid, c) != Feature::None)
             continue;
-        if (coverRank(c, q) == 2 && coverWalkClear(from, c)) return c;
+        if (coverRank(c, q, stanceHeight(Stance::Prone)) == 2 && coverWalkClear(from, c)) return c;
     }
     return std::nullopt;
 }
@@ -3655,7 +3750,7 @@ void World::drillDrag(std::uint32_t si, bool shotNow) {
         if (!s.hasCoverThreat) q = casualtyThreat(s, w);
         const CellXY qc = cellOf(q);
         const CellXY at = cellOf(soldierPosition(w));
-        if (coverRank(at, qc) == 2) continue;
+        if (coverRank(at, qc, stanceHeight(Stance::Prone)) == 2) continue; // height-sight.md 2.4: lying flat
         const std::optional<CellXY> safe = nearestSafeCell(at, qc, dragOffsets_);
         if (!safe) continue;
         // The dragger: the nearest living seeker (squared distance, ties the lower index, members ascend).
@@ -3922,8 +4017,10 @@ std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq, Scalar mi
     }
     std::sort(candidates_.begin(), candidates_.end());
     const CellXY fromCell = cellOf(from);
+    const Scalar hShooter = sightHeight(shooter); // height-sight.md 2.4: h(S), h(T)
     const auto clear = [&](std::uint32_t j) {
-        return sightOpacity(fromCell, cellOf(soldierPosition(j)), elevatedPair(shooter, j)) < Scalar(1);
+        return sightOpacity(fromCell, cellOf(soldierPosition(j)), elevatedPair(shooter, j),
+                            {hShooter, sightHeight(j)}) < Scalar(1);
     };
     if (focus != kNoSquad)
         for (const auto& c : candidates_)
@@ -3951,7 +4048,8 @@ void World::fire(std::uint32_t shooter, std::uint32_t target, Scalar distance) {
     CoverEffect cover{}; // without combat rules: no cover (hit_mult 1, never blocks)
     if (rules_) {
         const CellXY from = cellOf(soldierPosition(shooter)), at = cellOf(soldierPosition(target));
-        const Scalar opacity = sightOpacity(from, at, elevatedPair(shooter, target));
+        const Scalar opacity = sightOpacity(from, at, elevatedPair(shooter, target),
+                                            {sightHeight(shooter), sightHeight(target)});
         const bool usesCover = rules_->classSight(classOf(target)).usesCover;
         // combat.md 3.6.2: a shot at a man (his class uses cover, the weapon's kind has a half_m) loses range
         // and posture right after the lerp, in this order; no draw, no pow.

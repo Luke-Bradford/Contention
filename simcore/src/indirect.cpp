@@ -40,6 +40,8 @@ const HeWeaponRule* World::indirectRule(const Squad& s) const {
 // weather.md 5.3 (#939): the ray reads smoke(c) only, not blast dust: the observer sees the fall of shot.
 // 1.1 (#1212): an intermediate cell owned by F(P), the building or prop entry P is in, adds no feature term
 // (its terrain and smoke still count); every other cell counts as in sightOpacity.
+// height-sight.md 2.4 (#1323): the ray runs from h(o) to aim_point_m above H(cell(P)), so a reverse slope is
+// unobserved.
 bool World::observed(PlayerId side, Vec2 p) const {
     const CellXY pc = cellOf(p);
     struct Owned {
@@ -54,6 +56,7 @@ bool World::observed(PlayerId side, Vec2 p) const {
                       return o.world->cellOwner(c) == o.owner;
                   },
                   &fp};
+    const Scalar aim = reliefOn() ? rules_->heightSight.aimPointM : Scalar(-1);
     for (std::uint32_t o = 0; o < posX_.size(); ++o) {
         if (owner_[o] != side || hp_[o] <= 0 || aboard(o)) continue; // transport.md 6: passengers see nothing
         if (rules_->classSight(classOf(o)).air) continue;
@@ -61,7 +64,7 @@ bool World::observed(PlayerId side, Vec2 p) const {
         const bool up = elevated(o);
         const Scalar range = soldierEye(o); // combat.md 2.6: the unit's optics count for the mortar too
         if (lengthSq(p - at) > range * range) continue;
-        if (smokeSightOpacity(cellOf(at), pc, up, exempt) < Scalar(1)) return true;
+        if (smokeSightOpacity(cellOf(at), pc, up, exempt, {sightHeight(o), aim}) < Scalar(1)) return true;
     }
     return false;
 }

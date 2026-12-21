@@ -1083,6 +1083,15 @@ class World {
     // combat.md 6.6: a clear line from cell a to cell b is blocked now (opacity >= 1 with this tick's smoke)?
     // The simcli fixtures read it (#838). Pure.
     bool sightBlocked(CellXY a, CellXY b) const { return rules_ && sightOpacity(a, b) >= Scalar(1); }
+    // height-sight.md 2.1 (#1323): h(s), the sight height of soldier i in metres above the ground H of his
+    // cell, as every sight check of the sim reads it now: a ground vehicle its class's sight_m; an
+    // infantryman or engineer (a generic soldier counts as infantry) prone when pinned, standing when he
+    // moved during the previous tick and his squad's pace resolves to normal or fast (a broken squad: fast),
+    // else crouched; plus slot floor x garrison.floor_height_m inside a building. Negative (none: no relief
+    // test) when height in sight is off (no combat rules, no grid, the height_sight block absent or not
+    // enabled) and for air classes, which are outside ground sight. Pure; for Unreal's LOS overlay (U-HLOS,
+    // #1325, not built yet).
+    Scalar sightHeight(std::uint32_t i) const;
     struct Contact {
         Vec2 point;
         Tick tick;
@@ -1482,8 +1491,9 @@ class World {
     // combat.md 2.1's test for one pair (#83), shared by updateSpotting() and knownEnemySees() (#1286): does
     // observer `o` (eye soldierEye(o), standing at `from` in `fromCell`) spot target `t` of signature x
     // posture `signature` standing at `at`? R = eye x signature x (1 - concealment) x (1 - opacity).
+    // `heights`: h(o) and h(t) (height-sight.md 2.4), for the ray from o's cell to t's.
     bool spots(std::uint32_t o, Scalar eye, Vec2 from, CellXY fromCell, std::uint32_t t, Scalar signature,
-               Vec2 at) const;
+               Vec2 at, LosHeights heights) const;
     const FormationRow& formationRow(const Squad& s) const { return formations_.row(s.formation); }
     void fire(std::uint32_t shooter, std::uint32_t target, Scalar distance);
     // combat.md 3.3 from the hit roll on, for a shot of `weapon` by `shooter` that comes from `from`: u1
@@ -1646,7 +1656,22 @@ class World {
     // the sorted cell keys of the other men's cover cells. Shared by takeCover() and planHalts().
     CellXY chooseCoverCell(CellXY at, CellXY q, bool guessed, const std::vector<CellXY>& offsets,
                            const std::vector<std::uint64_t>& reserved) const;
-    std::uint32_t coverRank(CellXY c, CellXY q) const; // 11.1 rank(c) against Q's cell
+    // 11.1 rank(c) against Q's cell. height-sight.md 2.4: "hidden" reads relief with `hc` the sight height
+    // at c (stanceHeight(), crouched by default) and Q crouched.
+    std::uint32_t coverRank(CellXY c, CellXY q) const {
+        return coverRank(c, q, stanceHeight(Stance::Crouched));
+    }
+    std::uint32_t coverRank(CellXY c, CellXY q, Scalar hc) const;
+    // height-sight.md 2.1: the three stances of an infantryman or engineer.
+    enum class Stance : std::uint8_t { Prone, Crouched, Standing };
+    // Height in sight is on: combat rules with the height_sight block enabled, and a grid (2.3: the World's
+    // switch; losOpacity() itself never reads `enabled`).
+    bool reliefOn() const { return rules_ && config_.grid && rules_->heightSight.enabled; }
+    // stance_m of `s` when reliefOn(), else negative (none).
+    Scalar stanceHeight(Stance s) const;
+    // sightHeight() with the soldier judged moving at `projected` (2.4, the cue's projected form): standing
+    // for a pace that resolves to normal or fast, crouched for careful; a vehicle its sight_m; no floor.
+    Scalar sightHeightAs(std::uint32_t i, std::optional<MovePace> projected) const;
     // 11.3 rule 3: Q toward the nearest enemy start-zone cell, or nullopt when the rule gives nothing.
     std::optional<Vec2> zoneThreat(PlayerId owner, Vec2 centroid) const;
     // 11.4 step 3: the straight walk from `at` to `c` is clear on foot and visits no feature cell.
@@ -2014,13 +2039,15 @@ class World {
     // (weather.md 4.1; in weather.cpp). Taking cover ignores smoke and weather and calls losOpacity() without
     // the layer. `elevated`: buildings.md 7.2 (see elevatedPair).
     // Blast dust (weather.md 5.2, #939): reads seen(c) = max(smoke(c), dust(c)).
-    Scalar sightOpacity(CellXY a, CellXY b, bool elevated = false) const;
+    // `heights` (height-sight.md 2.3): the sight heights of a and b; none by default.
+    Scalar sightOpacity(CellXY a, CellXY b, bool elevated = false, LosHeights heights = {}) const;
     // weather.md 5.3 (#939): the same, but reading smoke(c) only: the observed check's ray (dust does not
     // hide the fall of shot from its observer). Equal to sightOpacity() when no dust cloud covers the ray.
     // `exempt`: indirect-fire.md 1.1 (#1212), passed by the observed check alone (see losOpacity()).
-    Scalar smokeSightOpacity(CellXY a, CellXY b, bool elevated = false, LosExempt exempt = {}) const;
+    Scalar smokeSightOpacity(CellXY a, CellXY b, bool elevated = false, LosExempt exempt = {},
+                             LosHeights heights = {}) const;
     Scalar sightOpacityOver(std::span<const Scalar> layer, CellXY a, CellXY b, bool elevated,
-                            LosExempt exempt = {}) const;
+                            LosExempt exempt = {}, LosHeights heights = {}) const;
     // weather.md 4.3: ms(tick_), 1 without weather (weather.cpp). 5.1: md(tick_), the same for dust.
     Scalar weatherSmokeMult() const;
     Scalar weatherDustMult() const;
@@ -2167,6 +2194,9 @@ class World {
     std::vector<std::uint8_t> blocked_;
     // Spotting and targeting scratch: rebuilt every use, so not part of the state hash.
     std::vector<Scalar> spotSignature_; // signature x posture per soldier, 0 = cannot be spotted
+    // updateSpotting()'s scratch (#1323): sightHeight() per soldier at this spot tick. Rebuilt before every
+    // use from hashed state, so it is neither hashed nor saved.
+    std::vector<Scalar> spotHeight_;
     std::vector<std::pair<Scalar, std::uint32_t>> candidates_;
 
     std::vector<Squad> squads_;
