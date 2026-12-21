@@ -100,12 +100,14 @@ def sources(mat, *, with_growth=False):
     return source
 
 
-def meadow(mat, growth, *, pasture="", contact=alloy_surface.PARKED):
+def meadow(mat, growth, *, pasture="", contact=alloy_surface.PARKED, margin=False):
     scans = sources(mat)
     pins = {key: (n, "RGB") for key, n in scans.items()}
     paint = node(mat, ue.MaterialExpressionVertexColor)
     pins["Strip"] = (paint, "")
     pins["Press"] = (paint, "A")
+    if margin:
+        pins["Verge"] = (node(mat, ue.MaterialExpressionTextureCoordinate, coordinate_index=1), "")
     surface = alloy_surface.surface(pasture, contact)
     tread_material.connect(mat, growth, prefix="Root", surface=surface, height=reed_study.RELIEF, surface_inputs=pins)
     lib.recompile_material(mat)

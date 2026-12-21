@@ -43,6 +43,9 @@ return float4(lerp(used,lip,edge),lerp(Dry.r,.72,lost));
 
 
 class Passage(alloy_study.Study):
+    pasture = sod_ground.PASTURE
+    margin = None
+
     def arrange(self, z):
         self.grade = Grade((self.root / "lane.bin").read_bytes(), z,
                            contact=lambda x, y: compression(self.mask, x, y))
@@ -150,10 +153,11 @@ class Passage(alloy_study.Study):
     def render(self, world, frame, armour, z):
         ground, mid = self.field(world, z, contact=self.contact)
         laid = sod_ground.laid_grass(self.route, self.grade.contact) if self.sod else None
-        alloy_study.refine(self.ground, self.grade, traffic=True, laid=laid)
+        alloy_study.refine(self.ground, self.grade, traffic=True, laid=laid, margin=self.margin)
         self.ground.set_material(0, mid)
         if self.sod:
-            alloy_material.meadow(ground, self.maps["growth"], pasture=sod_ground.PASTURE, contact=sod_ground.LAID)
+            alloy_material.meadow(ground, self.maps["growth"], pasture=self.pasture,
+                                  contact=sod_ground.LAID, margin=self.margin is not None)
         else:
             alloy_material.meadow(ground, self.maps["growth"])
         mid.set_vector_parameter_value("RootArea", ue.LinearColor(240, 672, 1. / 256, 0))

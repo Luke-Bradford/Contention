@@ -28,9 +28,9 @@ from tread_grade import fit, on_mesh
 from vale_map_digest import map_digests
 
 
-def refine(component, grade, *, traffic=False, laid=None):
+def refine(component, grade, *, traffic=False, laid=None, margin=None):
     points, normals, faces, uv, colours = [], [], [], [], []
-    ids = {}
+    ids, verge = {}, []
 
     def vertex(i, j):
         if (i, j) in ids:
@@ -49,7 +49,11 @@ def refine(component, grade, *, traffic=False, laid=None):
         press = 0 if traffic else round(255 * grade.contact(x, y))
         if laid is not None:
             press = laid.get((i, j), 0)
-        colours.append(ue.Color(r=apron, g=crown, b=lip, a=press))
+        if margin is None:
+            colours.append(ue.Color(r=apron, g=crown, b=lip, a=press))
+        else:
+            colours.append(ue.LinearColor(apron/255, crown/255, lip/255, press/255))
+            verge.append(ue.Vector2D(*margin(x, y)))
         # Preserve the existing large-scale normal even at the boundary.
         offsets = ((-1, 0), (1, 0), (0, 1), (0, -1))
         h = [on_mesh(grade.z, x + dx, y + dy) + grade.node(i + dx, j + dy)[0] * .001 * RATE
@@ -63,7 +67,10 @@ def refine(component, grade, *, traffic=False, laid=None):
             for tri in grade.tiles(x, y):
                 faces.extend(vertex(i, j) for i, j in tri)
     ue.log(f"ALLOY {len(points)} vertices {len(faces) // 3} triangles for the whole study")
-    component.create_mesh_section(0, points, faces, normals, uv, colours, [], False)
+    if margin is None:
+        component.create_mesh_section(0, points, faces, normals, uv, colours, [], False)
+    else:
+        component.create_mesh_section_linear_color(0, points, faces, normals, uv, verge, [], [], colours, [], False, False)
 
 
 class Study(silt_study.Study):

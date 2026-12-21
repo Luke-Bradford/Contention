@@ -21,9 +21,15 @@ class Oak(Crown):
         # No extra trunks. The second habit retains more open, exposed wood.
         lower = max(0., 1. - p[2] / self.h)
         reach = (1.45, 1.16)[self.index] + .16 * sin(2 * angle + 1.7)
-        if leaf is None and self.index == 0 and cos(3 * angle) > .12:
+        if leaf is None and (cos(3 * angle) > .12 if self.index == 0 else .3 < lower < .71):
             leaf = np.array([.143, .107, .053])
         super().branch(p, angle, length * reach, rise * .84 - .26 * lower, bark, leaf)
+
+    def shoot(self, a, b, radius, tone):
+        # Dormant tips break back closer to the previous year's growth.
+        if radius == .012:
+            b = a + .67*(b-a)
+        super().shoot(a, b, radius, tone)
 
     def blade(self, a, direction, width, tone):
         # A forked spray. Edge lobes have separate folds and tapered tips.
@@ -73,7 +79,7 @@ def folded(arrays):
     depth = np.maximum(x + .026*h*crown - floor + .43, 0.)
     high = np.maximum(-x - .45, 0.)
     y += np.tanh(2.5*y) * (.37*depth + .16*high)
-    x += .026*h*crown - depth + .43*np.tanh(depth / .43)
+    x += .026*h*crown - depth + .43*depth/np.hypot(.43, depth)
     x += high - 2.29*np.tanh(high / 2.29)
     return v, f, c
 
