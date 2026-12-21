@@ -445,7 +445,8 @@ TAutoConsoleVariable<int32> CVarBuildingFlames(TEXT("Contention.BuildingFlames")
 TAutoConsoleVariable<int32> CVarCollapseDust(TEXT("Contention.CollapseDust"), 1,
 	TEXT("A building's damage dust (#1227): 1 low rolls out of the failed wall spans (the sim's fallen half at state 3, every face at "
 		 "4, the holed faces at 1 and 2) in the puff sprite (default); 2 the same rolls in the lit grey smoke clip of the smoke "
-		 "screens (#1220; needs the flip materials, else 1); 0 the old ring of puffs over the whole footprint (the A/B)."));
+		 "screens (#1220; needs the flip materials, else 1); 3 the same rolls in Codex's low rolling screen clip (#1249 trial; needs "
+		 "setup_screen_bank.py, else 2); 0 the old ring of puffs over the whole footprint (the A/B)."));
 // #1220: smoke screens in Codex's six-way lit grey clip. Read every frame, so an in-session A/B swaps it at once.
 TAutoConsoleVariable<int32> CVarSmokeScreen(TEXT("Contention.SmokeScreen"), 1,
 	TEXT("Smoke screens (#1220): 1 grenade, discharger and mortar smoke clouds and blast dust clouds drawn as overlapping puffs of "
@@ -464,6 +465,11 @@ TAutoConsoleVariable<float> CVarSmokeScreenHeight(TEXT("Contention.SmokeScreenHe
 TAutoConsoleVariable<float> CVarSmokeScreenShadow(TEXT("Contention.SmokeScreenShadow"), 0.7f,
 	TEXT("Smoke screens (#1220): the share of the light the clip's shadow side keeps (SixWayShadow of the screens' own material "
 		 "instance; default 0.7, the wrecks' grey smoke 0.3)."));
+// #1249: which clip the screens play. Read every frame, so an in-session A/B swaps it at once (both instances stay built).
+TAutoConsoleVariable<int32> CVarSmokeScreenClip(TEXT("Contention.SmokeScreenClip"), 1,
+	TEXT("Smoke screens (#1249): 1 grenade, discharger and mortar smoke screens play Codex's low rolling screen clip (Bank916Kit, "
+		 "tools/unreal/setup_screen_bank.py; default; the grey clip if any of its three sheets is missing); 0 the grey clip of #1220 "
+		 "(the A/B). Blast dust clouds and every other smoke keep the grey clip."));
 #if !UE_BUILD_SHIPPING
 FAutoConsoleCommandWithWorld SmokeReportCommand(TEXT("Contention.SmokeReport"),
 	TEXT("Contention.SmokeReport: the next frame logs each smoke screen drawn with the lit clip against the sim's cells (#1220): "
@@ -578,6 +584,38 @@ bool UContentionVfxComponent::Init(UContentionSimSubsystem* InSubsystem, AConten
 		ScreenSmokeMid = UMaterialInstanceDynamic::Create(BookMats[G], this);
 		ScreenSmokeMid->SetScalarParameterValue(TEXT("SixWayShadow"), CVarSmokeScreenShadow.GetValueOnGameThread());
 		ScreenSmoke = MakeIsm(ScreenSmokeMid, 5, BookArt[G].Sort);
+		// #1249: Codex's low rolling screen clip, all three sheets or none (a half set would light one clip with another's maps).
+		TArray<UTexture*, TInlineAllocator<3>> Bank;
+		for (const TCHAR* Path : ContentionVfx::ScreenBankTextures)
+		{
+			if (UTexture* T = LoadObject<UTexture>(nullptr, Path, nullptr, LOAD_NoWarn | LOAD_Quiet))
+			{
+				Bank.Add(T);
+			}
+		}
+		// The grey clip's material must take all three (a parameter it lacks would be set silently and never drawn).
+		bool bParams = true;
+		for (const TCHAR* Param : ContentionVfx::ScreenBankParams)
+		{
+			UTexture* Current = nullptr;
+			bParams &= BookMats[G]->GetTextureParameterValue(FHashedMaterialParameterInfo(Param), Current);
+		}
+		if (Bank.Num() == UE_ARRAY_COUNT(ContentionVfx::ScreenBankTextures) && bParams)
+		{
+			BankSmokeMid = UMaterialInstanceDynamic::Create(BookMats[G], this);
+			BankSmokeMid->SetScalarParameterValue(TEXT("SixWayShadow"), CVarSmokeScreenShadow.GetValueOnGameThread());
+			for (int32 I = 0; I < Bank.Num(); ++I)
+			{
+				BankSmokeMid->SetTextureParameterValue(ContentionVfx::ScreenBankParams[I], Bank[I]);
+			}
+			BankSmoke = MakeIsm(BankSmokeMid, 5, BookArt[G].Sort);
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("Combat effects: %d of %d screen clip sheets%s (run tools/unreal/setup_screen_bank.py); "
+				"smoke screens play the grey clip"), Bank.Num(), UE_ARRAY_COUNT(ContentionVfx::ScreenBankTextures),
+				bParams ? TEXT("") : TEXT(", and the grey clip's material lacks Atlas, SixWayRLT or SixWayBBF"));
+		}
 	}
 	// #1075: Codex's MG burst; missing = MG fire draws as before (the #950 flipbook flash, the old streaks).
 	if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, MgBurstMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet))
@@ -858,6 +896,7 @@ TArray<FString> UContentionVfxComponent::FlipMaterialPaths()
 }
 
 FString UContentionVfxComponent::DustKickMaterialPath() { return BookArt[static_cast<int32>(EBook::DustBurst)].Material; }
+FString UContentionVfxComponent::ScreenSmokeMaterialPath() { return BookArt[static_cast<int32>(EBook::GreySmoke)].Material; }
 
 bool UContentionVfxComponent::FlipsReady() const { return Flips.Num() > 0 && CVarFxFlip.GetValueOnGameThread() != 0; }
 
@@ -1794,7 +1833,9 @@ int32 UContentionVfxComponent::BuildingDamaged(const FVector& At, float RadiusM,
 		// #1227: low overlapping rolls along the failed spans, each rolling out along its wall's normal and slowing on the ground
 		// (about Push x 2 m out); with two colours each site rolls the skin's, then half a second later and further the structure's.
 		// Mode 2 draws them in the smoke screens' lit grey clip, leaning out from the wall.
-		const bool bClip = Mode == 2 && FlipsReady() && ScreenSmoke;
+		// Mode 3 (#1249 trial): in Codex's low rolling screen clip, when it is built (else as mode 2).
+		const bool bClip = (Mode == 2 || Mode == 3) && FlipsReady() && ScreenSmoke;
+		const bool bBank = bClip && Mode == 3 && BankSmoke;
 		const float Push = 0.6f + 0.2f * State;
 		const float ClipTint = CVarSmokeScreenTint.GetValueOnGameThread() / GreyAtlasMean;
 		for (int32 K = 0; K < Rolls.Num(); ++K)
@@ -1819,6 +1860,7 @@ int32 UContentionVfxComponent::BuildingDamaged(const FVector& At, float RadiusM,
 					const FVector Axis = (FVector::UpVector + Roll.Out * 0.35f).GetSafeNormal();
 					P = &AddFlip(EBook::GreySmoke, Foot, Axis, Born, Life, Size * 0.45f, Size, Colour * ClipTint, Id);
 					P->bScreenMid = true;
+					P->bBankMid = bBank;
 				}
 				else
 				{
@@ -3025,6 +3067,8 @@ void UContentionVfxComponent::DrawSmoke(float Now, float DeltaSeconds, TArray<FT
 	TSet<uint32> Seen;
 	// #1220: screens in the lit grey clip when it is built and switched on. They lean and creep with the wreck smoke's breeze.
 	const bool bScreenClip = FlipsReady() && ScreenSmoke && CVarSmokeScreen.GetValueOnGameThread() != 0;
+	// #1249: the smoke screens (not blast dust) in Codex's low rolling screen clip when it is built and switched on.
+	const bool bBankClip = bScreenClip && BankSmoke && CVarSmokeScreenClip.GetValueOnGameThread() != 0;
 	const bool bReport = bReportScreens;
 	bReportScreens = false;
 	const float WindRad = FMath::DegreesToRadians(Config.BrewUp.WindToDeg);
@@ -3118,6 +3162,7 @@ void UContentionVfxComponent::DrawSmoke(float Now, float DeltaSeconds, TArray<FT
 				F.Colour = Tint;
 				F.Alpha = P.Alpha;
 				F.Age = LoopAge(Now, GreyClipS * ScreenClipSlow, P.Phase); // a screen churns slower than a building's plume
+				F.bBank = bBankClip && !bDust; // blast dust keeps the grey clip (BANK.md)
 				++ScreenPuffsDrawn;
 			}
 			if (bReport)
@@ -3170,7 +3215,8 @@ void UContentionVfxComponent::DrawSmoke(float Now, float DeltaSeconds, TArray<FT
 	if (bReport)
 	{
 		UE_LOG(LogContention, Display, TEXT("Contention.SmokeReport: %d clouds, %d screen puffs drawn (lit clip %s)"),
-			static_cast<int32>(Clouds.size()), ScreenPuffsDrawn, bScreenClip ? TEXT("on") : TEXT("off"));
+			static_cast<int32>(Clouds.size()), ScreenPuffsDrawn,
+			bBankClip ? TEXT("on, screens in the bank clip") : bScreenClip ? TEXT("on, grey") : TEXT("off"));
 	}
 	for (auto It = CloudRadius.CreateIterator(); It; ++It)
 	{
@@ -3571,7 +3617,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		{
 			// #1227: a collapse roll in the screens' clip, played once over its life and fading out as it settles.
 			const float In = P.FadeIn > 0.f ? FMath::Min(1.f, T / P.FadeIn) : 1.f;
-			Screens.Add({P.Pos, P.Axis, Size, P.Colour, P.Alpha0 * In * (1.f - T * T), T});
+			Screens.Add({P.Pos, P.Axis, Size, P.Colour, P.Alpha0 * In * (1.f - T * T), T, P.bBankMid && BankSmoke});
 			continue;
 		}
 		if (P.Kind == EKind::Flip)
@@ -3779,15 +3825,16 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 			INDEX_NONE);
 	}
 	DrawSmoke(Now, DeltaSeconds, PuffXf, PuffData, PuffDist, Screens);
-	TArray<FTransform> ScreenXf;
-	TArray<float> ScreenData, ScreenDist;
+	TArray<FTransform> ScreenXf, BankXf;
+	TArray<float> ScreenData, ScreenDist, BankData, BankDist;
 	for (const FScreenFlip& F : Screens)
 	{
 		// Not slid toward the camera: a puff pulled half its size forward would paint over a soldier standing just in front of
-		// the screen. The depth fade softens its foot on the ground instead.
-		ScreenXf.Add(AxisQuad(F.Foot, F.Axis, F.SizeCm, FlipFootDrop, 0.f));
-		ScreenData.Append({F.Colour.R, F.Colour.G, F.Colour.B, F.Alpha, F.Age});
-		ScreenDist.Add(static_cast<float>(FVector::Dist(F.Foot, CameraView.Location)));
+		// the screen. The depth fade softens its foot on the ground instead. #1249: the bank clip's puffs on their own instance.
+		const bool bBank = F.bBank && BankSmoke;
+		(bBank ? BankXf : ScreenXf).Add(AxisQuad(F.Foot, F.Axis, F.SizeCm, FlipFootDrop, 0.f));
+		(bBank ? BankData : ScreenData).Append({F.Colour.R, F.Colour.G, F.Colour.B, F.Alpha, F.Age});
+		(bBank ? BankDist : ScreenDist).Add(static_cast<float>(FVector::Dist(F.Foot, CameraView.Location)));
 	}
 	// Translucent batches back to front (the puffs, the wake strip): each within itself; the batches by sort priority.
 	auto SortFarToNear = [](TArray<FTransform>& Xf, TArray<float>& Data, const TArray<float>& Dist, int32 Floats) {
@@ -3816,6 +3863,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	};
 	SortFarToNear(PuffXf, PuffData, PuffDist, 6);
 	SortFarToNear(ScreenXf, ScreenData, ScreenDist, 5); // #1220: a screen's puffs overlap many deep
+	SortFarToNear(BankXf, BankData, BankDist, 5);
 	SortFarToNear(WakeXf, WakeData, WakeDist, WakeFloats);
 	PeakWake = FMath::Max(PeakWake, WakeXf.Num());
 	const bool bOn = CVarVfx.GetValueOnGameThread() != 0;
@@ -3831,6 +3879,10 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	if (ScreenSmoke)
 	{
 		Isms.Add(ScreenSmoke);
+	}
+	if (BankSmoke)
+	{
+		Isms.Add(BankSmoke);
 	}
 	if (Wake)
 	{
@@ -3896,6 +3948,16 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 			ScreenSmokeShadow = Shadow;
 		}
 		FlushInstances(ScreenSmoke, ScreenXf, ScreenData, 5); // empty with Contention.SmokeScreen 0: every instance parked
+	}
+	if (BankSmoke)
+	{
+		const float Shadow = CVarSmokeScreenShadow.GetValueOnGameThread();
+		if (BankSmokeMid && Shadow != BankSmokeShadow)
+		{
+			BankSmokeMid->SetScalarParameterValue(TEXT("SixWayShadow"), Shadow);
+			BankSmokeShadow = Shadow;
+		}
+		FlushInstances(BankSmoke, BankXf, BankData, 5); // empty with Contention.SmokeScreenClip 0 or Contention.SmokeScreen 0
 	}
 	if (Wake)
 	{

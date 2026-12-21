@@ -526,6 +526,19 @@ struct FDustKick
 // PuffCm: the surface's puff size x the weapon's impact_scale, in cm. WindCmps: the presentation wind (brew_up.wind_*).
 CONTENTION_API FDustKick DustKick(FRandomStream& Random, float PuffCm, const FVector& WindCmps);
 
+// --- #1249: Codex's low rolling smoke-screen clip (Bank916Kit, tools/art/court/BANK.md) ---
+// Three sheets tools/unreal/setup_screen_bank.py imports (test_screen_bank.py pins it to these paths), set on the smoke screens' own
+// instance of the grey clip's material in this order of parameters: the sRGB colour atlas, then the linear six-way light maps. Same
+// grid, frames, 5 s and foot pivot as the grey clip; mean alpha 0.240 against its 0.239, so the same tint scale for the first
+// comparison. All three or none (Contention.SmokeScreenClip; the grey clip whole when any is missing).
+inline constexpr const TCHAR* ScreenBankTextures[] = {
+	TEXT("/Game/FxScreen/Textures/T_FxScreen_smoke.T_FxScreen_smoke"),
+	TEXT("/Game/FxScreen/Textures/T_FxScreen_smoke_RLT.T_FxScreen_smoke_RLT"),
+	TEXT("/Game/FxScreen/Textures/T_FxScreen_smoke_BBF.T_FxScreen_smoke_BBF"),
+};
+inline constexpr const TCHAR* ScreenBankParams[] = {TEXT("Atlas"), TEXT("SixWayRLT"), TEXT("SixWayBBF")};
+static_assert(UE_ARRAY_COUNT(ScreenBankTextures) == UE_ARRAY_COUNT(ScreenBankParams), "one parameter per bank sheet");
+
 // --- #1075: Codex's crew MG burst (tools/art/court/MG_BURST.md) ---
 // One 8 x 8 atlas (tools/unreal/setup_mg_burst.py) holds an MG Shot's flash and its tracer streaks, drawn by one instanced
 // mesh with five floats per instance: R, G, B gain, strength, MgBurstPick(cell). Each of a Shot's three visual rounds plays a
