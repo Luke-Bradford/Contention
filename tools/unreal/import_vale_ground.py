@@ -40,6 +40,9 @@ both differ. Captures: tools/unreal/run_vale_fallow_shots.ps1.
 TreadAmount, set at run time by the battle view's track layer (ContentionTread). TreadAmount defaults to 0, which draws the ground
 exactly as without the pass.
 
+#1309: beyond the map's edges (the terrain skirt) the two maps are read blurred, more the further out, and the wheel paths fade out
+within 8 m, so the clamped edge texels no longer draw straight streaks out to the horizon. Inside the map nothing changes.
+
 M_ValeGround: base colour is the unique albedo; the three CC0 scans (Grass004 meadow, Ground109 soil, Ground112 mud;
 GROUND.md) add the fine grain as a ratio to their own mean colour (a read of the scan's smallest mip), so they change the
 texture of the ground and leave Codex's colour alone. Soil is mixed over grass by the substrate's green and mud over both by
@@ -72,7 +75,7 @@ VARIANT = os.environ.get("CONTENTION_VALE_GROUND_VARIANT", "")
 CC0 = Path(os.environ.get("CONTENTION_CC0", "D:/Contention/tools/cc0/ambientcg"))
 MAP = REPO / "data/maps/brodek_vale/map.json"
 FOLDER = "/Game/Environment/Vale"
-MAP_M = 1024.0
+MAP_M = vale_ground_rules.MAP_M  # 1024: the maps' side in metres
 
 # (set, tile m, turned read's tile m): the long repeats are from GROUND.md; the second read is a different, unrelated scale.
 SETS = {"grass": ("Grass004", 3.8, 1.63), "soil": ("Ground109", 4.7, 2.03), "mud": ("Ground112", 3.37, 1.43)}
@@ -299,13 +302,29 @@ def build_material(albedo, substrate, sets, warp_tex, traffic_tex, name="M_ValeG
     mx, my = g.chan(9, metres, "R"), g.chan(9, metres, "G")
     # The two maps: u = x / 1024, v = y / 1024 (the first row is the south).
     map_uv = g.vec(8, g.mul(8, mx, 1.0 / MAP_M), g.mul(8, my, -1.0 / MAP_M))
+    # #1309: past the map's edges (the terrain skirt, ContentionTerrain::BuildSkirt) the clamped maps repeat their edge texels
+    # outwards, which drew the ground as long straight streaks beyond every edge. Out there both maps are read blurred:
+    # vale_ground_rules.outside_m and outside_mip_bias as nodes. Inside the map the bias is log2(1) = 0: the maps read as before.
+    sim_y = g.mul(9, my, -1.0)
+
+    def max_of(col, a, b):
+        return g.op(unreal.MaterialExpressionMax, col, a, b)
+
+    out_x = max_of(9, max_of(9, g.sub(9, 0.0, mx), g.sub(9, mx, MAP_M)), 0.0)
+    out_y = max_of(9, max_of(9, g.sub(9, 0.0, sim_y), g.sub(9, sim_y, MAP_M)), 0.0)
+    outside_m = max_of(8, out_x, out_y)  # metres past the nearest edge (the larger axis at a corner), 0 inside
+    log2 = g.node(unreal.MaterialExpressionLogarithm2, 8)
+    g.link(max_of(8, g.mul(8, outside_m, vale_ground_rules.OUTSIDE_BLUR * vale_ground_rules.MAP_TEXELS / MAP_M), 1.0), "", log2, "")
     # #1234: parameters, so a map view can swap in a trial delivery's maps (same size, format and sampling).
+    bias = unreal.TextureMipValueMode.TMVM_MIP_BIAS
     alb = g.node(unreal.MaterialExpressionTextureSampleParameter2D, 7, parameter_name="ValeAlbedo", texture=albedo,
-                 sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, sampler_source=CLAMP)
+                 sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, sampler_source=CLAMP, mip_value_mode=bias)
     g.link(map_uv, "", alb, "UVs")
+    g.link(log2, "", alb, "Bias")  # the MipBias pin, shortened as the editor shows it
     sub = g.node(unreal.MaterialExpressionTextureSampleParameter2D, 7, parameter_name="ValeSubstrate", texture=substrate,
-                 sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, sampler_source=CLAMP)
+                 sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, sampler_source=CLAMP, mip_value_mode=bias)
     g.link(map_uv, "", sub, "UVs")
+    g.link(log2, "", sub, "Bias")
     rough_map, soil_map, mud_map = (g.chan(6, sub, c) for c in "RGB")
 
     # #1188: the traffic mask. Off (TrafficOn 0) every term below is 0 and soil, mud, colour and roughness are the maps' own.
@@ -318,11 +337,13 @@ def build_material(albedo, substrate, sets, warp_tex, traffic_tex, name="M_ValeG
     dist_m = g.mul(6, g.chan(6, trf, "R"), TRAFFIC_REACH_M)
     edge = g.node(unreal.MaterialExpressionSaturate, 5)
     g.link(g.mul(5, g.sub(5, RUT_ZERO_M, dist_m), 1.0 / (RUT_ZERO_M - RUT_FULL_M)), "", edge, "")
-    rut = g.mul(4, g.mul(4, edge, g.chan(6, trf, "G")), on)
-    apron = g.mul(4, g.chan(6, trf, "B"), on)
-
-    def max_of(col, a, b):
-        return g.op(unreal.MaterialExpressionMax, col, a, b)
+    # #1309: and the wheel paths end within TRAFFIC_EDGE_M past the edge (vale_ground_rules.traffic_share; the clamped mask would
+    # draw a path that meets the edge as a sharp line out across the blurred ground).
+    inside = g.node(unreal.MaterialExpressionSaturate, 5)
+    g.link(g.sub(5, 1.0, g.mul(5, outside_m, 1.0 / vale_ground_rules.TRAFFIC_EDGE_M)), "", inside, "")
+    on_here = g.mul(5, on, inside)
+    rut = g.mul(4, g.mul(4, edge, g.chan(6, trf, "G")), on_here)
+    apron = g.mul(4, g.chan(6, trf, "B"), on_here)
 
     soil = max_of(3, soil_map, max_of(3, g.mul(3, rut, 0.9), g.mul(3, apron, APRON_SOIL)))
     mud = max_of(3, mud_map, g.mul(3, rut, g.add(3, 0.35, g.mul(3, mud_map, 0.65))))

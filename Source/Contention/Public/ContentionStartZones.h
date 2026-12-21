@@ -25,4 +25,19 @@ CONTENTION_API float Opacity(const FFade& Fade, float NowS, float FromS, bool bH
 CONTENTION_API bool ParseFade(const FString& JsonText, FFade& Out, FString& OutError);
 // <project>/data/vfx.json. False (and logged) if it does not load: Out keeps its defaults.
 CONTENTION_API bool LoadFade(FFade& Out);
+
+// The outlines lie on the drawn ground (#1309): each edge is cut into pieces no longer than StepM, each a thin ribbon from one ground
+// point to the next, tilted along it, translucent (M_ZoneLine). Drawn as one flat 40 cm kerb per edge at the higher end's ground,
+// Brodek Vale's 1 km zone edge floated metres over the valley and crossed the 150 m view as a solid red band over fields, hedges
+// and trees. Masked and dithered on the ground, it darkened the ground between its dithered pixels: late in the fade it still
+// read as a dark bar in the 40 m view.
+constexpr float StepM = 2.f;
+// The pieces an edge LengthM long is cut into: none for an edge of no length (or not finite), else at least one.
+CONTENTION_API int32 PieceCount(float LengthM, float PieceM = StepM);
+// The transform of the unit cube (the engine's 100 cm cube, centred) for one piece from FromCm to ToCm (world cm, points on the
+// drawn ground): a ribbon WidthCm wide and ThickCm thick, its underside LiftCm above the line (straight up, so neighbouring pieces
+// meet edge to edge), turned along it. StartOverhangCm extends it back past FromCm (an edge's first piece, so a corner is
+// covered); a piece of no length is a WidthCm square.
+CONTENTION_API FTransform Piece(
+	const FVector& FromCm, const FVector& ToCm, float WidthCm, float ThickCm, float LiftCm, float StartOverhangCm = 0.f);
 } // namespace ContentionStartZones
