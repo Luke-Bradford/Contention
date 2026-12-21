@@ -132,7 +132,14 @@ int32 AContentionMapView::PressTreadPlants(TFunctionRef<float(FVector2f AtM)> Pr
 			const FTreadPlant& P = TreadPlants[M.Value[K]];
 			FTransform At = P.Base;
 			At.SetScale3D(P.Base.GetScale3D() * ContentionTread::BendScale(P.Level / PressSteps));
-			M.Key->UpdateInstanceTransform(P.Index, At, /*bWorldSpace=*/false, /*bMarkRenderStateDirty=*/K == M.Value.Num() - 1, /*bTeleport=*/true);
+			// #1279: never bMarkRenderStateDirty. UE 5.8's UpdateInstanceTransform already calls
+			// "PrimitiveInstanceDataManager.TransformChanged(InstanceIndex);", which marks the component's render instances dirty, and
+			// SendRenderInstanceData_Concurrent then sends only the changed instances to the existing proxy
+			// ("GetWorld()->Scene->UpdatePrimitiveInstances(this);"). Marking the render state dirty recreated the whole proxy
+			// instead: every clump of that grass component (about 5,000) left the scene and was added again, and a GPU frame two or
+			// three frames later ran several ms long (the drive40 p95 rise). A press keeps the clump's location, so the HISM
+			// updates its cluster tree in place rather than rebuilding it.
+			M.Key->UpdateInstanceTransform(P.Index, At, /*bWorldSpace=*/false, /*bMarkRenderStateDirty=*/false, /*bTeleport=*/true);
 		}
 		Count += M.Value.Num();
 	}
