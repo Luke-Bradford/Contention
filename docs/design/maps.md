@@ -257,7 +257,7 @@ along the north edge (y > 904). A road runs north–south through the village in
 | **wood_se** | south-east, ADC's flank | ADC's mirror of wood_nw: a covered approach up the east side to 200 m south-east of the village. |
 | **Marsh** | east of the village | Wheels can't cross it, tracks crawl (×4.0), infantry slow (×3.0). It splits the east side and funnels vehicles onto the road or the ridge track. |
 | **wall_east_field** (140 m, y 440) | east of the village | A contested line in no-man's land: heavy cover from the south *or* the north, so whoever reaches it first holds it against the other. |
-| **Ridge** (8 m, crest y ≈ 720–760) | north-east, EDP's side | Not yet a rule (LOS is 2D). Drawn now so the Unreal map has shape; once height LOS lands, EDP gets overwatch of the village and marsh from the crest, and ADC gets dead ground behind its south slope. It balances ADC's farm. |
+| **Ridge** (8 m, crest y ≈ 720–760) | north-east, EDP's side | Not yet a rule (LOS is 2D; height in sight is designed in `height-sight.md`, #1317, not built). Drawn now so the Unreal map has shape; once height LOS lands, its convex flanks hide their own foot and its reverse slope (`height-sight.md` §8.2, §9.2). Overwatch of the village from the crest needs sight over hedges and woods from high ground too (`height-sight.md` §15). It balances ADC's farm. |
 | **Ridge track** | village ↔ ridge | The second wheeled route, leading north-east around the marsh. |
 | **field_n and field_ne hedges** | EDP side: hedges at y 840 and y 800, 64–104 m from its start zone | EDP's own firing lines, the mirror of ADC's y 300 hedge line. field_n's west hedge also screens the gap between it and wood_nw. |
 
@@ -404,7 +404,7 @@ Schemas cover shapes and enums. Cross-checks the schemas can't express, listed o
    its `at` is inside its side's `start_zone` (rule P with the point in place of a cell centre).
 
 ## Not yet
-Height LOS from the ridge and building heights (garrisons: `buildings.md`, #201); bridges, rivers and fords;
+Height LOS from the ridge (designed: `height-sight.md`, #1317) and building heights (garrisons: `buildings.md`, #201); bridges, rivers and fords;
 destructible features (a tank through a wall leaves a gap); hulks placed by the sim; props the sim moves or
 destroys (`props.md` §9); reinforcement
 entry points (designed for campaign battles: `campaign-battles.md` §6, #270; objectives and victory:

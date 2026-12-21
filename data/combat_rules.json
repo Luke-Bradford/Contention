@@ -346,6 +346,21 @@
     "pickup_s": 2,
     "reach_m": 25
   },
+  "height_sight": {
+    "doc": "docs/design/height-sight.md (#1317): the ground blocks sight. A ray from the observer's eye to the target is blocked when the map's relief between them rises above it; heights above the ground per stance (infantry and engineers: prone when wounded or pinned, standing when moving at the normal or fast pace, else crouched; + floor x garrison.floor_height_m inside a building) or per vehicle class (sight_m; hull_m for hull-down). aim_point_m: the fire-mission aim point's height for the observed check. Read by the sim from S-HLOS-1 (hull-down from S-HLOS-2); inert until then.",
+    "enabled": true,
+    "stance_m": {"standing": 1.6, "crouched": 1.1, "prone": 0.4},
+    "class_m": {
+      "mbt": {"sight_m": 2.4, "hull_m": 1.6},
+      "ifv": {"sight_m": 2.6, "hull_m": 1.9},
+      "apc": {"sight_m": 2.3, "hull_m": 1.9},
+      "truck": {"sight_m": 2.5, "hull_m": 2.0},
+      "artillery": {"sight_m": 2.3, "hull_m": 1.8},
+      "aa": {"sight_m": 2.6, "hull_m": 1.9}
+    },
+    "aim_point_m": 2.0,
+    "hull_down": {"hit_mult": 0.5}
+  },
   "destruction": {
     "doc": "Destruction (#610, PO direction 2026-12-10): every weapon against every scenery class. Rules, worked examples and tests: docs/design/destruction.md. Built: props (#612), cells (#613), buildings (#614) and lone trees (#617: the matrix column `tree`, classes.tree; its snapped and felled rows are the trunk, the one row that stops wheels on a passable cell). matrix = points per struck round (direct fire) or per impact (HE); splash_cells = how far round cell(I) an impact also gives half points.",
     "max_points": 10000,
