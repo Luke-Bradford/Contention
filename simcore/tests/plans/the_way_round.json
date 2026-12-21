@@ -1,0 +1,10 @@
+{
+  "doc": "Crossing test (docs/design/crossing.md 4.3, docs/research/51-crossing-test.md 4.3): the way round, all aboard, hold fire. Run: simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario crossing --ticks 18000 --orders simcore/tests/plans/the_way_round.json. The casualty squad (0) has carry on from the spawn; its bearers lift the four wounded and carry them, and on tick 200 (10 s, every man carried) it mounts the Bulwark (3). Mounting earlier stops the bearer assignment (crossing.md 5.3) and leaves the wounded on the ground. The Bulwark holds fire from tick 0 (firing at the hedge corner shows it to the tank, research 4.3) and on tick 1200 (1:00, loaded on every seed 1-40) drives the hidden western route fast. W1 dies of wounds at 2:00 on the way; W2-W4 are treated when it reaches the village at 3:16. Squads 1 and 2 stay in the copses. Seeds 1-40: ADC wins, crossed, 3 of 4, on all 40 (#1318).",
+  "expect": "crossing won player 0 reason crossed tick 3926 wounded W1:lost@2400 W2:treated@3926 W3:treated@3926 W4:treated@3926 vehicles 3:across",
+  "orders": [
+    {"tick": 0, "squad": 3, "order": "hold_fire"},
+    {"tick": 200, "squad": 0, "order": "mount", "carrier": 3},
+    {"tick": 1200, "squad": 3, "order": "move", "pace": "fast",
+     "route": [[300, 858], [289, 700], [250, 590], [270, 430], [380, 500], [500, 512]]}
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "doc": "simcli --orders refusal fixture (#1318): entry 1 names an order that does not exist, so the run exits 2 before entry 0 is ever applied.",
+  "orders": [
+    {"tick": 0, "squad": 3, "order": "hold_fire"},
+    {"tick": 40, "squad": 1, "order": "smok", "at": [518, 730]}
+  ]
+}
