@@ -120,6 +120,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_building_damage.cpp
         tests/test_carry.cpp
         tests/test_crossing.cpp
+        tests/test_cue.cpp
         tests/test_construction.cpp
         tests/test_fire.cpp
         tests/test_vehicle.cpp
