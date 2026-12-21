@@ -311,6 +311,19 @@ CONTENTION_API EVehicleLook VehicleLook(bool bDead, bool bImmobilised);
 // wreck's turret (none).
 CONTENTION_API const TCHAR* VehicleLookPart(EVehicleLook Look, bool bTurret);
 
+// The side an immobilised vehicle's thrown track comes off (#1258, crossing.md 7), in the sim's HullContact convention: +1
+// the hull's left (counter-clockwise from its heading), -1 its right, 0 not known. A side hit's contact side (ContactSide,
+// the sim's); otherwise (a front, rear or top hit) the side of the heading the shooter stood on (HeadingSim and ToShooterSim
+// in sim metres, ToShooterSim from the vehicle to the shooter); 0 for a shooter dead ahead or astern, none, or a zero
+// heading. Presentation only: the sim never reads which track came off.
+CONTENTION_API int32 TrackOffSide(int32 ContactSide, FVector2f HeadingSim, TOptional<FVector2f> ToShooterSim);
+// The side of the immobilised hull model's own thrown track: the vehicle's right (run 13's build.py bad_side = -1, in
+// Blender's y-left frame). Every SM_<unit>_Hull_Damaged is built with it there.
+inline constexpr int32 DamagedModelTrackSide = -1;
+// Whether the immobilised hull is drawn mirrored across its centre line, so that its thrown track is on Side: only for a
+// known side that is not the model's own.
+CONTENTION_API bool MirrorDamagedHull(int32 Side);
+
 // The turret's yaw (world degrees) this frame: toward the target if there is one, else back over the hull's front,
 // turning at most MaxDegrees from Current.
 CONTENTION_API float TurretYaw(float Current, float HullYaw, TOptional<float> TargetYaw, float MaxDegrees);

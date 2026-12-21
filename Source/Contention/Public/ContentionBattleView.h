@@ -291,6 +291,11 @@ private:
 		// Wreck13 seated turret (on the body's Turret socket, at the last bearing); the thrown turret's rotation at launch
 		// (hull frame).
 		bool bImmobilisedWreck = false;
+		// Vehicles (#1258): the side its thrown track came off (ContentionUnitArt::TrackOffSide: +1 left, -1 right, 0 not known,
+		// drawn as the model is built), from the sim's VehicleDamaged mobility event and the hit's bearing; and when that round
+		// lands (game seconds), before which the sound model stays. Presentation only (rule 3).
+		int32 TrackSide = 0;
+		float TrackOffAt = 0.f;
 		ContentionUnitArt::EWreckSet WreckSet = ContentionUnitArt::EWreckSet::Hull;
 		UStaticMeshComponent* Seated = nullptr;
 		// Vehicles with fittings (#1175): one component per part, on the part they fit (PlaceFittings); hidden where none fits.
@@ -457,6 +462,14 @@ private:
 	// what is drawn. The turret of a wreck is gone: it is in the wreck hull.
 	// bRefresh: draw the look again although it is the current one (its doors changed, #907 step 4).
 	void SetVehicleLook(FSoldierView& V, ContentionUnitArt::EVehicleLook Look, bool bRefresh = false);
+	// #1258: whether a vehicle may draw its immobilised hull mirrored (ContentionUnitArt::MirrorDamagedHull): not one with the
+	// split-door kit, whose hit table is by side in the hull's own frame; and the hull's scale for its look now.
+	static bool CanMirrorHull(const FVehicleArt& Art);
+	static FVector HullScale(const FSoldierView& V, const FVehicleArt& Art, ContentionUnitArt::EVehicleLook Look);
+	// #1258: one sim step's events: for each vehicle immobilised in it (VehicleDamaged mobility), the side its track comes off
+	// (the hit's contact side, else the bearing of the last penetrating shooter in the step) and when (Delay: the round's
+	// arrival after Now, from the combat effects).
+	void NoteTrackOff(TConstArrayView<simcore::CombatEvent> Events, const TMap<uint32, float>& Delay, float Now);
 	// The split-door carrier a vehicle draws for Look (its doors not all whole and the kit for it complete); null: its usual hull.
 	UStaticMesh* DoorCarrierFor(const FSoldierView& V, const FVehicleArt& Art, ContentionUnitArt::EVehicleLook Look) const;
 	// The door panels on the carrier drawn now (none on any other hull).
@@ -615,6 +628,8 @@ private:
 	// For the summary line: crews, men drawn climbing out, of them out of a model's hatch, and men killed before or while getting
 	// out (drawn fallen beside the hull).
 	int32 BailOutsDrawn = 0, BailMenDrawn = 0, BailFromHatch = 0, BailDied = 0;
+	// For the summary line (#1258): vehicles immobilised by an event seen here, and immobilised hulls drawn mirrored.
+	int32 TracksShed = 0, TracksMirrored = 0;
 
 	UMaterialInstanceDynamic* SideTints[2] = {};
 	bool bSideTintTried = false;

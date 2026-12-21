@@ -400,6 +400,20 @@ FAutoConsoleVariableRef LookDevImmobilisedVar(TEXT("Contention.LookDevImmobilise
 	TEXT("0 (default): the look-dev vehicle rows stand intact; 1: on their immobilised models. Read when Contention.LookDev builds "
 		 "the lineup."));
 #endif
+// Which track the look-dev immobilised vehicles threw (#1258): 0 the model's own (its right), 1 the left (the hull drawn
+// mirrored), -1 the right, 2 alternating along a row or column (the first right, the next left). Look-dev only.
+int32 GLookDevTrackSide = 0;
+#if !UE_BUILD_SHIPPING
+FAutoConsoleVariableRef LookDevTrackSideVar(TEXT("Contention.LookDevTrackSide"), GLookDevTrackSide,
+	TEXT("0 (default): look-dev immobilised vehicles show the model's own thrown track (right); 1 left; -1 right; 2 alternating. "
+		 "Read when Contention.LookDev builds the lineup, with Contention.LookDevImmobilised 1."));
+#endif
+
+// The look-dev track side for the Index-th vehicle of a row or column.
+int32 LookDevTrackSide(int32 Index)
+{
+	return GLookDevTrackSide == 2 ? (Index % 2 == 0 ? -1 : 1) : FMath::Clamp(GLookDevTrackSide, -1, 1);
+}
 
 // Wrecks draw Codex's Wreck13 pairs (#907 step 3) where complete, else the step-2 kit; Contention.WreckKit 1 draws the step-2
 // kit only and 0 the older Hull_Wreck, for before/after shots and frame time in one run. Read when a vehicle is wrecked: wrecks
@@ -1553,6 +1567,7 @@ void AContentionBattleView::BuildLookDev(FVector2f At, int32 Crowd)
 			}
 			if (GLookDevImmobilised)
 			{
+				V.TrackSide = LookDevTrackSide(I);
 				SetVehicleLook(V, ContentionUnitArt::EVehicleLook::Immobilised);
 			}
 		}
@@ -1666,6 +1681,7 @@ void AContentionBattleView::BuildLookDev(FVector2f At, int32 Crowd)
 			}
 			if (GLookDevImmobilised)
 			{
+				V.TrackSide = LookDevTrackSide(Column - 1);
 				SetVehicleLook(V, ContentionUnitArt::EVehicleLook::Immobilised); // its immobilised model, where it has one
 			}
 			Wrecks.Emplace(Id, Row == 0 ? 0 : 1);
@@ -2291,10 +2307,12 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 				V.GunTick = Tick;
 				V.TurretYaw = FRotator::NormalizeAxis(ContentionArcs::LerpBearingDeg(V.GunFromYaw, V.GunToYaw, Alpha));
 			}
-			else
+			else if (!Sim->soldierDisarmed(S))
 			{
 				V.TurretYaw = ContentionUnitArt::TurretYaw(V.TurretYaw, V.Yaw, TargetYaw, TurretDegPerSec * DeltaSeconds);
 			}
+			// else disarmed (#1258, vehicles.md 8.5): the gun stays where it was, as the sim keeps a listed gun's yaw (arcs.md
+			// "Frozen guns").
 		}
 	}
 	else
@@ -2747,8 +2765,9 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		}
 		else if (V.Pose != EPose::Dead)
 		{
-			// Tracks hit (vehicles.md): the sim's flag decides, the immobilised model is only its picture (rule 3).
-			SetVehicleLook(V, ContentionUnitArt::VehicleLook(false, Alive && Sim->soldierImmobilised(S)));
+			// Tracks hit (vehicles.md): the sim's flag decides, the immobilised model is only its picture (rule 3). It is drawn
+			// once the round that did it lands (#1258, NoteTrackOff; at once for a vehicle loaded immobilised).
+			SetVehicleLook(V, ContentionUnitArt::VehicleLook(false, Alive && Sim->soldierImmobilised(S) && Now >= V.TrackOffAt));
 		}
 		UpdateThrownTurret(V, Now);
 		UpdateDoorHits(V, S, Now);
@@ -2823,6 +2842,17 @@ void AContentionBattleView::SetVehicleLook(FSoldierView& V, ContentionUnitArt::E
 	V.Hull->SetStaticMesh(Hull);
 	// The hull's own rotation is otherwise always zero (MakeVehicle; the heading is on V.Vehicle): only the kit turns it.
 	V.Hull->SetRelativeRotation(FRotator(0.f, Kit ? ContentionUnitArt::WreckKitYawDeg : 0.f, 0.f));
+	// #1258: the immobilised hull mirrored across its centre line when its track came off on the side the model does not have
+	// it; everything on the hull (the turret, the fittings) mirrors with it. The turret keeps its world bearing: UE's
+	// SetWorldRotation solves for it under a mirrored parent (its forward axis is not the one mirrored).
+	const FQuat TurretWorld = V.Turret ? V.Turret->GetComponentQuat() : FQuat::Identity;
+	const FVector Scale = HullScale(V, *Art, Look);
+	V.Hull->SetRelativeScale3D(Scale);
+	TracksMirrored += Scale.Y < 0.0 ? 1 : 0;
+	if (V.Turret && Look != EVehicleLook::Wreck)
+	{
+		V.Turret->SetWorldRotation(TurretWorld);
+	}
 	ParkFittings(V); // off the turret before it may go, and off the old mesh's frame
 	if (Look == EVehicleLook::Wreck)
 	{
@@ -2855,6 +2885,77 @@ void AContentionBattleView::SetVehicleLook(FSoldierView& V, ContentionUnitArt::E
 	V.Hull->UpdateChildTransforms();
 	PlaceDoorPanels(V);
 	PlaceFittings(V);
+}
+
+bool AContentionBattleView::CanMirrorHull(const FVehicleArt& Art)
+{
+	// The moving plates (#1187) ride a frame HullFromRail rebuilds from the rail's unit axes, which drops the mirror and keeps the
+	// mirrored pose's lean: the rack stays as built (left plates on the left) on the mirrored hull, and a hit meets the plate on its
+	// own side. The split doors' hit table is by side in the hull's own frame: not mirrored.
+	return !Art.bDoors;
+}
+
+FVector AContentionBattleView::HullScale(const FSoldierView& V, const FVehicleArt& Art, ContentionUnitArt::EVehicleLook Look)
+{
+	const bool bMirror = Look == ContentionUnitArt::EVehicleLook::Immobilised && CanMirrorHull(Art)
+		&& ContentionUnitArt::MirrorDamagedHull(V.TrackSide);
+	return bMirror ? FVector(1.0, -1.0, 1.0) : FVector::OneVector;
+}
+
+void AContentionBattleView::NoteTrackOff(TConstArrayView<simcore::CombatEvent> Events, const TMap<uint32, float>& Delay, float Now)
+{
+	static const TCHAR* const Facings[] = {TEXT("front"), TEXT("side"), TEXT("rear"), TEXT("top")};
+	const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
+	for (int32 I = 0; Sim && I < Events.Num(); ++I)
+	{
+		const simcore::CombatEvent& E = Events[I];
+		if (E.type != simcore::CombatEventType::VehicleDamaged || E.outcome != simcore::VehicleOutcome::Mobility
+			|| E.target >= Sim->soldierCount() || !Views.IsValidIndex(static_cast<int32>(E.target)) || !Views[E.target].Vehicle)
+		{
+			continue;
+		}
+		// The shooter of the hit that set the mark: the last Penetration on it before this event in the step, its contact the
+		// one the event carries where one matches (several penetrations in one step), else the last one.
+		uint32 Shooter = simcore::kNoSoldier;
+		for (int32 J = I - 1; J >= 0; --J)
+		{
+			const simcore::CombatEvent& P = Events[J];
+			if (P.type == simcore::CombatEventType::Penetration && P.target == E.target && P.shooter < Sim->soldierCount())
+			{
+				if (Shooter == simcore::kNoSoldier)
+				{
+					Shooter = P.shooter;
+				}
+				if (P.contact == E.contact)
+				{
+					Shooter = P.shooter;
+					break;
+				}
+			}
+		}
+		const simcore::Vec2 H = Sim->soldierHeading(E.target);
+		const simcore::Vec2 At = Sim->soldierPosition(E.target);
+		TOptional<FVector2f> ToShooter;
+		if (Shooter != simcore::kNoSoldier)
+		{
+			const simcore::Vec2 S = Sim->soldierPosition(Shooter);
+			ToShooter = FVector2f(static_cast<float>(S.x - At.x), static_cast<float>(S.y - At.y));
+		}
+		FSoldierView& V = Views[E.target];
+		V.TrackSide = ContentionUnitArt::TrackOffSide(E.contact.hit ? E.contact.side : 0, FVector2f(H.x, H.y), ToShooter);
+		const float* Wait = Delay.Find(E.target);
+		V.TrackOffAt = Now + (Wait ? *Wait : 0.f);
+		++TracksShed;
+		const TCHAR* Facing = TEXT("no contact");
+		if (E.contact.hit)
+		{
+			Facing = E.contact.facing < UE_ARRAY_COUNT(Facings) ? Facings[E.contact.facing] : TEXT("unknown");
+		}
+		const FString Who = Shooter == simcore::kNoSoldier ? FString(TEXT("none")) : FString::FromInt(static_cast<int32>(Shooter));
+		UE_LOG(LogContention, Display, TEXT("Track off: vehicle %u, %s hit (contact side %d, shooter %s), track off its %s, drawn at "
+			"game time %.2f s"), E.target, Facing, static_cast<int32>(E.contact.side), *Who,
+			V.TrackSide > 0 ? TEXT("left") : V.TrackSide < 0 ? TEXT("right") : TEXT("model's own side (not known)"), V.TrackOffAt);
+	}
 }
 
 void AContentionBattleView::ParkFittings(FSoldierView& V) const
@@ -4272,9 +4373,11 @@ void AContentionBattleView::DrawEvents(float Now)
 		}
 		const int32 Count = Last - First + 1;
 		TMap<uint32, float> DeathDelay;
+		TMap<uint32, float> TrackDelay;
 		Vfx->PresentStep(TConstArrayView<simcore::CombatEvent>(Events.GetData() + First, Count),
 			ShooterSeen.Num() == Events.Num() ? TConstArrayView<bool>(ShooterSeen.GetData() + First, Count) : TConstArrayView<bool>(),
-			static_cast<uint32>(Ticks[First]), Now, DeathDelay);
+			static_cast<uint32>(Ticks[First]), Now, DeathDelay, TrackDelay);
+		NoteTrackOff(TConstArrayView<simcore::CombatEvent>(Events.GetData() + First, Count), TrackDelay, Now);
 		Audio->PresentStep(TConstArrayView<simcore::CombatEvent>(Events.GetData() + First, Count),
 			ShooterSeen.Num() == Events.Num() ? TConstArrayView<bool>(ShooterSeen.GetData() + First, Count) : TConstArrayView<bool>(),
 			static_cast<uint32>(Ticks[First]), Now);
@@ -5223,6 +5326,8 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		UE_LOG(LogContention, Display, TEXT("Soldier ragdolls (#818): %d fell, %d settled (%.1f s on average), %d still falling"),
 			RagdollsStarted, RagdollsSettled, RagdollsSettled > 0 ? RagdollSettleSum / RagdollsSettled : 0.f,
 			RagdollsStarted - RagdollsSettled);
+		UE_LOG(LogContention, Display, TEXT("Tracks off (#1258): %d vehicles immobilised (VehicleDamaged mobility), %d immobilised "
+			"hulls drawn with the model mirrored (track off the left)"), TracksShed, TracksMirrored);
 		UE_LOG(LogContention, Display, TEXT("Crew bail-outs (#907): %d crews, %d men drawn climbing out (%d from a model's hatch), "
 			"%d killed before or while getting out (drawn fallen beside the hull)"), BailOutsDrawn, BailMenDrawn, BailFromHatch, BailDied);
 		UE_LOG(LogContention, Display, TEXT("Ardent plates (#1187): %d hits applied, %d met a plate, %d plates torn off; %d loose at most, "

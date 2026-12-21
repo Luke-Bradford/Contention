@@ -96,6 +96,33 @@ bool FContentionUnitArtVehicleLookTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtTrackSideTest, "Contention.Units.TrackSide",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionUnitArtTrackSideTest::RunTest(const FString&)
+{
+	// Which track an immobilised vehicle throws (#1258): the sim's contact side when it has one, else the side of the heading
+	// the shooter stands on (sim frame: x east, y north, counter-clockwise is left), and whether the run-13 model (its own
+	// thrown track on the right) is drawn mirrored for it.
+	const FVector2f East(1.f, 0.f);
+	TestEqual(TEXT("a left side hit"), TrackOffSide(1, East, {}), 1);
+	TestEqual(TEXT("a right side hit"), TrackOffSide(-1, East, {}), -1);
+	TestEqual(TEXT("the contact side wins over the shooter"), TrackOffSide(-1, East, FVector2f(0.f, 50.f)), -1);
+	TestEqual(TEXT("front hit, shooter north of an east-facing hull: its left"), TrackOffSide(0, East, FVector2f(300.f, 40.f)), 1);
+	TestEqual(TEXT("front hit, shooter south: its right"), TrackOffSide(0, East, FVector2f(300.f, -40.f)), -1);
+	TestEqual(TEXT("rear hit, shooter south-west of an east-facing hull: its right"), TrackOffSide(0, East, FVector2f(-300.f, -40.f)), -1);
+	TestEqual(TEXT("north-facing hull, shooter west: its left"), TrackOffSide(0, FVector2f(0.f, 2.f), FVector2f(-10.f, 300.f)), 1);
+	TestEqual(TEXT("dead ahead: not known"), TrackOffSide(0, East, FVector2f(400.f, 1.f)), 0);
+	TestEqual(TEXT("dead astern: not known"), TrackOffSide(0, East, FVector2f(-400.f, 0.f)), 0);
+	TestEqual(TEXT("no shooter: not known"), TrackOffSide(0, East, {}), 0);
+	TestEqual(TEXT("no heading: not known"), TrackOffSide(0, FVector2f::ZeroVector, FVector2f(0.f, 50.f)), 0);
+	TestEqual(TEXT("the model's own side is the right"), DamagedModelTrackSide, -1);
+	TestFalse(TEXT("right: the model as built"), MirrorDamagedHull(-1));
+	TestTrue(TEXT("left: mirrored"), MirrorDamagedHull(1));
+	TestFalse(TEXT("not known: the model as built"), MirrorDamagedHull(0));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtSideTintTest, "Contention.Units.SideTint",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
