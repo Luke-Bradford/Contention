@@ -1,5 +1,6 @@
 # Brodek Vale · west lane approach · #916 · 20 Dec 2026
 
+The [21 Dec field margin study](THICKET.md) updates the four stills.
 Open `Saved/Art/index.html` on the art machine. Choose **West lane**,
 switch to **150 m**, then toggle **Tracks off** and **Tracks on**.
 Look for the arc where the tank turned and the two wider paths

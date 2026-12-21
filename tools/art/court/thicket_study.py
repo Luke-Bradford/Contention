@@ -11,7 +11,7 @@ import alder_import
 from brew import private_stage
 from course_study import full_detail
 import strike_study
-from thicket_ground import Headland, PASTURE, drift, grass, margin
+from thicket_ground import Headland, LAID, PASTURE, drift, grass, margin
 from thicket_seat import seat
 from muzzle_gpu import transform
 from vale_hauler_import import import_part
@@ -19,11 +19,19 @@ from vale_hauler_import import import_part
 DEST = "/Game/Bench/Court/Headland"
 
 
+def supports(folder):
+    raw = (folder / "supports.json").read_bytes()
+    if sha256(raw).hexdigest() != json.loads(Path(__file__).with_name("thicket_release.json").read_bytes())["supports"]:
+        raise ValueError("Changed ground supports")
+    return json.loads(raw)
+
+
 def install(root, folder):
     stage = Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir())).resolve(strict=True)
     private_stage(root, stage)
     if (stage / "Content" / DEST.removeprefix("/Game/")).exists() or ue.EditorAssetLibrary.does_directory_exist(DEST):
         raise FileExistsError(DEST)
+    supports(folder)
     jobs = alder_import.inputs(folder, release="thicket_release.json")
     mat = ue.load_asset(alder_import.DEST + "/M_Alder_Bough")
     if not mat or any(slot != "Bough" for _, _, slot in jobs):
@@ -36,6 +44,7 @@ def install(root, folder):
 
 class Bank(strike_study.Passage):
     pasture = PASTURE
+    laid = LAID
 
     def sow(self, add, wanted, plants, trees):
         super().sow(add, wanted, plants, trees)
@@ -142,13 +151,10 @@ class Bank(strike_study.Passage):
 
     def fallen(self, folder, frame):
         """One static clearance fixture. Same two pivots, six cells south in this view."""
-        raw = (folder / "supports.json").read_bytes()
-        if sha256(raw).hexdigest() != json.loads(Path(__file__).with_name("thicket_release.json").read_bytes())["supports"]:
-            raise ValueError("Changed ground supports")
-        samples = json.loads(raw)
+        samples = supports(folder)
         stumps = self.make_batch(self.stump)
         bounds = self.stump.get_bounds()
-        down = []
+        down, remove = [], []
         for i, (x, y, h) in enumerate(((370, 804, 15.4), (407, 809, 18.5))):
             key = f"SM_tree_oak_{i}"
             batch = self.oaks[key]
@@ -166,11 +172,15 @@ class Bank(strike_study.Passage):
             pose = transform(x, -y, pivot, (scale, scale, 12./(h*cos(a))))
             s, c = .5*sin(a/2), .5*cos(a/2)
             pose.set_editor_property("rotation", ue.Quat(s-c, c-s, c+s, c+s))
-            if not batch.remove_instance(index):
-                raise ValueError("Standing oak left at fall")
+            remove.append((batch, index))
             group = self.make_batch(full_detail(DEST + "/" + key + "_down"))
             group.add_instance(pose)
+            if group.get_instance_count() != 1:
+                raise ValueError("Lost fallen mesh")
             down.append((group, key))
+        for batch, index in remove:
+            if not batch.remove_instance(index):
+                raise ValueError("Standing oak left at fall")
         for h in (40, 150):
             self.distance(h)
             for group, key in down:
@@ -180,6 +190,8 @@ class Bank(strike_study.Passage):
 
 def record(root, folder, dest, *, loaded, reopen=True):
     """Reopen the isolated west lane. Switch LOD by camera and compare both sun angles."""
+    supports(folder)
+
     class Inspect(Bank):
         def render(self, world, frame, armour, z):
             super().render(world, frame, armour, z)

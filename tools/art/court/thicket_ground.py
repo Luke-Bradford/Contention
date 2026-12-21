@@ -20,6 +20,17 @@ field = lerp(field,border,under*(1.-smoothstep(.32,.83,bare)));
 """
 
 
+# On a bank, one shoe can span a hollow while the opposite shoe
+# carries the weight. Press covers leaning stems where no soil was torn.
+LAID = sod_ground.LAID + """
+float stalks = Press*(1.-lane)*(1.-smoothstep(.34,.74,bare));
+float mats = saturate(.61+.48*tuft-.83*wet+.38*bank);
+float3 laidStems = lerp(dead,green,.47)*float3(.53,.44,.34);
+cover = lerp(cover,laidStems*(1.-.42*wet),stalks*mats);
+rough = lerp(rough,.72-.21*wet,stalks);
+"""
+
+
 class Headland:
     """A wider untilled strip on the flanks of each hedge, short at each end."""
 

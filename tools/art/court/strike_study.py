@@ -45,6 +45,7 @@ return float4(lerp(used,lip,edge),lerp(Dry.r,.72,lost));
 class Passage(alloy_study.Study):
     pasture = sod_ground.PASTURE
     margin = None
+    laid = sod_ground.LAID
 
     def arrange(self, z):
         self.grade = Grade((self.root / "lane.bin").read_bytes(), z,
@@ -157,7 +158,7 @@ class Passage(alloy_study.Study):
         self.ground.set_material(0, mid)
         if self.sod:
             alloy_material.meadow(ground, self.maps["growth"], pasture=self.pasture,
-                                  contact=sod_ground.LAID, margin=self.margin is not None)
+                                  contact=self.laid, margin=self.margin is not None)
         else:
             alloy_material.meadow(ground, self.maps["growth"])
         mid.set_vector_parameter_value("RootArea", ue.LinearColor(240, 672, 1. / 256, 0))
