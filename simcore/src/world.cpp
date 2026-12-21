@@ -1017,7 +1017,11 @@ const PaceRule* World::paceRule(const Squad& s) const {
     if (!rules_) return nullptr;
     // orders.md 6.2: a broken squad moves by the Fast rule, read here, not stored: the break's own run leaves
     // Squad::pace as ordered (only a player's Move while broken sets it, to Fast).
-    return &rules_->pace(s.broken ? MovePace::Fast : s.pace);
+    return &movePace(s, s.pace);
+}
+
+const PaceRule& World::movePace(const Squad& s, MovePace pace) const {
+    return rules_->pace(s.broken ? MovePace::Fast : pace);
 }
 
 void World::stopSquad(std::uint32_t squadIndex) {
@@ -2822,7 +2826,7 @@ Scalar World::spotPosture(std::uint32_t i) const {
         return rules.postureFiring;
     if (suppState_[i] == static_cast<std::uint8_t>(SuppressionState::Pinned)) return rules.posturePinned;
     // orders.md 3 rule 2: the squad's pace scales the moving posture.
-    if (moved_[i]) return rules.postureMoving * paceRule(squads_[squadOf_[i]])->postureMult;
+    if (moved_[i]) return movingPosture(*paceRule(squads_[squadOf_[i]]));
     const std::uint32_t type = unitType_[i];
     const Scalar listed = type != kNoUnitType && !opticsStill_.empty() ? opticsStill_[type] : Scalar(0);
     return listed > 0 ? listed : rules.postureStationary;
@@ -2856,10 +2860,16 @@ void World::updateSpotting() {
     }
 }
 
-Scalar World::spotSignatureOf(std::uint32_t i) const {
+Scalar World::spotSignatureOf(std::uint32_t i, std::optional<MovePace> projected) const {
     const ClassSight& cs = rules_->classSight(classOf(i));
     // transport.md 6: a passenger is never spotted.
-    return hp_[i] > 0 && !cs.air && !aboard(i) ? cs.signature * spotPosture(i) : Scalar(0);
+    if (hp_[i] <= 0 || cs.air || aboard(i)) return Scalar(0);
+    // #1306: the projected posture is moving at the Move's pace, whatever he is doing now. Every soldier has
+    // a squad: spawnSquad() is the one place a soldier is made (`posX_.push_back(slot.x + jx);`, beside
+    // `squadOf_.push_back(squadIndex);`), and readSnapshot() refuses `squadOf_[i] >= nSquads`
+    // (`in.require(squadOf_[i] < nSquads);`).
+    return cs.signature *
+           (projected ? movingPosture(movePace(squads_[squadOf_[i]], *projected)) : spotPosture(i));
 }
 
 bool World::spotsAsObserver(std::uint32_t o) const {
@@ -2886,9 +2896,22 @@ bool World::spots(std::uint32_t o, Scalar eye, Vec2 from, CellXY fromCell, std::
 }
 
 bool World::knownEnemySees(PlayerId side, std::uint32_t soldier, Vec2 at) const {
+    return knownEnemySeesAs(side, soldier, at, std::nullopt);
+}
+
+// #1306 (lead ruling): the cue's form, at the posture of the previewed Move.
+bool World::knownEnemySees(PlayerId side, std::uint32_t soldier, Vec2 at, MovePace pace) const {
+    return knownEnemySeesAs(side, soldier, at, pace);
+}
+
+bool World::knownEnemySeesAs(PlayerId side, std::uint32_t soldier, Vec2 at,
+                             std::optional<MovePace> projected) const {
+    // orders.md 7: a Move with an out-of-range pace is ignored. Checked here, before spotSignatureOf()'s
+    // movePace() indexes the pace table, so no caller of this function can skip it.
+    if (projected && static_cast<std::size_t>(*projected) >= kMovePaceCount) return false;
     if (!rules_ || soldier >= posX_.size() || owner_[soldier] != side) return false;
     if (!onMap(at)) return false; // finite and, with a grid, on the map
-    const Scalar signature = spotSignatureOf(soldier);
+    const Scalar signature = spotSignatureOf(soldier, projected);
     if (signature <= 0) return false;
     for (std::uint32_t o = 0; o < posX_.size(); ++o) {
         if (owner_[o] == side || !spottedBy(side, o) || !spotsAsObserver(o)) continue;

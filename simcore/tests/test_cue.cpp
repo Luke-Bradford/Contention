@@ -406,3 +406,101 @@ TEST_CASE("known enemy sees: never an enemy the side has not spotted") {
     WorldTestAccess::kill(*f.w, t);
     CHECK_FALSE(f.w->knownEnemySees(0, t, here));
 }
+
+// #1306 (lead ruling): the cue's projected form judges the man at the posture of the previewed Move. Observer
+// and target on row 160, clear of the hedge and the cloud. Home is 496 m east of the observer: past a still
+// man's 240 m (400 x 1.0 x 0.6) and a parked truck's 480 m (400 x 2.0 x 0.6); a moving man is seen out to
+// 400 m at the normal pace, 480 m fast, 240 m careful; a moving truck twice that.
+TEST_CASE(
+    "known enemy sees, projected: a still man's answer is updateSpotting's once he moves at that pace") {
+    for (const std::uint32_t type : {Man, Truck})
+        for (const MovePace pace : {MovePace::Normal, MovePace::Fast, MovePace::Careful}) {
+            CAPTURE(type);
+            CAPTURE(static_cast<int>(pace));
+            Field f;
+            World& w = *f.w;
+            const std::uint32_t o = f.spawn(1, {2, 160}, Man); // the enemy observer, unarmed
+            const CellXY home{250, 160};
+            const std::uint32_t t = f.spawn(0, home, type);
+            const auto si = static_cast<std::uint32_t>(w.squads().size() - 1);
+            WorldTestAccess::forceSpotted(w, 0, o);
+            // Parked at home: unseen as he stands, seen on the move only for a truck at normal or fast.
+            REQUIRE_FALSE(WorldTestAccess::moved(w, t));
+            CHECK_FALSE(w.knownEnemySees(0, t, Field::at(home)));
+            CHECK(w.knownEnemySees(0, t, Field::at(home), pace) ==
+                  (type == Truck && pace != MovePace::Careful));
+            w.submit({.tick = w.tick(),
+                      .player = 0,
+                      .type = CommandType::Move,
+                      .squad = si,
+                      .target = Field::at({40, 160}),
+                      .pace = pace});
+            std::uint32_t seen = 0, hidden = 0, differs = 0;
+            for (int k = 0; k < 20 * 600 && (k < 20 || w.squads()[si].moving); ++k) {
+                // The next step is a spotting pass and he moved in the last one: he is moving at `pace`.
+                if (w.tick() % 5 != 0 || !WorldTestAccess::moved(w, t)) {
+                    w.step();
+                    continue;
+                }
+                const Vec2 at = w.soldierPosition(t);
+                CAPTURE(at.x);
+                // Our man's own sighting of him can lower the forced mark to a 3 s memory: keep him known.
+                WorldTestAccess::forceSpotted(w, 0, o);
+                // Asked as the cue asks it, of a man standing still, and again as he is now: the same answer.
+                WorldTestAccess::setMoved(w, t, false);
+                const bool asked = w.knownEnemySees(0, t, at, pace);
+                const bool still = w.knownEnemySees(0, t, at);
+                WorldTestAccess::setMoved(w, t, true);
+                CHECK(w.knownEnemySees(0, t, at, pace) == asked);
+                const Tick spotTick = w.tick();
+                w.step(); // the spotting pass, with him moving at `pace` at `at`
+                CHECK((w.spottedUntil(1, t) == spotTick + kMemoryTicks) == asked);
+                (asked ? seen : hidden) += 1;
+                differs += asked != still;
+            }
+            CHECK_FALSE(w.squads()[si].moving); // he arrived: the walk covered the whole row
+            CHECK(seen > 10);
+            if (type == Man && pace != MovePace::Careful) {
+                CHECK(hidden > 0);  // beyond 400 m (480 m fast)
+                CHECK(differs > 0); // the band past the still man's 240 m: seen moving, not still
+            }
+            if (type == Truck && pace != MovePace::Careful) CHECK(differs > 0); // 480 to 496 m
+        }
+}
+
+TEST_CASE(
+    "known enemy sees, projected: a broken squad's Move runs fast; firing and pinned are not projected") {
+    Field f;
+    World& w = *f.w;
+    const std::uint32_t o = f.spawn(1, {2, 160}, Man);
+    const CellXY c{210, 160}; // 416 m: past a moving man's 400 m at the normal pace, within 480 m fast
+    const std::uint32_t t = f.spawn(0, c, Man);
+    const auto si = static_cast<std::uint32_t>(w.squads().size() - 1);
+    const Vec2 here = Field::at(c);
+    WorldTestAccess::forceSpotted(w, 0, o);
+    CHECK_FALSE(w.knownEnemySees(0, t, here));
+    CHECK_FALSE(w.knownEnemySees(0, t, here, MovePace::Normal));
+    CHECK(w.knownEnemySees(0, t, here, MovePace::Fast));
+    CHECK_FALSE(w.knownEnemySees(0, t, here, MovePace::Careful));
+    CHECK_FALSE(w.knownEnemySees(0, t, here, static_cast<MovePace>(kMovePaceCount))); // orders.md 7
+    // Firing (800 m): the three-argument form sees him; the projected one judges him moving all the same.
+    WorldTestAccess::setLastShot(w, t, w.tick());
+    CHECK(w.knownEnemySees(0, t, here));
+    CHECK_FALSE(w.knownEnemySees(0, t, here, MovePace::Normal));
+    CHECK(w.knownEnemySees(0, t, here, MovePace::Fast));
+    WorldTestAccess::setLastShot(w, t, kNeverTick);
+    // Pinned (160 m), moving or not: unseen as he is, seen projected fast.
+    WorldTestAccess::setMoved(w, t, true);
+    WorldTestAccess::setSuppression(w, t, 70, SuppressionState::Pinned, w.tick(), std::nullopt);
+    CHECK_FALSE(w.knownEnemySees(0, t, here));
+    CHECK(w.knownEnemySees(0, t, here, MovePace::Fast));
+    WorldTestAccess::setSuppression(w, t, 0, SuppressionState::None, kNeverTick, std::nullopt);
+    // orders.md 6.2: a broken squad's Move is a run, so every pace is asked as fast, as spotting reads a
+    // broken squad that is moving at the normal pace (paceRule()).
+    WorldTestAccess::setPace(w, si, MovePace::Normal);
+    CHECK_FALSE(w.knownEnemySees(0, t, here)); // moving, normal pace: 400 m
+    WorldTestAccess::setBroken(w, si, true);
+    CHECK(w.knownEnemySees(0, t, here)); // moving, broken: fast
+    for (const MovePace p : {MovePace::Normal, MovePace::Fast, MovePace::Careful})
+        CHECK(w.knownEnemySees(0, t, here, p));
+}

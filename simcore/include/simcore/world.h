@@ -1027,7 +1027,18 @@ class World {
     // flag, a passenger's invisibility. Enemies `side` has not spotted never count, and contact marks are
     // left out (lead, #1286): a mark is a point, not a man with an eye range. False without combat rules,
     // for a point that is not finite or (with a grid) off the map, and for a soldier not of `side`.
+    // The cue does not call this form: it calls the projected one below (#1306), since a man parked while
+    // the player plans would be judged still on the route he is about to walk.
     bool knownEnemySees(PlayerId side, std::uint32_t soldier, Vec2 at) const;
+    // The approach cue's sight test at the projected posture (lead ruling, #1306): as above, except that
+    // `soldier` is judged at the posture he will have while executing the previewed Move at `pace`, moving:
+    // posture.moving x that pace's posture_mult, the pace being Fast for a broken squad as its real Move's is
+    // (orders.md 6.2, paceRule()). Firing and pinned are not projected: the cue can't know them. Signature,
+    // the upper-storey flag, a passenger's invisibility, the enemies `side` has spotted now and no contact
+    // marks are as in the form above. `pace` is the pace the previewed Move would carry (previewRoute() takes
+    // none: a route does not depend on it). Also false for an out-of-range pace (orders.md 7: the Move would
+    // be ignored). Read-only: no state change and no Rng draw.
+    bool knownEnemySees(PlayerId side, std::uint32_t soldier, Vec2 at, MovePace pace) const;
     bool soldierWalkingToCover(std::uint32_t i) const;
     bool squadTakingCover(std::uint32_t s) const;
     // Drills (#836, drills.md 3.2, 8): squad `s` is on the ground after a contact (tick < reactUntil), and
@@ -1459,7 +1470,14 @@ class World {
     UnitClass classOf(std::uint32_t soldier) const;  // a generic soldier counts as infantry
     Scalar spotPosture(std::uint32_t soldier) const; // combat.md 2.1, 2.6 posture(T); needs rules_
     // combat.md 2.1 signature(T) x posture(T); 0 for the dead, air units and passengers (never spotted).
-    Scalar spotSignatureOf(std::uint32_t soldier) const;
+    // With `projected` (#1306, the cue's projected form of knownEnemySees()), posture(T) is moving at that
+    // pace (movingPosture() of movePace()) in place of spotPosture(): the one product both share.
+    Scalar spotSignatureOf(std::uint32_t soldier, std::optional<MovePace> projected = std::nullopt) const;
+    // combat.md 2.1 posture.moving x orders.md 3's posture_mult: spotPosture()'s moving term.
+    Scalar movingPosture(const PaceRule& pace) const { return rules_->postureMoving * pace.postureMult; }
+    // knownEnemySees()'s two forms: `projected` as spotSignatureOf() takes it.
+    bool knownEnemySeesAs(PlayerId side, std::uint32_t soldier, Vec2 at,
+                          std::optional<MovePace> projected) const;
     bool spotsAsObserver(std::uint32_t soldier) const; // alive, on the ground, not a passenger
     // combat.md 2.1's test for one pair (#83), shared by updateSpotting() and knownEnemySees() (#1286): does
     // observer `o` (eye soldierEye(o), standing at `from` in `fromCell`) spot target `t` of signature x
@@ -1530,6 +1548,9 @@ class World {
     // Orders (#118, orders.md 3). The pace rule squad `s` moves by: its pace, Fast while broken (6.2);
     // nullptr without combat rules (paces then change nothing).
     const PaceRule* paceRule(const Squad& s) const;
+    // The rule a Move of squad `s` at `pace` would move it by (paceRule()'s choice for that pace: Fast while
+    // broken). Needs combat rules and a pace in range.
+    const PaceRule& movePace(const Squad& s, MovePace pace) const;
     // Infantry walk at the normal pace (#822): orders.walk_mps with combat rules, else
     // WorldConfig::soldierSpeed.
     Scalar walkSpeed() const { return rules_ ? rules_->walkMps : config_.soldierSpeed; }
