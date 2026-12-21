@@ -583,6 +583,51 @@ TEST_CASE("T-ATGM-4: into a blocked line half the fire-and-forget missiles are l
     }
 }
 
+TEST_CASE("T-HLOS-6: a command missile whose target drives behind a crest is lost; fire-and-forget is not") {
+    // height-sight.md 7 (#1323): a 3 m bank across cells x = 100, y = 0..25. The man (crouched, 1.1 m) at
+    // cell (50, 32), the tank (sights 2.4 m) at cell (150, 32): the line along row 32 is clear. During the
+    // flight the tank moves to cell (150, 10): the line crosses the bank at y ~ 21, ray height (1.1 + 2.4) /
+    // 2 = 1.75 < 3.
+    struct Case {
+        std::uint32_t unit;
+        bool hides;    // the tank moves behind the bank during the flight
+        bool reliefOn; // height_sight enabled
+        bool lost;
+    };
+    for (const Case c : {Case{Cmd, true, true, true}, Case{Ff, true, true, false},
+                         Case{Cmd, false, true, false}, Case{Cmd, true, false, false}}) {
+        CAPTURE(c.unit);
+        CAPTURE(c.hides);
+        CAPTURE(c.reliefOn);
+        auto g = Rig::openGrid();
+        for (std::uint32_t y = 0; y <= 25; ++y)
+            g->setHeight(100, y, Scalar(3));
+        auto data = testTables();
+        data->combat->heightSight.enabled = c.reliefOn;
+        Rig r(true, 1, std::move(data), std::move(g));
+        const Vec2 from{101, kRowY}, at{301, kRowY}, behind{301, 21};
+        const std::uint32_t tank = r.spawn(0, at, AdcMbt);
+        const std::uint32_t man = r.spawn(1, from, c.unit);
+        r.runTo(r.w.tick() + 5); // both still: the man is crouched
+        REQUIRE(r.w.sightHeight(man) == (c.reliefOn ? Scalar(1.1) : Scalar(-1)));
+        WorldTestAccess::launchMissile(r.w, man, tank, 1);
+        REQUIRE(r.w.missiles().size() == 1);
+        const Tick impact = r.w.missiles()[0].impactTick;
+        r.runTo(impact - 5);
+        if (c.hides) WorldTestAccess::place(r.w, tank, behind);
+        r.runTo(impact);
+        r.w.step();
+        CHECK(r.w.missiles().empty());
+        if (c.lost) {
+            CHECK(r.countLost(MissileLostReason::Guidance) == 1);
+            CHECK(r.count(CombatEventType::Hit) == 0);
+        } else {
+            CHECK(r.count(CombatEventType::MissileLost) == 0);
+            CHECK(impactEvents(r));
+        }
+    }
+}
+
 TEST_CASE("missiles: smoke_lost_ff is the chance drawn (0 never loses, 1 always, one draw each)") {
     for (const Scalar chance : {Scalar(0), Scalar(1)}) {
         CAPTURE(chance);

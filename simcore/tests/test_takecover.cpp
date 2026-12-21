@@ -1793,6 +1793,30 @@ TEST_CASE("drills: T-DRL-8 a squad still hidden behind a wall screens its crossi
     CHECK(w.squads()[0].smokeCharges == 1);
 }
 
+TEST_CASE("drills: the open-crossing test judges the crossing point standing (height-sight.md 2.4, #1323)") {
+    // A 1.3 m bank across row 66, between the route (row 56) and the gunner at Q (cell (50, 106)), four
+    // fifths of the way from Q: the ray from Q (crouched, 1.1) to A or B there is 1.1 + (1.6 - 1.1) x 0.8
+    // = 1.5 m high for a man standing at the crossing point, 1.1 m for a crouched one. Standing, the stretch
+    // is open and the squad screens it; crouched it would count as hidden and get no smoke. The leader's own
+    // test is crouched: behind the bank he is hidden (rank 2), so the crossing counts as starting before any
+    // shot (rule 5, first alternative) and the grenade goes as soon as the gunner is seen, long before tick
+    // 200.
+    const GameplayGrid g = openScreenGrid([](GameplayGrid& grid) {
+        for (std::uint32_t x = 0; x < grid.width(); ++x)
+            grid.setHeight(x, 66, Scalar(1.3));
+    });
+    const DataTables d = drTables();
+    World w = scWorld(g, d, 200);
+    const CellXY a{47, 56}, q = cellOf(kDrShooter);                      // A on tick 200 (T-DRL-8)
+    REQUIRE(WorldTestAccess::coverRankAs(w, a, q, 2) == 0);              // standing: open
+    REQUIRE(WorldTestAccess::coverRankAs(w, a, q, 1) == 2);              // crouched: hidden
+    REQUIRE(WorldTestAccess::coverRankAs(w, cellOf(kDrMan), q, 1) == 2); // the leader, crouched: hidden
+    const auto throws = screenThrows(w, 202);
+    REQUIRE_FALSE(throws.empty());
+    CHECK(throws[0].tick < 200);
+    CHECK(throws[0].ev.drill);
+}
+
 TEST_CASE("drills: T-DRL-9 no second screen while smoke stands on the stretch, one when it is open again") {
     const GameplayGrid g = openScreenGrid();
     const DataTables d = drTables();
@@ -2414,6 +2438,79 @@ TEST_CASE("casualty: where a wounded man's crawl goes") {
         w.stepN(600);
         CHECK(w.soldierPosition(0).y < Scalar(140));
         CHECK(w.soldierGoal(0) == w.soldierPosition(0));
+    }
+}
+
+TEST_CASE(
+    "casualty: a wounded man lies flat: a hump hides him where it would not hide a crouched man (#1323)") {
+    // height-sight.md 2.4: the crawl and nearestSafeCell read cover rank with c prone (0.4 m). Q (his own
+    // lastThreat) is at cell (50, 6), far south; a 0.8 m hump at cells (50..51, 56). Right behind it (row 57)
+    // the ray from Q is ~0.41 m high at the hump: hidden lying flat, not crouched (1.1 m).
+    const GameplayGrid g = testGrid(Feature::Wall, TerrainClass::Open, 1, 0, [](GameplayGrid& gg) {
+        gg.setHeight(50, 56, Scalar(0.8));
+        gg.setHeight(51, 56, Scalar(0.8));
+    });
+    const DataTables d = casTables();
+    const Vec2 threat = GameplayGrid::cellCentre(50, 6);
+    const auto lone = [&](Vec2 at) {
+        World w({.seed = 839, .data = &d, .grid = &g});
+        w.submit(spawnGeneric(at));
+        w.step();
+        pin(w, 0, at);
+        WorldTestAccess::setSuppression(w, 0, 0, SuppressionState::None, kNeverTick, threat);
+        return w;
+    };
+    SUBCASE("in the hump's lee he is already at rank 2 lying flat: he stays") {
+        World w = lone(GameplayGrid::cellCentre(50, 57));
+        REQUIRE(WorldTestAccess::coverRankAs(w, {50, 57}, cellOf(threat), 1) == 0); // crouched: exposed
+        WorldTestAccess::wound(w, 0);
+        CHECK(w.soldierGoal(0) == w.soldierPosition(0));
+    }
+    SUBCASE("three cells east, in the open, he crawls into the lee") {
+        World w = lone(GameplayGrid::cellCentre(54, 57));
+        REQUIRE(WorldTestAccess::coverRankAs(w, {54, 57}, cellOf(threat), 0) == 0);
+        WorldTestAccess::wound(w, 0);
+        REQUIRE_FALSE(w.soldierGoal(0) == w.soldierPosition(0));
+        const CellXY goal = cellOf(w.soldierGoal(0));
+        CHECK(WorldTestAccess::coverRankAs(w, goal, cellOf(threat), 0) == 2);
+        CHECK(WorldTestAccess::coverRankAs(w, goal, cellOf(threat), 1) == 0);
+        CHECK(chebyshev(goal, {54, 57}) <= 3);
+    }
+}
+
+TEST_CASE("casualty: a wounded man lying flat behind a hump is not dragged; in front of it he is (#1323)") {
+    // height-sight.md 2.4: the drag's own test reads cover rank with c prone. T-DRL-12's squad and threat (Q
+    // at cell (50, 5)) on a grid without the wall and a 0.8 m hump across row 63 (cells x 46..54). Behind it
+    // (row 67) the ray from Q is ~0.43 m high at the hump: hidden lying flat, not crouched. In front of it
+    // (row 58) he is in the open and the nearest prone rank-2 cell is 6 cells north, past the crawl radius.
+    const GameplayGrid g = testGrid(Feature::Wall, TerrainClass::Open, 1, 0, [](GameplayGrid& gg) {
+        for (std::uint32_t x = 46; x <= 54; ++x)
+            gg.setHeight(x, 63, Scalar(0.8));
+    });
+    const DataTables d = casTables();
+    for (const Scalar wy : {Scalar(135), Scalar(117)}) {
+        CAPTURE(wy);
+        World w({.seed = 839, .data = &d, .grid = &g});
+        w.submit(spawnGeneric({101, 141}, 4));
+        w.submit(spawnGeneric({101, 11}, 1, 1));
+        w.step();
+        const Vec2 at[4] = {{101, 141}, {105, 141}, {97, 141}, {101, wy}};
+        for (std::uint32_t i = 0; i < 4; ++i)
+            pin(w, i, at[i]);
+        pin(w, 4, {101, 11});
+        const bool behind = wy == Scalar(135);
+        REQUIRE(WorldTestAccess::coverRankAs(w, cellOf(at[3]), {50, 5}, 0) == (behind ? 2u : 0u));
+        REQUIRE(WorldTestAccess::coverRankAs(w, cellOf(at[3]), {50, 5}, 1) == 0); // crouched: exposed
+        WorldTestAccess::setSuppression(w, 3, 0, SuppressionState::None, kNeverTick, Vec2{101, 11});
+        WorldTestAccess::wound(w, 3);
+        WorldTestAccess::setLastShotAt(w, 0, 0);
+        REQUIRE(w.soldierGoal(3) == w.soldierPosition(3)); // no crawl either way
+        int started = 0;
+        for (int k = 0; k < 300; ++k) {
+            w.step();
+            started += countEvents(w, CombatEventType::DragStarted);
+        }
+        CHECK(started == (behind ? 0 : 1));
     }
 }
 

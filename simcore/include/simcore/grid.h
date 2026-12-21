@@ -165,7 +165,14 @@ class GameplayGrid {
         return costAt(x, y, m) != kImpassable;
     }
 
-    void setHeight(std::uint32_t x, std::uint32_t y, Scalar metres) { height_m_[index(x, y)] = metres; }
+    void setHeight(std::uint32_t x, std::uint32_t y, Scalar metres) {
+        height_m_[index(x, y)] = metres;
+        if (metres > heightBound_) heightBound_ = metres;
+    }
+    // At least the highest heightAt() of the grid (height-sight.md 5, #1323): every height ever set, and 0
+    // (a fresh grid). Lowering a cell keeps the old bound, which is still an upper bound. Not hashed: it
+    // follows from the heights, which are.
+    Scalar heightBound() const { return heightBound_; }
     void setTerrain(std::uint32_t x, std::uint32_t y, TerrainClass t) { terrain_[index(x, y)] = t; }
     // Features start as None. Tests set them directly; the map loader (map.h) fills them from a map file.
     void setFeature(std::uint32_t x, std::uint32_t y, Feature f) { feature_[index(x, y)] = f; }
@@ -274,6 +281,7 @@ class GameplayGrid {
 
     std::uint32_t width_ = 0, height_ = 0;
     std::vector<Scalar> height_m_;
+    Scalar heightBound_ = 0; // heightBound()
     std::vector<TerrainClass> terrain_;
     std::vector<Feature> feature_;
     std::vector<std::uint8_t> forestState_, craterState_,

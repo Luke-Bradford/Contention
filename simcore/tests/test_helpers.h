@@ -305,6 +305,20 @@ struct WorldTestAccess {
     static const std::vector<std::uint32_t>& smokeSet(const World& w) { return w.smokeSet_; }
     // #938 (weather.md 4.2): formations.md 11.1's rank(c) against Q's cell, which reads the grid-only walk.
     static std::uint32_t coverRank(const World& w, CellXY c, CellXY q) { return w.coverRank(c, q); }
+    // #1323 (height-sight.md 2.4): the same rank with c judged at stance `s` (Q crouched), and the stance's
+    // height (negative when height in sight is off).
+    static std::uint32_t coverRankAs(const World& w, CellXY c, CellXY q, int stance) {
+        return w.coverRank(c, q, w.stanceHeight(static_cast<World::Stance>(stance)));
+    }
+    static Scalar stanceHeight(const World& w, int stance) {
+        return w.stanceHeight(static_cast<World::Stance>(stance));
+    }
+    // #1323: a garrisoned man's slot floor alone (the same facade cell, another storey).
+    static void setSlotFloor(World& w, std::uint32_t i, std::int32_t floor) { w.slotFloor_[i] = floor; }
+    // #1323: one direct shot through World::fire (Shot, hit roll, cover, damage queued for the apply step).
+    static void fire(World& w, std::uint32_t shooter, std::uint32_t target) {
+        w.fire(shooter, target, length(w.soldierPosition(target) - w.soldierPosition(shooter)));
+    }
     // indirect-fire.md 1 "observed" for `side` at P (#227: elevated observers, buildings.md 7.2).
     static bool observed(const World& w, PlayerId side, Vec2 p) { return w.observed(side, p); }
     static std::size_t cloudCount(const World& w) { return w.clouds_.size(); }
