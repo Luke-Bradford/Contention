@@ -790,6 +790,10 @@ void AContentionBattleView::BeginPlay()
 	FParse::Value(FCommandLine::Get(), TEXT("ContentionSeconds="), CaptureSeconds);
 	FParse::Value(FCommandLine::Get(), TEXT("ContentionCaptureFrom="), CaptureFrom);
 	bCaptureUI = FParse::Param(FCommandLine::Get(), TEXT("ContentionCaptureUI"));
+	if (Subsystem)
+	{
+		Film = ContentionFilm::FRecorder::FromCommandLine(*Subsystem);
+	}
 	StartTime = GetWorld()->GetTimeSeconds();
 }
 
@@ -5457,6 +5461,16 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		WallStart = FPlatformTime::Seconds();
 	}
 	++FrameCount;
+	if (Film)
+	{
+		Film->Update(*GetWorld(), *Subsystem, *this);
+		if (Film->IsDone() && Subsystem->IsMatchOver() && CaptureSeconds > 0.f)
+		{
+			// The match ended inside the film and its tail is filmed: nothing more will be stepped or filmed, so the run ends a
+			// second later (the sim stopped at the same tick in a run without the film, so its end hash is the same).
+			CaptureSeconds = FMath::Min(CaptureSeconds, Now - StartTime + 1.f);
+		}
+	}
 	if (GBurstLeft > 0)
 	{
 		--GBurstLeft;
@@ -5515,6 +5529,17 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		UE_LOG(LogContention, Display, TEXT("%s"), *Audio->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *DestructionFx->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *Subsystem->VehicleDamageSummary());
+		if (Film)
+		{
+			UE_LOG(LogContention, Display, TEXT("%s"), *Film->Summary());
+		}
+		if (const simcore::World* Sim = Subsystem->GetSim())
+		{
+			// The run's last sim state, for comparing a run with another of the same battle (a film's against the same run
+			// without it, #1321).
+			UE_LOG(LogContention, Display, TEXT("Battle end: tick %u hash %016llx"), Sim->tick(),
+				static_cast<unsigned long long>(Sim->stateHash()));
+		}
 		if (const AContentionMapView* Map = Subsystem->GetMapView())
 		{
 			UE_LOG(LogContention, Display, TEXT("Crown fade: %s, %d crowns see-through now, %d at most"),

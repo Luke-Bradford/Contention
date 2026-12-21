@@ -420,6 +420,10 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 		Fog.AfterStep(*Sim, Local, TConstArrayView<simcore::CombatEvent>(Sim->events().data(),
 			static_cast<int32>(Sim->events().size())));
 		PendingEvents.Append(Sim->events().data(), static_cast<int32>(Sim->events().size()));
+		if (bFilmTap)
+		{
+			PendingFilmEvents.Append(Sim->events().data(), static_cast<int32>(Sim->events().size()));
+		}
 		for (const simcore::CombatEvent& E : Sim->events())
 		{
 			// Whether the local side saw this event's shooter during the step that fired it (hud.md 8.3), decided now:
@@ -625,9 +629,10 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 		}
 		PruneBrokenExits(); // after the events: a GarrisonExited above still reads its entry
 		// Log the hash at fixed points so a run can be checked against simcli with the same map and scenario (or
-		// --demo 1; 4800 for the --advance-to reference run). Per step, so a frame that runs several cannot skip one.
+		// --demo 1; 4800 for the --advance-to reference run): every minute of sim time (#1321: a film's run is checked against
+		// the same run without it minute by minute). Per step, so a frame that runs several cannot skip one.
 		const simcore::Tick T = Sim->tick();
-		if (T == 1200 || T == 2400 || T == 4800)
+		if (T % 1200 == 0)
 		{
 			UE_LOG(LogContention, Display, TEXT("Battle tick %u hash %016llx"), T,
 				static_cast<unsigned long long>(Sim->stateHash()));
@@ -928,6 +933,13 @@ TArray<simcore::CombatEvent> UContentionSimSubsystem::ConsumeEvents(TArray<bool>
 		*OutTicks = MoveTemp(PendingEventTicks);
 	}
 	PendingEventTicks.Reset();
+	return Out;
+}
+
+TArray<simcore::CombatEvent> UContentionSimSubsystem::ConsumeFilmEvents()
+{
+	TArray<simcore::CombatEvent> Out = MoveTemp(PendingFilmEvents);
+	PendingFilmEvents.Reset();
 	return Out;
 }
 
