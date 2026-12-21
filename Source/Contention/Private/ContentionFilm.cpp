@@ -800,11 +800,8 @@ void FRecorder::Update(UWorld& World, UContentionSimSubsystem& Subsystem, AConte
 			NextFrameTick += Step;
 		}
 	}
-	if (Now >= ToTick) // the last frame at or before To is written (above, on this very call when To is on a frame)
-	{
-		Finish(*Sim, TEXT("the end of the film"));
-	}
-	else if (bTail)
+	// The match ending comes before the end of the film: a match that ends on To itself still gets its tail.
+	if (bTail)
 	{
 		if (WorldNow >= TailEnd)
 		{
@@ -817,6 +814,10 @@ void FRecorder::Update(UWorld& World, UContentionSimSubsystem& Subsystem, AConte
 		TailStart = WorldNow;
 		TailEnd = WorldNow + MatchTailSeconds;
 		NextTailFrame = WorldNow + 1.0 / Settings.Fps;
+	}
+	else if (Now >= ToTick) // the last frame at or before To is written (above, on this very call when To is on a frame)
+	{
+		Finish(*Sim, TEXT("the end of the film"));
 	}
 }
 

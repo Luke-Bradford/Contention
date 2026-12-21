@@ -95,7 +95,6 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(cmd[-1], "D:/f/film.mp4")
 
 
-
 class CountedMatchesGameTest(unittest.TestCase):
     """COUNTED must name the game's counted kinds (ContentionFilm.cpp CountedOrder via KindName), in its order."""
 
@@ -108,6 +107,8 @@ class CountedMatchesGameTest(unittest.TestCase):
         order = re.search(r"CountedOrder\[\] = \{([^}]*)\}", text)
         self.assertIsNotNone(order, "CountedOrder not found in ContentionFilm.cpp")
         kinds = re.findall(r"EKind::(\w+)", order.group(1))
+        missing = [k for k in kinds if k not in names]
+        self.assertEqual(missing, [], "no `case EKind::X: return TEXT(\"...\");` line in KindName for these")
         self.assertEqual(tuple(names[k] for k in kinds), fs.COUNTED)
 
 
