@@ -104,8 +104,9 @@ classes mbt, ifv, apc and truck, one of each a side): the rest are cells skipped
 building, water) or already another hulk's; the prototype did not count the two apart.
 
 ### 4.3 Reference runs
-`wrecks.md` §12 lists them. Movement, armed, demo, map 01, hold_wall, mortar duel, breach and crossing lose no
-vehicle and hold; map 01 battle, smoke, AI vs AI, village garrison, slice and delegate move.
+`wrecks.md` §12 lists them. Movement, armed, demo, map 01, hold_wall, mortar duel, breach, crossing and crossing
+way round (the 16th run, #1318, recorded after these runs were made; on, it gives its recorded `bad4e5e97d4e5ff4`)
+lose no vehicle and hold; map 01 battle, smoke, AI vs AI, village garrison, slice and delegate move.
 
 ### 4.4 Ablations (seeds 1–600, on, one part off)
 ADC wins of 600 decided (no draws); base 277, all on 263.

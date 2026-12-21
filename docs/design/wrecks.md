@@ -455,7 +455,7 @@ a vehicle dies or is immobilised. The prototype (no content-hash term, and no ro
 
 | Run | Vehicles dead / immobilised (hulks) | Hulk cells | Moves | simcli `dead by player` 0:1, before → after |
 | --- | --- | --- | --- | --- |
-| movement, armed, demo, map 01, hold_wall, mortar duel, breach, crossing | 0 / 0 | 0 | no | unchanged |
+| movement, armed, demo, map 01, hold_wall, mortar duel, breach, crossing, crossing way round | 0 / 0 | 0 | no | unchanged |
 | map 01 battle | 1 / 0 | 7 | yes | 2:36 → 2:37 |
 | smoke | 1 / 0 | 7 | yes | 2:36 → 2:37 |
 | AI vs AI | 1 / 1 (one burns) | 14 | yes | 24:31 → 24:31 |
