@@ -145,7 +145,11 @@ Write-Host ("== film: {0} / {1}, AI {2}, seed {3}, {4}-{5} s at {6} fps, {7}x{8}
     $Fps, $ResX, $ResY, $(if ($Camera) { $Camera } else { "auto-director" }))
 $run = Invoke-Battle "film" $filmArgs
 $filmTxt = Join-Path $Out "film.txt"
-if (-not (Test-Path -LiteralPath $filmTxt)) { throw "the game wrote no film.txt in $Out; see $($run.Log)" }
+if (-not (Test-Path -LiteralPath $filmTxt)) {
+    # A bad film switch or camera script: the game logs why and quits at once (its exit code can still be 0).
+    $why = Select-String -LiteralPath $run.Log -Pattern 'LogContention: Error: Film: (?<why>.*)$' | Select-Object -Last 1
+    throw "the game wrote no film.txt in $Out$(if ($why) { ": $($why.Matches[0].Groups['why'].Value)" }); see $($run.Log)"
+}
 $lines = @(Get-Content -LiteralPath $filmTxt | Where-Object { $_ -notmatch '^#' -and $_.Trim() -ne "" })
 $frames = @(Get-ChildItem -LiteralPath $Out -Filter "frame_*.png")
 $endLine = Get-Content -LiteralPath $filmTxt | Where-Object { $_ -match '^# end' } | Select-Object -Last 1
