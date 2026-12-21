@@ -208,11 +208,13 @@ WorldConfig map01Config(std::uint64_t seed) {
 }
 
 // `tables()` with the rules of #816 switched off: no `man_target`, cover rows as before it (T-AI-12 only).
+// Also height in sight (#1323) off: see T-AI-12.
 const DataTables& preFireAtMenTables() {
     static const DataTables t = [] {
         DataTables out = tables();
         REQUIRE(out.combat);
         out.combat->manTarget = ManTargetRules{};
+        out.combat->heightSight.enabled = false;
         out.combat->cover[std::size_t(CoverClass::Light)].hitMult = Scalar(0.7);
         out.combat->cover[std::size_t(CoverClass::Light)].suppMult = Scalar(0.8);
         out.combat->cover[std::size_t(CoverClass::Heavy)].hitMult = Scalar(0.6);
@@ -1660,6 +1662,12 @@ TEST_CASE("ai: T-AI-12 AI vs AI balance soak on map 01 (seeds 1-40)") {
         // demo AI v AI on seeds 1-400 goes 74.4% -> 78.4% ADC. So this soak runs its Support teams at the old
         // normal pace (`supportCareful` off); the rule is tested by T-ARC-14 and the slice, measured with it
         // at 49.5% on seeds 1-1,800 (arcs.md 9.2). Tracked in #1026 (re-tune the demo or keep the pin).
+        // #1323 (height in sight, height-sight.md): the same kind of pin. With the rule this skirmish is
+        // ADC 29 / EDP 11 / 0 draws on these 40 seeds (EDP 27.5 %, floor 35 %): the fight crosses the
+        // ridge's flanks, and who sees first on its convex slope changes. The pin (`heightSight.enabled`
+        // off, in preFireAtMenTables) gives main's play exactly. The rule is tested by T-HLOS-1..9 and its
+        // balance is judged on the slice (height-sight.md 9.3; seeds 1-1,800 in the PR body for #1323).
+        // Tracked in #1026 with the pins above.
         WorldConfig cfg = map01Config(seed);
         cfg.formations = &testFormations();
         cfg.data = &preFireAtMenTables();

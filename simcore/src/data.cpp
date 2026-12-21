@@ -1407,6 +1407,76 @@ void parseDestructionV2(const JsonValue& d, JsonReader& r, CombatRules& c) {
     }
 }
 
+// height_sight (#1323, docs/design/height-sight.md 2.1). Optional: absent = 2D line of sight. Strict keys at
+// every level and the schema's bounds; also the validator's two cross-field checks that need this block only
+// (prone < crouched < standing, hull_m <= sight_m), since the World relies on the heights being positive.
+// `enabled` false parses the whole block and leaves the rules off.
+void parseHeightSight(const JsonValue& d, JsonReader& r, CombatRules& c) {
+    HeightSightRules& out = c.heightSight;
+    constexpr std::string_view p = "height_sight";
+    if (d.kind != JsonValue::Kind::Object) {
+        r.fail(p, "must be an object");
+        return;
+    }
+    const auto keys = [&](const JsonValue& obj, std::string_view path,
+                          std::initializer_list<std::string_view> allowed) {
+        for (const auto& m : obj.members)
+            if (std::find(allowed.begin(), allowed.end(), m.first) == allowed.end())
+                r.fail(path, "unknown key '" + m.first + "'");
+    };
+    // [lo, hi], or (lo, hi] when `openLo`. Written as !(inside) so that a NaN fails too.
+    const auto numIn = [&](const JsonValue& obj, std::string_view key, std::string_view path, Scalar lo,
+                           Scalar hi, bool openLo) {
+        const Scalar v = r.number(obj, key, path);
+        if (!(openLo ? v > lo : v >= lo) || !(v <= hi))
+            r.fail(JsonReader::join(path, key),
+                   std::string("must be ") + (openLo ? "above " : "between ") + std::to_string(lo) +
+                       (openLo ? " and at most " : " and ") + std::to_string(hi));
+        return v;
+    };
+    keys(d, p, {"doc", "enabled", "stance_m", "class_m", "aim_point_m", "hull_down"});
+    r.member(d, "doc", p);
+    const bool enabled = r.boolean(d, "enabled", p);
+    if (const JsonValue* s = r.object(d, "stance_m", p)) {
+        const std::string sp = "height_sight.stance_m";
+        keys(*s, sp, {"standing", "crouched", "prone"});
+        out.standingM = numIn(*s, "standing", sp, 0, 6, true);
+        out.crouchedM = numIn(*s, "crouched", sp, 0, 6, true);
+        out.proneM = numIn(*s, "prone", sp, 0, 6, true);
+        if (!(out.proneM < out.crouchedM && out.crouchedM < out.standingM))
+            r.fail(sp, "must be prone < crouched < standing");
+    }
+    if (const JsonValue* cm = r.object(d, "class_m", p)) {
+        const std::string cp = "height_sight.class_m";
+        // 2.1: the ground vehicle classes of unit_classes, by their spelling there.
+        static constexpr std::pair<std::string_view, UnitClass> kVehicles[] = {
+            {"mbt", UnitClass::Mbt},
+            {"ifv", UnitClass::Ifv},
+            {"apc", UnitClass::Apc},
+            {"truck", UnitClass::Truck},
+            {"artillery", UnitClass::Artillery},
+            {"aa", UnitClass::AirDefence}};
+        keys(*cm, cp, {"mbt", "ifv", "apc", "truck", "artillery", "aa"});
+        for (const auto& [name, cls] : kVehicles) {
+            const JsonValue* row = r.object(*cm, name, cp);
+            if (!row) continue;
+            const std::string rp = cp + "." + std::string(name);
+            keys(*row, rp, {"sight_m", "hull_m"});
+            VehicleSightHeight& v = out.classM[static_cast<std::size_t>(cls)];
+            v.sightM = numIn(*row, "sight_m", rp, 0, 6, true);
+            v.hullM = numIn(*row, "hull_m", rp, 0, 6, true);
+            if (!(v.hullM <= v.sightM)) r.fail(rp + ".hull_m", "must be at most sight_m");
+        }
+    }
+    out.aimPointM = numIn(d, "aim_point_m", p, 0, 10, false);
+    if (const JsonValue* hd = r.object(d, "hull_down", p)) {
+        const std::string hp = "height_sight.hull_down";
+        keys(*hd, hp, {"hit_mult"});
+        out.hullDownHitMult = numIn(*hd, "hit_mult", hp, 0, 1, false);
+    }
+    out.enabled = enabled;
+}
+
 } // namespace
 
 void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoadResult& out) {
@@ -2796,6 +2866,7 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
     // destruction (#612): after he and breach, whose weapon ids splash_cells keys must be.
     if (const JsonValue* ds = doc->find("destruction")) parseDestruction(*ds, r, c);
     if (const JsonValue* d2 = doc->find("destruction_v2")) parseDestructionV2(*d2, r, c); // #848
+    if (const JsonValue* hs = doc->find("height_sight")) parseHeightSight(*hs, r, c);     // #1323
     if (r.ok()) out.tables.combat = c;
 }
 
@@ -3501,6 +3572,18 @@ std::uint64_t DataTables::contentHash() const {
                 h.add(v);
             for (Scalar v : {m.moving, m.stationary, m.pinned})
                 h.add(v);
+        }
+        // #1323 (height-sight.md 4): the World reads height_sight. Nothing at all for tables without it or
+        // with it switched off, so they hash exactly as they did before the block existed.
+        if (const HeightSightRules& hs = c.heightSight; hs.enabled) {
+            for (Scalar v : {hs.standingM, hs.crouchedM, hs.proneM})
+                h.add(v);
+            for (const VehicleSightHeight& v : hs.classM) {
+                h.add(v.sightM);
+                h.add(v.hullM);
+            }
+            h.add(hs.aimPointM);
+            h.add(hs.hullDownHitMult);
         }
         // #423 (combat.md 2.8 T-OPT-5): the optics entries, and nothing at all when no unit is listed, so
         // tables without entries hash exactly as they did before the block existed.

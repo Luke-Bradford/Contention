@@ -123,17 +123,20 @@ Scalar World::weatherDustMult() const { // 5.1 (#939)
 // 5.2-5.3 (#939): gameplay's line of sight reads seen(c) = max(smoke(c), dust(c)); the observed check reads
 // smoke(c) only (smokeSightOpacity). Without the blast_dust block there is no seen layer and both read
 // smoke(c).
-Scalar World::sightOpacity(CellXY a, CellXY b, bool elevated) const {
-    return sightOpacityOver(seenLayer_.empty() ? smokeLayer_ : seenLayer_, a, b, elevated);
+// height-sight.md 2.3 (#1323): with `heights`, a relief-blocked ray is exactly 1 before the weather term, so
+// it reads 1 + k x L: still blocked.
+Scalar World::sightOpacity(CellXY a, CellXY b, bool elevated, LosHeights heights) const {
+    return sightOpacityOver(seenLayer_.empty() ? smokeLayer_ : seenLayer_, a, b, elevated, {}, heights);
 }
 
-Scalar World::smokeSightOpacity(CellXY a, CellXY b, bool elevated, LosExempt exempt) const {
-    return sightOpacityOver(smokeLayer_, a, b, elevated, exempt);
+Scalar World::smokeSightOpacity(CellXY a, CellXY b, bool elevated, LosExempt exempt,
+                                LosHeights heights) const {
+    return sightOpacityOver(smokeLayer_, a, b, elevated, exempt, heights);
 }
 
 Scalar World::sightOpacityOver(std::span<const Scalar> layer, CellXY a, CellXY b, bool elevated,
-                               LosExempt exempt) const {
-    const Scalar built = losOpacity(config_.grid, *rules_, a, b, layer, elevated, exempt);
+                               LosExempt exempt, LosHeights heights) const {
+    const Scalar built = losOpacity(config_.grid, *rules_, a, b, layer, elevated, exempt, heights);
     if (!config_.weather || a == b) return built;
     const Scalar k = weatherAt(*config_.weather, tick_).k;
     if (k == 0) return built;

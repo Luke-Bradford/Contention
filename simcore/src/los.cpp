@@ -1,5 +1,6 @@
 #include "simcore/los.h"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -18,6 +19,60 @@ TerrainClass terrainOfCell(const GameplayGrid* grid, CellXY c) {
 Feature featureOfCell(const GameplayGrid* grid, CellXY c) {
     if (!grid || !grid->inBounds(c.x, c.y)) return Feature::None;
     return grid->featureAt(std::uint32_t(c.x), std::uint32_t(c.y));
+}
+
+Scalar reliefOfCell(const GameplayGrid* grid, CellXY c) {
+    if (!grid || !grid->inBounds(c.x, c.y)) return 0;
+    return grid->heightAt(std::uint32_t(c.x), std::uint32_t(c.y));
+}
+
+namespace {
+
+// height-sight.md 2.2 for a ray already in walk order (a the lexicographically smaller end, the heights
+// swapped with the ends). `on` is false when the test does not run: no grid, a == b, a negative height, or
+// the shortcut of 5 (no cell can rise above the lower end of the ray).
+struct Relief {
+    bool on = false;
+    CellXY a{};
+    std::int64_t dx = 0, dy = 0;
+    Scalar l2 = 0, zA = 0, dz = 0; // Scalar(L2), zA, zB - zA
+
+    Relief(const GameplayGrid* grid, CellXY from, CellXY to, LosHeights h) {
+        if (!grid || from == to || !h.on()) return;
+        a = from;
+        dx = std::int64_t(to.x) - from.x;
+        dy = std::int64_t(to.y) - from.y;
+        const Scalar zB = reliefOfCell(grid, to) + h.b;
+        zA = reliefOfCell(grid, from) + h.a;
+        // 5: every intermediate cell has 0 < f < 1, so the ray is at least min(zA, zB) there (to within the
+        // rounding, under 0.001 m below 1,000 m); a grid no higher than that less 0.01 m cannot block it.
+        if (h.shortcut && grid->heightBound() <= std::min(zA, zB) - Scalar(0.01)) return;
+        l2 = static_cast<Scalar>(dx * dx + dy * dy);
+        dz = zB - zA;
+        on = true;
+    }
+    // Intermediate cell c rises above the ray: t = (c - A).D, f = t / L2, z = zA + (zB - zA) x f.
+    bool blocks(const GameplayGrid* grid, CellXY c) const {
+        const std::int64_t t = (std::int64_t(c.x) - a.x) * dx + (std::int64_t(c.y) - a.y) * dy;
+        const Scalar f = static_cast<Scalar>(t) / l2;
+        const Scalar z = zA + dz * f;
+        return reliefOfCell(grid, c) > z;
+    }
+};
+
+// losOpacity()'s end order: the lexicographically smaller end first, its height with it.
+void orderEnds(CellXY& a, CellXY& b, LosHeights& h) {
+    if (b.x < a.x || (b.x == a.x && b.y < a.y)) {
+        std::swap(a, b);
+        std::swap(h.a, h.b);
+    }
+}
+
+} // namespace
+
+bool reliefTestRuns(const GameplayGrid* grid, CellXY a, CellXY b, LosHeights heights) {
+    orderEnds(a, b, heights);
+    return Relief(grid, a, b, heights).on;
 }
 
 TerrainSight cellTerrainSight(const GameplayGrid* grid, const CombatRules& rules, CellXY c) {
@@ -58,12 +113,15 @@ bool CombatRules::lowFeature(Feature f) const {
 }
 
 Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, CellXY b,
-                  std::span<const Scalar> smoke, bool elevated, LosExempt exempt) {
+                  std::span<const Scalar> smoke, bool elevated, LosExempt exempt, LosHeights heights) {
     // Without a grid every cell is open ground with no feature (and no smoke): nothing to sum.
     if (!grid || a == b) return 0;
     // The walk visits the same cells from either end, but float sums depend on order: always walk from the
-    // lexicographically smaller end so los(a, b) and los(b, a) are the same bits.
-    if (b.x < a.x || (b.x == a.x && b.y < a.y)) std::swap(a, b);
+    // lexicographically smaller end so los(a, b) and los(b, a) are the same bits. height-sight.md 2.2: the
+    // heights go with their ends.
+    orderEnds(a, b, heights);
+    const Relief relief(grid, a, b, heights);
+    bool reliefBlocked = false;
     // Smoke density of a cell: 0 outside the map or without a layer.
     const auto smokeAt = [&](CellXY c) -> Scalar {
         if (smoke.empty() || !grid->inBounds(c.x, c.y)) return 0;
@@ -78,6 +136,10 @@ Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, 
     const bool cellLayers = grid->hasCellStates();
     const std::uint32_t visits = walkRay(a, b, [&](CellXY c) {
         if (c == b) return true; // b is the last visit and never an intermediate cell
+        if (relief.on && relief.blocks(grid, c)) {
+            reliefBlocked = true;
+            return false; // height-sight.md 2.3: the walk stops at the blocking cell
+        }
         perMetre += cellLayers ? cellTerrainSight(grid, rules, c).opacityPerM
                                : rules.terrainSight(terrainOfCell(grid, c)).opacityPerM;
         smokeSum += smokeAt(c);
@@ -90,6 +152,7 @@ Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, 
         }
         return true;
     });
+    if (reliefBlocked) return Scalar(1); // height-sight.md 2.3: exactly 1, "no line of sight"
     // combat.md 6.6: the end cells count half (the share of the ray inside them).
     const Scalar ends = smokeAt(a) + smokeAt(b);
     if (perMetre == 0 && smokeSum == 0 && ends == 0) return features;

@@ -116,10 +116,13 @@ void World::missileImpact(const MissileInFlight& m) {
     const CellXY at = cellOf(soldierPosition(m.target));
     const CellXY from = cellOf(m.launch);
     if (weaponMissile(m.weapon)->guidance == MissileGuidance::Command) {
+        // height-sight.md 2.4, 7 (#1323): the operator's eye and the target, both now, so a target that
+        // drives behind a crest during the flight is lost.
         if (hp_[m.shooter] <= 0 || aboard(m.shooter) ||
-            sightOpacity(cellOf(soldierPosition(m.shooter)), at, elevatedPair(m.shooter, m.target)) >=
-                Scalar(1))
+            sightOpacity(cellOf(soldierPosition(m.shooter)), at, elevatedPair(m.shooter, m.target),
+                         {sightHeight(m.shooter), sightHeight(m.target)}) >= Scalar(1))
             return lost(MissileLostReason::Guidance);
+        // Fire-and-forget: no heights (height-sight.md 2.4), the missile flies above the ground line.
     } else if (sightOpacity(from, at, m.elevated || elevated(m.target)) >= Scalar(1) &&
                rng_.chance(rules_->missiles.smokeLostFf)) {
         return lost(MissileLostReason::Smoke);

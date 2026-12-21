@@ -2,9 +2,10 @@
 // Line of sight, cover cells and concealment on the gameplay grid (docs/design/combat.md sections 1 and
 // 3.1, #83).
 //
-// LOS is a pure function of the grid and two cells. It is 2D: heights are ignored for now. Everything
-// here is integer maths on cell coordinates plus one sum in Scalar per ray, so every platform visits the
-// same cells and gets the same bits (ADR-0003).
+// LOS is a pure function of the grid and two cells (and, with height in sight, the two ends' sight heights:
+// docs/design/height-sight.md, #1323). Everything here is integer maths on cell coordinates plus sums and
+// products in Scalar in a fixed order per ray, so every platform visits the same cells and gets the same bits
+// (ADR-0003).
 //
 // The grid is optional: a null grid is an endless open plain (no forest, no features), which is what the
 // World uses until a map is loaded (#90). Cells outside a grid count as open ground with no feature, so a
@@ -80,6 +81,10 @@ template <typename Visit> std::uint32_t walkRay(CellXY a, CellXY b, Visit&& visi
 TerrainClass terrainOfCell(const GameplayGrid* grid, CellXY c);
 Feature featureOfCell(const GameplayGrid* grid, CellXY c);
 
+// height-sight.md 2.2: H(c), the relief of the map at a cell (GameplayGrid::heightAt), 0 without a grid or
+// outside it (as terrainOfCell() treats such a cell as open ground).
+Scalar reliefOfCell(const GameplayGrid* grid, CellXY c);
+
 // The terrain row a cell reads (cover, concealment, opacity per metre): its terrain class's row, with the
 // destruction cell layers of the grid applied (#613, destruction.md 6, 7): a forest cell in a damaged state
 // reads that state's row in place of the forest row, and a crater makes cover the better and concealment
@@ -101,13 +106,33 @@ TerrainSight cellTerrainSight(const GameplayGrid* grid, const CombatRules& rules
 // Exempt (#1212, indirect-fire.md 1.1): an intermediate cell with a feature for which `exempt` returns true
 // adds no feature term (its terrain and smoke still count). Only the observed check passes one; without it
 // (the default) the sum is the same bits as before. A per-cell test, so LOS stays symmetric with it too.
+//
+// Heights (#1323, height-sight.md 2.2-2.3): `heights.a` and `heights.b` are the sight heights in metres above
+// the ground H of cells a and b (in that order). When both are >= 0 the relief test runs inside the walk,
+// before each cell's terms: from the lexicographically smaller end (the heights swapped with the ends),
+// zA = H(A) + hA, zB = H(B) + hB, and for each intermediate cell c, t = (c - A).(B - A) in 64-bit integers,
+// f = Scalar(t) / Scalar(L2), z = zA + (zB - zA) x f; H(c) > z blocks the ray, the walk stops and the result
+// is exactly 1. A ray the relief does not block gets the built sum, the same bits as without heights. A
+// negative height (the default) means none: no relief test.
 struct LosExempt {
     bool (*test)(const void* context, CellXY c) = nullptr; // null: no cell is exempt
     const void* context = nullptr;
     bool operator()(CellXY c) const { return test && test(context, c); }
 };
+struct LosHeights {
+    Scalar a = -1, b = -1; // sight heights of the first and the second end; negative = none
+    // height-sight.md 5's shortcut (the same results): skip the test of a ray that no cell can block, when
+    // GameplayGrid::heightBound() <= min(zA, zB) - 0.01. Only the shortcut's tests turn it off.
+    bool shortcut = true;
+    bool on() const { return a >= 0 && b >= 0; }
+};
 Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, CellXY b,
-                  std::span<const Scalar> smoke = {}, bool elevated = false, LosExempt exempt = {});
+                  std::span<const Scalar> smoke = {}, bool elevated = false, LosExempt exempt = {},
+                  LosHeights heights = {});
+
+// T-HLOS-9's hook: whether losOpacity() with these ends and heights runs the relief test on any cell (false
+// with no grid, a == b, a negative height, or when the shortcut skips the ray).
+bool reliefTestRuns(const GameplayGrid* grid, CellXY a, CellXY b, LosHeights heights);
 
 // buildings.md 7.2: the features an elevated soldier sees over (walls already add no opacity). Props of
 // every type are low too (props.md 2.1 item 5: the tallest, 2.4 m, is far below a first floor).
