@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "id": "showcase",
+  "map": "greybox_01",
+  "doc": "Showcase fight (#1320), docs/design/showcase.md: an ADC platoon (player 0, south) assaults the south half of the village, held by an EDP platoon (player 1). It is filmed AI vs AI after every change (simcli --ai 0,1; Unreal -ContentionScenario=showcase -ContentionAI=0,1) and played by the PO as the attacker against the AI (play.ps1 -Scenario showcase). ADC: a Pathfinder team holding its start line, three rifle squads, a combat engineer section and an Ardent tank behind the south field hedges, and a guided mortar section 440 m back. EDP: two rifle squads that walk in from the village's flanks and garrison the house points (opponent-ai.md 5.7), a reserve rifle squad and a Sevrin APC north of the village, two MG teams and an AT team on the flanks. Nothing spawns in the village: spawns keep 40 m from every prop (props.md 4.2). Points: ADC's start line and EDP's west and east houses, so ADC bleeds from tick 0 and must take a house point within 6:40 (200 tickets, 1 every 2 s) or lose; EDP, ahead, sends its reserve at the start line, riding the APC (transport.md 12) (opponent-ai.md 5.6). No weather (clear) and no orders: the player and the AI give them. Force order is squad order, and the measured rates depend on it (showcase.md section 3).",
+  "sides": [
+    {"player": 0, "faction": "adc", "start_zone": [[380, 20], [680, 20], [680, 205], [380, 205]]},
+    {"player": 1, "faction": "edp", "start_zone": [[395, 430], [655, 430], [655, 680], [395, 680]]}
+  ],
+  "victory": {
+    "mode": "control",
+    "tickets": 200,
+    "bleed_interval_s": 2,
+    "capture_s": 30,
+    "time_limit_s": 600,
+    "points": [
+      {"id": "start", "name": "Start line", "at": [600, 190], "radius_m": 20, "owner": 0},
+      {"id": "west", "name": "West houses", "at": [496, 478], "radius_m": 22, "owner": 1},
+      {"id": "east", "name": "East houses", "at": [540, 486], "radius_m": 22, "owner": 1}
+    ]
+  },
+  "forces": [
+    {"player": 0, "unit": "adc_recon_team", "at": [600, 190]},
+    {"player": 0, "unit": "adc_rifle_squad", "at": [420, 140]},
+    {"player": 0, "unit": "adc_rifle_squad", "at": [570, 135]},
+    {"player": 0, "unit": "adc_rifle_squad", "at": [640, 140]},
+    {"player": 0, "unit": "adc_combat_engineers", "at": [460, 120]},
+    {"player": 0, "unit": "adc_mbt", "at": [430, 110]},
+    {"player": 0, "unit": "adc_guided_mortar", "at": [420, 40]},
+    {"player": 1, "unit": "edp_rifle_squad", "at": [408, 478]},
+    {"player": 1, "unit": "edp_rifle_squad", "at": [625, 486]},
+    {"player": 1, "unit": "edp_rifle_squad", "at": [480, 660]},
+    {"player": 1, "unit": "edp_mg_team", "at": [408, 505]},
+    {"player": 1, "unit": "edp_at_team", "at": [625, 460]},
+    {"player": 1, "unit": "edp_apc", "at": [590, 665], "face": [515, 300]},
+    {"player": 1, "unit": "edp_mg_team", "at": [625, 512]}
+  ]
+}
