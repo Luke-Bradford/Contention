@@ -139,6 +139,8 @@ bool FContentionStartZonesDrapeTest::RunTest(const FString&)
 	TestEqual(TEXT("not finite: none"), PieceCount(std::numeric_limits<float>::quiet_NaN()), 0);
 	TestEqual(TEXT("a bad step falls back to StepM"), PieceCount(8.f, 0.f), 4);
 	TestEqual(TEXT("bounded"), PieceCount(1.0e9f), 100000);
+	TestEqual(TEXT("bounded past the int range"), PieceCount(1.0e30f), 100000);
+	TestEqual(TEXT("bounded at the largest float"), PieceCount(std::numeric_limits<float>::max()), 100000);
 
 	const float W = 150.f;
 	const float T = 2.f;

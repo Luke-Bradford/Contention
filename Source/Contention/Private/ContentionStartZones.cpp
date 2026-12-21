@@ -86,8 +86,9 @@ int32 PieceCount(float LengthM, float PieceM)
 		return 0;
 	}
 	const float Step = FMath::IsFinite(PieceM) && PieceM > 0.f ? PieceM : StepM;
-	// A map is at most a few km a side: the clamp only stops a bad number from asking for millions of instances.
-	return FMath::Clamp(FMath::CeilToInt32(LengthM / Step), 1, 100000);
+	// A map is at most a few km a side: the clamp only stops a bad number from asking for millions of instances. Clamped as a float,
+	// before the conversion, so a huge finite length cannot overflow the int.
+	return static_cast<int32>(FMath::Clamp(FMath::CeilToFloat(LengthM / Step), 1.f, 100000.f));
 }
 
 FTransform Piece(const FVector& FromCm, const FVector& ToCm, float WidthCm, float ThickCm, float LiftCm, float StartOverhangCm)
