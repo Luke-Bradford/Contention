@@ -53,10 +53,10 @@ fight.
 | 6 | ADC | Guided mortar section (4) | (420, 40) | `Mortar`: HE on seen enemies, 200 m minimum range |
 | 7 | EDP | Motor rifle squad (8) | (408, 478) | `Guard` of West houses: walks in, garrisons a house (§5.7) |
 | 8 | EDP | Motor rifle squad (8) | (625, 486) | `Guard` of East houses: the same |
-| 9 | EDP | Motor rifle squad (8) | (480, 660) | `Attack`: the reserve, sets off for ADC's start line (below) |
+| 9 | EDP | Motor rifle squad (8) | (480, 660) | `Attack`: the reserve, rides the Sevrin towards ADC's start line (below) |
 | 10 | EDP | MG team (3) | (408, 505) | `Support`: the reserve's stage point |
 | 11 | EDP | AT team (3) | (625, 460) | `Support`: the same; holds fire until armour is in range (R3) |
-| 12 | EDP | Sevrin APC | (590, 665), facing (515, 300) | `Vehicle` |
+| 12 | EDP | Sevrin APC | (590, 665), facing (515, 300) | `Vehicle`: first carries the reserve (`transport.md` §12) |
 | 13 | EDP | MG team (3) | (625, 512) | `Support`: the reserve's stage point |
 
 **Points and clock.** Start line (600, 190), radius 20, owned by ADC; West and East houses owned by EDP. Tickets
@@ -64,19 +64,23 @@ fight.
 - ADC holds 1 point to EDP's 2 and bleeds from tick 0: **it must take a house point by 6:40** (200 tickets at
   0.5 a second) or lose. One house makes it 2–1 and EDP bleeds instead. **Fun first:** an attack clock the player can
   read on the HUD; 6:40 is the fight's length the issue asks for (3–6 minutes of play) plus the walk.
-- ADC's own point is there for two reasons: it gives EDP's garrisons a threat point from tick 0, so they choose
-  houses facing south (`opponent-ai.md` §5.7, rule 6 needs an enemy or neutral point), and it halves ADC's bleed.
-  Its guard is the Pathfinder team, the line squad nearest the point at tick 0; it stays there all fight.
+- ADC's own point is there for two reasons: it gives EDP's garrisons a threat point from tick 0, so they choose houses
+  facing south (`opponent-ai.md` §5.7: before any contact the threat point is an enemy or neutral point), and it
+  halves ADC's bleed. Its guard is the Pathfinder team, the line squad nearest the point at tick 0; it stays there all
+  fight.
 - EDP is **ahead** (2 points to 1), so its unthreatened reserve takes the cheapest enemy point as target: ADC's start
-  line (`opponent-ai.md` §5.6). That plan moves the reserve, EDP's MG and AT teams (`Support`: the plan's stage
-  point) and the Sevrin (`Vehicle`: the stage point once a squad arrives) south in the first minute; at careful pace
-  they halt where they meet ADC, mostly at the village's south edge. The Sevrin comes into the tank's sight on the
-  north road or in the village street and most vehicle kills are it (research §4). **Fun first** (research §2:
-  doctrine would hold the reserve longer).
+  line (`opponent-ai.md` §5.6). That plan sends EDP's MG and AT teams (`Support`: the plan's stage point) south, and
+  the reserve, 110 m from the Sevrin with a long walk ahead, rides (`transport.md` §12): it boards by 0:38 in all 40
+  measured matches and the Sevrin drives it at normal pace towards the stage line, letting it out when an enemy is
+  seen within 300 m, it arrives, or the plan leaves its stage phase. That happens by the Sevrin's start in 20 matches,
+  on the north road in 9, in the village in 11; from then on the Sevrin is an ordinary `Vehicle`. Either way it comes
+  into the tank's sight and most vehicle kills are it (research §4). **Fun first** (research §2: doctrine would hold
+  the reserve longer).
 - No weather block: clear. Fog would cut the tank's 300–500 m shots.
 
-The second MG team and the start 50 m south of the hedges are the two scenario choices that made every item happen
-in most seeds with a defender that still wins 3 matches in 10 (research §5, variants A–G).
+The second MG team and ADC's rifle squads starting 70–85 m south of the field hedges (50 m further back than the first
+try) are the two scenario choices that made every item happen in most seeds with a defender that still wins 3 matches
+in 10 (research §5, variants A–G).
 
 ## 4. What must happen, measured
 Each item is a counter over one match, read from `World` events and reads and nothing else, counted from tick 0 up
@@ -85,10 +89,10 @@ the scratch harness of research §3 computes them.
 
 | Item (#1320) | Counter: the item happened at the first tick where |
 | --- | --- |
-| 1 a wall holed and a storey or building brought down | there has been a `SectionDamaged` with `sectionState` ≥ 1, **and** a `FloorLost` or a `BuildingDamaged` with `buildingState` ≥ 3 |
-| 2 a vehicle knocked out by a targeted hit, left as a wreck men use for cover | a `VehicleDamaged` with outcome `KnockedOut` or `BrewedUp`. Wreck use (2′): 5 or more foot soldiers, either side, were within 20 m of a wreck's position at some 1 s sample (hulks are no cover yet, §6) |
-| 3 sustained fire both ways | both sides fired (`Shot`) in the same 10 s window (window k = ticks 200k to 200k + 199), **and** over the match both sides fired in 6 or more windows |
-| 4 squads moving in formation across open ground into cover | 2 or more of the attacker's rifle, engineer or recon squads have each, once a second: moved its leader 100 m or more in total, stopped (`moving` false), with half or more of its living men at `soldierCoverRank` ≥ 1 |
+| 1 a wall holed and a storey or building brought down | there has been a `SectionDamaged` with `sectionState` ≥ 1, **and** a `FloorLost` or a `BuildingDamaged` with `buildingState` ≥ 2 (state 2, `structural`, takes the upper storey off without a `FloorLost`: `building_damage.states[2].floors_lost` 1) |
+| 2 a vehicle knocked out by a targeted hit, left as a wreck men use for cover | a `VehicleDamaged` with outcome `KnockedOut` or `BrewedUp`. Wreck use (2′, a whole-match check; its time is the knock-out's): 5 or more foot soldiers, either side, were within 20 m of a wreck's position at some 1 s sample (hulks are no cover yet, §6) |
+| 3 sustained fire both ways | both sides fired (`Shot`) in the same 10 s window (window k = ticks 200k to 200k + 199). A whole-match check on top: over the match both sides fired in 6 or more windows; the time is still the first shared window |
+| 4 squads moving in formation across open ground into cover | the second of the attacker's rifle, engineer or recon squads has, at a 1 s sample: moved its leader 100 m or more in total, stopped (`moving` false), with half or more of its living men at `soldierCoverRank` ≥ 1 |
 | 5 smoke used at least once | a `SmokeLaunched` (any source) or an `Impact` with `shell` Smoke |
 
 Item 4 is a proxy: the sim moves squads in formation and stops them in cover (`formations.md` §11); the counter
@@ -102,16 +106,16 @@ checks that it happened after a real advance. Item 3's 6 windows is one minute o
 | 2 vehicle knocked out | 18 | 19 | 1:19 |
 | 2′ … 5+ men near its wreck | 11 | 13 | 1:05 |
 | 3 fire both ways | 20 | 20 | 0:33 (both-side windows: median 18, fewest 11) |
-| 4 two squads into cover | 18 | 13 | 2:46 (one squad: 37 of 40) |
+| 4 two squads into cover | 18 | 13 | 3:28 (one squad: 37 of 40) |
 | 5 smoke | 20 | 19 | 1:07 |
-| **all five** (item 2 without 2′) | **13** | **11** | 3:29 |
+| **all five** (item 2 without 2′) | **13** | **11** | 3:35 |
 
 **The fight, typically:** first shots at 0:32 as ADC's squads come up to the field hedges; the tank's first HE rounds
-hole the east house at 0:40 and drop its upper storey at 0:48; EDP's reserve and the Sevrin come south and the Sevrin
-dies to the tank's gun at about 1:05–1:20 (the AT team kills the Ardent instead in 4 matches in 40); smoke at about
-1:07 from the tank's dischargers or a pinned squad; ADC's squads reach cover after their advance, two of them by 2:46
-(median), and the fight is over by about 4:05 (last shot, median). ADC wins 28 of 40 (12–8 in seeds 1–20), mostly by
-killing every EDP soldier; EDP wins 12, mostly on ADC's tickets at 6:40.
+hole the east house at 0:40 and drop its upper storey at 0:48; the Sevrin carries EDP's reserve south and dies to the
+tank's gun at about 1:05–1:20 (the AT team kills the Ardent in 4 matches in 40, in 3 of them instead of the Sevrin);
+smoke at about 1:07 from the tank's dischargers or a pinned squad; ADC's squads reach cover after their advance, two
+of them by 3:28 (median), and the fight is over by about 4:05 (last shot, median). ADC wins 28 of 40 (12–8 in seeds
+1–20), mostly by killing every EDP soldier; EDP wins 12, mostly on ADC's tickets at 6:40.
 
 ## 5. Re-measure when
 - **S-HULK (#1335) merges:** wrecks become cover; re-run 40 seeds and replace row 2′ with men taking cover behind a
@@ -130,7 +134,7 @@ it lacks for this fight, measured over 40 seeds (research §4):
 | Wrecks are not cover | knocked-out vehicles are no obstacle and no cover; men pass them | #1335 (S-HULK, M5) |
 | No demolition by charge | a breach charge opens a doorway; no rule brings a storey or a building down by charges | #1351 (design, Post-slice) |
 | The attacker hardly uses ram, charges or grenades on a held house | 0 rams, breach charges in 3 matches, a grenade in a window in 1: walls and storeys fall to the tank (40) and mortar (17) | #1352 (design, Post-slice) |
-| No defend positions | EDP's MG and AT teams and the APC leave their starts for the reserve's stage point (or, with no plan, the point centres): no fire positions of their own | #287 (defender stance, Post-slice): evidence added there |
+| No defend positions | EDP's MG and AT teams leave their starts for the reserve's stage point (or, with no plan, the point centres) and the APC drives the reserve forward: no fire positions of their own | #287 (defender stance, Post-slice): evidence added there |
 | ADC's mortar cannot smoke | the guided mortar has no smoke shell (`smoke.shells`), so the commander's assault smoke (§7) never fires | none: smoke comes from the tank and pinned squads in 39 of 40; a data change would move the slice |
 | The five counters live in a scratch harness | the lead cannot re-measure with the stock simcli | #1353 (sim tool, M5, not `ai-ready`) |
 
