@@ -79,7 +79,8 @@ def p_hit(acc_s, acc_l, rng, half, dist, posture=0.6, hit_mult=0.4):
 
 
 # Stop thresholds (wrecks.md 4.2: pen <= max(heavy block_pen 2, armour_side)): the lowest side armour of each class in
-# units.csv, so a value printed for a class holds for every vehicle of it. MBTs 6-10, APCs 4, LTVs 0-2 (so 2).
+# units.csv, so a value printed for a class holds for every vehicle of it. MBTs 6-10, APCs 4, light vehicles 0-2
+# (so 2).
 STOP_MBT, STOP_APC, STOP_LTV = 6, 4, 2
 
 for name, acc_s, acc_l, rng, half, pen in (("rifle_556", 0.35, 0.08, 400, 150, 0),
@@ -90,10 +91,11 @@ for name, acc_s, acc_l, rng, half, pen in (("rifle_556", 0.35, 0.08, 400, 150, 0
     mbt = p * 0.5 if pen <= STOP_MBT else p
     ltv = p * 0.5 if pen <= STOP_LTV else p
     print(f"{name} (pen {pen}) at 200 m: hits {p:.5f}; hurts behind a wall {wall:.5f}, "
-          f"any MBT hulk (side 6-10) {mbt:.5f}, an LTV hulk (side 0-2, so 2) {ltv:.5f}")
+          f"any MBT hulk (side 6-10) {mbt:.5f}, a light-vehicle hulk (side 0-2, so 2) {ltv:.5f}")
 p = 0.45 + (0.20 - 0.45) * 200 / 2000  # autocannon_30: kind cannon, no man_target factor; still man in heavy cover
 p = p * 0.4
 pen = 5
 print(f"autocannon_30 (pen {pen}) at 200 m: hits {p:.5f}; hurts behind a wall {p:.5f}, "
-      f"any MBT hulk {p * 0.5 if pen <= STOP_MBT else p:.5f}, an LTV hulk {p * 0.5 if pen <= STOP_LTV else p:.5f}, "
+      f"any MBT hulk {p * 0.5 if pen <= STOP_MBT else p:.5f}, "
+      f"a light-vehicle hulk {p * 0.5 if pen <= STOP_LTV else p:.5f}, "
       f"an APC hulk (side 4) {p * 0.5 if pen <= STOP_APC else p:.5f}")

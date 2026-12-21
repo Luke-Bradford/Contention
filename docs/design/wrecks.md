@@ -161,7 +161,7 @@ alone). No new draw: `u2` is drawn exactly as built.
 | --- | --- | --- | --- |
 | main battle tanks | 6–10 | rifles (0), GPMG (1), HMG (3), 30 mm autocannon (5) | tank guns, rockets, ATGMs |
 | IFVs, APCs; the heavier artillery and air-defence vehicles | 3–4 | rifles, GPMG, HMG | autocannon and up |
-| trucks, light vehicles, the lighter artillery and air-defence vehicles | 0–2 | rifles, GPMG (the heavy row's 2) | HMG and up, as a wall |
+| light vehicles: trucks, LTVs, the lighter artillery and air-defence vehicles | 0–2 | rifles, GPMG (the heavy row's 2) | HMG and up, as a wall |
 
 **Realism:** a tank's side armour defeats heavy machine-gun and light autocannon fire; a burnt-out truck is an engine
 block and little else. Shaped-charge and kinetic rounds through a hull "go through" here, which overstates what
@@ -176,7 +176,7 @@ reaches a man lying behind 3.6 m of tank (research §2); fun first, the round st
   `combat.md` already lists: a man upstairs sees over a hulk. `BurningHulk` is low too.
 
 ### 4.4 Worked examples (still rifleman behind cover, calm shooter, clear line, 200 m; research script)
-| shooter (pen) | hits (× heavy `hit_mult`) | hurts behind a wall | behind any MBT hulk (side 6–10) | behind an LTV hulk (side 0–2) |
+| shooter (pen) | hits (× heavy `hit_mult`) | hurts behind a wall | behind any MBT hulk (side 6–10) | behind a light-vehicle hulk (side 0–2) |
 | --- | --- | --- | --- | --- |
 | `rifle_556` (0) | 0.01858 | 0.00929 | 0.00929 | 0.00929 |
 | `gpmg_762` (1) | 0.02520 | 0.01260 | 0.01260 | 0.01260 |
@@ -185,9 +185,9 @@ reaches a man lying behind 3.6 m of tank (research §2); fun first, the round st
 
 The rifle numbers: `0.35 + (0.08 − 0.35) × 200/400 = 0.215`; range factor `1 / (1 + (200/150)²) = 0.36`; × 0.6
 stationary × 0.4 heavy = 0.01858; half struck and stopped = 0.00929 (`combat.md` §3.6). Each hulk column holds for
-every vehicle of its class: the script uses the class's lowest side armour (MBT 6, LTV 2 after the floor), and every
-pen in the table is at or below 6. An APC or IFV hulk (side 4) stops the first three rows like an MBT and lets the
-autocannon through (0.17000).
+every vehicle of its class: the script uses the class's lowest side armour (MBT 6, light vehicle 2 after the floor),
+and every pen in the table is at or below 6. An APC or IFV hulk (side 4) stops the first three rows like an MBT and
+lets the autocannon through (0.17000).
 
 ### 4.5 A live immobilised vehicle and its own hulk
 Its own hulk cells must not help it:
