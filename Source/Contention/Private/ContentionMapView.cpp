@@ -143,6 +143,7 @@ void AContentionMapView::BeginPlay()
 	bDressed = TerrainMaterial && LoadDressing();
 	DecideValeBough();
 	DecideValeWattle();
+	DecideValeAlder();
 	BuildGround();
 	BuildFeatures();
 	BuildProps();
@@ -1727,7 +1728,7 @@ bool AContentionMapView::LoadDressing()
 UStaticMesh* AContentionMapView::DressingMesh(FName Name) const
 {
 	const FString Path = ContentionValeBough::IsKit(Name)
-		? ContentionValeBough::MeshPath(Name)
+		? AlderOr(Name, ContentionValeBough::MeshPath(Name))
 		: FString::Printf(TEXT("%s/Meshes/SM_%s.SM_%s"), DressingDir, *Name.ToString(), *Name.ToString());
 	return LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
 }

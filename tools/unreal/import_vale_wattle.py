@@ -54,14 +54,15 @@ def main_checkout():
     return common.parent if common.name == ".git" else Path(REPO)
 
 
-def material():
-    """Codex's Thorn material, rebuilt in place (meshes keep pointing at it)."""
-    path = f"{rules.KIT_FOLDER}/{rules.MATERIAL}"
+def material(name=rules.MATERIAL, folder=rules.KIT_FOLDER, recompile=True):
+    """Codex's Thorn material, rebuilt in place (meshes keep pointing at it). import_vale_alder.py builds its copy in its own folder
+    with this graph and adds one term before compiling (recompile=False)."""
+    path = f"{folder}/{name}"
     if eal.does_asset_exist(path):
         mat = unreal.load_asset(path)
         mel.delete_all_material_expressions(mat)
     else:
-        mat = tools.create_asset(rules.MATERIAL, rules.KIT_FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+        mat = tools.create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
     mat.set_editor_property("two_sided", False)
     mat.set_editor_property("used_with_instanced_static_meshes", True)
     mat.set_editor_property("used_with_nanite", rules.NANITE)
@@ -75,6 +76,8 @@ def material():
         node.set_editor_property("r", value)
         if not mel.connect_material_property(node, "", target):
             raise RuntimeError("Thorn: constant")
+    if not recompile:
+        return mat
     mel.recompile_material(mat)
     if not eal.save_loaded_asset(mat, False):
         raise RuntimeError("Thorn: not saved")

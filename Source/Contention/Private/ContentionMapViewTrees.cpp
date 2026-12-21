@@ -8,6 +8,7 @@
 #include "ContentionSimSubsystem.h"
 #include "ContentionStreetTrees.h"
 #include "ContentionTreeSwap.h"
+#include "ContentionValeAlder.h"
 #include "ContentionValeBough.h"
 #include "ContentionValeWattle.h"
 #include "Engine/StaticMesh.h"
@@ -141,8 +142,8 @@ void AContentionMapView::LogBoughContact(const TCHAR* Where, const FBoughContact
 
 UStaticMesh* AContentionMapView::LoadTreeMesh(FName Name)
 {
-	const FString Path = ContentionValeBough::IsKit(Name) ? ContentionValeBough::MeshPath(Name)
-		: ContentionValeWattle::IsKit(Name)             ? ContentionValeWattle::MeshPath(Name)
+	const FString Path = ContentionValeBough::IsKit(Name) ? AlderOr(Name, ContentionValeBough::MeshPath(Name))
+		: ContentionValeWattle::IsKit(Name)             ? AlderOr(Name, ContentionValeWattle::MeshPath(Name))
 		: ContentionStreetTrees::IsStreetModel(Name)
 		? ContentionStreetTrees::MeshPath(Name)
 		: FString::Printf(TEXT("%s/Meshes/SM_%s.SM_%s"), DressingDir, *Name.ToString(), *Name.ToString());

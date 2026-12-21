@@ -201,6 +201,11 @@ public:
 	// #1188: the Vale ground's material pass (the turnouts' wheel paths and broken turf) on or off in a running game, for the A/B.
 	// False when this view has no traffic mask (not Vale, or the ground material without the reader).
 	bool SetValeTrafficOn(bool bOn);
+	// #1251 trial (Contention.ValeAlder): draw Vale's oaks, shrubs, grass and hedges with Codex's Alder meshes (true) or the Bough
+	// and Wattle ones (false), swapping the mesh of every instanced component that draws one, in place (same instances, same
+	// transforms; the two sets share names, heights and pivots). False with OutReport saying why when nothing can be swapped (not
+	// Vale, or Alder not imported); else OutReport counts the components and instances swapped.
+	bool SetValeAlder(bool bOn, FString& OutReport);
 
 	// #1234, Vale ground trials (Contention.ValeGround, -ContentionValeGround=<tag>). SetValeGroundVariant draws the maps imported
 	// under Tag (ContentionPasture::GroundVariantNames; an empty tag: the material's own maps) through the same material, scans and
@@ -570,6 +575,14 @@ private:
 	// built. Every other map keeps the dressing set.
 	bool bValeWattle = false;
 	void DecideValeWattle();
+	// Brodek Vale draws Codex's Alder meshes (#1251, ContentionValeAlder: leaves and blades lit through) in place of the Bough and
+	// Wattle meshes of the same name: decided once per map (Bough or Wattle drawn, Alder imported, no -ContentionOldAlder), after
+	// those two and before the dressing is built. Contention.ValeAlder swaps the drawn set in place later (SetValeAlder).
+	bool bValeAlder = false;
+	void DecideValeAlder();
+	// The asset path LoadTreeMesh and DressingMesh load for a Bough or Wattle kit name: its Alder mesh while bValeAlder is set and
+	// Alder delivers it, else `KitPath` (the kit's own).
+	FString AlderOr(FName Name, const FString& KitPath) const;
 	// How far the ground line (z = 0, where the kit's low roots meet the grass) of each hedge-mass section stands above the drawn
 	// ground at the four corners of its footprint, logged once per map with where the worst one stands, how many meshes (and how
 	// many of them Nanite) and LOD 0 triangles the hedge mass draws (#1230: the low roots on a slope; the cost beside the old set).
