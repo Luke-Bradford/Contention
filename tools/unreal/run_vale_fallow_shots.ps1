@@ -9,7 +9,7 @@
 #   & tools/unreal/run_vale_fallow_shots.ps1 -Out D:\Contention\work\1283\plots -Set plots
 #   & tools/unreal/run_vale_fallow_shots.ps1 -Out D:\Contention\work\1283\lane -Set lane
 #   & tools/unreal/run_vale_fallow_shots.ps1 -Out D:\Contention\work\1283\battle -Set battle
-#   & tools/unreal/run_vale_fallow_shots.ps1 -Out D:\Contention\work\1283\frametime -Set frametime [-Rounds 4]
+#   & tools/unreal/run_vale_fallow_shots.ps1 -Out D:\Contention\work\1283\frametime -Set frametime [-Rounds 4] [-Variant Furrow]
 # North up (yaw -90) at the #1188 pitches (150 m at -52.78 deg, 40 m at -42.18 deg); fixed 1/60 s steps for the stills.
 #
 # A pair (as #1234) is two stills one or two frames apart: the default ground, then Contention.ValeGround Fallow and a still in the
@@ -30,13 +30,15 @@
 #   history (TSR history at 200 % of the screen, the engine's epic value; the project keeps 100 %, #721), native
 #   (r.ScreenPercentage 100), all three, noaa (r.AntiAliasingMethod 0: no temporal AA, the raw aliasing; a diagnosis still, not a
 #   setting to ship), base2 (all restored). The cvars' values at the start are logged (a cvar typed alone).
-# -Set frametime: as #1234: uncapped, real time step; default and Fallow (-ContentionValeGround) alternated -Rounds times (shared
+# -Set frametime: as #1234: uncapped, real time step; default and Fallow (-ContentionValeGround; -Variant names another imported
+#   variant, e.g. Furrow, whose maps are the default's bytes: a control for the variant path itself) alternated -Rounds times (shared
 #   machine: compare medians). Windows of 5 wall seconds at the turnout: quiet150, volley150, quiet40, volley40, each followed by a
 #   Contention.ValeGround report. Lines go to frametime.txt.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [ValidateSet("plots", "lane", "battle", "frametime")][string]$Set = "plots",
     [ValidateRange(1, 8)][int]$Rounds = 4,
+    [ValidatePattern("^[A-Za-z0-9]{1,24}$")][string]$Variant = "Fallow",
     [ValidateSet("tread1", "tread0")][string[]]$Runs = @("tread1", "tread0"),
     [string]$Engine = "D:\UE\5.8"
 )
@@ -148,7 +150,7 @@ if ($Set -eq "battle") {
     $shadow = @("r.Shadow.Virtual.ResolutionLodBiasDirectional -2.5", "r.Shadow.Virtual.SMRT.RayCountDirectional 16", "r.Shadow.Virtual.SMRT.SamplesPerRayDirectional 8")
     $history = @("r.TSR.History.ScreenPercentage 200")
     $native = @("r.ScreenPercentage 100")
-    $settings = @(@("base", @()), @("shadow", $shadow), @("history", $history), @("native", $native), @("all", $shadow + $history + $native),
+    $settings = @(@("base", @()), @("shadow", $shadow), @("history", $history), @("native", $native), @("all", ($shadow + $history + $native)),
         @("noaa", @("r.AntiAliasingMethod 0")), @("base2", @()))
     $names = @()
     $t = 43
@@ -189,7 +191,7 @@ if ($Set -eq "frametime") {
     $lines = @()
     for ($n = 1; $n -le $Rounds; $n++) {
         # Alternate which goes first, so neither always follows the other's warm caches.
-        $ways = if ($n % 2) { @("default", "Fallow") } else { @("Fallow", "default") }
+        $ways = if ($n % 2) { @("default", $Variant) } else { @($Variant, "default") }
         foreach ($way in $ways) {
             $run = Invoke-ContentionCapture -Out (Join-Path $Out "$($way)_$n") -Name "frametime" -Schedule $s -ShotNames @("end40") `
                 -Seconds 82 -MaxFps 0 -GameArgs ($vale + @("-ContentionValeGround=$way")) -LogPattern $pattern -Engine $Engine
