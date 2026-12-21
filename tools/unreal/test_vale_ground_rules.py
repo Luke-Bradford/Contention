@@ -1,4 +1,6 @@
 """Tests for vale_ground_rules (#1188). Stdlib only."""
+import ast
+import hashlib
 import json
 import struct
 import sys
@@ -64,6 +66,34 @@ class CheckRelease(unittest.TestCase):
             rules.check_release({k: v for k, v in self.RECORD.items() if k != "substrate"}, self.RECORD, "r.json")
         with self.assertRaisesRegex(ValueError, "not a JSON object"):
             rules.check_release([], self.RECORD, "r.json")
+
+
+class Releases(unittest.TestCase):
+    """#1283: every release record import_vale_ground.py checks a delivery against (RELEASES, read from its source: the script
+    imports unreal) is in the repo and has the layout verify() accepts, for the Vale map the game loads."""
+    ROOT = Path(__file__).resolve().parents[2]
+
+    def releases(self):
+        tree = ast.parse((self.ROOT / "tools/unreal/import_vale_ground.py").read_text(encoding="utf-8"))
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and [getattr(t, "id", None) for t in node.targets] == ["RELEASES"]:
+                return ast.literal_eval(node.value)
+        self.fail("import_vale_ground.py has no RELEASES")
+
+    def test_records(self):
+        releases = self.releases()
+        self.assertEqual(set(releases), {"Furrow916Kit", "Fallow916Kit"})
+        lf = (self.ROOT / "data/maps/brodek_vale/map.json").read_bytes().replace(b"\r\n", b"\n")
+        maps = {hashlib.sha256(lf).hexdigest(), hashlib.sha256(lf.replace(b"\n", b"\r\n")).hexdigest()}
+        for folder, rel in releases.items():
+            with self.subTest(folder=folder):
+                record = json.loads((self.ROOT / rel).read_text(encoding="utf-8"))
+                self.assertEqual((record["channels"], record["origin"], record["pixels_per_m"]), (["roughness", "soil", "moisture"], "southwest", 4))
+                self.assertIn(record["map_sha256"], maps)
+                for key in ("albedo", "substrate"):
+                    self.assertEqual(Path(record[key]["file"]).name, record[key]["file"])
+                    self.assertRegex(record[key]["sha256"], r"^[0-9a-f]{64}$")
+                rules.check_release(json.loads(json.dumps(record)), record, rel)
 
 
 if __name__ == "__main__":
