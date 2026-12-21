@@ -178,9 +178,11 @@ if ($Set -eq "profile") {
             $tag = "${mode}_${diag}_$n"
             $run = Invoke-ContentionCapture -Out (Join-Path $Out $tag) -Name "profile" -Schedule (@("1=Contention.Tread $mode", "1.1=Contention.TreadDiag $diag") + $s) `
                 -ShotNames @("end40") -Seconds 39 -MaxFps 0 -GameArgs $vale -LogPattern $pattern -Engine $Engine
-            $csv = Get-ChildItem $csvDir -Filter *.csv -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $run.Start } |
-                Sort-Object LastWriteTime | Select-Object -Last 1
-            if (-not $csv) { throw "no CSV profile from $tag" }
+            # Exactly one profile from this run (the editor lock keeps any other Unreal process off the machine meanwhile): none means
+            # CsvProfile Stop never wrote, more than one that something else profiled into this checkout, and either is refused.
+            $csv = @(Get-ChildItem $csvDir -Filter *.csv -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $run.Start })
+            if ($csv.Count -ne 1) { throw "$($csv.Count) CSV profiles written during $tag (expected 1) in $csvDir" }
+            $csv = $csv[0]
             Copy-Item $csv.FullName (Join-Path $Out "$tag.csv")
             $text = Get-Content $run.Log -Raw
             if ($text -match "Frame window drive40: [^\r\n]*") { $lines += "$tag $($Matches[0])" }
