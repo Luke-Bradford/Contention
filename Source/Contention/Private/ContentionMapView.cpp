@@ -208,7 +208,10 @@ float AContentionMapView::DrawnGroundM(float XMetres, float YMetres) const
 
 float AContentionMapView::DrawnGroundM(const simcore::GameplayGrid& Grid, float XMetres, float YMetres) const
 {
-	return GroundM(Grid, XMetres, YMetres) + GroundField.OffsetM(XMetres, YMetres);
+	// #1284: with the Alloy trial's ground on, its lane landform too, near the camera or not (so a hull seated far off stays seated
+	// when the fine strip comes in; far off the 1 m mesh draws without it, within 10.5 cm).
+	const float AlloyM = bAlloyGround && Alloy ? Alloy->OffsetM(XMetres, YMetres) : 0.f;
+	return GroundM(Grid, XMetres, YMetres) + GroundField.OffsetM(XMetres, YMetres) + AlloyM;
 }
 
 float AContentionMapView::GroundWetness(float XMetres, float YMetres) const
@@ -336,6 +339,7 @@ void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
 	{
 		ReportReliefAgainstSim(Grid, Surface);
 	}
+	LoadValeAlloy(); // #1284: Codex's Alloy lane profile, Vale only; the trial starts off (Contention.Alloy)
 	// Gardens, paving, verges, shoulders and field kinds from the dressing plan (#293); unpainted without one.
 	Paint = bDressed ? ContentionDressing::PaintGround(Plan, Layout, Grid) : ContentionTerrain::FPaint();
 	const ContentionTerrain::FPaint* PaintPtr = bDressed ? &Paint : nullptr;
@@ -1921,6 +1925,7 @@ void AContentionMapView::Tick(float DeltaSeconds)
 	SyncBreaches();
 	SyncBuildings();
 	SyncSections();
+	SyncAlloy(); // #1284: before SyncGround, which builds the tiles it queues
 	SyncGround();
 	SyncProps();
 	SyncTrees();
@@ -2542,6 +2547,7 @@ void AContentionMapView::SyncGround()
 		}
 		GroundField.Reset(GroundField.Width(), GroundField.Height());
 		GroundQueue = ContentionGroundDamage::FTileQueue();
+		QueueAlloyTiles(); // #1284: the trial's fine strip, if it is drawn, is not the old battle's
 	}
 	const double Start = FPlatformTime::Seconds();
 	const uint32 Revision = Sim->groundRevision();
@@ -2564,13 +2570,26 @@ void AContentionMapView::SyncGround()
 		ReadGroundCell(*Sim, static_cast<int32>(Packed & 0xFFFFFFFF), static_cast<int32>(Packed >> 32));
 	}
 	GroundPending.Reset();
-	TArray<FIntPoint> Tiles;
-	GroundQueue.Pop(ContentionGroundDamage::TilesPerFrame, GroundField.TilesX(), Tiles);
-	for (const FIntPoint& T : Tiles)
+	// Up to TilesPerFrame tiles, but at most one of the Alloy trial's fine strip (#1284): one of those at 12.5 cm builds in about
+	// 10 ms on the home server, so four in a frame would be a 40 ms hitch when the strip comes in.
+	int32 Built = 0;
+	for (int32 N = 0; N < ContentionGroundDamage::TilesPerFrame; ++N)
 	{
-		RebuildGroundTile(T.X, T.Y);
+		TArray<FIntPoint> Tiles;
+		GroundQueue.Pop(1, GroundField.TilesX(), Tiles);
+		if (Tiles.IsEmpty())
+		{
+			break;
+		}
+		const bool bFine = AlloyTileFine(Tiles[0].X, Tiles[0].Y);
+		RebuildGroundTile(Tiles[0].X, Tiles[0].Y);
+		++Built;
+		if (bFine)
+		{
+			break;
+		}
 	}
-	if (!Tiles.IsEmpty())
+	if (Built > 0)
 	{
 		GroundWorstFrameMs = FMath::Max(GroundWorstFrameMs, static_cast<float>((FPlatformTime::Seconds() - Start) * 1000.0));
 	}
@@ -2586,7 +2605,8 @@ void AContentionMapView::RebuildGroundTile(int32 TileX, int32 TileY)
 	}
 	const int32 Key = TileY * GroundField.TilesX() + TileX;
 	TObjectPtr<UProceduralMeshComponent>* Found = GroundTiles.Find(Key);
-	if (!GroundField.TileActive(TileX, TileY))
+	const bool bAlloyTile = AlloyTileFine(TileX, TileY); // #1284: the trial's landform, drawn at its own steps
+	if (!GroundField.TileActive(TileX, TileY) && !bAlloyTile)
 	{
 		if (Found)
 		{
@@ -2599,10 +2619,23 @@ void AContentionMapView::RebuildGroundTile(int32 TileX, int32 TileY)
 		SetGroundHole(TileX, TileY, false);
 		return;
 	}
-	const ContentionTerrain::FChunk C = ContentionGroundDamage::BuildTile(*Grid, Surface, bDressed ? &Paint : nullptr, GroundField, TileX, TileY);
-	if (Found && *Found)
+	const double TileStart = FPlatformTime::Seconds();
+	const ContentionGroundDamage::FOffsets& Field = GroundField;
+	const ContentionTerrain::FChunk C = bAlloyTile
+		? ContentionGroundDamage::BuildTile(*Grid, Surface, bDressed ? &Paint : nullptr, Field, TileX, TileY, AlloySteps,
+			  [this](float X, float Y) { return Alloy->OffsetM(X, Y); })
+		: ContentionGroundDamage::BuildTile(*Grid, Surface, bDressed ? &Paint : nullptr, Field, TileX, TileY);
+	UMaterialInterface* TileMaterial = GroundMaterialFor(ChunkOfTile(TileX, TileY));
+	// The vertex count changes with the steps (the trial's 12.5 or 25 cm, a crater's 25 cm): a section of another size is made anew.
+	if (Found && *Found && (*Found)->GetProcMeshSection(0) && (*Found)->GetProcMeshSection(0)->ProcVertexBuffer.Num() == C.Vertices.Num())
 	{
 		(*Found)->UpdateMeshSection_LinearColor(0, C.Vertices, C.Normals, C.Uv0, C.Uv1, C.Uv2, C.Uv3, C.Colours, {}, false);
+		(*Found)->SetMaterial(0, TileMaterial);
+	}
+	else if (Found && *Found)
+	{
+		(*Found)->CreateMeshSection_LinearColor(0, C.Vertices, C.Triangles, C.Normals, C.Uv0, C.Uv1, C.Uv2, C.Uv3, C.Colours, {}, /*bCreateCollision=*/false);
+		(*Found)->SetMaterial(0, TileMaterial);
 	}
 	else
 	{
@@ -2610,12 +2643,17 @@ void AContentionMapView::RebuildGroundTile(int32 TileX, int32 TileY)
 		Mesh->SetupAttachment(RootComponent);
 		// No collision of its own: the coarse chunk keeps the one it was cooked with (a click lands within a crater's depth).
 		Mesh->CreateMeshSection_LinearColor(0, C.Vertices, C.Triangles, C.Normals, C.Uv0, C.Uv1, C.Uv2, C.Uv3, C.Colours, {}, /*bCreateCollision=*/false);
-		Mesh->SetMaterial(0, TerrainDrawMaterial);
+		Mesh->SetMaterial(0, TileMaterial);
 		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Mesh->RegisterComponent();
 		GroundTiles.Add(Key, Mesh);
 	}
 	++GroundTileBuilds;
+	if (bAlloyTile)
+	{
+		++AlloyTileBuilds;
+		AlloyWorstTileMs = FMath::Max(AlloyWorstTileMs, static_cast<float>((FPlatformTime::Seconds() - TileStart) * 1000.0));
+	}
 	SetGroundHole(TileX, TileY, true);
 }
 
@@ -2660,7 +2698,7 @@ void AContentionMapView::SetGroundHole(int32 TileX, int32 TileY, bool bActive)
 	const TArray<int32> Triangles = ContentionGroundDamage::TrianglesWithHoles(C.Triangles, X0, Y0, CellsX, CellsY,
 		[&](int32 TX, int32 TY) { return Holes.Contains(TY * TilesX + TX); }, Steps);
 	Mesh->CreateMeshSection_LinearColor(1, C.Vertices, Triangles, C.Normals, C.Uv0, C.Uv1, C.Uv2, C.Uv3, C.Colours, {}, /*bCreateCollision=*/false);
-	Mesh->SetMaterial(1, TerrainDrawMaterial);
+	Mesh->SetMaterial(1, GroundMaterialFor(Chunk));
 	Mesh->SetMeshSectionVisible(0, false);
 }
 

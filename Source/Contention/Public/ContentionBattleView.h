@@ -156,6 +156,12 @@ public:
 	bool GetVehicleHull(uint32 Soldier, FTransform& OutFrame, FBox& OutHull) const;
 	// #1235: the track contact layer's state and counts, one line (Contention.TreadReport and the run summary).
 	FString TreadSummary() const;
+	// #1284: Codex's Alloy ADC paint (tools/art/court/ALLOY.md; Contention.Alloy bit 2). On, every model's M_Vehicle_adc instance is
+	// made again on M_Vehicle_adc_Alloy (tools/unreal/setup_vale_alloy.py: a smoother normal, its own roughness and a soil splash on
+	// the hull's paint) with the same parameters, and vehicles drawn later take it too; off, the reverse. False, with Error, when
+	// that material is not imported. AlloyPaintSummary: on or off and the instances that draw it.
+	bool SetAlloyPaint(bool bOn, FString& Error);
+	FString AlloyPaintSummary() const;
 	// #1187: a confirmed armour hit on an ADC tank drawn with Codex's moving plates (ContentionPlates): the shooter From, the drawn
 	// hull contact Wear and its face's outward normal (world cm, UContentionVfxComponent::HullHit), the sim's verdict, whether the
 	// sim also damaged the vehicle with it (bLoss: the plate may come off), and when the round arrives (game seconds). Kept on the
@@ -488,6 +494,8 @@ private:
 	// (burnt and seated, disabled and its seated top, the thrown top); hidden on any other mesh (the brewed-up body, the step-2 kit,
 	// the older wreck hull). ParkFittings takes them off the turret before it is destroyed.
 	void PlaceFittings(FSoldierView& V) const;
+	// #1284: V's paint instances on the Alloy trial's material or the original, as bAlloyPaint says (only those of the ADC material).
+	int32 ApplyAlloyPaint(FSoldierView& V);
 	void ParkFittings(FSoldierView& V) const;
 	// The component a fitting of Part sits on now and its transform relative to it (PlaceFittings' rule). bMoving: for the moving
 	// plates' rail and rack (#1187), which also ride the brewed-up Wreck13 body (ARDENT.md: "The carrier stays with the hull").
@@ -724,6 +732,10 @@ private:
 	UMaterialInterface* ShapeMaterial = nullptr;
 
 	TArray<FSoldierView> Views;
+	// #1284: the Alloy paint trial (SetAlloyPaint); the two parents, loaded when it is first turned on.
+	bool bAlloyPaint = false;
+	UPROPERTY() TObjectPtr<UMaterialInterface> AlloyPaintFrom;
+	UPROPERTY() TObjectPtr<UMaterialInterface> AlloyPaintTo;
 	TArray<FSoldierView> LookDev; // Contention.LookDev's lineup: models only, not sim soldiers
 	TArray<FTubeView> Tubes;      // mortar teams (#812)
 	int32 TubeSquadsSeen = 0;     // squads MakeTubes has looked at

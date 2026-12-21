@@ -1494,6 +1494,7 @@ void AContentionBattleView::MakeVehicle(FSoldierView& V, int32 Side, const FStri
 			}
 			V.Turret = Turret;
 		}
+		ApplyAlloyPaint(V); // #1284: the Alloy paint trial, if it is on
 		// Codex's moving plates (#1187): one set per vehicle, chosen now; drawn in the shared instanced batches (UpdatePlates), in
 		// place of the fixed fittings (SPUR.md: "Exclude the fixed fittings in Ardent916 throughout").
 		const ContentionPlates::ESet PlateSet = !Art.bPlates || GPlates <= 0 ? ContentionPlates::ESet::Fixed
@@ -2937,6 +2938,7 @@ void AContentionBattleView::SetVehicleLook(FSoldierView& V, ContentionUnitArt::E
 			V.Paint.Add(C->CreateDynamicMaterialInstance(M));
 		}
 	}
+	ApplyAlloyPaint(V); // #1284: the Alloy paint trial, if it is on (an intact or immobilised ADC look only)
 	// What hangs on the hull's sockets (the turret, a seated Wreck13 top) moves with the new mesh's sockets now, not when the
 	// vehicle next moves (a wreck never does); the split carriers keep the bodies' Turret socket (DOORS.md).
 	V.Hull->UpdateChildTransforms();

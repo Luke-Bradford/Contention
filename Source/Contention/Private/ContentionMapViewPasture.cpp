@@ -335,8 +335,14 @@ bool AContentionMapView::SetValeGroundVariant(const FString& Tag, bool bApply, f
 	}
 	if (bApply)
 	{
-		ValeGroundMid->SetTextureParameterValue(ValeAlbedoName, Albedo);
-		ValeGroundMid->SetTextureParameterValue(ValeSubstrateName, Substrate);
+		for (UMaterialInstanceDynamic* Mid : {ValeGroundMid.Get(), AlloyMid.Get()}) // #1284: the Alloy trial draws the same maps
+		{
+			if (Mid)
+			{
+				Mid->SetTextureParameterValue(ValeAlbedoName, Albedo);
+				Mid->SetTextureParameterValue(ValeSubstrateName, Substrate);
+			}
+		}
 		ValeGroundTag = Tag;
 	}
 	return true;
@@ -349,6 +355,10 @@ bool AContentionMapView::SetValeGroundTint(FName Parameter, const FLinearColor& 
 		return false;
 	}
 	ValeGroundMid->SetVectorParameterValue(Parameter, Tint);
+	if (AlloyMid)
+	{
+		AlloyMid->SetVectorParameterValue(Parameter, Tint); // #1284
+	}
 	return true;
 }
 
@@ -387,6 +397,10 @@ bool AContentionMapView::SetValeTrafficOn(bool bOn)
 		return false;
 	}
 	ValeGroundMid->SetScalarParameterValue(TrafficOnName, bOn ? 1.f : 0.f);
+	if (AlloyMid)
+	{
+		AlloyMid->SetScalarParameterValue(TrafficOnName, bOn ? 1.f : 0.f); // #1284
+	}
 	return true;
 }
 

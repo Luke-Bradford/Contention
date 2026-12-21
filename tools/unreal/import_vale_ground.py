@@ -279,8 +279,10 @@ def tread_pass():
     return module
 
 
-def build_material(albedo, substrate, sets, warp_tex, traffic_tex):
-    path = f"{FOLDER}/M_ValeGround"
+def build_material(albedo, substrate, sets, warp_tex, traffic_tex, name="M_ValeGround", extra=None):
+    """M_ValeGround, or with name and extra a trial material on the same graph (#1284, setup_vale_alloy.py): extra(mat) adds its
+    passes on the finished ground, before the track pass, which stays last."""
+    path = f"{FOLDER}/{name}"
     if eal.does_asset_exist(path):
         # In place: delete_asset is a force delete and would null anything that reads the material.
         mat = unreal.load_asset(path)
@@ -288,7 +290,7 @@ def build_material(albedo, substrate, sets, warp_tex, traffic_tex):
             raise ValueError(f"{path} is not a Material")
         mel.delete_all_material_expressions(mat)
     else:
-        mat = tools.create_asset("M_ValeGround", FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+        mat = tools.create_asset(name, FOLDER, unreal.Material, unreal.MaterialFactoryNew())
     g = G(mat)
     wp = g.node(unreal.MaterialExpressionWorldPosition, 12)
     xy = g.node(unreal.MaterialExpressionComponentMask, 11, r=True, g=True, b=False, a=False)
@@ -376,6 +378,8 @@ def build_material(albedo, substrate, sets, warp_tex, traffic_tex):
     mel.connect_material_property(g.node(unreal.MaterialExpressionConstant, 0, r=SPECULAR), "", unreal.MaterialProperty.MP_SPECULAR)
     # #1235: Codex's track pass (TREAD.md 4), last, on the finished colour, roughness and normal: TreadMask, TreadArea, TreadAmount
     # (default 0: the ground draws as without it). The neutral default mask is the traffic default (R 255, G 0, B 0).
+    if extra is not None:
+        extra(mat)  # #1284: a trial's passes, between the ground and the track pass
     tread_pass().connect(mat, traffic_tex)
     mel.recompile_material(mat)
     mat.modify(True)

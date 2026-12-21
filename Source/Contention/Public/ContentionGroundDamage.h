@@ -91,6 +91,11 @@ private:
 // over. A tile at the map edge is clipped to the grid. World space in cm, lifted like the coarse terrain.
 ContentionTerrain::FChunk BuildTile(const simcore::GameplayGrid& Grid, const ContentionTerrain::FSurfaceHeights& Surface,
 	const ContentionTerrain::FPaint* Paint, const FOffsets& Field, int32 TileX, int32 TileY, int32 Steps = StepsPerCell);
+// The same with ExtraM(X, Y) (m) added to every vertex's height and slope (#1284: Codex's Alloy lane landform, ContentionAlloy). The
+// caller keeps ExtraM at 0 on every edge the tile shares with a tile drawn without it, so the two meet without a crack.
+ContentionTerrain::FChunk BuildTile(const simcore::GameplayGrid& Grid, const ContentionTerrain::FSurfaceHeights& Surface,
+	const ContentionTerrain::FPaint* Paint, const FOffsets& Field, int32 TileX, int32 TileY, int32 Steps,
+	TFunctionRef<float(float, float)> ExtraM);
 
 // The triangles of a coarse chunk (cells [X0, X0 + CellsX) x [Y0, Y0 + CellsY), six indices per cell in row order, as
 // ContentionTerrain::BuildChunks writes them; with Steps > 1 the chunk is subdivided and CellsX, CellsY count quads, Steps per sim cell) without the cells that lie in a tile for which IsActive is true.
