@@ -293,7 +293,9 @@ private:
 		bool bImmobilisedWreck = false;
 		// Vehicles (#1258): the side its thrown track came off (ContentionUnitArt::TrackOffSide: +1 left, -1 right, 0 not known,
 		// drawn as the model is built), from the sim's VehicleDamaged mobility event and the hit's bearing; and when that round
-		// lands (game seconds), before which the sound model stays. Presentation only (rule 3).
+		// lands (game seconds), before which the sound model stays. Presentation only (rule 3). Both start at their defaults:
+		// CreateViews only appends a new FSoldierView per new soldier (Views.AddDefaulted_GetRef) and BuildLookDev makes new
+		// ones, so no view inherits another's.
 		int32 TrackSide = 0;
 		float TrackOffAt = 0.f;
 		ContentionUnitArt::EWreckSet WreckSet = ContentionUnitArt::EWreckSet::Hull;

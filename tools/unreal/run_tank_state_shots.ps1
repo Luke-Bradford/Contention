@@ -27,7 +27,8 @@
 # Nothing here decides an outcome: which vehicle is immobilised, disarmed or killed is the sim's roll, printed as "Vehicle
 # damage: ..." and "Track off: ..." log lines. The views are game-camera stills, at 40 m or (a name containing 150) 150 m, at the
 # times -Views lists ("<seconds>=<name>[=<x>,<y>]", an optional camera point in sim metres): read a run's log, then set -Views to
-# the seconds and places that show each state. On main at the #1258 branch point (5c94ec7e):
+# the seconds and places that show each state. The times below were read on main at the #1258 branch point (5c94ec7e); they go
+# stale when combat data, the demo scenario or the sim change:
 #   -Layout teams -Teams 3: EDP tank 85 immobilised at 81.47 s at (411, 142), a top hit whose shooter stood on its left, knocked
 #                  out at 121.85 s:
 #                  -Views 78=before_40=411,142 84=immob_a_40=411,142 90=immob_b_40=411,142 100=immob_150=411,142

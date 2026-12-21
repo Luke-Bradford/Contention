@@ -2847,8 +2847,8 @@ void AContentionBattleView::SetVehicleLook(FSoldierView& V, ContentionUnitArt::E
 	// SetWorldRotation solves for it under a mirrored parent (its forward axis is not the one mirrored).
 	const FQuat TurretWorld = V.Turret ? V.Turret->GetComponentQuat() : FQuat::Identity;
 	const FVector Scale = HullScale(V, *Art, Look);
+	TracksMirrored += Scale.Y < 0.0 && V.Hull->GetRelativeScale3D().Y > 0.0 ? 1 : 0; // once per hull mirrored, not per redraw
 	V.Hull->SetRelativeScale3D(Scale);
-	TracksMirrored += Scale.Y < 0.0 ? 1 : 0;
 	if (V.Turret && Look != EVehicleLook::Wreck)
 	{
 		V.Turret->SetWorldRotation(TurretWorld);
@@ -4377,6 +4377,7 @@ void AContentionBattleView::DrawEvents(float Now)
 		Vfx->PresentStep(TConstArrayView<simcore::CombatEvent>(Events.GetData() + First, Count),
 			ShooterSeen.Num() == Events.Num() ? TConstArrayView<bool>(ShooterSeen.GetData() + First, Count) : TConstArrayView<bool>(),
 			static_cast<uint32>(Ticks[First]), Now, DeathDelay, TrackDelay);
+		// TrackDelay is empty when the effects are not loaded (PresentStep returns at once): the track then comes off at once.
 		NoteTrackOff(TConstArrayView<simcore::CombatEvent>(Events.GetData() + First, Count), TrackDelay, Now);
 		Audio->PresentStep(TConstArrayView<simcore::CombatEvent>(Events.GetData() + First, Count),
 			ShooterSeen.Num() == Events.Num() ? TConstArrayView<bool>(ShooterSeen.GetData() + First, Count) : TConstArrayView<bool>(),
