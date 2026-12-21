@@ -450,7 +450,8 @@ balance issue follows.
 ## 12. Reference runs
 S-HULK moves **every `--data` run** once by the content hash (the `hulks` block, like `building_fire`); movement and
 pathbench read no data and hold. Behaviour (and so the state hash beyond the content hash) moves only in runs where
-a vehicle dies or is immobilised. The prototype (no content-hash term) gave (research §4):
+a vehicle dies or is immobilised. The prototype (no content-hash term, and no route re-planning, §6) gave
+(research §4):
 
 | Run | Vehicles dead / immobilised (hulks) | Hulk cells | Moves | simcli `dead by player` 0:1, before → after |
 | --- | --- | --- | --- | --- |
