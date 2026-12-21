@@ -96,8 +96,9 @@ if ($Camera -ne "") {
 if ($Hud) { $filmArgs += "-ContentionFilmHud" }
 # The HUD starts shown; `showhud` turns it off so a frame is the scene alone (as the demo video's shots, #893).
 $schedule = if ($Hud) { @("0.5=stat none") } else { @("0.5=showhud") }
-# Game seconds of the run: through To, and a moment more so the last frame is written and the end line logged.
-$seconds = [int][math]::Ceiling($To) + 2
+# Game seconds of the run: through To, the 3 s tail if the match ends just before To (ContentionFilm.h MatchTailSeconds),
+# and a moment more so the last frame is written and the end line logged. The game quits early once the film is done.
+$seconds = [int][math]::Ceiling($To) + 3 + 2
 $pattern = "Film|Battle end|Battle tick|Battle started|Match ended|Battle view done|LogContention: Error"
 
 $script:LockHeld = $false

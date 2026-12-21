@@ -95,5 +95,21 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(cmd[-1], "D:/f/film.mp4")
 
 
+
+class CountedMatchesGameTest(unittest.TestCase):
+    """COUNTED must name the game's counted kinds (ContentionFilm.cpp CountedOrder via KindName), in its order."""
+
+    def test_counted_names_match_the_cpp(self):
+        import re
+        cpp = os.path.join(os.path.dirname(__file__), "..", "..", "Source", "Contention", "Private", "ContentionFilm.cpp")
+        with open(cpp, encoding="utf-8") as f:
+            text = f.read()
+        names = dict(re.findall(r'case EKind::(\w+): return TEXT\("([^"]*)"\);', text))
+        order = re.search(r"CountedOrder\[\] = \{([^}]*)\}", text)
+        self.assertIsNotNone(order, "CountedOrder not found in ContentionFilm.cpp")
+        kinds = re.findall(r"EKind::(\w+)", order.group(1))
+        self.assertEqual(tuple(names[k] for k in kinds), fs.COUNTED)
+
+
 if __name__ == "__main__":
     unittest.main()
