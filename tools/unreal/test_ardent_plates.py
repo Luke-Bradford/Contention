@@ -69,9 +69,15 @@ class SetupMatchesTheCpp(unittest.TestCase):
 
     def test_mesh_names_in_enum_order(self):
         names = [n for _, _, _, kit in setup_constant("KITS") for n in kit]
-        self.assertEqual(names, cpp_mesh_names())
+        # The plate kit is the first six meshes (ContentionPlates::PlateKitMeshes); #1250's stowage meshes follow
+        # (setup_pannier.py, test_pannier_binding.py).
+        cpp = cpp_mesh_names()
+        self.assertEqual(names, cpp[:len(names)])
+        self.assertEqual(cpp[len(names):], ["SM_Pannier_Carrier", "SM_Pannier_Cage", "SM_Pannier_Load"])
+        self.assertIn("inline constexpr int32 PlateKitMeshes = static_cast<int32>(EMesh::Carrier);", HEADER)
         enum = re.search(r"enum class EMesh : uint8\s*\{(.*?)\};", HEADER, re.S).group(1)
-        self.assertEqual(re.findall(r"\b([A-Z][a-z]+),", enum), ["Rail", "Rack", "Plate", "Deep", "Lift", "Fold"])
+        self.assertEqual(re.findall(r"\b([A-Z][a-z]+),", enum),
+                         ["Rail", "Rack", "Plate", "Deep", "Lift", "Fold", "Carrier", "Cage", "Load"])
         self.assertEqual([n.split("_")[-1] for n in names], ["Rail", "Rack", "Plate", "Deep", "Lift", "Fold"])
 
     def test_custom_floats_are_codexs_slots(self):

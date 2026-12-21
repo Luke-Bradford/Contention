@@ -209,8 +209,8 @@ bool FContentionPlatesTest::RunTest(const FString&)
 		AddInfo(TEXT("SKIPPED the built-kit checks: the adc_mbt hull or the plate meshes are not in this project (CI has no Content)"));
 		return true;
 	}
-	const int32 Triangles[MeshCount] = {6008, 8216, 664, 532, 532, 532}; // parts.json of both packs
-	for (int32 M = 0; M < MeshCount; ++M)
+	const int32 Triangles[PlateKitMeshes] = {6008, 8216, 664, 532, 532, 532}; // parts.json of both packs (the stowage: Contention.Units.Pannier)
+	for (int32 M = 0; M < PlateKitMeshes; ++M)
 	{
 		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *MeshPath(static_cast<EMesh>(M)), nullptr, LOAD_NoWarn | LOAD_Quiet);
 		if (!TestNotNull(*FString::Printf(TEXT("%s built"), MeshName(static_cast<EMesh>(M))), Mesh))

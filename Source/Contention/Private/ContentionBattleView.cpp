@@ -457,6 +457,15 @@ FAutoConsoleVariableRef PlatesVar(TEXT("Contention.Plates"), GPlates,
 	TEXT("Codex's moving side plates on the ADC tank (#1187): 2 (default) the shorter Spur plates, 1 the original ArdentDamage916 "
 		 "plates, 0 #1175's fixed fittings instead. Read when a vehicle is made."));
 #endif
+// Codex's turret stowage (#1250, ContentionPlates' Pannier section): 1 (default) draws the carrier, cage and canvas load in place
+// of the rail and rack on every ADC tank with plates, and lets a confirmed hit through the load tear it; 0 the old rail and rack
+// (the load's mark is kept, and drawn again when it is switched back on). Read every frame, so one run can compare both.
+int32 GPannier = 1;
+#if !UE_BUILD_SHIPPING
+FAutoConsoleVariableRef PannierVar(TEXT("Contention.Pannier"), GPannier,
+	TEXT("1 (default): Codex's turret stowage (carrier, cage and canvas load, #1250) in place of the ADC tank's rail and rack; 0: the "
+		 "rail and rack. Read every frame."));
+#endif
 // The loose sheets' ground marks (#1229, ContentionPlates::FMark): Contention.PlateMarks 0 makes none and hides the ones made (the
 // on/off comparison in one run); Contention.PlateMarkCullM, when above 0, stops drawing a square of marks past that many metres from
 // the camera (a draw cut only: the marks stay, and come back as the camera does). Both read every frame.
@@ -520,6 +529,45 @@ FAutoConsoleCommandWithArgsAndOutputDevice PlateHitCommand(TEXT("Contention.Plat
 			return;
 		}
 		GLookDevPlateHits.Add(Hit);
+	}));
+// Contention.CargoHit's queue (#1250), applied by the next Tick.
+struct FLookDevCargoHit
+{
+	FVector RingCm = FVector::ZeroVector;
+	double Bearing = 0.0, Elevation = 0.0;
+	bool bPenetration = false;
+};
+TArray<FLookDevCargoHit> GLookDevCargoHits;
+FAutoConsoleCommandWithArgsAndOutputDevice CargoHitCommand(TEXT("Contention.CargoHit"),
+	TEXT("Contention.CargoHit <x cm> <y cm> <z cm> <bearing deg> <elevation deg> <bounce|pen>: a confirmed armour hit through the "
+		 "battle's plate path (#1250) on every living, drawn ADC tank whose turret stowage is drawn, aimed at (x, y, z) in its turret's "
+		 "ring frame (+x forward, +y right, z up from the ring; each within 500), from bearing degrees round the turret (0 ahead, 90 "
+		 "its right, 180 behind) and elevation degrees above the horizontal (-30..89), 30 m out. Contention.PlateHitSquad picks one "
+		 "squad as for Contention.PlateHit. A developer command (not in shipping)."),
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Out) {
+		FLookDevCargoHit Hit;
+		bool bOk = Args.Num() == 6 && LexTryParseString(Hit.RingCm.X, *Args[0]) && LexTryParseString(Hit.RingCm.Y, *Args[1])
+			&& LexTryParseString(Hit.RingCm.Z, *Args[2]) && LexTryParseString(Hit.Bearing, *Args[3])
+			&& LexTryParseString(Hit.Elevation, *Args[4]);
+		// A NaN fails every comparison below, so only finite values within the bounds pass.
+		bOk = bOk && FMath::Abs(Hit.RingCm.X) <= 500.0 && FMath::Abs(Hit.RingCm.Y) <= 500.0 && FMath::Abs(Hit.RingCm.Z) <= 500.0
+			&& FMath::Abs(Hit.Bearing) <= 360.0 && Hit.Elevation >= -30.0 && Hit.Elevation <= 89.0;
+		if (bOk)
+		{
+			Hit.bPenetration = Args[5].Equals(TEXT("pen"), ESearchCase::IgnoreCase);
+			bOk = Hit.bPenetration || Args[5].Equals(TEXT("bounce"), ESearchCase::IgnoreCase);
+		}
+		if (!bOk)
+		{
+			Out.Log(TEXT("usage: Contention.CargoHit <x cm> <y cm> <z cm> <bearing deg> <elevation deg> <bounce|pen>"));
+			return;
+		}
+		if (GLookDevCargoHits.Num() >= MaxLookDevPlateHits)
+		{
+			Out.Log(FString::Printf(TEXT("Contention.CargoHit: %d hits already queued for this tick; this one is dropped"), MaxLookDevPlateHits));
+			return;
+		}
+		GLookDevCargoHits.Add(Hit);
 	}));
 #endif
 // The look-dev column (#1175): Contention.LookDevColumn puts Count copies of one vehicle in a column in place of the lineup (no
@@ -1039,18 +1087,19 @@ const AContentionBattleView::FVehicleArt& AContentionBattleView::VehicleArtFor(c
 	FString Plates = TEXT("none");
 	if (Art.Hull && Art.Turret && ContentionPlates::HasKit(UnitId))
 	{
-		FString Missing;
+		FString Missing, MissingStowage;
 		for (int32 M = 0; M < ContentionPlates::MeshCount; ++M)
 		{
 			const FString Path = ContentionPlates::MeshPath(static_cast<ContentionPlates::EMesh>(M));
 			Art.PlateMesh[M] = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			FString& Gap = M < ContentionPlates::PlateKitMeshes ? Missing : MissingStowage;
 			if (Art.PlateMesh[M])
 			{
 				Loaded.Add(Art.PlateMesh[M]);
 			}
-			else if (Missing.IsEmpty())
+			else if (Gap.IsEmpty())
 			{
-				Missing = Path;
+				Gap = Path;
 			}
 		}
 		Art.PlateDrawCm = Missing.IsEmpty() ? LastLodCm() : 0.f;
@@ -1060,6 +1109,14 @@ const AContentionBattleView::FVehicleArt& AContentionBattleView::VehicleArtFor(c
 			: !Missing.IsEmpty()			 ? FString::Printf(TEXT("none (%s did not load: tools/unreal/setup_ardent_plates.py)"), *Missing)
 			: !ContentionPlates::TablesReady() ? FString(TEXT("none (the compiled-in contact tables did not load)"))
 											   : FString(TEXT("none (the hull has no last-LOD distance to draw them to)"));
+		// #1250: the stowage needs the plates, its three meshes and the traced tables in Content.
+		Art.bPannier = Art.bPlates && MissingStowage.IsEmpty() && ContentionPlates::PannierTablesReady();
+		Plates += Art.bPannier ? FString::Printf(TEXT("; turret stowage (Contention.Pannier %d)"), GPannier)
+			: !Art.bPlates			   ? FString()
+			: !MissingStowage.IsEmpty() ? FString::Printf(TEXT("; no turret stowage (%s did not load: tools/unreal/setup_pannier.py)"),
+										  *MissingStowage)
+										: FString(TEXT("; no turret stowage (its traced tables are not in Content/Units/Vehicles/Combat/Plates/"
+														"Pannier: tools/unreal/setup_pannier.py)"));
 	}
 	for (UStaticMesh* Mesh : {Art.Hull, Art.Turret, Art.HullImmobilised, Art.TurretImmobilised, Art.HullWreck, Art.WreckBurnt,
 			 Art.WreckTurretOff, Art.WreckTurret})
@@ -3353,6 +3410,18 @@ TOptional<FTransform> AContentionBattleView::PlateHull(const FSoldierView& V) co
 	return ContentionPlates::HullFromRail(Rel * Parent->GetComponentTransform());
 }
 
+const UStaticMeshComponent* AContentionBattleView::CargoTurret(const FSoldierView& V, FTransform& OutRelative) const
+{
+	const FVehicleArt* Art = V.Plates && GPannier > 0 ? VehicleArts.Find(V.UnitId) : nullptr;
+	if (!Art || !Art->bPannier || V.Look != ContentionUnitArt::EVehicleLook::Sound || !V.Hull || V.Hull->GetStaticMesh() != Art->Hull)
+	{
+		return nullptr;
+	}
+	// The live turret, intact (FittingParent gives the immobilised turret too, and a wreck's seated or thrown top).
+	const UStaticMeshComponent* Turret = FittingParent(V, ContentionFittings::EPart::Turret, true, OutRelative);
+	return Turret && Turret == V.Turret && Turret->GetStaticMesh() == Art->Turret ? Turret : nullptr;
+}
+
 TOptional<FVector> AContentionBattleView::QueuePlateHit(uint32 Target, const FVector& From, const FVector& Wear, const FVector& WearNormal,
 	bool bPenetration, bool bLoss, float At)
 {
@@ -3423,6 +3492,42 @@ int32 AContentionBattleView::LookDevPlateHit(int32 Side, double X, double Z, boo
 			const FVector Normal(0.0, Side > 0 ? -1.0 : 1.0, 0.0);
 			QueuePlateHitOn(V, Frame.TransformPosition(Wear - Inward * 3000.0), Frame.TransformPosition(Wear),
 				Frame.TransformVectorNoScale(Normal), bPenetration, bLoss, Now);
+			++Took;
+		}
+	}
+	return Took;
+}
+
+int32 AContentionBattleView::LookDevCargoHit(const FVector& RingCm, double BearingDeg, double ElevationDeg, bool bPenetration,
+	int32 OnlySquad)
+{
+	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
+	// Towards the shooter in the ring frame: bearing round from ahead (+X) to the right (+Y), raised by the elevation.
+	const double B = FMath::DegreesToRadians(BearingDeg);
+	const double E = FMath::DegreesToRadians(ElevationDeg);
+	const FVector Back(FMath::Cos(E) * FMath::Cos(B), FMath::Cos(E) * FMath::Sin(B), FMath::Sin(E));
+	int32 Took = 0;
+	for (TArray<FSoldierView>* List : {&Views, &LookDev})
+	{
+		for (int32 I = 0; I < List->Num(); ++I)
+		{
+			FSoldierView& V = (*List)[I];
+			FTransform Rel;
+			const UStaticMeshComponent* Turret = V.Pose != EPose::Dead && V.bShown && (List != &Views || V.bPlaced) ? CargoTurret(V, Rel)
+																										   : nullptr;
+			if (!Turret || (OnlySquad >= 0
+				&& (List != &Views || !Sim || static_cast<uint32>(I) >= Sim->soldierCount()
+					|| Sim->soldierSquad(static_cast<uint32>(I)) != static_cast<uint32>(OnlySquad))))
+			{
+				continue;
+			}
+			// The aimed point stands for the hull contact: the cargo trace runs on past it through the tank (RecordCargo), and the
+			// plates' trace stops there (a line from above or behind the turret meets no side plate before it).
+			const FTransform Ring = Turret->GetComponentTransform();
+			const FVector Aim = Ring.TransformPosition(RingCm);
+			const FVector Towards = Ring.TransformVectorNoScale(Back);
+			QueuePlateHitOn(V, Aim + Towards * 3000.0, Aim, Towards, bPenetration, false, Now);
 			++Took;
 		}
 	}
@@ -3519,6 +3624,11 @@ void AContentionBattleView::UpdatePlates(float Now, float DeltaSeconds)
 			Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision); // presentation only (rule 3)
 			Batch->SetCanEverAffectNavigation(false);
 			Batch->SetNumCustomDataFloats(ContentionPlates::CustomFloats);
+			if (M == static_cast<int32>(ContentionPlates::EMesh::Load))
+			{
+				// PANNIER.md: "Enable evaluation of world position offset on the load" (its tear slumps the cloth).
+				Batch->SetEvaluateWorldPositionOffset(true);
+			}
 			Batch->RegisterComponent();
 		}
 		if (!Art || !Art->PlateMesh[M])
@@ -3542,7 +3652,9 @@ void AContentionBattleView::UpdatePlates(float Now, float DeltaSeconds)
 		// The rail and the rack are close-camera detail, cut where the fittings are (the hull's last LOD, read from the art each frame
 		// so a rebuilt art is followed); the plates are the hull's skirt, part of its outline at every range (cut with them, the tank
 		// lost its skirts past 130 m in the #1187 stills).
-		if (M == static_cast<int32>(ContentionPlates::EMesh::Rail) || M == static_cast<int32>(ContentionPlates::EMesh::Rack))
+		// The stowage (#1250) stands in for the rail and rack, and its load is fitting detail too: cut with them.
+		if (M == static_cast<int32>(ContentionPlates::EMesh::Rail) || M == static_cast<int32>(ContentionPlates::EMesh::Rack)
+			|| ContentionPlates::IsPannier(static_cast<ContentionPlates::EMesh>(M)))
 		{
 			int32 Start = 0;
 			int32 End = 0;
@@ -3552,6 +3664,10 @@ void AContentionBattleView::UpdatePlates(float Now, float DeltaSeconds)
 			{
 				Batch->SetCullDistances(0, Cut);
 			}
+		}
+		if (M == static_cast<int32>(ContentionPlates::EMesh::Load))
+		{
+			PeakCargoDrawn = FMath::Max(PeakCargoDrawn, Transforms.Num());
 		}
 		TArray<FTransform>& DrawnTransforms = PlateDrawnTransforms[M];
 		TArray<float>& DrawnData = PlateDrawnData[M];
@@ -3617,6 +3733,25 @@ void AContentionBattleView::UpdateVehiclePlates(FSoldierView& V, uint32 Soldier,
 		PlatesReleased += R.bReleased ? 1 : 0;
 		const FString Who = Soldier == MAX_uint32 ? FString(TEXT("look-dev")) : FString::Printf(TEXT("soldier %u"), Soldier);
 		const TCHAR* Verdict = Hit.bLoss ? TEXT("penetration with damage") : Hit.bPenetration ? TEXT("penetration") : TEXT("bounce");
+		// #1250: the same hit offered to the turret stowage's load while it is drawn, with the ring as it is at the hit (PANNIER.md:
+		// "ring pose at the hit"). Its mark stays with the vehicle (FTank) whatever is drawn later.
+		FTransform CargoRel;
+		if (const UStaticMeshComponent* Turret = CargoTurret(V, CargoRel))
+		{
+			const double Start = FPlatformTime::Seconds();
+			const ContentionPlates::FCargoHit C = V.Plates->RecordCargo(V.Hull->GetComponentTransform(), Turret->GetComponentTransform(),
+				Hull->TransformPosition(Hit.From), Hull->TransformPosition(Hit.Wear), Hit.bPenetration);
+			CargoSeconds += FPlatformTime::Seconds() - Start;
+			++CargoOffered;
+			CargoTurretFirst += C.Part == ContentionPlates::FCargoHit::EPart::Turret ? 1 : 0;
+			CargoChanged += C.bChanged ? 1 : 0;
+			static const TCHAR* const Parts[] = {TEXT("no steel"), TEXT("the hull first"), TEXT("the turret first")};
+			static const TCHAR* const Loads[] = {TEXT("clean"), TEXT("scuffed"), TEXT("torn")};
+			const FVector Ring = Turret->GetComponentTransform().InverseTransformPosition(C.Face);
+			UE_LOG(LogContention, Display, TEXT("Ardent cargo: %s, %s meets %s at ring (%.0f, %.0f, %.0f): load %s%s, game time %.2f s"), *Who,
+				Verdict, Parts[static_cast<int32>(C.Part)], Ring.X, Ring.Y, Ring.Z, Loads[FMath::Clamp(C.Mark, 0, 2)],
+				C.bChanged ? TEXT(" by this hit") : TEXT(""), Now);
+		}
 		if (R.Station == INDEX_NONE)
 		{
 			UE_LOG(LogContention, Display, TEXT("Ardent plate: %s (%s), %s at hull (%.0f, %.0f, %.0f) meets no plate: the hull contact "
@@ -3640,22 +3775,37 @@ void AContentionBattleView::UpdateVehiclePlates(FSoldierView& V, uint32 Soldier,
 	const float Burning = V.WreckedAt >= 0.f ? Now - V.WreckedAt : 0.f;
 	const float RailHeat = FMath::Min(0.92f, 0.35f * Burning);
 	const float RackHeat = FMath::Min(0.73f, 0.91f * Burning);
+	// #1250: the stowage's carrier and cage in place of the rail and rack (never both: PANNIER.md "Never stack the two racks"), on
+	// the same poses, with the same seeds and heat (pannier_study.py: "seed, zero, zero, zero, heat, zero"); they burn and go with
+	// the wreck as the rail and rack did. The load only on the live intact turret (CargoTurret).
+	const FVehicleArt* Art = VehicleArts.Find(V.UnitId);
+	const bool bStowage = GPannier > 0 && Art && Art->bPannier;
 	FInstance Rail;
-	Rail.Mesh = ContentionPlates::EMesh::Rail;
+	Rail.Mesh = ContentionPlates::Stowed(ContentionPlates::EMesh::Rail, bStowage);
 	Rail.Transform = ContentionPlates::RenderTransform(Hull->GetLocation(), Hull->GetUnitAxis(EAxis::X), Hull->GetUnitAxis(EAxis::Y),
 		Hull->GetUnitAxis(EAxis::Z));
-	Rail.Data[0] = 0.17f; // ardent_study.py: the rail's and the rack's paint seeds; no damage on either
+	Rail.Data[0] = ContentionPlates::CarrierSeed; // ardent_study.py: the rail's and the rack's paint seeds; no damage on either
 	Rail.Data[4] = RailHeat;
 	Out.Add(Rail);
 	FTransform Rel;
 	if (const UStaticMeshComponent* Turret = FittingParent(V, ContentionFittings::EPart::Turret, true, Rel))
 	{
 		FInstance Rack;
-		Rack.Mesh = ContentionPlates::EMesh::Rack;
+		Rack.Mesh = ContentionPlates::Stowed(ContentionPlates::EMesh::Rack, bStowage);
 		Rack.Transform = Rel * Turret->GetComponentTransform();
-		Rack.Data[0] = 0.35f;
+		Rack.Data[0] = ContentionPlates::CargoSeed;
 		Rack.Data[4] = RackHeat;
 		Out.Add(Rack);
+	}
+	FTransform CargoRel;
+	if (const UStaticMeshComponent* Turret = bStowage ? CargoTurret(V, CargoRel) : nullptr)
+	{
+		// Live, so no heat: a wreck draws no load (its cloth is gone with the fire that made it a wreck).
+		FInstance Load;
+		Load.Mesh = ContentionPlates::EMesh::Load;
+		Load.Transform = CargoRel * Turret->GetComponentTransform();
+		V.Plates->CargoData(0.f, Load.Data);
+		Out.Add(Load);
 	}
 	V.Plates->DrawPlates(*Hull, RailHeat, [&Out](const FInstance& I) { Out.Add(I); });
 }
@@ -5236,6 +5386,14 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 			Hit.Along, GPlateHitSquad, Took);
 	}
 	GLookDevPlateHits.Reset();
+	for (const FLookDevCargoHit& Hit : GLookDevCargoHits)
+	{
+		const int32 Took = LookDevCargoHit(Hit.RingCm, Hit.Bearing, Hit.Elevation, Hit.bPenetration, GPlateHitSquad);
+		UE_LOG(LogContention, Display, TEXT("Contention.CargoHit: ring (%.0f, %.0f, %.0f) from bearing %.0f elevation %.0f %s (squad %d): "
+			"%d vehicle(s)"), Hit.RingCm.X, Hit.RingCm.Y, Hit.RingCm.Z, Hit.Bearing, Hit.Elevation, Hit.bPenetration ? TEXT("pen")
+			: TEXT("bounce"), GPlateHitSquad, Took);
+	}
+	GLookDevCargoHits.Reset();
 #endif
 	if (GLookDevSplit.IsSet())
 	{
@@ -5334,6 +5492,9 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		UE_LOG(LogContention, Display, TEXT("Ardent plates (#1187): %d hits applied, %d met a plate, %d plates torn off; %d loose at most, "
 			"%d falling and %d lying at the end"), PlateHitsApplied, PlateContacts, PlatesReleased, PeakLoosePlates, LoosePlates.Moving(),
 			LoosePlates.Resting());
+		UE_LOG(LogContention, Display, TEXT("Ardent cargo (#1250): %d hits offered to a drawn load, %d met the turret steel first, %d "
+			"marked or changed a load; %d load instances at most (before the draw cut); %.3f ms in the steel traces (%.4f ms a hit)"), CargoOffered,
+			CargoTurretFirst, CargoChanged, PeakCargoDrawn, CargoSeconds * 1000.0, CargoOffered > 0 ? CargoSeconds * 1000.0 / CargoOffered : 0.0);
 		const ContentionPlates::FMarkStats& Ms = LoosePlates.MarkStats();
 		UE_LOG(LogContention, Display, TEXT("Ardent plate marks (#1229): %d strikes offered, %d hidden by fog, %d on no ground, %d marks "
 			"made, %d dropped with their plates, %d at the end (%d at most, %d triangles at most, %.1f KiB at most); %lld surface and "

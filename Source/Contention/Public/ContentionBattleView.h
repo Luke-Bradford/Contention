@@ -169,6 +169,11 @@ public:
 	// outside that side, travelling AlongPerInward cm along the hull per cm inward. OnlySquad >= 0: that battle squad's vehicles
 	// only (the lineup's none). Returns how many vehicles took it.
 	int32 LookDevPlateHit(int32 Side, double X, double Z, bool bPenetration, bool bLoss, double AlongPerInward, int32 OnlySquad = -1);
+	// Look-dev (Contention.CargoHit, #1250): a hit through QueuePlateHit on every living, drawn vehicle whose turret stowage is drawn
+	// now, aimed at the point RingCm of its turret's ring frame (+X forward, +Y right, Z up from the ring) from BearingDeg (0: from
+	// ahead of the turret, 90: from its right, 180: from behind) and ElevationDeg above the horizontal, from 30 m out. OnlySquad as
+	// LookDevPlateHit. Returns how many vehicles took it.
+	int32 LookDevCargoHit(const FVector& RingCm, double BearingDeg, double ElevationDeg, bool bPenetration, int32 OnlySquad = -1);
 
 private:
 	enum class EPose : uint8 { None, Alive, Dead };
@@ -250,6 +255,9 @@ private:
 		UStaticMesh* PlateMesh[ContentionPlates::MeshCount] = {};
 		float PlateDrawCm = 0.f;
 		bool bPlates = false;
+		// Codex's turret stowage (#1250): bPlates, the three Pannier meshes loaded and the traced tables read from Content
+		// (tools/unreal/setup_pannier.py). Drawn while Contention.Pannier is on.
+		bool bPannier = false;
 		// What a wreck of this vehicle draws for a fate (ContentionUnitArt::ChooseWreck).
 		ContentionUnitArt::EWreckSet WreckSet(bool bBrewedUp, bool bImmobilised) const;
 		// The kit body a set draws; null: none (HullWreck is drawn).
@@ -487,6 +495,10 @@ private:
 	// The physical hull pose of a vehicle with plates (ContentionPlates::HullFromRail of its rail as it would be drawn); unset where
 	// the rail has no parent (an older wreck model).
 	TOptional<FTransform> PlateHull(const FSoldierView& V) const;
+	// #1250: the live intact turret the stowage's load is drawn on now (Contention.Pannier on, the kit's art has it, the vehicle has
+	// plates, its live intact hull and turret models are drawn), and the load's transform relative to it; null otherwise (the damaged
+	// turret, a wreck's top, a thrown one: PANNIER.md keeps the cloth on the seated intact mesh only).
+	const UStaticMeshComponent* CargoTurret(const FSoldierView& V, FTransform& OutRelative) const;
 	// #1187, each frame: the loose plates fall, every vehicle's plate hits due by Now are applied (in arrival order), its hinges
 	// swing, and the instanced batches are drawn again (rail, rack and plates of every shown vehicle, the loose plates).
 	void UpdatePlates(float Now, float DeltaSeconds);
@@ -673,6 +685,10 @@ private:
 	TArray<float> PlateDrawnData[ContentionPlates::MeshCount];
 	TArray<ContentionPlates::FInstance> PlateInstances; // kept, so no allocation each frame
 	int32 PlateHitsApplied = 0, PlateContacts = 0, PlatesReleased = 0; // for the summary line
+	// #1250's summary line: hits offered to a drawn load, how many met the turret steel first, how many marked or changed a load, the
+	// most load instances in the batch at once (before its draw cut), and the time inside RecordCargo (the steel traces).
+	int32 CargoOffered = 0, CargoTurretFirst = 0, CargoChanged = 0, PeakCargoDrawn = 0;
+	double CargoSeconds = 0.0;
 	// #1236: the ring throws for the summary line: made, refused (the arc drawn), in flight now and at most; their contacts (made
 	// effects, hidden by fog, stale), marks, and the solver's totals over finished throws (worst throw's solver time, largest memory),
 	// and its worst single frame over every throw (all their solving in one frame, finished or not).

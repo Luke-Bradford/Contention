@@ -5,6 +5,8 @@
 #include <span>
 
 #include "HAL/PlatformTime.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "simcore/grid.h"
 #include "simcore/los.h"
 
@@ -13,6 +15,7 @@
 // tools/art/court; the generated shape tables (ardent_shape.h, spur_shape.h) from Private/Court (tools/unreal/plates_table.py).
 // Both folders are on this module's private include path (Contention.Build.cs).
 THIRD_PARTY_INCLUDES_START
+#include "pannier_contact.h"
 #include "plate_scuff.h"
 #include "spur_sides.h"
 THIRD_PARTY_INCLUDES_END
@@ -20,6 +23,8 @@ THIRD_PARTY_INCLUDES_END
 static_assert(ContentionPlates::Stations == CourtDoor::Ardent::count, "one drawn seat per plate of Codex's history");
 static_assert(ContentionPlates::CustomFloats == std::tuple_size_v<decltype(CourtDoor::Ardent::Mark{}.pack(0, 0.f))>,
 	"Mark::pack's floats are the batches' custom data");
+static_assert(ContentionPlates::CustomFloats == std::tuple_size_v<decltype(CourtDoor::Pannier::Load{}.pack(0.f, 0.f))>,
+	"Load::pack's floats are the batches' custom data (PANNIER.md: \"Six instance floats\")");
 static_assert(ContentionPlates::MarksPerPiece == CourtDoor::Scuff::Trail::limit, "a sheet keeps as many marks as Codex's trail makes");
 static_assert(ContentionPlates::MarkFaceCap == CourtDoor::Scuff::Patch::capacity, "a mark holds as many faces as Codex's patch");
 static_assert(PLATFORM_LITTLE_ENDIAN, "the compiled-in meshes are little-endian words (Steel::Mesh::load reads bytes)");
@@ -79,6 +84,40 @@ const FTables& Tables()
 	return T;
 }
 
+// #1250: the stowage's traced shapes (PANNIER.md: "Load the table once as a shared CourtDoor::Steel::Mesh"), read from Content.
+struct FPannierTables
+{
+	CourtDoor::Steel::Mesh Load, Hull, Turret;
+	bool bReady = false;
+};
+
+bool LoadPannierTable(CourtDoor::Steel::Mesh& Mesh, const TCHAR* File, const uint32 (&Counts)[2])
+{
+	TArray<uint8> Bytes;
+	const FString Path = FPaths::Combine(FPaths::ProjectContentDir(), PannierTableDir, File);
+	if (!FFileHelper::LoadFileToArray(Bytes, *Path, FILEREAD_Silent) || Bytes.Num() < 8)
+	{
+		return false;
+	}
+	// The header's counts (Steel::Mesh::load: vertices, then indices): the pinned table's, or refused.
+	uint32 Header[2];
+	FMemory::Memcpy(Header, Bytes.GetData(), sizeof(Header));
+	return Header[0] == Counts[0] && Header[1] == Counts[1] * 3
+		&& Mesh.load(std::span<const std::uint8_t>(Bytes.GetData(), static_cast<size_t>(Bytes.Num())));
+}
+
+const FPannierTables& PannierTables()
+{
+	static const FPannierTables T = [] {
+		FPannierTables Out;
+		Out.bReady = LoadPannierTable(Out.Load, PannierLoadFile, PannierLoadCounts)
+			&& LoadPannierTable(Out.Hull, PannierHullFile, PannierHullCounts)
+			&& LoadPannierTable(Out.Turret, PannierTurretFile, PannierTurretCounts);
+		return Out;
+	}();
+	return T;
+}
+
 CourtDoor::Steel::Verdict VerdictOf(bool bPenetration)
 {
 	return bPenetration ? CourtDoor::Steel::Verdict::penetration : CourtDoor::Steel::Verdict::bounce;
@@ -90,7 +129,7 @@ namespace ContentionPlates
 const TCHAR* MeshName(EMesh Mesh)
 {
 	static const TCHAR* const Names[] = {TEXT("SM_Ardent_Rail"), TEXT("SM_Ardent_Rack"), TEXT("SM_Ardent_Plate"), TEXT("SM_Spur_Deep"),
-		TEXT("SM_Spur_Lift"), TEXT("SM_Spur_Fold")};
+		TEXT("SM_Spur_Lift"), TEXT("SM_Spur_Fold"), TEXT("SM_Pannier_Carrier"), TEXT("SM_Pannier_Cage"), TEXT("SM_Pannier_Load")};
 	static_assert(UE_ARRAY_COUNT(Names) == MeshCount);
 	const int32 M = static_cast<int32>(Mesh);
 	return M >= 0 && M < MeshCount ? Names[M] : TEXT("");
@@ -100,6 +139,21 @@ FString MeshPath(EMesh Mesh)
 {
 	const FString Name = MeshName(Mesh);
 	return Name.IsEmpty() ? FString() : FString::Printf(TEXT("%s/%s.%s"), Folder, *Name, *Name);
+}
+
+bool IsPannier(EMesh Mesh)
+{
+	return Mesh == EMesh::Carrier || Mesh == EMesh::Cage || Mesh == EMesh::Load;
+}
+
+EMesh Stowed(EMesh Mesh, bool bPannier)
+{
+	return !bPannier ? Mesh : Mesh == EMesh::Rail ? EMesh::Carrier : Mesh == EMesh::Rack ? EMesh::Cage : Mesh;
+}
+
+bool PannierTablesReady()
+{
+	return PannierTables().bReady;
 }
 
 bool HasKit(const FString& UnitId)
@@ -157,6 +211,7 @@ FTransform RenderTransform(const FVector& Hinge, const FVector& X, const FVector
 struct FTank::FState
 {
 	CourtDoor::Ardent::History History;
+	CourtDoor::Pannier::Load Cargo; // #1250: the turret stowage's one mark (PANNIER.md: "one Load per vehicle")
 };
 
 struct FLoose::FState
@@ -338,6 +393,7 @@ FTank::FTank(ESet InSet)
 	, State(MakeUnique<FState>())
 {
 	State->History.reset(Key);
+	State->Cargo.reset(Key); // PANNIER.md: "reset on a new nonzero lifetime"
 }
 
 FTank::~FTank() = default;
@@ -484,6 +540,66 @@ int32 FTank::Lost() const
 int32 FTank::Damage(int32 Station) const
 {
 	return Station >= 0 && Station < Stations ? State->History.panels()[Station].damage : 0;
+}
+
+FCargoHit FTank::RecordCargo(const FTransform& HullMesh, const FTransform& Turret, const FVector& From, const FVector& Wear,
+	bool bPenetration)
+{
+	FCargoHit Out;
+	Out.Mark = CargoMark();
+	const FPannierTables& T = PannierTables();
+	const FVector Line = Wear - From;
+	const double Reach = Line.Size();
+	// The traced poses are unit axes (ToPose): a scaled component would put the steel elsewhere than it is drawn.
+	if (!T.bReady || Set == ESet::Fixed || !(Reach > 1.0) || !FMath::IsFinite(Reach) || From.ContainsNaN()
+		|| !HullMesh.GetScale3D().Equals(FVector::OneVector, 1e-3) || !Turret.GetScale3D().Equals(FVector::OneVector, 1e-3))
+	{
+		return Out;
+	}
+	// The steel the line meets first, as Codex's Steel::Tank::trace takes it (each later part's intersect only takes a nearer face).
+	// No barrel: it is ahead of the turret, and the load behind it, so a line that meets the barrel first never runs through the load
+	// before the turret steel, and one that runs through the load meets the turret's rear before any barrel.
+	const Vec Start = ToVec(From);
+	const Vec Dir = ToVec(Line / Reach);
+	double Range = Reach + CargoThroughCm;
+	Vec Normal;
+	const Pose Mount = ToPose(Turret);
+	CourtDoor::Steel::Part Part = CourtDoor::Steel::Part::none;
+	if (T.Hull.intersect(ToPose(HullMesh), Start, Dir, Range, Normal))
+	{
+		Part = CourtDoor::Steel::Part::hull;
+	}
+	if (T.Turret.intersect(Mount, Start, Dir, Range, Normal))
+	{
+		Part = CourtDoor::Steel::Part::turret;
+	}
+	if (Part == CourtDoor::Steel::Part::none)
+	{
+		return Out;
+	}
+	Out.Part = Part == CourtDoor::Steel::Part::turret ? FCargoHit::EPart::Turret : FCargoHit::EPart::Hull;
+	const CourtDoor::Steel::Face Face{Start + Dir * Range, Normal};
+	Out.Face = ToF(Face.point);
+	// One event number per hit offered while the load is drawn (Load::record: "strictly increasing positive sequence"); a hull hit
+	// goes to record too, which refuses it (only a turret path can mark).
+	++CargoSequence;
+	Out.bChanged = State->Cargo.record(Key, CargoSequence, T.Load, Mount, Part, Start, Face, VerdictOf(bPenetration));
+	Out.Mark = CargoMark();
+	return Out;
+}
+
+void FTank::CargoData(float Heat, float (&Out)[CustomFloats]) const
+{
+	const std::array<float, CustomFloats> Data = State->Cargo.pack(CargoSeed, Heat);
+	for (int32 I = 0; I < CustomFloats; ++I)
+	{
+		Out[I] = Data[I];
+	}
+}
+
+int32 FTank::CargoMark() const
+{
+	return FMath::RoundToInt32(State->Cargo.pack(0.f, 0.f)[1]); // pack's second float is the damage: 0, 1 or 2
 }
 
 // --- the loose plates ---
