@@ -40,10 +40,12 @@ namespace
 {
 using ContentionCoords::CmPerMetre;
 
-// Start zone outline: a low kerb this wide and tall (cm), so it reads from the strategic camera.
+// Start zone outline: a ribbon on the ground this wide (cm), so it reads from the strategic camera; this thin, and this far over the
+// drawn ground, so the ground between two of its points (ContentionStartZones::StepM apart) does not show through it (#1309).
 constexpr float ZoneLineWidthCm = 150.f;
-constexpr float ZoneLineHeightCm = 40.f;
-// The outline's material (#1137), made by tools/unreal/setup_zone_line.py: the side's colour (Color), dithered out by Opacity.
+constexpr float ZoneLineThickCm = 2.f;
+constexpr float ZoneLineLiftCm = 25.f;
+// The outline's material (#1137), made by tools/unreal/setup_zone_line.py: the side's colour (Color), translucent, faded by Opacity.
 // If it is missing, the outlines use the grey box's solid material: they cannot fade, so they stay solid until gone_by_s and are
 // then hidden.
 const TCHAR* const ZoneLinePath = TEXT("/Game/Vfx/M_ZoneLine.M_ZoneLine");
@@ -1576,6 +1578,7 @@ void AContentionMapView::BuildStartZones()
 	const TMap<FString, FLinearColor> Colours = ContentionFactions::LoadColours();
 	ContentionStartZones::LoadFade(StartZoneFade);
 	UMaterialInterface* ZoneLine = LoadObject<UMaterialInterface>(nullptr, ZoneLinePath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	int32 PieceTotal = 0;
 	for (const simcore::ScenarioSide& Side : Scenario->sides)
 	{
 		const int32 Num = static_cast<int32>(Side.startZone.size());
@@ -1586,6 +1589,12 @@ void AContentionMapView::BuildStartZones()
 		const FLinearColor* Found = Colours.Find(UTF8_TO_TCHAR(Side.faction.c_str()));
 		const FLinearColor Colour = Found ? *Found : FLinearColor::White;
 		UInstancedStaticMeshComponent* Lines = NewBlocks(Colour);
+		// #1309: a mark on the ground, not a kerb in the world: no shadow, no distance-field or bounce-light occlusion.
+		Lines->SetCastShadow(false);
+		Lines->bAffectDistanceFieldLighting = false;
+		Lines->bAffectDynamicIndirectLighting = false;
+		Lines->SetVisibleInRayTracing(false);
+		Lines->MarkRenderStateDirty();
 		if (ZoneLine)
 		{
 			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(ZoneLine, this);
@@ -1595,26 +1604,37 @@ void AContentionMapView::BuildStartZones()
 			StartZoneMaterials.Add(MID);
 		}
 		StartZoneLines.Add(Lines);
+		// #1309: on the drawn ground, edge by edge in pieces of at most ContentionStartZones::StepM, each tilted from one ground
+		// point to the next (one flat kerb per edge floated over Brodek Vale's valley as a red band through hedges and trees). The
+		// pieces meet end to end (overlapping translucent pieces would draw darker joints); each edge's first reaches back half a
+		// width, so a corner is covered.
+		const auto OnGround = [this, &Grid](FVector2f M) {
+			return ContentionCoords::ToWorld(M, DrawnGroundM(Grid, M.X, M.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm);
+		};
+		TArray<FTransform> Pieces;
 		for (int32 I = 0; I < Num; ++I)
 		{
 			const simcore::MapPoint& A = Side.startZone[I];
 			const simcore::MapPoint& B = Side.startZone[(I + 1) % Num];
 			const FVector2f From(static_cast<float>(A.x), static_cast<float>(A.y));
 			const FVector2f To(static_cast<float>(B.x), static_cast<float>(B.y));
-			const float LengthCm = FVector2f::Distance(From, To) * CmPerMetre;
-			if (LengthCm <= 0.f)
+			const int32 Count = ContentionStartZones::PieceCount(FVector2f::Distance(From, To));
+			FVector Prev = OnGround(From);
+			for (int32 K = 1; K <= Count; ++K)
 			{
-				continue;
+				const FVector Here = OnGround(FMath::Lerp(From, To, static_cast<float>(K) / static_cast<float>(Count)));
+				Pieces.Add(ContentionStartZones::Piece(Prev, Here, ZoneLineWidthCm, ZoneLineThickCm, ZoneLineLiftCm,
+					K == 1 ? ZoneLineWidthCm * 0.5f : 0.f));
+				Prev = Here;
 			}
-			// Drawn flat at the higher end's ground: zones are a few metres of relief at most.
-			const float GroundCm = FMath::Max(GroundM(Grid, From.X, From.Y),
-									   GroundM(Grid, To.X, To.Y))
-				* CmPerMetre + ContentionMapMesh::GroundLiftCm;
-			const FVector2f Mid = (From + To) * 0.5f;
-			const FRotator Yaw(0.f, ContentionCoords::YawOf(To.X - From.X, To.Y - From.Y), 0.f);
-			Lines->AddInstance(FTransform(Yaw, ContentionCoords::ToWorld(Mid, GroundCm + ZoneLineHeightCm * 0.5f),
-				FVector(LengthCm + ZoneLineWidthCm, ZoneLineWidthCm, ZoneLineHeightCm) / 100.0));
 		}
+		Lines->AddInstances(Pieces, /*bShouldReturnIndices=*/false);
+		PieceTotal += Pieces.Num();
+	}
+	if (PieceTotal > 0)
+	{
+		UE_LOG(LogContention, Display, TEXT("Map view: start zones drawn on the ground in %d pieces of up to %.0f m"), PieceTotal,
+			ContentionStartZones::StepM);
 	}
 	bStartZonesShown = !StartZoneLines.IsEmpty();
 	if (bStartZonesShown && !ZoneLine)

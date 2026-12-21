@@ -2,6 +2,7 @@
 import ast
 import hashlib
 import json
+import math
 import struct
 import sys
 import unittest
@@ -102,6 +103,45 @@ class Releases(unittest.TestCase):
                 if other != rel:
                     with self.subTest(ground=rel, record=other), self.assertRaisesRegex(ValueError, r"differs from .*\['albedo', 'substrate'\]"):
                         rules.check_release(record, other_record, other)
+
+
+class Outside(unittest.TestCase):
+    """#1309: the blur past the map's edges."""
+
+    def test_distance_outside(self):
+        for x, y in ((0.0, 0.0), (512.0, 512.0), (1024.0, 1024.0), (0.0, 1024.0)):
+            self.assertEqual(rules.outside_m(x, y), 0.0, (x, y))
+        self.assertEqual(rules.outside_m(1030.0, 500.0), 6.0)    # east
+        self.assertEqual(rules.outside_m(-5.0, 300.0), 5.0)      # west
+        self.assertEqual(rules.outside_m(500.0, 1100.0), 76.0)   # north
+        self.assertEqual(rules.outside_m(200.0, -40.0), 40.0)    # south
+        self.assertEqual(rules.outside_m(-3.0, -7.0), 7.0)       # a corner: the larger axis
+
+    def test_bias(self):
+        texel = rules.MAP_M / rules.MAP_TEXELS
+        self.assertEqual(texel, 0.25)
+        self.assertEqual(rules.outside_mip_bias(0.0), 0.0)       # inside: the maps read as before
+        self.assertEqual(rules.outside_mip_bias(texel / rules.OUTSIDE_BLUR), 0.0)  # within a texel of the edge
+        # d metres out, a texel about OUTSIDE_BLUR * d wide.
+        for d in (1.0, 16.0, 64.0):
+            self.assertAlmostEqual(texel * 2 ** rules.outside_mip_bias(d), rules.OUTSIDE_BLUR * d)
+        # MAP_M / OUTSIDE_BLUR out: the 1 x 1 mip, the maps' mean colour.
+        self.assertEqual(rules.outside_mip_bias(rules.MAP_M / rules.OUTSIDE_BLUR), math.log2(rules.MAP_TEXELS))
+
+    def test_traffic_share(self):
+        self.assertEqual(rules.traffic_share(0.0), 1.0)
+        self.assertEqual(rules.traffic_share(4.0), 0.5)
+        self.assertEqual(rules.traffic_share(rules.TRAFFIC_EDGE_M), 0.0)
+        self.assertEqual(rules.traffic_share(500.0), 0.0)
+
+    def test_material_uses_these_numbers(self):
+        # The material script builds the formulas from this module's constants, not copies of them.
+        src = (Path(__file__).resolve().parent / "import_vale_ground.py").read_text(encoding="utf-8")
+        for name in ("MAP_M = vale_ground_rules.MAP_M", "vale_ground_rules.MAP_TEXELS", "vale_ground_rules.OUTSIDE_BLUR",
+                     "vale_ground_rules.TRAFFIC_EDGE_M"):
+            self.assertIn(name, src)
+        for copy in ("OUTSIDE_BLUR =", "TRAFFIC_EDGE_M =", "MAP_TEXELS ="):
+            self.assertNotIn(copy, src)
 
 
 if __name__ == "__main__":

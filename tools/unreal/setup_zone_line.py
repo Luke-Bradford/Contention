@@ -1,12 +1,13 @@
 """Build M_ZoneLine, the material of the start-zone outlines (#1137), by script (CLAUDE.md rule 5).
 
-The battle's map view (ContentionMapView.cpp BuildStartZones) draws each side's start zone as a low kerb of instanced cubes in the
-side's faction colour, for the opening only: full strength, then faded out on vfx.json start_zones' times, then hidden
-(ContentionStartZones). One dynamic instance per side sets:
+The battle's map view (ContentionMapView.cpp BuildStartZones) draws each side's start zone as a thin ribbon of instanced cubes on the
+drawn ground in the side's faction colour, for the opening only: full strength, then faded out on vfx.json start_zones' times, then
+hidden (ContentionStartZones). One dynamic instance per side sets:
   Color    the faction colour (data/factions.json), lit as the grey box's BasicShapeMaterial "Color" was
-  Opacity  1 (solid) down to 0, dithered (DitherTemporalAA, resolved by TSR into a see-through look)
-Masked, not translucent: lit and sorted as the solid kerb it replaces, and it stops drawing once the view hides it.
-In the shadow pass it is cut by the same dither, so its shadow fades with it.
+  Opacity  1 (full strength) down to 0; the ground shows through even at 1 (PEAK)
+#1309: translucent (lit per pixel, as a surface), so it writes no depth. It was masked with a dithered Opacity; lying on the ground,
+the dithered pixels' depth darkened the ground between them, so late in the fade the mark read as a solid dark bar. It casts no
+shadow (the view also turns shadows off on the ribbon). Rebuilt in place, so anything that holds the material keeps it.
 
 Run headless (under the shared editor lock), from the worktree:
   UnrealEditor-Cmd.exe <worktree>/Contention.uproject -run=pythonscript -script="<worktree>/tools/unreal/setup_zone_line.py" -unattended
@@ -17,7 +18,7 @@ import unreal
 ROOT = "/Game/Vfx"
 NAME = "M_ZoneLine"
 ROUGH = 0.6
-DITHER = "/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA.DitherTemporalAA"
+PEAK = 0.65   # opacity at full strength: a mark on the ground, never a solid bar
 
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 mel = unreal.MaterialEditingLibrary
@@ -39,9 +40,15 @@ def link(a, out, b, inp):
 def build():
     path = f"{ROOT}/{NAME}"
     if eal.does_asset_exist(path):
-        eal.delete_asset(path)
-    mat = assets.create_asset(NAME, ROOT, unreal.Material, unreal.MaterialFactoryNew())
-    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+        # In place: delete_asset is a force delete and would null anything that reads the material.
+        mat = unreal.load_asset(path)
+        if not isinstance(mat, unreal.Material):
+            raise ValueError(f"{path} is not a Material")
+        mel.delete_all_material_expressions(mat)
+    else:
+        mat = assets.create_asset(NAME, ROOT, unreal.Material, unreal.MaterialFactoryNew())
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
     mat.set_editor_property("used_with_instanced_static_meshes", True)
 
     colour = node(mat, unreal.MaterialExpressionVectorParameter, -450, 0, parameter_name="Color",
@@ -51,14 +58,15 @@ def build():
     mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
 
     opacity = node(mat, unreal.MaterialExpressionScalarParameter, -700, 350, parameter_name="Opacity", default_value=1.0)
-    dither = node(mat, unreal.MaterialExpressionMaterialFunctionCall, -450, 350)
-    dither.set_material_function(unreal.load_asset(DITHER))
-    link(opacity, "", dither, "Alpha Threshold")
-    mel.connect_material_property(dither, "", unreal.MaterialProperty.MP_OPACITY_MASK)
+    peak = node(mat, unreal.MaterialExpressionMultiply, -450, 350, const_b=PEAK)
+    link(opacity, "", peak, "A")
+    mel.connect_material_property(peak, "", unreal.MaterialProperty.MP_OPACITY)
 
     mel.recompile_material(mat)
-    eal.save_loaded_asset(mat)
-    unreal.log(f"CONTENTION zone line: {path} built (masked, dithered Opacity, ISM)")
+    mat.modify(True)
+    eal.save_loaded_asset(mat, only_if_is_dirty=False)
+    unreal.log(f"CONTENTION zone line: {path} built (translucent, Opacity x {PEAK}, ISM)")
 
 
-build()
+if __name__ in ("__main__", "__builtin__"):
+    build()
