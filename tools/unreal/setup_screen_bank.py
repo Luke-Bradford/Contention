@@ -1,7 +1,7 @@
 """Import Codex's low rolling smoke-screen clip (#1249, Bank916Kit; tools/art/court/BANK.md) for the battle view's smoke screens.
 
 Run headless under the editor lock (the kit defaults to the main checkout's Saved/Court/Bank916Kit):
-  set CONTENTION_SCREEN_BANK=D:/Repos/Contention/Saved/Court/Bank916Kit   (optional)
+  set CONTENTION_SCREEN_BANK=<main checkout>/Saved/Court/Bank916Kit   (optional)
   UnrealEditor-Cmd.exe <worktree>/Contention.uproject -run=pythonscript -unattended -nullrhi
       -script="<worktree>/tools/unreal/setup_screen_bank.py"
 
