@@ -9,36 +9,43 @@ only `M5 Slice` issues; `Post-slice` waits for the PO's playtest note in `docs/p
 "Lanes" rule 4). Art follows ADR-0012 as the PO's 2026-12-12 direction (below) amends it: depth before breadth,
 and the PO accepts visual work.
 
-## Now (2026-12-15)
-**Governing PO direction (12-15): combat must read on screen before more sim.** The demo was rejected. New sim
-features wait until combat presentation reads; the order is effects, then destruction, then infantry (Epic's
-motion-capture sets are allowed). Codex owns the look, Claude the engine and systems, and the lead looks at every
-frame before recording work as done.
-- **Effects (#904).** Merged: the layered Niagara shell impact with one crater per shell and no plaster puffs on
-  open ground (#918); muzzle flashes and impact puffs from Codex's flipbooks (#950). Open: the tank gun's dust
-  ring, six-way lit smoke, building and water blasts.
-- **Vehicle kills (#907).** Step 1 merged (#956): wrecks burn and smoke from the sim's death fate, knocked-out
-  vehicles smoke and may catch fire, burning wrecks light the ground; five burning wrecks cost 0.5 ms a frame.
-  Step 2: Codex's burnt models (the burnt tank is 637k triangles and needs a lighter version), the turret thrown,
-  fires at each model's own hatch points.
-- **Brodek Vale in battle.** Ground relief and blend (#933, #934) and 30,595 plants (#935) merged. Lead's eye:
-  more organic ground; a gravel yard lost under grass (#934), scrub dotted on kept lawns (#935), cottages and
-  barns still boxes and the far tree line a row of clones (Codex's brief).
-- **Weather (#913, design merged).** Presets and a gentle schedule: fog lifts and rain eases over minutes, and
-  the slice opens in lifting fog. Weather is not fog of war. Build issues #937-#940 are Post-slice.
+## Now (2026-12-21, clean stop: nothing running)
+**Governing PO direction (12-21): feel first, game model open (ADR-0013).** The PO is moving away from an
+army-scale RTS toward something like small-unit objective play, but the model is not fixed and no fixed soldier
+names. Every piece of work is judged against five wishes: **destruction and demolition; seeing shots and
+impacts; explosions that really affect vehicles and buildings; squads moving in tight formations; squads using
+terrain and wrecks for cover.** The lead decides model questions and shows results in play; it judges fights from
+films (`tools/unreal/run_film.ps1`, #1321) and headless plays (`simcli --orders`, #1318), not single stills.
+150 m look trials are paused. Codex is out of credits until next week.
 
-| Track | Running | Next | Waiting |
-|---|---|---|---|
-| sim | frozen (PO 12-15) | #909 order preview, #910 final facing and line spread (#911 draws them) | presentation to read first |
-| unreal | #957 (damage-shot staging fires across a hedge) | | |
-| lead (engine) | #907 step 2 | #904 remainder, #908 infantry | |
-| Codex | atlas repairs #951; gallery and Vale passes #946, #947, #949, #959, #960 | infantry look; Vale cottages, barns, tree line | |
+Merged 2026-12-21: ADR-0013 (#1316); `simcli --orders` headless play (#1328); film tool (#1341); height in line
+of sight: design (#1329), validator (#1333), relief blocks LOS (#1340), hull-down (#1349), LOS overlay (#1348);
+wrecks as cover: design (#1338), validator (#1355); showcase fight on map 01 (#1356: all five wishes in one match
+on 24 of 40 seeds); crossing cue (#1307, #1327); red band and edge smear fix (#1331); engine test fix (#1347).
+Reference hashes: 16 runs, all re-verified after #1340 and #1349 (`docs/determinism-runs.md`).
 
-History before 2026-12-15 (art pipeline, town edge, the village passes, earlier PO directions): `docs/log/2026-12.md`.
+**Lead playtest findings (12-21).** Crossing played headless: the way-round plan wins 40/40 without contact;
+risky plans are decided by one tank shot (#1326 re-sites the tank). Film of the slice battle, 5:00-7:00: fire is
+invisible at 45 m although 693 muzzle flashes, 672 impacts and 173 tracers were logged; a mortar round that
+killed 7 shows as a small puff; a squad lay prone in an open street beside a wall; no building damage. Filed
+#1344 (small-arms readability), #1345 (HE bursts), #1346 (cover use).
+
+| Track | Stopped mid-way | Next, in order |
+|---|---|---|
+| unreal | #1344: work on branch `feature/1344-small-arms-readable`, never built after the last edits, no PR | #1344 (resume the branch), #1345 HE bursts, #1337 wrecks drawn (after #1335) |
+| sim | #1335 wrecks as cover: not committed; start fresh | #1335, #1353 showcase stats |
+| design | | #1346 cover use, #1326 crossing re-site and height-sight wording |
+| Codex | out of credits this week | |
+
+Held until the model settles: #1310 (Fallow default), #1302 (Rivet). Filed for later: #1351 demolition
+charges, #1352 AI rams and breaches (Post-slice).
+
+History before 2026-12-21 (effects, vehicle kills, Brodek Vale, weather, look trials): `docs/log/2026-12.md`.
 
 ## Review rounds
 2026-12-08 baseline (PRs merged that UTC day): 122 PRs, 305 review rounds, **median 2**, max 10, 27 above 3.
 2026-12-09: 32 PRs, 113 review rounds, **median 3**, max 12, 11 above 3. But only 23 rounds asked for changes (median 0; 19 of 32 PRs were never asked to change anything): the rest are fresh APPROVEs after `main` moved and the branch was updated (strict up-to-date rule, no merge queue, #470). Code quality is not the bottleneck; the update churn is.
+2026-12-21: 31 PRs, **median 2**, max 11, 5 above 3 (counted from the review's verdict comments, so a reply quoting a verdict can add one).
 Target: median 1, none above 3.
 Rule and checklist: `docs/review-lessons.md` (from #474).
 
