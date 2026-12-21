@@ -45,9 +45,10 @@ public:
 	// Loads data/vfx.json and the /Game/Vfx assets. False (logged) if either is missing: nothing is drawn.
 	bool Init(UContentionSimSubsystem* InSubsystem, AContentionBattleView* InView);
 	// One sim step's events, in list order, with whether the local side saw each event's shooter during that step.
-	// OutDeathDelay gets, per soldier killed in this step, how long after now his death plays (4.5).
+	// OutDeathDelay gets, per soldier killed in this step, how long after now his death plays (4.5); OutTrackDelay, per vehicle
+	// immobilised in this step (VehicleDamaged mobility), how long after now the round that did it lands (#1258).
 	void PresentStep(TConstArrayView<simcore::CombatEvent> Events, TConstArrayView<bool> ShooterSeen, uint32 Step,
-		float Now, TMap<uint32, float>& OutDeathDelay);
+		float Now, TMap<uint32, float>& OutDeathDelay, TMap<uint32, float>& OutTrackDelay);
 	// Advances and draws everything for this frame.
 	void Render(float Now, float DeltaSeconds);
 	// The camera shake now (5.2): the largest live amplitude, 0 when none.

@@ -105,6 +105,29 @@ const TCHAR* ContentionUnitArt::VehicleLookPart(EVehicleLook Look, bool bTurret)
 	}
 }
 
+int32 ContentionUnitArt::TrackOffSide(int32 ContactSide, FVector2f HeadingSim, TOptional<FVector2f> ToShooterSim)
+{
+	if (ContactSide != 0)
+	{
+		return ContactSide > 0 ? 1 : -1;
+	}
+	if (!ToShooterSim || HeadingSim.IsNearlyZero() || ToShooterSim->IsNearlyZero())
+	{
+		return 0;
+	}
+	// The sim's frame is right-handed (x east, y north): a positive cross product is counter-clockwise from the heading, the left.
+	const FVector2f H = HeadingSim.GetSafeNormal();
+	const FVector2f D = ToShooterSim->GetSafeNormal();
+	const float Cross = H.X * D.Y - H.Y * D.X;
+	constexpr float DeadAhead = 0.01f; // sin of about half a degree either side of the centre line
+	return Cross > DeadAhead ? 1 : Cross < -DeadAhead ? -1 : 0;
+}
+
+bool ContentionUnitArt::MirrorDamagedHull(int32 Side)
+{
+	return Side != 0 && (Side > 0) != (DamagedModelTrackSide > 0);
+}
+
 float ContentionUnitArt::TurretYaw(float Current, float HullYaw, TOptional<float> TargetYaw, float MaxDegrees)
 {
 	return FMath::FixedTurn(Current, TargetYaw.Get(HullYaw), FMath::Max(0.f, MaxDegrees));

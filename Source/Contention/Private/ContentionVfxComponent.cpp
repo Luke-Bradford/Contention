@@ -2089,7 +2089,7 @@ void UContentionVfxComponent::TrailMissiles(float Now, float StepS, bool bWake)
 }
 
 void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, TConstArrayView<bool> ShooterSeen, uint32 Step,
-	float Now, TMap<uint32, float>& OutDeathDelay)
+	float Now, TMap<uint32, float>& OutDeathDelay, TMap<uint32, float>& OutTrackDelay)
 {
 	if (!bReady)
 	{
@@ -2412,6 +2412,33 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		}
 	}
 
+	// How long after now the latest of the rounds that strike Target in this step lands (0: none in flight): the shots that hit
+	// it and the blasts that caught it.
+	const auto ArrivalDelay = [&](uint32 Target)
+	{
+		float Delay = 0.f;
+		for (int32 J = 0; J < Events.Num(); ++J)
+		{
+			const int32 EndJ = Pair.End[J];
+			if (Pair.Outcome[J] == EOutcome::Hit && EndJ != INDEX_NONE && Events[EndJ].target == Target)
+			{
+				Delay = FMath::Max(Delay, PlayAt[J] - Now);
+			}
+			else if (Events[J].type == CombatEventType::Hit && Pair.BlastVictim[J] && Events[J].target == Target)
+			{
+				for (int32 K = 0; K < Events.Num(); ++K)
+				{
+					if (Events[K].type == CombatEventType::Impact && Events[K].shooter == Events[J].shooter
+						&& Events[K].weapon == Events[J].weapon)
+					{
+						Delay = FMath::Max(Delay, PlayAt[K] - Now);
+						break;
+					}
+				}
+			}
+		}
+		return Delay;
+	};
 	for (int32 I = 0; I < Events.Num(); ++I)
 	{
 		const CombatEvent& E = Events[I];
@@ -2466,32 +2493,16 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			}
 			break;
 		case CombatEventType::Kill:
-		{
 			// 4.5: a man killed by a round in flight falls when it arrives.
-			float Delay = 0.f;
-			for (int32 J = 0; J < Events.Num(); ++J)
-			{
-				const int32 EndJ = Pair.End[J];
-				if (Pair.Outcome[J] == EOutcome::Hit && EndJ != INDEX_NONE && Events[EndJ].target == E.target)
-				{
-					Delay = FMath::Max(Delay, PlayAt[J] - Now);
-				}
-				else if (Events[J].type == CombatEventType::Hit && Pair.BlastVictim[J] && Events[J].target == E.target)
-				{
-					for (int32 K = 0; K < Events.Num(); ++K)
-					{
-						if (Events[K].type == CombatEventType::Impact && Events[K].shooter == Events[J].shooter
-							&& Events[K].weapon == Events[J].weapon)
-						{
-							Delay = FMath::Max(Delay, PlayAt[K] - Now);
-							break;
-						}
-					}
-				}
-			}
-			OutDeathDelay.Add(E.target, Delay);
+			OutDeathDelay.Add(E.target, ArrivalDelay(E.target));
 			break;
-		}
+		case CombatEventType::VehicleDamaged:
+			// #1258: a track shot off comes off when the round that did it lands.
+			if (E.outcome == simcore::VehicleOutcome::Mobility)
+			{
+				OutTrackDelay.Add(E.target, ArrivalDelay(E.target));
+			}
+			break;
 		case CombatEventType::RoundLaunched:
 			// 3.6: the tube's flash and smoke, pointing up, from a shown tube.
 			if (Valid(E.shooter) && E.weapon < Data.weapons.size() && SeenShooter(I))
