@@ -2412,8 +2412,8 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		}
 	}
 
-	// How long after now the last round to strike Target in this step lands (0: none in flight): a shot that hit it, or the
-	// blast that caught it.
+	// How long after now the latest of the rounds that strike Target in this step lands (0: none in flight): the shots that hit
+	// it and the blasts that caught it.
 	const auto ArrivalDelay = [&](uint32 Target)
 	{
 		float Delay = 0.f;

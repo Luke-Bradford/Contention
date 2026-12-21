@@ -317,8 +317,10 @@ CONTENTION_API const TCHAR* VehicleLookPart(EVehicleLook Look, bool bTurret);
 // in sim metres, ToShooterSim from the vehicle to the shooter); 0 for a shooter dead ahead or astern, none, or a zero
 // heading. Presentation only: the sim never reads which track came off.
 CONTENTION_API int32 TrackOffSide(int32 ContactSide, FVector2f HeadingSim, TOptional<FVector2f> ToShooterSim);
-// The side of the immobilised hull model's own thrown track: the vehicle's right (run 13's build.py bad_side = -1, in
-// Blender's y-left frame). Every SM_<unit>_Hull_Damaged is built with it there.
+// The side of the immobilised hull model's own thrown track: the vehicle's right. Codex's run-13 generator (outside the repo,
+// D:/Contention/work/assets-r13-army/source/build.py) builds every unit with `bad_side = -1` in the hand-over frame that
+// tools/unreal/vehicle_states.py describes as "(x forward, y left, z up)"; the #1258 look-dev stills show it on the right
+// of SM_edp_mbt_Hull_Damaged and SM_adc_mbt_Hull_Damaged.
 inline constexpr int32 DamagedModelTrackSide = -1;
 // Whether the immobilised hull is drawn mirrored across its centre line, so that its thrown track is on Side: only for a
 // known side that is not the model's own.

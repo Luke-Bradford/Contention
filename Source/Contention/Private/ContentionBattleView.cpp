@@ -2312,7 +2312,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 				V.TurretYaw = ContentionUnitArt::TurretYaw(V.TurretYaw, V.Yaw, TargetYaw, TurretDegPerSec * DeltaSeconds);
 			}
 			// else disarmed (#1258, vehicles.md 8.5): the gun stays where it was, as the sim keeps a listed gun's yaw (arcs.md
-			// "Frozen guns").
+			// "Frozen guns": a disarmed vehicle "keeps `Y` as it was: no slew").
 		}
 	}
 	else
