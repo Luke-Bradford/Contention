@@ -16,4 +16,4 @@ One file per decision. To change a decision, add a new ADR that supersedes the o
 | [0010](0010-character-and-vehicle-art-pipeline.md) | Character and vehicle art: CC0/scripted track now, Epic-account upgrades later |
 | [0011](0011-campaign-map-and-battle-maps.md) | Campaign map plus battle maps (Total War model); no production in battle; objectives and support from the campaign |
 | [0012](0012-self-built-art-depth-first.md) | Self-built art, no spend; depth before breadth; the PO accepts each look proof |
-| [0013](0013-small-unit-objective-play.md) | **Proposed:** small-unit objective missions (a named section, a run of missions) instead of an army RTS |
+| [0013](0013-feel-first-small-unit.md) | Feel first at small-unit scale (destruction, visible fire, explosions that matter, tight squads using terrain and wrecks); play model left open |
