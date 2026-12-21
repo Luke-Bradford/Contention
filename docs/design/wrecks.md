@@ -374,7 +374,10 @@ prototype matches (research §4.2).
 ## 9. What the player sees (adds to `hud.md`; Unreal follow-up U-HULK)
 - **Cover indicator: nothing new.** The section pip, the in-cover count and the per-man dots read
   `soldierCoverRank` (`formations.md` §11.7), so a man behind a hulk shows "in cover" like a man behind a wall, and
-  a man in a heat cell shows "in the open". U-HULK adds a test for it.
+  a man in a heat cell shows "in the open". U-HULK adds a test for it. The other presentation readers of
+  `soldierCoverRank` (the battle view's pose choice in `ContentionBattleView.cpp` and `ContentionUnitArt.cpp`:
+  kneel or lie in cover, crew set-up) inherit the same: a man behind a hulk poses as in cover, one in a heat cell as
+  in the open. Nothing to build.
 - **The wreck's fire follows the sim:** a hulk in stage `burning` draws flames and the dark oil column, dying down
   over the cloud's last `fade_s`; cold, no flames. A knocked-out wreck **never catches fire** (the presentation's
   `KoFireChance` roll goes: the sim says it is cold, and men may shelter at it). Its grey deck smoke stays a thin
