@@ -2570,6 +2570,27 @@ void AContentionMapView::SyncGround()
 		ReadGroundCell(*Sim, static_cast<int32>(Packed & 0xFFFFFFFF), static_cast<int32>(Packed >> 32));
 	}
 	GroundPending.Reset();
+	// #1285: the fine tiles the track layer sinks, each queued again at most every ContentionTread::StrikeTileGapS (a fine tile is ~10 ms to build).
+	if (!TreadTilesPending.IsEmpty())
+	{
+		const double Now = FPlatformTime::Seconds();
+		const int32 TilesX = GroundField.TilesX();
+		if (TilesX <= 0)
+		{
+			TreadTilesPending.Reset(); // no ground tiles to build (QueueTreadTiles adds none then either)
+		}
+		// View only: the set's order decides only which waiting tile is built first.
+		for (auto It = TreadTilesPending.CreateIterator(); It; ++It)
+		{
+			double& Next = TreadTileNext.FindOrAdd(*It, 0.0);
+			if (Now >= Next)
+			{
+				GroundQueue.AddTile(*It % TilesX, *It / TilesX, TilesX);
+				Next = Now + ContentionTread::StrikeTileGapS;
+				It.RemoveCurrent();
+			}
+		}
+	}
 	// Up to TilesPerFrame tiles, but at most one of the Alloy trial's fine strip (#1284): one of those at 12.5 cm builds in about
 	// 10 ms on the home server, so four in a frame would be a 40 ms hitch when the strip comes in.
 	int32 Built = 0;
@@ -2622,9 +2643,39 @@ void AContentionMapView::RebuildGroundTile(int32 TileX, int32 TileY)
 	}
 	const double TileStart = FPlatformTime::Seconds();
 	const ContentionGroundDamage::FOffsets& Field = GroundField;
+	// #1285: the Strike soil trial sinks the fine strip under the battle view's retained ink (none when off or no page is near).
+	const AContentionBattleView* Battle = bAlloyTile && Subsystem ? Subsystem->GetBattleView() : nullptr;
+	const ContentionTread::FLayer* Sink = Battle ? Battle->TreadDepthLayer() : nullptr;
+	const float TileM = static_cast<float>(ContentionGroundDamage::TileCells) * static_cast<float>(simcore::kCellSizeM);
+	if (Sink)
+	{
+		bool bNear = false; // a page is a tile (16 m both): this tile's page or a neighbour's holds ink
+		for (int32 DY = -1; DY <= 1 && !bNear; ++DY)
+		{
+			for (int32 DX = -1; DX <= 1 && !bNear; ++DX)
+			{
+				bNear = Sink->HasPage(FVector2f((TileX + DX + 0.5f) * TileM, (TileY + DY + 0.5f) * TileM));
+			}
+		}
+		Sink = bNear ? Sink : nullptr;
+	}
+	float Deepest = 0.f;
+	const auto SinkM = [&](float X, float Y) {
+		// A vertex on an edge against a tile not drawn fine stays where the coarse mesh is (no crack along the strip's edge).
+		const float U = X / TileM - static_cast<float>(TileX), V = Y / TileM - static_cast<float>(TileY);
+		constexpr float Edge = 1e-3f;
+		if ((U < Edge && !AlloyTileFine(TileX - 1, TileY)) || (U > 1.f - Edge && !AlloyTileFine(TileX + 1, TileY))
+			|| (V < Edge && !AlloyTileFine(TileX, TileY - 1)) || (V > 1.f - Edge && !AlloyTileFine(TileX, TileY + 1)))
+		{
+			return 0.f;
+		}
+		const float D = ContentionTread::StrikeDepthM([Sink](FVector2f AtM) { return Sink->Pressure(AtM); }, FVector2f(X, Y));
+		Deepest = FMath::Max(Deepest, D);
+		return D;
+	};
 	const ContentionTerrain::FChunk C = bAlloyTile
 		? ContentionGroundDamage::BuildTile(*Grid, Surface, bDressed ? &Paint : nullptr, Field, TileX, TileY, AlloySteps,
-			  [this](float X, float Y) { return Alloy->OffsetM(X, Y); })
+			  [this, Sink, &SinkM](float X, float Y) { return Alloy->OffsetM(X, Y) - (Sink ? SinkM(X, Y) : 0.f); })
 		: ContentionGroundDamage::BuildTile(*Grid, Surface, bDressed ? &Paint : nullptr, Field, TileX, TileY);
 	UMaterialInterface* TileMaterial = GroundMaterialFor(ChunkOfTile(TileX, TileY));
 	// The vertex count changes with the steps (the trial's 12.5 or 25 cm, a crater's 25 cm): a section of another size is made anew.
@@ -2653,7 +2704,15 @@ void AContentionMapView::RebuildGroundTile(int32 TileX, int32 TileY)
 	if (bAlloyTile)
 	{
 		++AlloyTileBuilds;
-		AlloyWorstTileMs = FMath::Max(AlloyWorstTileMs, static_cast<float>((FPlatformTime::Seconds() - TileStart) * 1000.0));
+		const float Ms = static_cast<float>((FPlatformTime::Seconds() - TileStart) * 1000.0);
+		AlloyWorstTileMs = FMath::Max(AlloyWorstTileMs, Ms);
+		if (Battle && Battle->TreadDepthLayer())
+		{
+			++TreadTileBuilds;
+			TreadTilesSunk += Deepest > 0.f ? 1 : 0;
+			TreadDeepestMm = FMath::Max(TreadDeepestMm, Deepest * 1000.f);
+			TreadWorstTileMs = FMath::Max(TreadWorstTileMs, Ms);
+		}
 	}
 	SetGroundHole(TileX, TileY, true);
 }
