@@ -71,12 +71,20 @@ void AContentionMapView::SetTreadPass(UTexture2D* Mask, const FLinearColor& Area
 	{
 		return;
 	}
-	if (Mask)
+	// #1284: the Alloy trial's instance draws the same layer, last (setup_vale_alloy.py keeps the tread pass at the end).
+	for (UMaterialInstanceDynamic* Mid : {ValeGroundMid.Get(), AlloyMid.Get()})
 	{
-		ValeGroundMid->SetTextureParameterValue(TreadMaskName, Mask);
+		if (!Mid)
+		{
+			continue;
+		}
+		if (Mask)
+		{
+			Mid->SetTextureParameterValue(TreadMaskName, Mask);
+		}
+		Mid->SetVectorParameterValue(TreadAreaName, Area);
+		Mid->SetScalarParameterValue(TreadAmountName, Amount);
 	}
-	ValeGroundMid->SetVectorParameterValue(TreadAreaName, Area);
-	ValeGroundMid->SetScalarParameterValue(TreadAmountName, Amount);
 }
 
 int32 AContentionMapView::PressTreadPlants(TFunctionRef<float(FVector2f AtM)> Pressure, TConstArrayView<FBox2f> Inked, TConstArrayView<FBox2f> Cleared)

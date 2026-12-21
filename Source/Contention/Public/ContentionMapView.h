@@ -12,6 +12,7 @@
 #include "ContentionSections.h"
 #include "ContentionStartZones.h"
 #include "ContentionTerrainMesh.h"
+#include "ContentionAlloy.h"
 #include "ContentionTread.h"
 #include "ContentionGroundDamage.h"
 #include "ContentionRuinFire.h"
@@ -233,6 +234,19 @@ public:
 	int32 TreadPlantsPressed() const { return TreadPressed; }
 	int32 TreadPlantsTracked() const { return TreadPlants.Num(); }
 
+	// #1284, Codex's Alloy west-lane trial (ContentionAlloy, ContentionMapViewAlloy.cpp; Contention.Alloy, whose paint bit is the
+	// battle view's). With the ground on, the lane's 12.5 cm landform is drawn on the fine ground tiles while the camera is near the
+	// strip (ContentionAlloy::WantFine; the 1 m mesh with the material's normal-only passes farther out), DrawnGroundM adds it, and
+	// the terrain chunks the trial's passes reach draw M_ValeGround_Alloy (tools/unreal/setup_vale_alloy.py) with this view's
+	// ground parameters. False, with Error, when the profile (Content/Environment/Vale/alloy_lane.bin) or that material is missing:
+	// the ground is then drawn as without the trial.
+	bool SetValeAlloyGround(bool bOn, FString& Error);
+	bool ValeAlloyGroundOn() const { return bAlloyGround; }
+	// The fine strip's steps per 2 m cell (ContentionAlloy::StepsFine 12.5 cm or StepsCoarse 25 cm) and its camera distance.
+	bool SetValeAlloySteps(int32 Steps);
+	void SetValeAlloyNearM(float NearM);
+	FString DescribeValeAlloy() const;
+
 private:
 	// Cuts the wall or hedge over the cells of every breach not drawn yet and lays rubble or torn branches on them.
 	void SyncBreaches();
@@ -375,6 +389,16 @@ private:
 	void SyncGround();
 	void RebuildGroundTile(int32 TileX, int32 TileY);
 	void SetGroundHole(int32 TileX, int32 TileY, bool bActive);
+	// #1284: the Alloy trial's side of the ground tiles (ContentionMapViewAlloy.cpp). LoadValeAlloy reads the profile (BuildTerrain,
+	// Vale only); SyncAlloy turns the fine strip on and off with the camera's distance; AlloyTileFine: the tile draws the landform;
+	// GroundMaterialFor: the material a chunk (and its fine tiles) draws with now.
+	void LoadValeAlloy();
+	void SyncAlloy();
+	bool AlloyTileFine(int32 TileX, int32 TileY) const;
+	void QueueAlloyTiles();
+	UMaterialInterface* GroundMaterialFor(int32 Chunk) const;
+	int32 ChunkOfTile(int32 TileX, int32 TileY) const;
+	void ApplyGroundMaterials();
 	void ReadGroundCell(const simcore::World& Sim, int32 X, int32 Y);
 	void RebuildSections(uint32 Building, const simcore::World& Sim);
 	bool KeepPiece(uint32 Building, uint64 Key, uint32 Sig); // a piece already drawn with this state and u: kept (and marked kept in a rebuild)
@@ -527,6 +551,21 @@ private:
 	TMap<int32, TArray<int32>> TreadPlantPages;
 	int32 TreadPressed = 0;
 	mutable int8 bTreadPassProbe = -1; // HasTreadPass's answer for ValeGroundMid's material (-1 not asked yet)
+	// #1284: the Alloy trial. Alloy is null without the profile (AlloyMissing says why).
+	TSharedPtr<const ContentionAlloy::FLandform> Alloy;
+	FString AlloyMissing;
+	bool bAlloyGround = false;
+	bool bAlloyFine = false; // the strip is drawn finely now (the camera is near it)
+	int32 AlloySteps = ContentionAlloy::StepsFine;
+	float AlloyNearM = ContentionAlloy::NearDefaultM;
+	float AlloyCameraM = -1.f; // the camera's distance from the strip at the last check
+	float AlloyGroundCm = 0.f; // the strip's mean drawn ground height (cm, lifted), for that distance
+	TSet<int32> AlloyChunks;   // the terrain chunks the trial material is drawn on
+	int32 AlloyTileBuilds = 0;
+	int32 AlloyFineSwitches = 0;
+	float AlloyWorstTileMs = 0.f;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> AlloyMid;
+	UPROPERTY() TObjectPtr<UTexture2D> AlloyStripTexture;
 	ContentionTerrain::FSurfaceHeights Surface; // the lit terrain's corner heights, for DrawnGroundM every frame
 	UPROPERTY() TObjectPtr<UStaticMesh> Cube;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ShapeMaterial;

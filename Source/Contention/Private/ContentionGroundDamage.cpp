@@ -122,6 +122,13 @@ void FTileQueue::Pop(int32 Max, int32 TilesX, TArray<FIntPoint>& Out)
 ContentionTerrain::FChunk BuildTile(const simcore::GameplayGrid& Grid, const ContentionTerrain::FSurfaceHeights& Surface,
 	const ContentionTerrain::FPaint* Paint, const FOffsets& Field, int32 TileX, int32 TileY, int32 Steps)
 {
+	return BuildTile(Grid, Surface, Paint, Field, TileX, TileY, Steps, [](float, float) { return 0.f; });
+}
+
+ContentionTerrain::FChunk BuildTile(const simcore::GameplayGrid& Grid, const ContentionTerrain::FSurfaceHeights& Surface,
+	const ContentionTerrain::FPaint* Paint, const FOffsets& Field, int32 TileX, int32 TileY, int32 Steps,
+	TFunctionRef<float(float, float)> ExtraM)
+{
 	ContentionTerrain::FChunk Out;
 	const int32 W = static_cast<int32>(Grid.width());
 	const int32 H = static_cast<int32>(Grid.height());
@@ -151,7 +158,7 @@ ContentionTerrain::FChunk BuildTile(const simcore::GameplayGrid& Grid, const Con
 			Weights[J * CW + I] = ContentionTerrain::CornerWeights(Grid, static_cast<uint32>(X0 + I), static_cast<uint32>(Y0 + J));
 		}
 	}
-	auto HeightAt = [&](float XM, float YM) { return Surface.At(XM, YM) + Field.OffsetM(XM, YM); };
+	auto HeightAt = [&](float XM, float YM) { return Surface.At(XM, YM) + Field.OffsetM(XM, YM) + ExtraM(XM, YM); };
 	const int32 Count = NX * NY;
 	Out.Vertices.Reserve(Count);
 	Out.Normals.Reserve(Count);
