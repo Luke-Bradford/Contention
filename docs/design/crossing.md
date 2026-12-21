@@ -35,6 +35,11 @@ and the tank and still be shot through it. Map 01 is nearly flat, so what the pl
 woods, hedges and buildings hide, and open fields do not. It is also the slice map, so the ground is known, and
 Codex's samples were taken on it. A Vale version waits for height in LOS.
 
+**Height in sight (#1317, `height-sight.md` §8.3, §12).** The tank stands on the ridge's south flank, and the ridge's
+west end lies between it and the lane: once the relief blocks sight, the tank sees the road only at y 620–627 (a
+standing man). The tank must be re-sited when that rule is built; until then the tank shoots through ground the
+player sees drawn.
+
 **The lane.** One EDP tank stands at (900, 680), on the open ground just south-east of the ridge copse, facing west.
 From there the sim's sight (`los.h` `losOpacity`, measured over every cell) reaches the main road only between the
 two hedge rows of the north field: road y ≈ 618–742 at 387–395 m, about 110 m of road with three hedge shadows a few
