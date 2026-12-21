@@ -2047,6 +2047,85 @@ class Missiles(unittest.TestCase):
         self.assertIn(f"{self.W}.warning_classes: 'helicopter' is an air class", "\n".join(lines))
 
 
+class Hulks(unittest.TestCase):
+    """#1334: cross-checks on combat_rules.json `hulks` (wrecks.md §10), on the repository's own block; each check
+    with a passing and a failing input; exact error lists."""
+
+    W = "combat_rules.json: hulks"
+
+    def setUp(self):
+        data = Path(__file__).resolve().parents[2] / "data"
+        self.doc = json.loads((data / "combat_rules.json").read_text(encoding="utf-8"))
+        self.assertIn("hulks", self.doc)  # the repo block this class checks must exist (review lesson 178)
+        self.hk = self.doc["hulks"]
+
+    def check(self):
+        return validate.hulks_errors(self.doc)
+
+    def test_repo_block_is_clean(self):
+        self.assertEqual(self.check(), [])
+
+    def test_absent_block_is_not_checked(self):
+        del self.doc["hulks"]
+        self.doc["los"]["peek_cells"] = 1  # would fail check 4 if the block were read
+        self.assertEqual(self.check(), [])
+
+    def test_square_footprint_is_clean(self):
+        self.hk["footprint_m"]["mbt"] = {"length_m": 3.6, "width_m": 3.6}
+        self.assertEqual(self.check(), [])
+
+    def test_footprint_wider_than_long_is_an_error(self):
+        self.hk["footprint_m"]["mbt"] = {"length_m": 3.0, "width_m": 3.6}
+        self.assertEqual(self.check(), [f"{self.W}.footprint_m.mbt: length_m 3.0 is below width_m 3.6"])
+
+    def test_missing_crew_class_is_an_error(self):
+        del self.hk["footprint_m"]["aa"]
+        self.assertEqual(self.check(),
+                         [f"{self.W}.footprint_m has no row for vehicle class 'aa' (vehicle_damage.crew has it)"])
+
+    def test_extra_class_is_an_error(self):
+        self.hk["footprint_m"]["infantry"] = {"length_m": 1.0, "width_m": 1.0}
+        self.assertEqual(self.check(), [f"{self.W}.footprint_m: 'infantry' is not a vehicle_damage.crew class"])
+
+    def test_several_missing_and_extra_classes_are_reported_in_sorted_order(self):
+        del self.hk["footprint_m"]["truck"]
+        del self.hk["footprint_m"]["aa"]
+        self.hk["footprint_m"]["zeta"] = {"length_m": 1.0, "width_m": 1.0}
+        self.hk["footprint_m"]["engineer"] = {"length_m": 1.0, "width_m": 1.0}
+        self.assertEqual(self.check(), [
+            f"{self.W}.footprint_m has no row for vehicle class 'aa' (vehicle_damage.crew has it)",
+            f"{self.W}.footprint_m has no row for vehicle class 'truck' (vehicle_damage.crew has it)",
+            f"{self.W}.footprint_m: 'engineer' is not a vehicle_damage.crew class",
+            f"{self.W}.footprint_m: 'zeta' is not a vehicle_damage.crew class",
+        ])
+
+    def test_smoke_ending_with_the_fire_is_clean(self):
+        self.hk["burning"]["smoke"]["build_s"] = 150
+        self.hk["burning"]["smoke"]["fade_s"] = 30
+        self.assertEqual(self.check(), [])  # 150 + 30 == burn_s 180
+
+    def test_smoke_outlasting_the_fire_is_an_error(self):
+        self.hk["burning"]["smoke"]["build_s"] = 151
+        self.hk["burning"]["smoke"]["fade_s"] = 30
+        self.assertEqual(self.check(), [f"{self.W}.burning.smoke: build_s 151 + fade_s 30 exceeds burning.burn_s 180"])
+
+    def test_immobilised_needs_peek_reach_two(self):
+        self.doc["los"]["peek_cells"] = 1
+        self.assertEqual(self.check(), [f"{self.W}.immobilised: needs los.peek_cells >= 2 (is 1), or a live "
+                                        f"immobilised vehicle is hidden by its own hulk"])
+
+    def test_immobilised_needs_hulk_peek(self):
+        self.doc["features"]["hulk"]["peek"] = False
+        self.assertEqual(self.check(), [f"{self.W}.immobilised: needs features.hulk.peek true, or a live "
+                                        f"immobilised vehicle is hidden by its own hulk"])
+
+    def test_without_immobilised_peek_is_not_required(self):
+        self.hk["immobilised"] = False
+        self.doc["los"]["peek_cells"] = 1
+        self.doc["features"]["hulk"]["peek"] = False
+        self.assertEqual(self.check(), [])
+
+
 class HeightSight(unittest.TestCase):
     """#1322: cross-checks on combat_rules.json `height_sight` (height-sight.md §2.1), on the repository's own
     block; exact error lists."""
