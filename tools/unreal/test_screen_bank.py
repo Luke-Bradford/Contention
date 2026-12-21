@@ -69,6 +69,22 @@ class Kit(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "screen.json not found"):
             screen_bank.check_kit(self.kit, self.release)
 
+    def test_malformed_record_is_a_value_error(self):
+        (self.kit / "screen.json").write_text("{not json")
+        with self.assertRaisesRegex(ValueError, "not JSON"):
+            screen_bank.check_kit(self.kit, self.release)
+
+    def test_missing_pin_is_refused(self):
+        meta = copy.deepcopy(self.meta)
+        del meta["sha256"]["screen_smoke_rlt.png"]
+        self.write(meta)
+        with self.assertRaisesRegex(ValueError, "no sha256 pin for screen_smoke_rlt.png"):
+            screen_bank.check_kit(self.kit, self.release)
+        del meta["sha256"]
+        self.write(meta)
+        with self.assertRaisesRegex(ValueError, "no sha256 pin for screen_smoke.png"):
+            screen_bank.check_kit(self.kit, self.release)
+
     def test_layout_the_cpp_does_not_play_is_refused(self):
         for key, value in (("frames", 48), ("grid", [6, 8]), ("pivot_uv", [0.5, 0.95]), ("duration_s", 4.0)):
             meta = copy.deepcopy(self.meta)

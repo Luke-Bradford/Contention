@@ -1143,7 +1143,7 @@ bool FContentionVfxScreenBankTest::RunTest(const FString&)
 		AddInfo(TEXT("skipped: no grey clip material in this project (tools/unreal/build_vfx.py not run here)"));
 		return true;
 	}
-	for (const TCHAR* Param : ScreenBankParams)
+	for (const TCHAR* Param : ContentionVfx::ScreenBankParams)
 	{
 		UTexture* Current = nullptr;
 		TestTrue(*FString::Printf(TEXT("the grey clip's material takes %s"), Param),
@@ -1153,22 +1153,22 @@ bool FContentionVfxScreenBankTest::RunTest(const FString&)
 		float Shadow = 0.f;
 		return Grey->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("SixWayShadow")), Shadow);
 	}());
-	if (!LoadObject<UTexture2D>(nullptr, ScreenBankTextures[0], nullptr, LOAD_NoWarn | LOAD_Quiet))
+	if (!LoadObject<UTexture2D>(nullptr, ContentionVfx::ScreenBankTextures[0], nullptr, LOAD_NoWarn | LOAD_Quiet))
 	{
 		AddWarning(TEXT("sheet checks skipped: no /Game/FxScreen in this project (tools/unreal/setup_screen_bank.py not run here)"));
 		return true;
 	}
-	for (int32 I = 0; I < UE_ARRAY_COUNT(ScreenBankTextures); ++I)
+	for (int32 I = 0; I < UE_ARRAY_COUNT(ContentionVfx::ScreenBankTextures); ++I)
 	{
-		const UTexture2D* Sheet = LoadObject<UTexture2D>(nullptr, ScreenBankTextures[I], nullptr, LOAD_NoWarn | LOAD_Quiet);
-		if (!TestNotNull(*FString::Printf(TEXT("%s loads (all three or none)"), ScreenBankTextures[I]), Sheet))
+		const UTexture2D* Sheet = LoadObject<UTexture2D>(nullptr, ContentionVfx::ScreenBankTextures[I], nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!TestNotNull(*FString::Printf(TEXT("%s loads (all three or none)"), ContentionVfx::ScreenBankTextures[I]), Sheet))
 		{
 			continue;
 		}
-		TestEqual(*FString::Printf(TEXT("%s: sRGB only for the colour atlas"), ScreenBankParams[I]), static_cast<bool>(Sheet->SRGB), I == 0);
-		TestTrue(*FString::Printf(TEXT("%s: never streamed"), ScreenBankParams[I]), static_cast<bool>(Sheet->NeverStream));
+		TestEqual(*FString::Printf(TEXT("%s: sRGB only for the colour atlas"), ContentionVfx::ScreenBankParams[I]), static_cast<bool>(Sheet->SRGB), I == 0);
+		TestTrue(*FString::Printf(TEXT("%s: never streamed"), ContentionVfx::ScreenBankParams[I]), static_cast<bool>(Sheet->NeverStream));
 		// The imported size: GetSizeX() reads the platform data, which -nullrhi test runs do not build (0).
-		TestEqual(*FString::Printf(TEXT("%s: 2048 x 2048 (8 x 8 tiles of 256 px)"), ScreenBankParams[I]), Sheet->GetImportedSize(),
+		TestEqual(*FString::Printf(TEXT("%s: 2048 x 2048 (8 x 8 tiles of 256 px)"), ContentionVfx::ScreenBankParams[I]), Sheet->GetImportedSize(),
 			FIntPoint(2048, 2048));
 	}
 	return true;

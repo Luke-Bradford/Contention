@@ -53,7 +53,10 @@ def check_kit(kit, release=RELEASE):
     record = kit / "screen.json"
     if not record.is_file():
         raise ValueError(f"{record} not found (Codex's private kit, in the main checkout's Saved/Court)")
-    meta = json.loads(record.read_bytes())
+    try:
+        meta = json.loads(record.read_bytes())
+    except json.JSONDecodeError as e:
+        raise ValueError(f"{record}: not JSON ({e})") from e
     pinned = json.loads(Path(release).read_bytes())
     if meta != pinned:
         raise ValueError(f"{record} is not the pinned release {release}")
@@ -72,7 +75,9 @@ def check_kit(kit, release=RELEASE):
         path = kit / "Textures" / file
         if not path.is_file():
             raise ValueError(f"{path} not found")
-        got, want = sha256(path), meta["sha256"].get(file)
+        got, want = sha256(path), (meta.get("sha256") or {}).get(file)
+        if want is None:
+            raise ValueError(f"{record}: no sha256 pin for {file}")
         if got != want:
             raise ValueError(f"{path}: sha256 {got} is not the pinned {want}")
         out.append((path, asset, linear, got))
