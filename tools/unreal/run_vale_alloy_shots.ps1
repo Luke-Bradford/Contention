@@ -158,12 +158,14 @@ if ($Set -eq "frametime") {
                 -ShotNames @("end150") -Seconds 62 -MaxFps 0 -GameArgs $vale -LogPattern $pattern -Engine $Engine
             $text = Get-Content $run.Log -Raw
             foreach ($w in $windows) {
-                $re = "Frame window ${w}: \d+ frames, mean ([0-9.]+) ms \([0-9.]+ fps\), p95 ([0-9.]+) ms, worst ([0-9.]+) ms; (GPU mean ([0-9.]+) ms[^;]*|GPU n/a); " +
-                    "[^;]*; (game thread mean ([0-9.]+) ms[^;]*|game thread n/a); memory [0-9]+ MiB at the start, peak ([0-9]+) MiB; draw calls mean ([0-9]+)"
+                # Named groups (review lessons 193): a new group cannot shift the others.
+                $re = "Frame window ${w}: \d+ frames, mean (?<mean>[0-9.]+) ms \([0-9.]+ fps\), p95 (?<p95>[0-9.]+) ms, worst (?<worst>[0-9.]+) ms; " +
+                    "(GPU mean (?<gpu>[0-9.]+) ms[^;]*|GPU n/a); [^;]*; (game thread mean (?<game>[0-9.]+) ms[^;]*|game thread n/a); " +
+                    "memory [0-9]+ MiB at the start, peak (?<peak>[0-9]+) MiB; draw calls mean (?<draws>[0-9]+)"
                 if ($text -notmatch $re) { throw "no '$w' window in $($run.Log)" }
-                $gpu = if ($Matches[5]) { $Matches[5] } else { "n/a" }
-                $game = if ($Matches[7]) { $Matches[7] } else { "n/a" }
-                $lines += "mode $mode $w round ${n}: $($Matches[1]) ms, p95 $($Matches[2]) ms, worst $($Matches[3]) ms, GPU $gpu ms, game thread $game ms, draws $($Matches[9]), peak $($Matches[8]) MiB"
+                $gpu = if ($Matches.gpu) { $Matches.gpu } else { "n/a" }
+                $game = if ($Matches.game) { $Matches.game } else { "n/a" }
+                $lines += "mode $mode $w round ${n}: $($Matches.mean) ms, p95 $($Matches.p95) ms, worst $($Matches.worst) ms, GPU $gpu ms, game thread $game ms, draws $($Matches.draws), peak $($Matches.peak) MiB"
             }
             foreach ($m in [regex]::Matches($text, "Contention\.Alloy ground: ([^\r\n]*)")) { $lines += "mode $mode round ${n} report: $($m.Groups[1].Value)" }
             $lines += ("mode {0} round {1}: peak memory {2:n0} MB" -f $mode, $n, $run.PeakMemoryMB)
