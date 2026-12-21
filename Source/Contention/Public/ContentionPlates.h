@@ -34,7 +34,8 @@ enum class ESet : uint8
 	Spur,     // Spur916Kit: Deep, Lift, Fold by seat
 	Count
 };
-// The meshes, in the order of their instanced batches in the battle view. Plate .. Fold are the plate shapes.
+// The meshes, in the order of their instanced batches in the battle view. Plate .. Fold are the plate shapes; Carrier, Cage and
+// Load are Codex's stowage (#1250, below), drawn in place of Rail and Rack while Contention.Pannier is on.
 enum class EMesh : uint8
 {
 	Rail,
@@ -43,14 +44,23 @@ enum class EMesh : uint8
 	Deep,
 	Lift,
 	Fold,
+	Carrier,
+	Cage,
+	Load,
 	Count
 };
 inline constexpr int32 MeshCount = static_cast<int32>(EMesh::Count);
+// #1187's six meshes (Rail .. Fold): the plates need every one of them. The stowage meshes after them are optional (without them a
+// tank keeps the rail and rack).
+inline constexpr int32 PlateKitMeshes = static_cast<int32>(EMesh::Carrier);
+// Whether Mesh is one of the stowage meshes (Carrier, Cage, Load).
+CONTENTION_API bool IsPannier(EMesh Mesh);
 inline constexpr int32 Stations = 14;      // CourtDoor::Ardent::count (static_assert in the .cpp)
 inline constexpr int32 CustomFloats = 6;   // ardent_skin.py SLOTS: paint seed, damage, contact X, contact Z, heat, offset
 inline constexpr int32 LoosePool = 8;      // loose plates in flight at once, in the whole battle (ARDENT.md 2: a dedicated Flight)
 inline constexpr int32 RestingCap = 128;   // loose plates kept lying on the ground; the oldest goes first beyond this
-// tools/unreal/setup_ardent_plates.py's folder and names (SM_Ardent_Rail .. SM_Spur_Fold, M_Ardent_Plate etc.).
+// tools/unreal/setup_ardent_plates.py's folder and names (SM_Ardent_Rail .. SM_Spur_Fold, M_Ardent_Plate etc.); the stowage meshes
+// (SM_Pannier_Carrier, SM_Pannier_Cage, SM_Pannier_Load, M_Pannier_*) are tools/unreal/setup_pannier.py's, in the same folder.
 inline const TCHAR* const Folder = TEXT("/Game/Units/Vehicles/Combat/Plates");
 CONTENTION_API const TCHAR* MeshName(EMesh Mesh);
 CONTENTION_API FString MeshPath(EMesh Mesh);
@@ -64,6 +74,8 @@ CONTENTION_API const TCHAR* SetName(ESet Set);
 
 // The contact tables compiled in (ContentionPlatesTable.inl, tools/unreal/plates_table.py) loaded into Codex's traced meshes.
 CONTENTION_API bool TablesReady();
+// The stowage mesh drawn in place of Mesh while the stowage is on (Rail -> Carrier, Rack -> Cage); Mesh itself otherwise.
+CONTENTION_API EMesh Stowed(EMesh Mesh, bool bPannier);
 
 // The physical hull pose of a rail drawn at RailWorld (its world transform: the kit frame, so turned back +90 degrees in yaw).
 CONTENTION_API FTransform HullFromRail(const FTransform& RailWorld);
@@ -89,6 +101,52 @@ struct FHit
 	FVector Point = FVector::ZeroVector;
 	FVector Normal = FVector::ZeroVector;
 	bool bReleased = false;
+};
+
+// --- Turret stowage (#1250; tools/art/court/PANNIER.md, pannier_contact.h) ---
+// Codex's Pannier916Kit: SM_Pannier_Carrier in place of the rail on the hull pivot, SM_Pannier_Cage in place of the rack and
+// SM_Pannier_Load (masked canvas) on the same turret pose, all three turned by the kit's -90 degrees (PANNIER.md: "Never stack the
+// two racks"). The load tears where a confirmed hit's line runs through it to the turret steel behind it
+// (CourtDoor::Pannier::Load): a bounce scuffs it, a penetration cuts and slumps it, once per vehicle (a first penetration replaces a
+// scuff, later shots keep that tear). Drawn on the live intact turret only (PANNIER.md: "This test covers the seated intact mesh"):
+// not on the damaged turret, a wreck's top or a thrown one ("Do not extend the fixed-gravity cloth effect to a flying turret or
+// reuse the intact support surface on the bent model"). Presentation only: never in the sim, sight, cover or collision.
+//
+// The traced shapes, read once from the project's Content (tools/unreal/setup_pannier.py copies them there after checking every
+// hash against pannier_release.json and steel_release.json): Codex's load table (ring frame) and the Steel907 tables of the ADC
+// tank's own intact hull and turret meshes (each mesh's own frame; their source uassets' hashes are the ones steel_release.json
+// pins). The turret mesh's frame is the physical ring frame (+X forward, origin on the ring; intact pose: ContentionFittings's
+// identity delta), so one pose serves both turret tables.
+inline const TCHAR* const PannierTableDir = TEXT("Units/Vehicles/Combat/Plates/Pannier"); // under FPaths::ProjectContentDir()
+inline const TCHAR* const PannierLoadFile = TEXT("load.raw");
+inline const TCHAR* const PannierHullFile = TEXT("adc_mbt_Hull.raw");
+inline const TCHAR* const PannierTurretFile = TEXT("adc_mbt_Turret.raw");
+// The tables' vertex and triangle counts (their headers): a file that does not match is refused.
+inline constexpr uint32 PannierLoadCounts[2] = {13388, 6960};
+inline constexpr uint32 PannierHullCounts[2] = {25157, 43276};
+inline constexpr uint32 PannierTurretCounts[2] = {2460, 4484};
+// The three tables loaded (once, on first use, from any thread that asks first).
+CONTENTION_API bool PannierTablesReady();
+// pannier_study.py: the paint seeds of the carrier (the rail's) and of the cage and load (the rack's).
+inline constexpr float CarrierSeed = 0.17f;
+inline constexpr float CargoSeed = 0.35f;
+// How far past the drawn hull contact a hit's line is traced for the steel it meets first (cm): the contact is on the hull's box,
+// outside the drawn steel, and the line runs on through the whole tank (the hull table is 759 cm long, 359 cm wide, 283 cm high).
+inline constexpr double CargoThroughCm = 1000.0;
+// What a hit did to the load: the steel the line met first (none, hull or turret: Codex's Steel::Part), where (world cm), and the
+// load's mark after it (0 clean, 1 scuff, 2 tear) and whether this hit made or changed it.
+struct FCargoHit
+{
+	enum class EPart : uint8
+	{
+		None,
+		Hull,
+		Turret,
+	};
+	EPart Part = EPart::None;
+	FVector Face = FVector::ZeroVector;
+	int32 Mark = 0;
+	bool bChanged = false;
 };
 
 // --- Ground marks (#1229; tools/art/court/SKID.md, plate_scuff.h) ---
@@ -202,11 +260,24 @@ public:
 	int32 Lost() const;
 	int32 Damage(int32 Station) const;
 
+	// #1250: one admitted armour hit offered to the turret stowage's load, in arrival order, while the load is drawn. From the
+	// shooter and Wear the drawn hull contact (world cm): the line From -> Wear, run on CargoThroughCm past Wear, is traced against
+	// the drawn hull steel at HullMesh (the hull component's world transform) and the turret steel at Turret (the live intact
+	// turret's world transform, which is also the physical ring pose); only a line whose first steel is the turret's, and which runs
+	// through the load before it, marks the load (pannier_contact.h). Nothing when the tables did not load, the set is Fixed, or a
+	// pose is scaled.
+	FCargoHit RecordCargo(const FTransform& HullMesh, const FTransform& Turret, const FVector& From, const FVector& Wear,
+		bool bPenetration);
+	// The load's six instance floats (Load::pack: seed, mark, tear x, tear z, Heat, tear y; ring cm), and its mark (0, 1, 2).
+	void CargoData(float Heat, float (&Out)[CustomFloats]) const;
+	int32 CargoMark() const;
+
 private:
 	struct FState;
 	ESet Set;
 	uint64 Key = 0;
 	uint64 Sequence = 0;
+	uint64 CargoSequence = 0;
 	TUniquePtr<FState> State;
 	FTransform LastHull = FTransform::Identity;
 	double LastAt = -1.0;
