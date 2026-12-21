@@ -6,6 +6,8 @@
 #       -Camera tools/unreal/film/crossing_lane.json                               # the crossing test, no orders, the camera on the lane
 #   ... -Switches -ContentionAdvanceTo=510,500   more game switches (here: every squad ordered to that point on tick 0)
 #   ... -CheckHash        also runs the same battle without the film and checks the sim hashes are the same (the film never drives it)
+#   ... -NoShots          the shot effects hidden (Contention.FxShots 0: muzzle flashes, gun smoke, impacts, tracers, muzzle lights)
+#                         from the start: the same frames without them, for film_diff.py (#1344)
 #
 # Output in -Out: frame_NNNNN.png (one per frame, -Fps a sim second, default 5), film.txt (one line per frame: frame, sim tick, sim time,
 # camera, the sim events since the frame before; header and end lines start with '#', the end line has the sim hash), sheets\sheet_NN.png
@@ -20,7 +22,7 @@
 # the commander AI; in a scenario with a victory block), none is -ContentionNoAI, enemy is the game's default (the AI plays side 1), 0 or
 # 1 names one side. Fog of war is off (both sides drawn) unless -Fog. The HUD is out of the frames unless -Hud.
 #
-# The camera: -Camera <file.json> is a camera script (timed keys: a point or a squad to follow by force index, height 20-60 m, pitch,
+# The camera: -Camera <file.json> is a camera script (timed keys: a point or a squad to follow by force index, height 20-150 m, pitch,
 # cut or ease; the format is ContentionFilm::ParseCameraScript in Source/Contention/Public/ContentionFilm.h). Without one the
 # auto-director cuts to the most recent notable sim event (a kill, a building damaged, a fire mission landing, a hit that hurt a vehicle,
 # a breach) and holds each for 4 s; before the first one it follows the squad nearest the enemy (re-chosen every 4 s).
@@ -44,6 +46,7 @@ param(
     [switch]$Hud,
     [switch]$Fog,
     [switch]$CheckHash,
+    [switch]$NoShots,
     [switch]$NoSheets,
     [string[]]$Switches = @(),
     [string]$Engine = "D:\UE\5.8",
@@ -95,7 +98,9 @@ if ($Camera -ne "") {
 }
 if ($Hud) { $filmArgs += "-ContentionFilmHud" }
 # The HUD starts shown; `showhud` turns it off so a frame is the scene alone (as the demo video's shots, #893).
-$schedule = if ($Hud) { @("0.5=stat none") } else { @("0.5=showhud") }
+# @(...) around the if: a one-item array from an if comes back a string, and += would then glue commands together.
+$schedule = @(if ($Hud) { "0.5=stat none" } else { "0.5=showhud" })
+if ($NoShots) { $schedule += "0.6=Contention.FxShots 0" }
 # Game seconds of the run: through To, the 3 s tail if the match ends just before To (ContentionFilm.h MatchTailSeconds),
 # and a moment more so the last frame is written and the end line logged. The game quits early once the film is done.
 $seconds = [int][math]::Ceiling($To) + 3 + 2
@@ -151,6 +156,9 @@ if (-not (Test-Path -LiteralPath $filmTxt)) {
     $why = Select-String -LiteralPath $run.Log -Pattern 'LogContention: Error: Film: (?<why>.*)$' | Select-Object -Last 1
     throw "the game wrote no film.txt in $Out$(if ($why) { ": $($why.Matches[0].Groups['why'].Value)" }); see $($run.Log)"
 }
+# A scheduled command the console did not know (a typo, or two glued together) would leave a film that looks fine (#1344).
+$bad = Select-String -LiteralPath $run.Log -Pattern "Command not recognized" | Select-Object -First 1
+if ($bad) { throw "a scheduled command was not run: $($bad.Line); see $($run.Log)" }
 $lines = @(Get-Content -LiteralPath $filmTxt | Where-Object { $_ -notmatch '^#' -and $_.Trim() -ne "" })
 $frames = @(Get-ChildItem -LiteralPath $Out -Filter "frame_*.png")
 $endLine = Get-Content -LiteralPath $filmTxt | Where-Object { $_ -match '^# end' } | Select-Object -Last 1

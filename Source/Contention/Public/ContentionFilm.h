@@ -40,7 +40,7 @@ inline constexpr uint32 LeadTicks = TicksPerSecond;          // the camera start
 inline constexpr float AutoHeightMetres = 45.f;              // the auto-director's camera height (the bands' pitch)
 inline constexpr float CutMetres = 60.f;                     // a new shot further than this from the last is a cut, else an ease
 inline constexpr float EaseSeconds = 1.f;                    // the auto-director's ease between near shots
-inline constexpr float MinHeightMetres = 20.f, MaxHeightMetres = 60.f; // a camera script's heights
+inline constexpr float MinHeightMetres = 20.f, MaxHeightMetres = 150.f; // a camera script's heights (#1344: to the RTS view's 150)
 inline constexpr int32 MaxDetails = 10;                      // event details on one film.txt line before "+N more"
 inline constexpr double MatchTailSeconds = 3.0;              // frames go on this long (game time) after the match ends
 
@@ -125,7 +125,7 @@ struct FCameraKey
 	TOptional<float> Yaw;
 	float EaseSeconds = 0.f;
 };
-// A camera script: {"keys": [{"t": s, "at": [x, y]} or {"t": s, "follow": k, "offset": [dx, dy]}, plus "height" (20..60,
+// A camera script: {"keys": [{"t": s, "at": [x, y]} or {"t": s, "follow": k, "offset": [dx, dy]}, plus "height" (20..150,
 // default 40), "pitch" (-89..-2 or "bands", default "bands"), "yaw" (degrees, -90 looks north; default: keep), "move"
 // ("cut", default, or "ease") and "ease_s" (0.2..10, default 2)]}. Keys in rising t. False with Error naming the key.
 CONTENTION_API bool ParseCameraScript(const FString& Json, TArray<FCameraKey>& Out, FString& Error);
@@ -176,6 +176,8 @@ public:
 	void Update(UWorld& World, UContentionSimSubsystem& Subsystem, AContentionBattleView& View);
 	// The film is over (past To, or MatchTailSeconds after the match ended): the run can end.
 	bool IsDone() const { return bDone; }
+	// Frames written so far (#1344: a frame's line in the log is matched to it by this count).
+	int32 FramesWritten() const { return Frames; }
 	// "Film: N frames ... in <dir>" for the run's summary.
 	FString Summary() const;
 

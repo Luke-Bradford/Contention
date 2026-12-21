@@ -259,6 +259,26 @@
           "type": "object", "required": ["life_s", "alpha", "grow_x"], "additionalProperties": false,
           "properties": {"life_s": {"$ref": "#/$defs/pos"}, "alpha": {"$ref": "#/$defs/chance"}, "grow_x": {"$ref": "#/$defs/times"}}
         },
+        "muzzle_puff": {
+          "description": "#1344: one denser gun smoke puff per Shot over the haze (every class with a muzzle but tank_gun, rocket and missile), readable for about a second.",
+          "type": "object", "required": ["life_s", "alpha", "grow_x"], "additionalProperties": false,
+          "properties": {"life_s": {"$ref": "#/$defs/pos"}, "alpha": {"$ref": "#/$defs/chance"}, "grow_x": {"$ref": "#/$defs/times"}}
+        },
+        "impact_kick": {
+          "description": "#1344: a dense spurt of dust where a round strikes (not water or metal): puff_m x impact_scale across, growing to grow_x of that over life_s.",
+          "type": "object", "required": ["life_s", "alpha", "grow_x"], "additionalProperties": false,
+          "properties": {"life_s": {"$ref": "#/$defs/pos"}, "alpha": {"$ref": "#/$defs/chance"}, "grow_x": {"$ref": "#/$defs/times"}}
+        },
+        "cover_chip": {
+          "description": "#1344: the spark of a round striking a wall or building face (a CoverHit, or a near miss on the face): life_s, never under min_px.",
+          "type": "object", "required": ["life_s", "min_px"], "additionalProperties": false,
+          "properties": {"life_s": {"$ref": "#/$defs/pos"}, "min_px": {"$ref": "#/$defs/pos"}}
+        },
+        "near_miss": {
+          "description": "#1344: the share of misses at a man that strike beside him (his cover, or the ground just short of him) instead of past him, spread side_m either side of the line of fire.",
+          "type": "object", "required": ["share", "side_m"], "additionalProperties": false,
+          "properties": {"share": {"$ref": "#/$defs/chance"}, "side_m": {"$ref": "#/$defs/nonneg"}}
+        },
         "impact_linger": {
           "type": "object", "required": ["life_x", "alpha", "grow_x"], "additionalProperties": false,
           "properties": {"life_x": {"$ref": "#/$defs/times"}, "alpha": {"$ref": "#/$defs/chance"}, "grow_x": {"$ref": "#/$defs/times"}}
