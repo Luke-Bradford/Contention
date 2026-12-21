@@ -176,15 +176,18 @@ reaches a man lying behind 3.6 m of tank (research §2); fun first, the round st
   `combat.md` already lists: a man upstairs sees over a hulk. `BurningHulk` is low too.
 
 ### 4.4 Worked examples (still rifleman behind cover, calm shooter, clear line, 200 m; research script)
-| shooter (pen) | hits (× heavy `hit_mult`) | hurts behind a wall | behind an MBT hulk | behind an LTV hulk |
+| shooter (pen) | hits (× heavy `hit_mult`) | hurts behind a wall | behind any MBT hulk (side 6–10) | behind an LTV hulk (side 0–2) |
 | --- | --- | --- | --- | --- |
 | `rifle_556` (0) | 0.01858 | 0.00929 | 0.00929 | 0.00929 |
 | `gpmg_762` (1) | 0.02520 | 0.01260 | 0.01260 | 0.01260 |
 | `hmg_127` (3) | 0.02384 | 0.02384 | **0.01192** | 0.02384 |
-| `autocannon_30` (5; kind cannon: no `man_target` factors) | 0.17000 | 0.17000 | **0.08500** | 0.17000 (an APC hulk, side 4: 0.17000) |
+| `autocannon_30` (5; kind cannon: no `man_target` factors) | 0.17000 | 0.17000 | **0.08500** | 0.17000 |
 
 The rifle numbers: `0.35 + (0.08 − 0.35) × 200/400 = 0.215`; range factor `1 / (1 + (200/150)²) = 0.36`; × 0.6
-stationary × 0.4 heavy = 0.01858; half struck and stopped = 0.00929 (`combat.md` §3.6).
+stationary × 0.4 heavy = 0.01858; half struck and stopped = 0.00929 (`combat.md` §3.6). Each hulk column holds for
+every vehicle of its class: the script uses the class's lowest side armour (MBT 6, LTV 2 after the floor), and every
+pen in the table is at or below 6. An APC or IFV hulk (side 4) stops the first three rows like an MBT and lets the
+autocannon through (0.17000).
 
 ### 4.5 A live immobilised vehicle and its own hulk
 Its own hulk cells must not help it:
