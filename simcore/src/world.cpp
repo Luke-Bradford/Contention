@@ -1573,29 +1573,82 @@ void World::orderMove(std::uint32_t squadIndex, Vec2 target, Formation formation
     s.path.clear();
     s.pathNext = 0;
     clearManoeuvre(s);
+    refreshLeader(s);
+    const MoveRequest req = moveRequest(s.leader, target);
+    s.destination = req.destination;
+    switch (req.status) {
+    case MoveRequest::Status::NoLeader:
+        return; // nobody left to move; updateFormations() skips the squad
+    case MoveRequest::Status::NoGoal:
+    case MoveRequest::Status::OffMap:
+        return failMove(squadIndex);
+    case MoveRequest::Status::Ok:
+        break;
+    }
+    holdGoals(squadIndex);
+    s.pathTicket = paths_->submit(req.path);
+}
+
+World::MoveRequest World::moveRequest(std::uint32_t leader, Vec2 target) const {
     const GameplayGrid& grid = *config_.grid;
     const Scalar half = kCellSizeM * Scalar(0.5);
-    target.x = std::clamp(target.x, half, static_cast<Scalar>(grid.width()) * kCellSizeM - half);
-    target.y = std::clamp(target.y, half, static_cast<Scalar>(grid.height()) * kCellSizeM - half);
-    s.destination = target;
-    refreshLeader(s);
-    if (s.leader == kNoSoldier) return; // nobody left to move; updateFormations() skips the squad
-    const Mobility mobility = mobilityOf(s.leader);
-    const CellXY start = cellOf(soldierPosition(s.leader));
-    CellXY goal = cellOf(target);
+    MoveRequest r;
+    r.destination = {std::clamp(target.x, half, static_cast<Scalar>(grid.width()) * kCellSizeM - half),
+                     std::clamp(target.y, half, static_cast<Scalar>(grid.height()) * kCellSizeM - half)};
+    if (leader == kNoSoldier) return r; // NoLeader
+    const Mobility mobility = mobilityOf(leader);
+    const CellXY start = cellOf(soldierPosition(leader));
+    CellXY goal = cellOf(r.destination);
     if (!enterable(goal, mobility)) {
         const auto snapped = snapGoal(goal, mobility, start);
-        if (!snapped) return failMove(squadIndex);
+        if (!snapped) {
+            r.status = MoveRequest::Status::NoGoal;
+            return r;
+        }
         goal = *snapped;
-        s.destination = GameplayGrid::cellCentre(std::uint32_t(goal.x), std::uint32_t(goal.y));
+        r.destination = GameplayGrid::cellCentre(std::uint32_t(goal.x), std::uint32_t(goal.y));
     }
-    if (mobility == Mobility::Foot) s.destination = outsideFacade(*this, buildings_, s.destination);
-    if (!grid.inBounds(start.x, start.y)) return failMove(squadIndex);
-    holdGoals(squadIndex);
-    s.pathTicket = paths_->submit({.start = {std::uint32_t(start.x), std::uint32_t(start.y)},
-                                   .goal = {std::uint32_t(goal.x), std::uint32_t(goal.y)},
-                                   .mobility = mobility,
-                                   .maxExpansions = config_.pathMaxExpansions});
+    if (mobility == Mobility::Foot) r.destination = outsideFacade(*this, buildings_, r.destination);
+    if (!grid.inBounds(start.x, start.y)) {
+        r.status = MoveRequest::Status::OffMap;
+        return r;
+    }
+    r.status = MoveRequest::Status::Ok;
+    r.path = {.start = {std::uint32_t(start.x), std::uint32_t(start.y)},
+              .goal = {std::uint32_t(goal.x), std::uint32_t(goal.y)},
+              .mobility = mobility,
+              .maxExpansions = config_.pathMaxExpansions};
+    return r;
+}
+
+std::vector<Vec2> World::routeWaypoints(const std::vector<GridCell>& cells, Vec2 destination,
+                                        std::uint32_t leader) const {
+    std::vector<Vec2> path = pathWaypoints(cells, destination);
+    if (leader != kNoSoldier && mobilityOf(leader) == Mobility::Foot)
+        for (auto& p : path)
+            p = outsideFacade(*this, buildings_, p);
+    return path;
+}
+
+std::vector<Vec2> World::previewRoute(std::uint32_t squad, Vec2 target) const {
+    if (!paths_ || squad >= squads_.size()) return {};
+    const Squad& s = squads_[squad];
+    // apply()'s drops (#95, orders.md 6.2) and applyFiltered()'s other roads: an immobilised vehicle's Move
+    // is dropped (vehicles.md 8.5); a squad inside, boarding, aboard or dismounting leaves first
+    // (buildings.md 6.4, transport.md 4.3) and paths from the door or the ramp later. One still walking to a
+    // building or a carrier drops that and takes the Move as built.
+    const bool leavesFirst =
+        hasInside(s) || (s.mountState != MountState::None && s.mountState != MountState::Approaching);
+    if (!moveTargetUsable(s, target) || hasImmobilised(s) || leavesFirst) return {};
+    const Command move{.player = s.owner, .type = CommandType::Move, .squad = squad, .target = target};
+    if (brokenFilter(move) == BrokenOrder::Drop) return {};
+    const std::uint32_t leader = leaderFor(s);
+    const MoveRequest req = moveRequest(leader, target);
+    if (req.status != MoveRequest::Status::Ok) return {};
+    Pathfinder finder = paths_->finder(); // the queue's heuristic floor; begin() starts a fresh search
+    const PathResult found = finder.find(req.path);
+    if (found.status != PathStatus::Found) return {};
+    return routeWaypoints(found.cells, req.destination, leader);
 }
 
 // #420: real squads take the nearest position in the new formation. When a move order turns the formation
@@ -1734,10 +1787,7 @@ void World::takePaths() {
             if (s.pathTicket != done.ticket) continue;
             s.pathTicket = 0;
             if (done.result.status == PathStatus::Found) {
-                s.path = pathWaypoints(done.result.cells, s.destination);
-                if (s.leader != kNoSoldier && mobilityOf(s.leader) == Mobility::Foot)
-                    for (auto& p : s.path)
-                        p = outsideFacade(*this, buildings_, p);
+                s.path = routeWaypoints(done.result.cells, s.destination, s.leader);
                 s.pathNext = 0;
             } else {
                 failMove(si);
@@ -2125,20 +2175,9 @@ std::vector<HaltPlan> World::planHalts(std::span<const HaltPlanRequest> requests
         // ground (no such ground near: the move fails and nobody halts anywhere new).
         Vec2 dest = r.destination;
         if (paths_) {
-            const GameplayGrid& grid = *config_.grid;
-            const Scalar half = kCellSizeM * Scalar(0.5);
-            dest.x = std::clamp(dest.x, half, static_cast<Scalar>(grid.width()) * kCellSizeM - half);
-            dest.y = std::clamp(dest.y, half, static_cast<Scalar>(grid.height()) * kCellSizeM - half);
-            const Mobility mobility = mobilityOf(leader);
-            const CellXY start = cellOf(soldierPosition(leader));
-            CellXY goal = cellOf(dest);
-            if (!enterable(goal, mobility)) {
-                const auto snapped = snapGoal(goal, mobility, start);
-                if (!snapped) continue;
-                dest = GameplayGrid::cellCentre(std::uint32_t(snapped->x), std::uint32_t(snapped->y));
-            }
-            if (mobility == Mobility::Foot) dest = outsideFacade(*this, buildings_, dest);
-            if (!grid.inBounds(start.x, start.y)) continue;
+            const MoveRequest req = moveRequest(leader, dest);
+            if (req.status != MoveRequest::Status::Ok) continue;
+            dest = req.destination;
         }
         plan.destination = dest;
 
@@ -2802,35 +2841,61 @@ void World::updateSpotting() {
     const Tick until = tick_ + secondsToTicks(rules.memoryS);
     const std::size_t n = posX_.size();
     // signature x posture per soldier; 0 for the dead and air units, which are outside ground spotting.
-    for (std::uint32_t i = 0; i < n; ++i) {
-        const ClassSight& cs = rules.classSight(classOf(i));
-        // transport.md 6: a passenger is never spotted.
-        spotSignature_[i] = hp_[i] > 0 && !cs.air && !aboard(i) ? cs.signature * spotPosture(i) : Scalar(0);
-    }
+    for (std::uint32_t i = 0; i < n; ++i)
+        spotSignature_[i] = spotSignatureOf(i);
     for (std::uint32_t o = 0; o < n; ++o) {
-        if (hp_[o] <= 0 || aboard(o)) continue; // transport.md 6: a passenger never spots
-        if (rules.classSight(classOf(o)).air) continue;
+        if (!spotsAsObserver(o)) continue;
         std::vector<Tick>& row = spottedUntil_[owner_[o]];
         const Vec2 from = soldierPosition(o);
         const CellXY fromCell = cellOf(from);
         const Scalar spotRange = soldierEye(o); // 2.6: the unit's optics, further when elevated
         for (std::uint32_t t = 0; t < n; ++t) {
             if (spotSignature_[t] <= 0 || owner_[t] == owner_[o] || row[t] == until) continue;
-            const Vec2 at = soldierPosition(t);
-            const Scalar dSq = lengthSq(at - from);
-            Scalar range = spotRange * spotSignature_[t];
-            if (dSq > range * range) continue;
-            const CellXY atCell = cellOf(at);
-            // Concealment is as built for an elevated pair too (buildings.md 7.3): a man behind a hedge is
-            // still hard to make out from upstairs; only the ray's opacity ignores the hedge (7.2).
-            range *= Scalar(1) - coverAgainst(config_.grid, rules, atCell, fromCell, false).concealment;
-            if (dSq > range * range) continue;
-            const Scalar opacity = sightOpacity(fromCell, atCell, elevatedPair(o, t));
-            if (opacity >= Scalar(1)) continue;
-            range *= Scalar(1) - opacity;
-            if (dSq <= range * range) row[t] = until;
+            if (spots(o, spotRange, from, fromCell, t, spotSignature_[t], soldierPosition(t))) row[t] = until;
         }
     }
+}
+
+Scalar World::spotSignatureOf(std::uint32_t i) const {
+    const ClassSight& cs = rules_->classSight(classOf(i));
+    // transport.md 6: a passenger is never spotted.
+    return hp_[i] > 0 && !cs.air && !aboard(i) ? cs.signature * spotPosture(i) : Scalar(0);
+}
+
+bool World::spotsAsObserver(std::uint32_t o) const {
+    // transport.md 6: a passenger never spots; air units are outside ground spotting.
+    return hp_[o] > 0 && !aboard(o) && !rules_->classSight(classOf(o)).air;
+}
+
+// The checks run cheapest first (distance against the range before concealment, then before LOS); neither
+// changes the result.
+bool World::spots(std::uint32_t o, Scalar eye, Vec2 from, CellXY fromCell, std::uint32_t t, Scalar signature,
+                  Vec2 at) const {
+    const Scalar dSq = lengthSq(at - from);
+    Scalar range = eye * signature;
+    if (dSq > range * range) return false;
+    const CellXY atCell = cellOf(at);
+    // Concealment is as built for an elevated pair too (buildings.md 7.3): a man behind a hedge is still hard
+    // to make out from upstairs; only the ray's opacity ignores the hedge (7.2).
+    range *= Scalar(1) - coverAgainst(config_.grid, *rules_, atCell, fromCell, false).concealment;
+    if (dSq > range * range) return false;
+    const Scalar opacity = sightOpacity(fromCell, atCell, elevatedPair(o, t));
+    if (opacity >= Scalar(1)) return false;
+    range *= Scalar(1) - opacity;
+    return dSq <= range * range;
+}
+
+bool World::knownEnemySees(PlayerId side, std::uint32_t soldier, Vec2 at) const {
+    if (!rules_ || soldier >= posX_.size() || owner_[soldier] != side) return false;
+    if (!onMap(at)) return false; // finite and, with a grid, on the map
+    const Scalar signature = spotSignatureOf(soldier);
+    if (signature <= 0) return false;
+    for (std::uint32_t o = 0; o < posX_.size(); ++o) {
+        if (owner_[o] == side || !spottedBy(side, o) || !spotsAsObserver(o)) continue;
+        const Vec2 from = soldierPosition(o);
+        if (spots(o, soldierEye(o), from, cellOf(from), soldier, signature, at)) return true;
+    }
+    return false;
 }
 
 bool World::canEngage(std::uint32_t shooter, std::uint32_t target) const {
