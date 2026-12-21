@@ -300,12 +300,12 @@ def build_material(albedo, substrate, sets, warp_tex, traffic_tex, name="M_ValeG
     g.link(wp, "", xy, "")
     metres = g.mul(10, xy, 0.01)                 # world metres: x east, y = -sim y
     mx, my = g.chan(9, metres, "R"), g.chan(9, metres, "G")
+    sim_y = g.mul(9, my, -1.0)  # sim y (north); world y is -sim y. One node: the maps' v and the edge distance below both read it.
     # The two maps: u = x / 1024, v = y / 1024 (the first row is the south).
-    map_uv = g.vec(8, g.mul(8, mx, 1.0 / MAP_M), g.mul(8, my, -1.0 / MAP_M))
+    map_uv = g.vec(8, g.mul(8, mx, 1.0 / MAP_M), g.mul(8, sim_y, 1.0 / MAP_M))
     # #1309: past the map's edges (the terrain skirt, ContentionTerrain::BuildSkirt) the clamped maps repeat their edge texels
     # outwards, which drew the ground as long straight streaks beyond every edge. Out there both maps are read blurred:
     # vale_ground_rules.outside_m and outside_mip_bias as nodes. Inside the map the bias is log2(1) = 0: the maps read as before.
-    sim_y = g.mul(9, my, -1.0)
 
     def max_of(col, a, b):
         return g.op(unreal.MaterialExpressionMax, col, a, b)
