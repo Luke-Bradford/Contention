@@ -4351,7 +4351,7 @@ void AContentionBattleView::PresentBuildingDamaged(uint32 Building, int32 State,
 	const IConsoleVariable* Mode = IConsoleManager::Get().FindConsoleVariable(TEXT("Contention.CollapseDust"));
 	UE_LOG(LogContention, Display,
 		TEXT("Collapse dust: building %s state %d (fallen half %s): %d spans emitted on %d faces [face:length %s], %d roll sites %.2f m "
-			 "apart, %d dust particles laid (Contention.CollapseDust %d: 1 or 2 the rolls, 0 the old ring's puffs)"),
+			 "apart, %d dust particles laid (Contention.CollapseDust %d: 1, 2 or 3 the rolls, 0 the old ring's puffs)"),
 		UTF8_TO_TCHAR(Map->buildings[Building].id.c_str()), State, HalfName, Spans.Num(), Faces, *SpanFaces,
 		Sites.Num(), StepM, Laid, Mode ? Mode->GetInt() : -1);
 }

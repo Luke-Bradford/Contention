@@ -100,6 +100,8 @@ public:
 	static TArray<FString> FlipMaterialPaths();
 	// The book an open-ground round's dust kick plays (#1046): mirrored on half the hits, so its material is two-sided.
 	static FString DustKickMaterialPath();
+	// #1220/#1249: the grey clip's material the smoke screens draw with (their own instances of it), for the tests.
+	static FString ScreenSmokeMaterialPath();
 
 private:
 	// MgBurst (#1075): one visual round of an MG Shot from Codex's burst atlas (FParticle::Cell its take).
@@ -154,6 +156,9 @@ private:
 		// EKind::Flip of EBook::GreySmoke drawn with the smoke screens' material (#1227: a collapse roll; its six-way shadow side
 		// lifted, as #1220's overlapping puffs need), fading out over its life, sorted with the screens.
 		bool bScreenMid = false;
+		// With bScreenMid: drawn in Codex's low rolling screen clip instead of the grey one (#1249: Contention.CollapseDust 3, the
+		// trial of the bank clip on the collapse rolls).
+		bool bBankMid = false;
 	};
 
 	struct FTracer
@@ -447,6 +452,7 @@ private:
 		FLinearColor Colour = FLinearColor::White;
 		float Alpha = 0.f;
 		float Age = 0.f; // 0..1 through the clip
+		bool bBank = false; // #1249: in Codex's low rolling screen clip (BankSmoke), else the grey clip (ScreenSmoke)
 	};
 	// The sim's smoke clouds: the old round sprites into Xf / Data / Dist, and (#1220, Contention.SmokeScreen 1 with the clips
 	// built) the grenade, discharger and mortar smoke clouds and the blast dust clouds as lit clip puffs into Screens instead.
@@ -472,6 +478,13 @@ private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> ScreenSmoke;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ScreenSmokeMid;
 	float ScreenSmokeShadow = -1.f; // the SixWayShadow last set on ScreenSmokeMid
+	// #1249: smoke screens in Codex's low rolling screen clip (Bank916Kit, tools/unreal/setup_screen_bank.py): the same grey clip
+	// material through a dynamic instance of its own with the bank's three sheets, same shadow, same five floats. Null unless all
+	// three sheets are built (then every screen draws in the grey clip, as #1220). Blast dust and the wrecks never use it; the
+	// collapse rolls only with Contention.CollapseDust 3 (a trial).
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> BankSmoke;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BankSmokeMid;
+	float BankSmokeShadow = -1.f; // the SixWayShadow last set on BankSmokeMid
 	bool MgBurstReady() const;
 	// #1104: Codex's wake strip (ContentionVfx::WakeMaterialPath): the rocket and missile trail's line segments, six floats per
 	// instance, sorted far to near on their own and drawn before the puffs. Null when the material is missing: the trail then
