@@ -18,8 +18,8 @@ shapes, and carry the same feature layer.
 | `data/combat_rules.json` → `features` | sight and cover per feature type (#72) | `combat_rules.schema.json` |
 
 Feature types are exactly the keys of `combat_rules.json` → `features`: `hedge`, `wall`, `building`,
-`hulk`. Maps place `hedge`, `wall` and `building`; hulks come from destroyed vehicles later, but have a
-`features.csv` row now so every key has one.
+`hulk`. Maps place `hedge`, `wall` and `building`; hulks are placed by the sim when a vehicle dies or is
+immobilised (`wrecks.md`, #1319, designed), never by a map.
 
 **Map props (#248, designed in `props.md`, not built):** maps may also place small features of five prop
 types, `vehicle`, `shed`, `pile`, `bales` (polygons) and `fence` (a line), with their numbers in

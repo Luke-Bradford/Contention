@@ -369,7 +369,9 @@ A squad takes cover in the step where it **halts**: `moving` goes from true to f
 3. rallying (`combat.md` §4.4: the built rule stops the squad where it is);
 4. `MoveFailed` (§10.1 rule 1);
 5. the careful pace's halt on contact (`orders.md` §3 rule 4, #118), once built: an ambush advance that
-   halts drops its men into the hedge line.
+   halts drops its men into the hedge line;
+6. a halted squad with a man beside a vehicle that has just brewed up (`wrecks.md` §5.4, #1319, designed): the heat
+   drives him out.
 
 It does **not** take cover on spawn, while moving, while waiting for a path, or because it comes under
 fire while halted (§11.6). Squads that halt in the same step take cover in **squad index order** (the

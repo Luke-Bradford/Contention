@@ -461,7 +461,7 @@ Statistical tests: fixed seed, tolerance as given. "Outcomes off" means test dat
 
 ### 8.11 Not yet
 KE penetration falling off with range; ERA, APS and slat; hit location by turret/hull; damage that
-scales with margin; ammunition remaining; fires that spread; hulks as map features (`combat.md` "hulk");
+scales with margin; ammunition remaining; fires that spread; hulks as map features: `wrecks.md` (#1319, designed);
 re-crewing; repair by engineers; partial M-/F-kills (slowed, slower reload); shooters refusing targets
 they cannot penetrate; per-unit crew size (3-man autoloader tanks). Carried infantry in a hit IFV/APC: `transport.md` §8 (#324).
 

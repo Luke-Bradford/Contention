@@ -361,6 +361,26 @@
     "aim_point_m": 2.0,
     "hull_down": {"hit_mult": 0.5}
   },
+  "hulks": {
+    "doc": "docs/design/wrecks.md (#1319): a vehicle that dies, or is immobilised (immobilised true), lays its hull's footprint (footprint_m per class: cells whose centre is inside the hull rectangle, plus its own cell) on the World's grid as hulk cells in the tick it happens. Cold hulk cells read features.hulk and features.csv hulk; a round struck on one is stopped when its pen <= max(cover.heavy.block_pen, the hulk's unit armour at stop_armour). A brewed-up vehicle's hulk burns for burning.burn_s: its cells read burning.row (no cover, slow on foot, no vehicles), it makes one fire smoke cloud, and cells within heat_cells of it rank 0 for taking cover. Read by the sim from S-HULK; inert until then.",
+    "enabled": true,
+    "immobilised": true,
+    "footprint_m": {
+      "mbt":       {"length_m": 7.6, "width_m": 3.6},
+      "ifv":       {"length_m": 6.8, "width_m": 3.2},
+      "apc":       {"length_m": 7.4, "width_m": 2.9},
+      "truck":     {"length_m": 6.0, "width_m": 2.5},
+      "artillery": {"length_m": 7.2, "width_m": 3.4},
+      "aa":        {"length_m": 7.4, "width_m": 3.3}
+    },
+    "stop_armour": "side",
+    "burning": {
+      "burn_s": 180,
+      "heat_cells": 2,
+      "row": {"cover": "none", "concealment": 0.3, "opacity": 1.0, "peek": true, "mult_foot": 6.0, "mult_wheeled": 0, "mult_tracked": 0},
+      "smoke": {"radius_m": 8, "build_s": 20, "fade_s": 30}
+    }
+  },
   "destruction": {
     "doc": "Destruction (#610, PO direction 2026-12-10): every weapon against every scenery class. Rules, worked examples and tests: docs/design/destruction.md. Built: props (#612), cells (#613), buildings (#614) and lone trees (#617: the matrix column `tree`, classes.tree; its snapped and felled rows are the trunk, the one row that stops wheels on a passable cell). matrix = points per struck round (direct fire) or per impact (HE); splash_cells = how far round cell(I) an impact also gives half points.",
     "max_points": 10000,

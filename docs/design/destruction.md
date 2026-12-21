@@ -68,7 +68,7 @@ battle.
 | `vehicle` prop | parked → shot up → burning → husk; flipped; crushed | cover until it burns or is crushed | glass, holes, flames | §4 |
 | `shed`, `pile`, `bales` | holed / flattened; scattered; burning / burnt / scattered | cover or concealment gone | splinters, burning hay | §4 |
 | building | §19 states 0–4 as built, plus **faces** holed and the **half that falls** | the windows that were hit are worse; you choose which side comes down | holes per 2 m section, dust | §8 |
-| military wrecks | none (a dead vehicle is not an obstacle, as built) | | burning hulk | §18 |
+| military wrecks | burning → cold hulk (`wrecks.md`, #1319, designed; not destructible) | cover, sight and an obstacle once cold; smoke and heat while burning | burning hulk | `wrecks.md` |
 
 ## 3. Data: `combat_rules.json` → `destruction`
 The sim does not read this block until the sim issues of §17; the loader will treat it as optional, as
@@ -700,6 +700,6 @@ All in `M5 Slice`, by role, not `ai-ready` until the lead releases them, except 
 
 ## 18. Not yet
 Fire that spreads (hedges, fields, props; buildings: `building-fire.md`, #714); burning props as sim smoke sources (`combat.md` §6);
-military vehicle hulks as map features (`vehicles.md` §8.11); engineers clearing trunks, rubble and craters;
+destroying, pushing or towing military vehicle hulks (`wrecks.md` §16); engineers clearing trunks, rubble and craters;
 repair; tree bursts (shells bursting in crowns); props pushed rather than crushed. Per-floor building damage, damage
 where it lands and ground deformation: `destruction-v2.md` (#833).
