@@ -570,6 +570,36 @@ def missiles_errors(doc: dict, weapons: dict[str, dict]) -> list[str]:
     return errors
 
 
+STANCE_ORDER = ("prone", "crouched", "standing")  # height-sight.md §2.1: eye heights strictly rise in this order
+
+
+def height_sight_errors(doc: dict) -> list[str]:
+    """Cross-checks on combat_rules.json `height_sight` (#1322, docs/design/height-sight.md §2.1, §14 item 1). The
+    block is optional (review lesson 61): absent, nothing is checked. The schema covers shapes, ranges and keys.
+
+    1. stance_m: prone < crouched < standing, strictly.
+    2. class_m: each class's hull_m <= sight_m (a hull-down vehicle shows its hull at or below its sights).
+    3. class_m covers exactly the ground vehicle classes: not air and not uses_cover, the same set the
+       vehicle_damage crew check uses (infantry and engineers take their heights from stance_m)."""
+    if "height_sight" not in doc:
+        return []
+    hs, where = doc["height_sight"], "combat_rules.json: height_sight"
+    errors: list[str] = []
+    st = hs["stance_m"]
+    for low, high in zip(STANCE_ORDER, STANCE_ORDER[1:]):                                # 1
+        if not st[low] < st[high]:
+            errors.append(f"{where}.stance_m: {low} {st[low]} must be below {high} {st[high]}")
+    for cls, row in hs["class_m"].items():                                               # 2
+        if not row["hull_m"] <= row["sight_m"]:
+            errors.append(f"{where}.class_m.{cls}: hull_m {row['hull_m']} must not exceed sight_m {row['sight_m']}")
+    vehicles = {c for c, uc in doc["unit_classes"].items() if not uc["air"] and not uc["uses_cover"]}  # 3
+    for missing in sorted(vehicles - set(hs["class_m"])):
+        errors.append(f"{where}.class_m has no row for ground vehicle class '{missing}'")
+    for extra in sorted(set(hs["class_m"]) - vehicles):
+        errors.append(f"{where}.class_m: '{extra}' is not a ground vehicle class")
+    return errors
+
+
 CARRIER_CLASSES = ("apc", "ifv")  # transport.md §18 check 1: the unit classes that may have seats
 
 
@@ -1204,6 +1234,7 @@ def main() -> int:
         errors.extend(building_damage_errors(rules_doc))
         errors.extend(building_fire_errors(rules_doc))
         errors.extend(missiles_errors(rules_doc, {w["id"]: w for w in weapons}))
+        errors.extend(height_sight_errors(rules_doc))  # #1322
         errors.extend(transport_errors(rules_doc, {u["id"]: u for u in units}))
         errors.extend(optics_errors(rules_doc, {u["id"]: u for u in units}))
         errors.extend(arcs_errors(rules_doc, {u["id"]: u for u in units}, {w["id"]: w for w in weapons}))
