@@ -1,4 +1,4 @@
-# Wrecks: destroyed and immobilised vehicles become cover (v1: #1319 designed, not built; issues §15)
+# Wrecks: destroyed and immobilised vehicles become cover (v1: #1319 designed, not built; build issues #1334, #1335, #1337, §15)
 
 *Today a destroyed vehicle is never cover: `combat.md` §1.2 lists "Hulk (vehicle wreck, later)", `simcore` has
 `Feature::Hulk` with its sight row (`combat_rules.json` → `features.hulk`) and its movement row (`features.csv`
@@ -122,8 +122,8 @@ rows when P is on a cell edge (1 m each side). Over positions it averages out (�
 - **Another living vehicle** standing in a footprint cell (vehicles drive through one another; a column killed nose
   to tail overlaps) drives out freely: the built guard refuses a step only *into* a blocked cell, and a vehicle
   already standing in one moves (`vehicles.md` §9.7 "as built"; `Pathfinder` starts from an impassable cell). A
-  vehicle whose path crosses new hulk cells meets the guard there: back-off, and after `maxBackoffs` a
-  `MoveFailed` (built, §13).
+  vehicle whose route crosses new hulk cells plans again (§6); if it still meets one, the guard holds it there:
+  back-off, and after `maxBackoffs` a `MoveFailed` (built, §13).
 
 ## 4. Cover and sight of a cold hulk
 
@@ -157,12 +157,11 @@ pen ≤ max(cover.heavy.block_pen, armour[stop_armour] of the hulk's vehicle's u
 with `hulks.stop_armour` = `side` (the `armour_side` column of `units.csv`; `none` = the `heavy` row's `block_pen`
 alone). No new draw: `u2` is drawn exactly as built.
 
-| hulk | `armour_side` | stops (pen ≤) | goes through |
+| hulk (`units.csv`, every faction) | `armour_side` | stops (pen ≤) | goes through |
 | --- | --- | --- | --- |
-| Ardent `adc_mbt` | 8 | rifles (0), GPMG (1), HMG (3), 30 mm autocannon (5) | 120/125 mm guns, rockets, ATGMs |
-| Kordan `edp_mbt` | 7 | the same | the same |
-| IFVs, APCs | 4 | rifles, GPMG, HMG | autocannon and up |
-| light vehicles, trucks | 0–1 | rifles, GPMG (the heavy row's 2) | HMG and up, as a wall |
+| main battle tanks | 6–10 | rifles (0), GPMG (1), HMG (3), 30 mm autocannon (5) | tank guns, rockets, ATGMs |
+| IFVs, APCs; the heavier artillery and air-defence vehicles | 3–4 | rifles, GPMG, HMG | autocannon and up |
+| trucks, light vehicles, the lighter artillery and air-defence vehicles | 0–2 | rifles, GPMG (the heavy row's 2) | HMG and up, as a wall |
 
 **Realism:** a tank's side armour defeats heavy machine-gun and light autocannon fire; a burnt-out truck is an engine
 block and little else. Shaped-charge and kinetic rounds through a hull "go through" here, which overstates what
@@ -199,9 +198,22 @@ Its own hulk cells must not help it:
 ## 5. A burning hulk
 
 ### 5.1 The row
-While `burning`, the hulk's cells hold the new grid feature **`Feature::BurningHulk`** (appended after `Ruin`,
-value 11; like `Ruin`, never in a map file: only a World's own grid holds it). Its rows come from
-`hulks.burning.row`:
+While `burning`, the hulk's cells hold the new grid feature **`Feature::BurningHulk`** = 11, appended after `Ruin`;
+like `Ruin`, never in a map file (`featureFromName` has no name for it, as for `Ruin`): only a World's own grid
+holds it.
+**`kFeatureCount` becomes 12**, so the destruction slots (`destructionFeature(slot)` = `kFeatureCount + slot`, today
+11 + slot) move to 12 + slot and `kGridFeatureCount` grows by one. What that touches, all in S-HULK (or U-HULK for
+`Source/`):
+- the `static_assert` on the feature count in `data.cpp` (the values no map holds become None, Ruin, BurningHulk);
+- every `switch` over `Feature`: `isLowFeature` (`los.h`: `BurningHulk` is low), `featurePriority` (`map.cpp`:
+  0, never placed by a map);
+- the two content-hash loops over `0 … kFeatureCount − 1` in `DataTables::contentHash` (`terrain.featureMultiplier`
+  and `CombatRules::features`) **skip `BurningHulk`**: its row is hashed with the `hulks` block, as the destruction
+  rows are hashed with theirs, so data without the block keeps its content hash;
+- the presentation's per-type arrays sized `kFeatureCount` (`ContentionMapView.cpp`) and the overlay colour test
+  (`ContentionPropsTests.cpp`): U-HULK.
+
+Its rows come from `hulks.burning.row`:
 
 | Key | Value | Why |
 | --- | --- | --- |
@@ -210,8 +222,11 @@ value 11; like `Ruin`, never in a map file: only a World's own grid holds it). I
 | `opacity`, `peek` | 1.0, true | flames and hull still block sight, as a cold hulk |
 | `mult_foot`, `mult_wheeled`, `mult_tracked` | 6.0, 0, 0 | paths go round it (as a burning car, `destruction.md` §4); vehicles cannot pass |
 
-`CombatRules::features[BurningHulk]` and the terrain rules' `featureMultiplier[BurningHulk]` are filled from this row
-at load (the destruction loader's pattern for its rows).
+`CombatRules::features[BurningHulk]` is filled from this row at load. Its movement multipliers go into the loaded
+`DataTables::terrain.featureMultiplier[BurningHulk]` once both files are read, so every World's copy of the terrain
+rules (`config_.data->terrain`, `destrTerrain_`, `ruinTerrain_`: all are copies of it) carries the row and no
+rebuild, whichever copy it uses, can give a burning hulk cell another cost. Without the block the entry stays at its
+default (the cell never exists).
 
 ### 5.2 How long
 `burning.burn_s` = **180 s** (3,600 ticks) from the tick it began, `tb`. In the hulk step of the first tick with
@@ -246,8 +261,9 @@ While a hulk burns:
 1. **Rank.** `rank(c)` (`formations.md` §11.1) of a heat cell is **0**, whatever its cover or hiddenness. Every
    reader of rank inherits this with no other change (§7): the halt's and the under-fire cover search never choose a
    heat cell (they need a rank above `here`), a man in one counts as "in the open" for the HUD's pip and dots, the
-   wounded crawl and the drag never end beside a fire. Without it, the fire cloud makes the cells round the wreck
-   "hidden" (rank 2) and the search would send men to stand in the flames.
+   wounded crawl and the drag never end beside a fire. Without it, cells just behind the burning hull (its opacity 1
+   blocks rays to cells beyond peek reach) and cells beside other cover near the wreck still rank 1 or 2, and the
+   search would send men to stand by the flames. (`coverRank` reads no smoke: the fire cloud plays no part here.)
 2. **Eviction.** In the hulk step of tick `tb`, after every stage change of that step: each squad in index order
    that is not `moving`, not broken, with garrison state `None` and mount state `None`, and with a living member
    whose class uses cover standing in a heat cell of a hulk that began burning this tick, **takes cover as at a
@@ -261,14 +277,19 @@ While a hulk burns:
 `burning.heat_cells` = 2: a man within 4 m of the burning hull (beyond its cells) is too close.
 
 ## 6. Movement
-Hulk cells change the grid's movement costs (`grid.rebuildCostsAt` with the World's terrain rules, which now carry
-the `BurningHulk` row), and the path finder rescans once per hulk step that changed a cell
+Hulk cells change the grid's movement costs (each changed cell is written as §8.1 step b says, with terrain rules
+that carry the `BurningHulk` row, §5.1), and the path finder rescans once per hulk step that changed a cell
 (`Pathfinder::refreshCosts`, as the destruction step does):
-- **Infantry** path round or climb over: cold ×2.0 (a hulk 2 cells wide costs as much as 4 cells of open ground), burning
-  ×6.0.
+- **Infantry** path round or climb over: cold ×2.0 (a hulk 2 cells wide costs as much as 4 cells of open ground),
+  burning ×6.0.
 - **Vehicles** cannot enter a hulk cell (wheeled and tracked 0 in both rows). Goals that fall on one snap to the
-  nearest cell they can enter (`snapGoal`, built). Paths found before the hulk existed are not re-planned: the guard
-  of `vehicles.md` §9.7 stops the vehicle at the hulk, it backs off, and after `maxBackoffs` the move fails (§13).
+  nearest cell they can enter (`snapGoal`, built). **Routes are checked again:** after its `refreshCosts` the hulk
+  step runs the destruction step's `repathBlocked` (`destruction.md` §10: a squad with a driving vehicle leader
+  that waits for its path or whose remaining route crosses a cell it cannot enter plans again to the same
+  destination, or halts with `MoveFailed`), with one change: for the hulk step it tests wheeled **and tracked**
+  leaders, each with its own mobility (a parameter; the trunk step's call stays wheeled-only, so no run without hulks
+  moves). A vehicle standing on a hulk cell can still leave (the route test skips its first cell; the path finder
+  accepts an impassable start). The prototype measured in §11 did not re-plan; S-HULK's re-soak measures it.
   The tight-cell cost (`vehicles.md` §9.3, V1) treats hulk cells as blocked neighbours, so paths keep a cell clear
   of them.
 
@@ -276,9 +297,11 @@ the `BurningHulk` row), and the path finder rescans once per hulk step that chan
 **Nothing changes in the search itself: it reads cover generically.** Every halted-squad cover search
 (`formations.md` §11.4), the under-fire re-take (§13.4, 6 m), the react-to-contact dive and the bound's dives
 (`drills.md` §3, §4), the wounded crawl and the drag (`drills.md` §6) and the HUD's cover rank all call one function,
-`World::coverRank`, which reads `coverAgainst` and `losOpacity` on the World's own grid (`config_.grid` points at
-it). A cold hulk cell is a heavy feature with opacity 1, so the cell behind it ranks 2 exactly as the cell behind a
-wall; candidates may not be feature cells and the walk to them may not visit one (§11.4 step 3), so men take cover
+`World::coverRank`, which reads `coverAgainst` and `losOpacity` on the World's grid `config_.grid`. **The World owns
+its grid copy whenever `hulks.enabled` is true** (added to the ownership condition in the World's constructor beside
+building damage, breaching and destruction), so hulk cells are never written to a grid another World shares. A cold
+hulk cell is a heavy feature with opacity 1, so the cell behind it ranks 2 exactly as the cell behind a wall;
+candidates may not be feature cells and the walk to them may not visit one (§11.4 step 3), so men take cover
 **behind** a hulk and never climb over it to get there. The only new reads are §5.4's heat rank and §4.5's own-hulk
 concealment.
 
@@ -299,7 +322,12 @@ sides see. Nothing changes in `commander.cpp`.
    b. **New hulks and brew-ups:** each vehicle that died or was immobilised in this apply step, in soldier index
       order: place its hulk (§2, §3) or turn its existing hulk burning (§2 item 2); a hulk that begins burning
       adds its fire cloud (§5.3);
-   c. if a cell changed in a or b: one `refreshCosts`;
+   - **Writing a cell** (here, in a, and in the snapshot restore): set its owner in `hulkAt`, then, when the cell
+     rules are on (`cellsOn_`), call `settleCell(c)`, which (with §8.3's priority) sets the stage's feature, hides a
+     crater under it and rebuilds the costs with `destrTerrain_`; otherwise `setFeature` to the stage's feature and
+     `rebuildCostsAt` with `config_.data->terrain` (the rules `clearGapCell` uses; both carry the `BurningHulk`
+     row, §5.1);
+   c. if a cell changed in a or b: one `refreshCosts`, then `repathBlocked` for wheeled and tracked leaders (§6);
    d. **Eviction** (§5.4 item 2) for the hulks that began burning in b.
 
    Hulk cells are on the grid from step 6 of the death tick: the rest of this tick (building fire, building damage,
@@ -314,14 +342,19 @@ in footprint order. Hashed **only when the list is non-empty**, so a run in whic
 immobilised keeps its state hash (its content hash moves once, §12). Derived, not hashed: the per-cell owner table
 (`hulkAt`: vehicle or none), the cells' grid features and costs.
 
-**Snapshot:** saved and restored with the list; on load, after the grid's other layers are restored (lines,
-trees, craters, ruins, props), the owner table is rebuilt and each hulk's cells are set to its stage's feature
-with costs rebuilt, then one `refreshCosts`. `kSnapshotVersion` + 1.
+**Snapshot:** the list is always written (its count first, 0 included), so a save needs no presence flag. On
+load each value is checked before it is stored, and the load is refused at the first bad one: a non-empty list
+when `hulks.enabled` is false; `vehicle` not a vehicle's soldier index, or listed twice; `stage` not 0 or 1;
+`stageTick` after the saved tick, or for a burning hulk more than `round(burn_s × 20)` ticks before it; a cell
+count over 25; a cell off the grid or owned by an earlier hulk. Then, after the grid's other layers are restored
+(lines, trees, craters, ruins, props), the owner table is rebuilt and each hulk cell is written as §8.1 step b
+says, then one `refreshCosts`. `kSnapshotVersion` + 1, with one refusal test per check.
 
 ### 8.3 Other grid layers under a hulk
 `World::settleCell` rewrites a line cell's feature from its line state (`destruction.md` §5). A hulk cell keeps its
 hulk feature there: **a cell with an owner in `hulkAt` reads its hulk's stage feature, before the line state and the
-trunk**, and its crater waits under it (craters show only on a featureless cell, built). Nothing removes a hulk
+trunk**, and its crater waits under it: `settleCell` shows a crater only on a featureless cell (built), which is why
+every hulk cell write goes through it when the cell rules are on (§8.1 b). Nothing removes a hulk
 (§16), so the line state never shows again.
 
 ### 8.4 Events, read API
@@ -332,8 +365,8 @@ trunk**, and its crater waits under it (craters show only on a featureless cell,
 
 ### 8.5 Cost
 At most one footprint (25 cell tests) per vehicle loss; the heat test runs only while a hulk burns: a scan of the
-burning hulks' cells (≤ 25 each) per `coverRank` call. The prototype changed slice run time by less than its noise
-(research §4).
+burning hulks' cells (≤ 25 each) per `coverRank` call; the slice saw at most five brew-ups in a match in 1,800
+prototype matches (research §4.2).
 
 ## 9. What the player sees (adds to `hud.md`; Unreal follow-up U-HULK)
 - **Cover indicator: nothing new.** The section pip, the in-cover count and the per-man dots read
@@ -346,7 +379,12 @@ burning hulks' cells (≤ 25 each) per `coverRank` call. The prototype changed s
 - **Presentation reads the live grid.** Every presentation read of a cell's feature or cover that must agree with the
   sim (the cover impact point `ContentionImpacts::CoverImpactPoint`, its audio and VFX callers, the cover overlay)
   takes `World::grid()`, not the map's static grid (`UContentionSimSubsystem::GetGrid`), or hulk cells, ruins and
-  crushed props are invisible to it. Rounds stopped by a hulk spark on its face (`vfx.json` `hulk` row, built).
+  crushed props are invisible to it. That includes `ContentionVfx::SurfaceAt` (its callers in
+  `ContentionVfxComponent.cpp` and `ContentionAudioComponent.cpp` pass `GetGrid()` today). Once they read the live
+  grid, rounds stopped by a hulk spark on its face (the `vfx.json` `hulk` row exists).
+- **Fire clouds are matched by owner, not only by cell.** The building-fire presenter keys `Fire` clouds by centre
+  cell (`ContentionVfxBuildingFire.inl`); it must skip a hulk's cloud (a cloud whose centre is a hulk vehicle's
+  cell, from `hulks()`), and the wreck presenter draws it.
 - `Feature::BurningHulk` gets a colour in the debug overlay and map mesh switches.
 - An immobilised vehicle looks as it does today; its cells are cover without any new marker.
 
@@ -385,21 +423,47 @@ exactly the six ground vehicle classes; `length_m` in (0, 8], `width_m` in (0, 4
 
 **Validator checks** (lead issue L-HULK, cross-field, the schema cannot hold them): `length_m ≥ width_m` per class;
 the `footprint_m` keys equal `vehicle_damage.crew`'s keys; `burning.smoke.build_s + burning.smoke.fade_s ≤
-burning.burn_s`; `los.peek_cells ≥ 2` while `immobilised` is true (§3.1: a live vehicle is never hidden by its own
-hulk).
+burning.burn_s`; `los.peek_cells ≥ 2` and `features.hulk.peek` true while `immobilised` is true (§3.1: a live vehicle
+is never hidden by its own hulk; both are needed).
 
 **Loader (S-HULK):** the block is optional (absent = `enabled` false); when present every key is required and unknown
 keys are refused, as every block. It joins `DataTables::contentHash()`.
 
 ## 11. Measured: the slice (prototype, research §4)
-*Filled from the prototype soak: see `docs/research/53-wrecks.md` §4.*
+Slice, AI vs AI, 1,800 seeds, prototype against `main` 58e228b (research §4.1–4.2):
+
+| | Base | Hulks on |
+| --- | --- | --- |
+| ADC wins of decided (95 % ±) | 838 (46.6 % ± 2.3) | 797 (44.3 % ± 2.3) |
+| sets 1–600 / 601–1200 / 1201–1800 | 46.2 / 45.8 / 47.7 % | 43.8 / 43.8 / 45.2 % |
+| median end | 15.8 min | 15.9 min |
+| per match: vehicles dead / immobilised alive / brewed up | — | 5.28 / 0.61 / 0.97 |
+| per match: hulk cells / rounds struck on a hulk / stopped by armour / squads evicted | — | 22.3 / 0.76 / 0.11 / 0.05 |
+
+What it means for play: a hulk appears in 1,787 of 1,800 matches; men use it (2.8 % of man-seconds in cover are
+within two cells of a cold hulk) without it becoming the fight's centre. ADC loses about 2.3 points on every set
+(paired sign test z = 1.78, not significant at 5 %), which leaves it at the bottom edge of the lead's 44–52 % band
+(`slice.md` §9.10). This page pulls no balance lever: hulks are a rule for both sides, and the ablations (research
+§4.4) name no part to retune. S-HULK re-soaks the built rule on 1,800 seeds; if ADC is under 44 % pooled, a slice
+balance issue follows.
 
 ## 12. Reference runs
 S-HULK moves **every `--data` run** once by the content hash (the `hulks` block, like `building_fire`); movement and
 pathbench read no data and hold. Behaviour (and so the state hash beyond the content hash) moves only in runs where
 a vehicle dies or is immobilised. The prototype (no content-hash term) gave (research §4):
 
-*Filled from the prototype's reference runs.*
+| Run | Vehicles dead / immobilised (hulks) | Hulk cells | Moves | simcli `dead by player` 0:1, before → after |
+| --- | --- | --- | --- | --- |
+| movement, armed, demo, map 01, hold_wall, mortar duel, breach, crossing | 0 / 0 | 0 | no | unchanged |
+| map 01 battle | 1 / 0 | 7 | yes | 2:36 → 2:37 |
+| smoke | 1 / 0 | 7 | yes | 2:36 → 2:37 |
+| AI vs AI | 1 / 1 (one burns) | 14 | yes | 24:31 → 24:31 |
+| village garrison | 1 / 0 | 5 | yes | 16:20 → 12:19 |
+| slice | 6 / 0 (two burn; one with no free cell) | 18 | yes | 49:57 → 54:49 |
+| delegate | 1 / 0 | 6 | yes | 16:9 → 15:12 |
+
+So S-HULK's PR records new hashes for **map 01 battle, smoke, AI vs AI, village garrison, slice and delegate** by
+behaviour, and for every other `--data` run by the content hash alone. pathbench holds.
 
 A data copy with `"enabled": false` must return every run's pre-S-HULK behaviour (only the content hash differs):
 S-HULK's ablation.
@@ -416,7 +480,7 @@ S-HULK's ablation.
 | A vehicle killed with its position on a building, water or a prop cell | That cell is skipped; the rest of the footprint stands |
 | A man on a footprint cell when it is placed | Stays (§3.4); on a burning one he is in a heat cell and the eviction moves his squad if halted |
 | A man's cover cell becomes a heat cell later (a nearby hulk brews up) | Eviction, if his squad is halted (§5.4) |
-| A vehicle whose path runs through a new hulk | The guard stops it there; back-off; after `maxBackoffs`, `MoveFailed` (the player re-orders; the AI re-issues on its next think). Rare: the prototype counted the guard (research §4) |
+| A vehicle whose path runs through a new hulk | It plans again to the same destination in the hulk step (§6); with no way round, `MoveFailed` (the player re-orders; the AI re-issues on its next think). A route planned while the search is pending is checked the same way |
 | A vehicle standing in a new footprint | Drives out (built, §3.4) |
 | The vehicle's crew bails out | At P, on a hulk cell, falling back away from the killer (built); burning: they are not evicted, they are running |
 | Ram, grenades, struck-round points, HE points | A hulk cell takes none: hulks are not destructible (§16). A struck round on a hulk cell gives no destruction points |
@@ -428,7 +492,7 @@ S-HULK's ablation.
 | `burning.heat_cells` 0 | Only the burning hulk's own cells are heat cells (they are feature cells: never candidates anyway) |
 | `burn_s` reached while no squad is near | The hulk cools; nothing else |
 
-## 14. Tests the sim must pass (T-HULK; `simcore/tests/test_hulks.cpp`)
+## 14. Tests the sim must pass (T-HULK; `simcore/tests/test_hulks.cpp`, arrives with S-HULK)
 Open grid 128 × 128 of `open` terrain, map 01's data tables, `vehicle_damage` with one outcome forced to 100 on every
 facing where a test says so, and targets that must survive at hp 1,000,000 (as T-VDM). Vehicles stationary unless
 said. "Kill tick" = the tick of the `Kill` event.
@@ -466,10 +530,11 @@ said. "Kill tick" = the tick of the `Kill` event.
   kill + 3,600 (cold): `coverRank((50, 51))` = 2. Isolation: with `heat_cells` 0, `coverRank((50, 51))` = 2 during
   the burn.
 - **T-HULK-7 (eviction):** no walls. A halted 3-man rifle squad whose men stand at (49, 52), (50, 52), (51, 52) with
-  those cells as their cover cells, and Q at cell (50, 0) by rule 1 (a member's `lastThreat` there, set through the
-  test access). T-HULK-5's brew-up: after the kill tick's step their cover cells are (49, 53), (50, 53), (51, 53):
-  each is hidden from (50, 0) by a burning hull cell 3 cells away (rank 2), outside the heat cells, at distance² 1.
-  Isolation: with `knocked_out` 100 instead (a cold hulk), nobody's cover cell changes.
+  those cells as their cover cells, and Q at cell (50, 0) by rule 1 (a member's `lastThreat` there and his
+  suppression above 0, both set through the test access before the kill tick: rule 1 reads `lastThreat` only while
+  suppression is above 0, `seenThreat`). T-HULK-5's brew-up: after the kill tick's step their cover cells are (49,
+  53), (50, 53), (51, 53): each is hidden from (50, 0) by a burning hull cell 3 cells away (rank 2), outside the heat
+  cells, at distance² 1. Isolation: with `knocked_out` 100 instead (a cold hulk), nobody's cover cell changes.
 - **T-HULK-8 (immobilised):** `mobility` 100, target hp 1,000,000, E1's position and heading. On the penetration tick
   E1's three cells become `Hulk` and the vehicle lives (`hulks()` names it, stage cold). Spotting: an infantry
   observer due north at 0.85 × R0, where R0 is the distance at which it spots the vehicle on open ground with
@@ -485,23 +550,24 @@ said. "Kill tick" = the tick of the `Kill` event.
   rank 2, by the hull's cover, at distance² 5). His walk visits (48, 47) and (49, 47): no hulk cell. No man's cover
   cell is ever a hulk cell. Isolation: without the hulk he stays (rank 0 everywhere in reach).
 - **T-HULK-10 (vehicles):** a `Move` for a tracked vehicle whose straight path crosses E2's hulk (placed before the
-  order) routes round it (no path cell is a hulk cell). A living vehicle standing in a footprint cell when it is placed
-  drives out on its next `Move`.
-- **T-HULK-11 (off):** with `enabled` false, every T-HULK scenario has no hulk, and an armed vehicle fight gives the
-  same final state hash as before S-HULK with the block absent.
+  order) routes round it (no path cell is a hulk cell). A living vehicle standing in a footprint cell when it is
+  placed drives out on its next `Move`.
+- **T-HULK-11 (off):** with the block **absent**, an armed vehicle fight gives the same final state hash as before
+  S-HULK (an absent block adds nothing to `contentHash`, as `blast_dust`). With `enabled` false, every T-HULK
+  scenario places no hulk, and the same fight gives the same kill events, tick for tick, and the same soldier
+  positions and hp as with the block absent (its state hash differs only through the content hash).
 
 
 ## 15. Build order and issues
-1. **L-HULK** (`role:lead`): the validator checks of §10, merged before S-HULK reads the block.
-2. **S-HULK** (`role:sim`): §2–§8 and §12–§14: loader, `Feature::BurningHulk`, the hulk step, footprint, stop armour,
-   own-hulk concealment, fire cloud, heat rank and eviction, `settleCell` priority, hash, snapshot, events, read API,
-   T-HULK; records the reference hashes and runs the ablation of §12.
-3. **U-HULK** (`role:unreal`, after S-HULK): §9.
-Issues are listed in the PR that merged this page.
+1. **L-HULK, #1334** (`role:lead`): the validator checks of §10, merged before S-HULK reads the block.
+2. **S-HULK, #1335** (`role:sim`): §2–§8 and §12–§14: loader, `Feature::BurningHulk`, the hulk step, footprint, stop
+   armour, own-hulk concealment, fire cloud, heat rank and eviction, `settleCell` priority, hash, snapshot, events,
+   read API, T-HULK; records the reference hashes and runs the ablation of §12.
+3. **U-HULK, #1337** (`role:unreal`, after S-HULK): §9.
 
 ## 16. Not yet
 Wrecks that can be destroyed, pushed or towed (a tank shoving a hulk, engineers clearing a road); the brew-up as a
 blast (cook-off fragments hurting men beside the vehicle); danger from fire aimed at a live immobilised vehicle
 spilling onto the men behind it; fires spreading from a hulk to buildings, props or fields; a hulk per hull type
-(sight and cover by class); halted (not immobilised) vehicles as moving cover; paths re-planned when a hulk lands on
-them; wrecks placed by a map or a battle file (`campaign-battles.md`); air wrecks.
+(sight and cover by class); halted (not immobilised) vehicles as moving cover; wrecks placed by a map or a battle file
+(`campaign-battles.md`); air wrecks.

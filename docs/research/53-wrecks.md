@@ -59,9 +59,66 @@ its own vehicle, so a live immobilised tank is never hidden by itself.
 `Feature::BurningHulk` appended, the hulk step after the apply step, the footprint of §3, the stop-armour rule on
 struck rounds, own-hulk concealment skipped in spotting, the fire cloud, the heat rank and the eviction, and
 `settleCell` keeping a hulk over a line state. Counters printed per match. Off, it gives `main`'s hashes on every
-seed checked (the slice seed 1 run, `10cc8d939d4da23d`, and 22 seeds 590–611 against the stored base runs).
+seed checked (the slice seed 1 run, `10cc8d939d4da23d`, and 22 seeds 590–611 against the stored base runs),
+and on all 14 `simcli` reference runs (§4.3).
 
-*Measurements: §4.1–4.3 below.*
+### 4.1 The slice, AI vs AI, 1,800 seeds
+Base: `main` 58e228b's `simcli` (the stored runs of #1317, checked against 22 fresh seeds). On: the prototype with
+`HULK=1` (every switch at the value in `wrecks.md` §10). Same seeds, same data. 95 % intervals are ±1.96·√(p(1−p)/n).
+
+| Seeds | ADC wins of decided, base | on | Δ |
+| --- | --- | --- | --- |
+| 1–600 | 277 (46.2 %) | 263 (43.8 %) | −14 |
+| 601–1200 | 275 (45.8 %) | 263 (43.8 %) | −12 |
+| 1201–1800 | 286 (47.7 %) | 271 (45.2 %) | −15 |
+| **1–1800** | **838 (46.6 % ± 2.3)** | **797 (44.3 % ± 2.3)** | **−41** |
+
+No draws in either. 1,785 of 1,800 state hashes change (the 15 that hold had no vehicle loss); 529 winners change,
+285 from ADC to EDP and 244 the other way (paired sign test z = (285 − 244)/√529 = 1.78, p ≈ 0.08). Median end 15.9
+min on (15.8 base); mean dead ADC 54.3, EDP 50.4 (base 53.8, 51.2).
+
+**Reading.** Hulks cost ADC about 2.3 points, the same on every set but not significant at 5 % on 1,800 seeds. It
+puts ADC at the bottom edge of the lead's 44–52 % band (`slice.md` §9.10), two sets of three at 43.8 %. This page
+pulls no balance lever (§4.4): S-HULK re-soaks the built rule on 1,800 seeds and, if ADC is under 44 % pooled, a
+slice balance issue follows, as for #1010 and #1066.
+
+### 4.2 Counters, per match (1,800 seeds, on)
+| Counter | Mean | Max |
+| --- | --- | --- |
+| vehicles dead (of 8) | 5.28 | 8 |
+| live vehicles immobilised (cold hulk under a live vehicle) | 0.61 | 6 |
+| hulks that burned (brew-ups) | 0.97 | 5 |
+| hulk cells placed | 22.3 (≈ 3.8 per hulk) | 47 |
+| hulks with no free cell (§13 of `wrecks.md`) | 0.19 | 3 |
+| rounds struck on a hulk cell | 0.76 | 8 |
+| of which stopped by the armour rule and not by the block roll | 0.11 | 6 |
+| halted squads evicted by heat | 0.05 | 4 |
+| live vehicles standing in a newly placed footprint | 1.97 | 8 |
+| largest Chebyshev distance of a hulk cell from its vehicle | 1.90 | 2 |
+
+1,787 of 1,800 matches place at least one hulk. Of the man-seconds a man holds cover (rank ≥ 1, sampled once a
+second), 2.8 % are within two cells of a cold hulk. A hulk is cover a few men use in most matches, not a new
+centre of the fight; the armour rule matters about once in ten matches, the heat eviction once in twenty. Hulks
+lie under fewer cells than the hull's area / 4 would give (3.8 against 5.35, the mean over the slice's four
+classes mbt, ifv, apc and truck, one of each a side): the rest are cells skipped (`wrecks.md` §3.2: a feature, a
+building, water) or already another hulk's; the prototype did not count the two apart.
+
+### 4.3 Reference runs
+`wrecks.md` §12 lists them. Movement, armed, demo, map 01, hold_wall, mortar duel, breach and crossing lose no
+vehicle and hold; map 01 battle, smoke, AI vs AI, village garrison, slice and delegate move.
+
+### 4.4 Ablations (seeds 1–600, on, one part off)
+ADC wins of 600 decided (no draws); base 277, all on 263.
+
+| Part off | Switch | ADC wins | Δ from all on |
+| --- | --- | --- | --- |
+| hulks under live immobilised vehicles | `HULK_IMMOB=0` | 259 (43.2 %) | −4 |
+| the armour stop (heavy row's `block_pen` only) | `HULK_PEN=0` | 264 (44.0 %) | +1 |
+| heat rank and eviction | `HULK_HEAT=-1` | 266 (44.3 %) | +3 |
+
+No part brings ADC back toward the base: every row is within a few wins of all on, far inside the noise of 600
+seeds (± 4.0 points, about ± 24 wins). The loss comes with the hulk cells themselves (cover, sight and movement
+round the wrecks), not with a sub-rule that could be retuned alone. That is why `wrecks.md` §11 pulls no lever.
 
 ## 5. Choices made and rejected
 - **A new cover class `armour`** for hulks (better than `heavy`): rejected. Every table keyed by cover class (cover,
