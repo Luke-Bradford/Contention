@@ -51,6 +51,8 @@
 # says how many frames of warm-up it had ("capture after N frames of warm-up"). For the real game camera use `Contention.CameraGame <height>`
 # in the schedule: the zoom bands' own pitch, never a pitch override.
 #
+# -ResX / -ResY set the game's window (default 1920x1080; a film, #1321, runs at 1280x720).
+#
 # Returns an object: Stills (the copied files), Sources (the screenshots as the game wrote them), Start, WallSeconds,
 # CpuSeconds and PeakMemoryMB (the game process: wall time, CPU time, peak working set), ExitCode, Log.
 
@@ -76,7 +78,9 @@ function Invoke-ContentionCapture {
         [string]$MatchCamera = "",
         [switch]$WriteCamera,
         [ValidateSet("base", "roughness", "normal", "lighting")][string[]]$BufferViews = @(),
-        [string]$IdRegister = ""
+        [string]$IdRegister = "",
+        [ValidateRange(320, 7680)][int]$ResX = 1920,
+        [ValidateRange(180, 4320)][int]$ResY = 1080
     )
     $ErrorActionPreference = "Stop"
     $repo = (Resolve-Path "$PSScriptRoot\..\..").Path
@@ -172,7 +176,7 @@ function Invoke-ContentionCapture {
     if (-not (Test-Path $mapFile)) {
         throw "capture '$Name': level $map is not built ($mapFile missing); run its tools/unreal/setup_*_map.py first"
     }
-    $launch = @("`"$repo\Contention.uproject`"", $map, "-game", "-windowed", "-ResX=1920", "-ResY=1080", "-ContentionBattle",
+    $launch = @("`"$repo\Contention.uproject`"", $map, "-game", "-windowed", "-ResX=$ResX", "-ResY=$ResY", "-ContentionBattle",
         "-ContentionSeconds=$Seconds", "-ContentionAt=`"$($Schedule -join ';')`"", "-log")
     if ($LookDev) { $launch += "-ContentionMap=lookdev" }
     # One -ExecCmds switch: the engine reads a single one, so the frame cap and a caller's commands share it.
