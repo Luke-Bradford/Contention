@@ -87,6 +87,8 @@ if ($Set -eq "plots") {
             $s += Order (12 + 0.3 * $k) $squad "Contention.Move $($p[1] + 20) $($p[2])"
             $squad++; $k++
         }
+        # Two names per Pair, one per Shot. Invoke-ContentionCapture refuses a run whose -ShotNames count differs from the schedule's
+        # Shot entries, and names nothing if the game wrote fewer stills, so a missed still cannot misname the files.
         $names = @()
         $t = 30
         foreach ($light in @("overcast", "lowsun")) {
@@ -200,12 +202,14 @@ if ($Set -eq "frametime") {
             $text = Get-Content $run.Log -Raw
             if ($text -notmatch "Map view: Vale ground maps $way \(-ContentionValeGround\)") { throw "$($run.Log) did not draw $way" }
             foreach ($w in @("quiet150", "volley150", "quiet40", "volley40")) {
-                $re = "Frame window ${w}: \d+ frames, mean ([0-9.]+) ms \([0-9.]+ fps\), p95 ([0-9.]+) ms, worst [0-9.]+ ms; (GPU mean ([0-9.]+) ms[^;]*|GPU n/a); " +
-                    "[^;]*; (game thread mean ([0-9.]+) ms[^;]*|game thread n/a); memory [0-9]+ MiB at the start, peak ([0-9]+) MiB; draw calls mean ([0-9]+)"
+                # Named groups, so a group added to the pattern cannot shift the others.
+                $re = "Frame window ${w}: \d+ frames, mean (?<mean>[0-9.]+) ms \([0-9.]+ fps\), p95 (?<p95>[0-9.]+) ms, worst [0-9.]+ ms; " +
+                    "(?:GPU mean (?<gpu>[0-9.]+) ms[^;]*|GPU n/a); [^;]*; (?:game thread mean (?<game>[0-9.]+) ms[^;]*|game thread n/a); " +
+                    "memory [0-9]+ MiB at the start, peak (?<peak>[0-9]+) MiB; draw calls mean (?<draws>[0-9]+)"
                 if ($text -notmatch $re) { throw "no '$w' window in $($run.Log)" }
-                $gpu = if ($Matches[4]) { $Matches[4] } else { "n/a" }
-                $game = if ($Matches[6]) { $Matches[6] } else { "n/a" }
-                $lines += "$way $w round ${n}: $($Matches[1]) ms, p95 $($Matches[2]) ms, GPU $gpu ms, game thread $game ms, draws $($Matches[8]), peak $($Matches[7]) MiB"
+                $gpu = if ($Matches["gpu"]) { $Matches["gpu"] } else { "n/a" }
+                $game = if ($Matches["game"]) { $Matches["game"] } else { "n/a" }
+                $lines += "$way $w round ${n}: $($Matches['mean']) ms, p95 $($Matches['p95']) ms, GPU $gpu ms, game thread $game ms, draws $($Matches['draws']), peak $($Matches['peak']) MiB"
             }
             foreach ($m in [regex]::Matches($text, "Contention\.ValeGround: (maps [^\r\n]*)")) { $lines += "$way round ${n} report: $($m.Groups[1].Value)" }
             $lines += ("{0} round {1}: peak memory {2:n0} MB" -f $way, $n, $run.PeakMemoryMB)

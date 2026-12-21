@@ -93,7 +93,15 @@ class Releases(unittest.TestCase):
                 for key in ("albedo", "substrate"):
                     self.assertEqual(Path(record[key]["file"]).name, record[key]["file"])
                     self.assertRegex(record[key]["sha256"], r"^[0-9a-f]{64}$")
-                rules.check_release(json.loads(json.dumps(record)), record, rel)
+
+    def test_records_tell_deliveries_apart(self):
+        # One delivery's ground.json must not pass against another's record: their maps differ, so the import would refuse it.
+        records = {rel: json.loads((self.ROOT / rel).read_text(encoding="utf-8")) for rel in self.releases().values()}
+        for rel, record in records.items():
+            for other, other_record in records.items():
+                if other != rel:
+                    with self.subTest(ground=rel, record=other), self.assertRaisesRegex(ValueError, r"differs from .*\['albedo', 'substrate'\]"):
+                        rules.check_release(record, other_record, other)
 
 
 if __name__ == "__main__":

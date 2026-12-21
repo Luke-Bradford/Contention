@@ -64,7 +64,10 @@ import vale_ground_rules  # noqa: E402
 REPO = Path(os.environ.get("CONTENTION_REPO", Path(__file__).resolve().parents[2]))
 DELIVERY = "Furrow916Kit"  # #1234: the default delivery, in the main checkout's Saved/Court (was "Organic")
 # Deliveries whose ground.json the repo records (folder name -> record, from the repo root).
-RELEASES = {"Furrow916Kit": "tools/art/court/furrow_release.json", "Fallow916Kit": "tools/art/court/fallow_release.json"}
+RELEASES = {
+    "Furrow916Kit": "tools/art/court/furrow_release.json",
+    "Fallow916Kit": "tools/art/court/fallow_release.json",
+}
 VARIANT = os.environ.get("CONTENTION_VALE_GROUND_VARIANT", "")
 CC0 = Path(os.environ.get("CONTENTION_CC0", "D:/Contention/tools/cc0/ambientcg"))
 MAP = REPO / "data/maps/brodek_vale/map.json"
