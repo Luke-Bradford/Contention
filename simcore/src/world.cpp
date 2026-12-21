@@ -3276,10 +3276,10 @@ void World::applyDamage() {
             if (marked(VehicleOutcome::BrewedUp)) fate = VehicleOutcome::BrewedUp;
             dies = dies || marked(VehicleOutcome::KnockedOut) || marked(VehicleOutcome::BrewedUp);
             if (!dies) {
-                const bool wasImmobilised = immobilised_[j] != 0;
                 applyVehicleMarks(j, marks, contacts);
-                // wrecks.md 2 item 2 (#1335): immobilised now, alive: a candidate for the hulk step.
-                if (hulksOn_ && !wasImmobilised && immobilised_[j])
+                // wrecks.md 2 item 2 (#1335): immobilised and alive: a candidate for the hulk step, which
+                // leaves one that has its hulk already as it is.
+                if (hulksOn_ && immobilised_[j])
                     hulkNew_.push_back({.vehicle = j, .died = false, .fate = fate});
             }
         }

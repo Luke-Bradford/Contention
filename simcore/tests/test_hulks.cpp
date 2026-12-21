@@ -26,6 +26,7 @@
 #include "simcore/grid.h"
 #include "simcore/los.h"
 #include "simcore/map.h"
+#include "simcore/path.h"
 #include "simcore/rng.h"
 #include "simcore/snapshot.h"
 #include "simcore/vehicle.h"
@@ -435,6 +436,59 @@ TEST_CASE("hulks: T-HULK-4 the hull's armour stops a struck round (4.2)") {
     CHECK(ltv.coverHits == 0);
 }
 
+TEST_CASE("hulks: 4.2 the stop value is the larger of the heavy row's block_pen and the hull's armour") {
+    for (const bool none : {false, true}) {
+        CAPTURE(none);
+        auto r = rig(tables([&](DataTables& t) {
+            if (none) t.combat->hulks.stopArmour.reset();
+        }));
+        World& w = *r->w;
+        const DataTables& d = *r->data;
+        const std::int32_t heavy = d.combat->cover[static_cast<std::size_t>(CoverClass::Heavy)].blockPen;
+        const std::int32_t mbt = d.units[unit("t_mbt")].armour[ArmourSide];
+        const std::int32_t ltv = d.units[unit("t_ltv")].armour[ArmourSide];
+        REQUIRE(mbt > heavy);
+        REQUIRE(ltv < heavy);
+        const auto a = spawn(w, 0, kP, unit("t_mbt"), kEast);
+        const auto b = spawn(w, 0, {161, 161}, unit("t_ltv"), kEast);
+        WorldTestAccess::markVehicle(w, a, VehicleOutcome::KnockedOut);
+        mark(w, b, VehicleOutcome::KnockedOut);
+        REQUIRE(w.hulks().size() == 2);
+        CHECK(WorldTestAccess::hulkStopPen(w, 0) == (none ? heavy : mbt));
+        CHECK(WorldTestAccess::hulkStopPen(w, 1) == heavy); // the floor
+    }
+}
+
+TEST_CASE("hulks: 8.1 without the destruction rules a hulk cell is written from the data's terrain rules") {
+    auto r = rig(tables([](DataTables& t) {
+        t.combat->destruction = {};
+        t.combat->destructionV2 = {};
+        t.combat->breach = {}; // so the hulks block alone makes the World own its grid (7)
+        t.combat->hulks.burnS = 1;
+    }));
+    World& w = *r->w;
+    REQUIRE_FALSE(WorldTestAccess::cellsOn(w));
+    const auto v = spawn(w, 0, kP, unit("t_mbt"), kEast);
+    const auto isWritten = [&](const World& x, Feature f) {
+        for (const CellXY c : kE1) {
+            CHECK(featureAt(x, c) == f);
+            for (const Mobility m : {Mobility::Foot, Mobility::Wheeled, Mobility::Tracked})
+                CHECK(x.grid()->costAt(std::uint32_t(c.x), std::uint32_t(c.y), m) == mapCost(*r->data, f, m));
+        }
+    };
+    const Tick kill = mark(w, v, VehicleOutcome::BrewedUp);
+    isWritten(w, Feature::BurningHulk);
+    std::optional<World> loaded = World::loadSnapshot(w.saveSnapshot(), r->config);
+    REQUIRE(loaded);
+    isWritten(*loaded, Feature::BurningHulk);
+    while (w.tick() <= kill + w.hulkBurnTicks())
+        w.step();
+    isWritten(w, Feature::Hulk);
+    CHECK(featuredCells(*r->w) == kE1);
+    // The grid the World was given is not the one it writes (7).
+    CHECK(r->grid->featureAt(50, 50) == Feature::None);
+}
+
 TEST_CASE("hulks: T-HULK-5 a burning hulk: row, fire cloud, cooling") {
     auto r = rig(tables());
     World& w = *r->w;
@@ -554,7 +608,9 @@ TEST_CASE("hulks: T-HULK-7 a brew-up evicts a halted squad from the heat") {
         CAPTURE(static_cast<int>(fate));
         auto r = rig(tables());
         World& w = *r->w;
-        const auto v = spawn(w, 0, kP, unit("t_mbt"), kEast);
+        // An enemy vehicle: the death of one of their own would give the men casualty suppression, and the
+        // under-fire re-take (formations.md 13.4) would move them whether the hulk step evicts or not.
+        const auto v = spawn(w, 1, kP, unit("t_mbt"), kEast);
         const auto first = spawn(w, 0, {101, 105}, unit("t_section"));
         const std::uint32_t squad = squadOf(w, first);
         REQUIRE(w.squads()[squad].members.size() == 3);
@@ -584,6 +640,58 @@ TEST_CASE("hulks: T-HULK-7 a brew-up evicts a halted squad from the heat") {
         else
             CHECK(got == std::set<std::pair<std::int32_t, std::int32_t>>{{49, 52}, {50, 52}, {51, 52}});
     }
+}
+
+TEST_CASE("hulks: 5.4 item 2: which squads the hulk step evicts") {
+    // The hulk step alone (WorldTestAccess::hulkStep). takeCover() records the squad's cover threat, so
+    // `hasCoverThreat`, cleared before the step, says whether it ran for the squad.
+    using Setup = std::function<void(World&, std::uint32_t squad, std::uint32_t first)>;
+    const auto evicts = [](const char* unitId, CellXY at, const Setup& setup,
+                           VehicleOutcome fate = VehicleOutcome::BrewedUp) {
+        auto r = rig(tables());
+        World& w = *r->w;
+        const auto v = spawn(w, 1, kP, unit("t_mbt"), kEast);
+        const auto first = spawn(w, 0, cellCentre(at), unit(unitId));
+        const std::uint32_t squad = squadOf(w, first);
+        if (setup) setup(w, squad, first);
+        WorldTestAccess::squad(w, squad).hasCoverThreat = false;
+        WorldTestAccess::hulkStep(w, v, fate);
+        REQUIRE(w.hulks().back().cells == kE1);
+        return WorldTestAccess::squad(w, squad).hasCoverThreat;
+    };
+    const CellXY hot{50, 52}, cool{50, 53}; // the heat cells are y 48-52
+    CHECK(evicts("t_section", hot, {}));
+    CHECK_FALSE(evicts("t_section", cool, {}));
+    CHECK_FALSE(evicts("t_section", hot, {}, VehicleOutcome::KnockedOut)); // a cold hulk has no heat
+    CHECK_FALSE(evicts("t_section", hot, [](World& w, std::uint32_t s, std::uint32_t) {
+        WorldTestAccess::setMoving(w, s, true);
+    }));
+    CHECK_FALSE(evicts("t_section", hot, [](World& w, std::uint32_t s, std::uint32_t) {
+        WorldTestAccess::setBroken(w, s, true);
+    }));
+    CHECK_FALSE(evicts("t_section", hot, [](World& w, std::uint32_t s, std::uint32_t) {
+        WorldTestAccess::setGarrisonState(w, s, GarrisonState::Entering);
+    }));
+    CHECK_FALSE(evicts("t_section", hot, [](World& w, std::uint32_t s, std::uint32_t) {
+        WorldTestAccess::setMountState(w, s, MountState::Dismounting);
+    }));
+    CHECK_FALSE(evicts("t_ltv", hot, {})); // a vehicle's class uses no cover
+    // One man in the heat is enough, if he lives.
+    for (const bool dead : {false, true}) {
+        CAPTURE(dead);
+        CHECK(evicts("t_section", cool, [&](World& w, std::uint32_t, std::uint32_t first) {
+                  WorldTestAccess::place(w, first, cellCentre({50, 52}));
+                  if (dead) WorldTestAccess::kill(w, first);
+              }) == !dead);
+    }
+    // Only a hulk that began burning in this step evicts: not one already burning.
+    CHECK_FALSE(evicts("t_section", {80, 80}, [](World& w, std::uint32_t, std::uint32_t first) {
+        const auto old = spawn(w, 1, cellCentre({80, 78}), unit("t_mbt"), kEast);
+        WorldTestAccess::hulkStep(w, old, VehicleOutcome::BrewedUp);
+        REQUIRE(w.hulkAt({80, 78}) == old);
+        for (std::uint32_t k = 0; k < 3; ++k)
+            WorldTestAccess::place(w, first + k, cellCentre({80, 80}));
+    }));
 }
 
 TEST_CASE("hulks: 5.4 a moving squad in the heat is not evicted") {
@@ -633,12 +741,25 @@ TEST_CASE("hulks: 8.1 the path finder's costs follow the hulk cells (a save and 
         }
         return loaded->stateHash() == w.stateHash();
     };
+    // The World's finder searches like one built on the grid as it is now (the same nodes expanded).
+    const auto likeFresh = [](const World& x) {
+        const PathRequest req{.start = {5, 5}, .goal = {120, 60}, .mobility = Mobility::Foot};
+        Pathfinder own = WorldTestAccess::pathFinder(x), fresh(*x.grid());
+        return own.find(req).expansions == fresh.find(req).expansions;
+    };
     const Tick kill = mark(w, v, VehicleOutcome::BrewedUp);
     REQUIRE(featureAt(w, {50, 50}) == Feature::BurningHulk);
+    CHECK(likeFresh(w));
+    {
+        std::optional<World> loaded = World::loadSnapshot(w.saveSnapshot(), r->config);
+        REQUIRE(loaded);
+        CHECK(likeFresh(*loaded));
+    }
     CHECK(saveLoadAlike({241, 241}));
     while (w.tick() <= kill + w.hulkBurnTicks())
         w.step();
     REQUIRE(featureAt(w, {50, 50}) == Feature::Hulk);
+    CHECK(likeFresh(w));
     CHECK(saveLoadAlike({11, 11}));
 }
 
@@ -902,6 +1023,36 @@ TEST_CASE("hulks: 6 a tracked vehicle whose route a new hulk crosses plans again
     CHECK(length(w.soldierPosition(m) - Vec2{101, 161}) < 4);
 }
 
+TEST_CASE("hulks: 6 a tracked leader's route is checked with his own mobility") {
+    // A hedge across the map: tracks cross it, wheels cannot. A hulk far from the route leaves it as it is.
+    auto r = rig(tables(), [](GameplayGrid& g) {
+        for (std::uint32_t x = 0; x < g.width(); ++x)
+            g.setFeature(x, 60, Feature::Hedge);
+    });
+    World& w = *r->w;
+    const auto a = spawn(w, 1, {201, 41}, unit("t_mbt"), kEast);
+    const auto m = spawn(w, 0, {101, 41}, unit("t_mbt"), kNorth);
+    const std::uint32_t squad = squadOf(w, m);
+    w.submit(
+        {.tick = w.tick(), .player = 0, .type = CommandType::Move, .squad = squad, .target = {101, 201}});
+    w.stepN(40);
+    REQUIRE(w.squads()[squad].moving);
+    REQUIRE(w.squads()[squad].pathTicket == 0);
+    REQUIRE_FALSE(w.squads()[squad].path.empty());
+    REQUIRE(w.soldierPosition(m).y < 110); // the hedge (y 120-122 m) is still ahead
+    const std::vector<Vec2> path = w.squads()[squad].path;
+    WorldTestAccess::hulkStep(w, a, VehicleOutcome::KnockedOut);
+    REQUIRE(w.hulks().size() == 1);
+    CHECK(w.squads()[squad].pathTicket == 0); // not planned again
+    CHECK(w.squads()[squad].path == path);
+}
+
+TEST_CASE("hulks: 2 without the vehicle damage rules hulks are off") {
+    auto r = rig(tables([](DataTables& t) { t.combat->vehicleDamage.enabled = false; }));
+    CHECK_FALSE(r->w->hulksOn());
+    CHECK(r->w->hulkBurnTicks() == 0);
+}
+
 TEST_CASE("hulks: T-HULK-11 off: the same fight with the block disabled or absent") {
     enum class Mode { On, Off, Absent };
     struct Out {
@@ -1077,6 +1228,11 @@ TEST_CASE("hulks: the loader reads the block, hashes it only when present, refus
     CHECK(absent.tables.contentHash() != shipped.tables.contentHash());
     CHECK(off.tables.contentHash() != shipped.tables.contentHash());
     CHECK(off.tables.contentHash() != absent.tables.contentHash());
+    // Without the block the BurningHulk rows are not hashed (5.1), so such data keeps its content hash.
+    DataTables rows = absent.tables;
+    rows.combat->features[static_cast<std::size_t>(Feature::BurningHulk)].opacity = Scalar(0.7);
+    rows.terrain.featureMultiplier[static_cast<std::size_t>(Feature::BurningHulk)].fill(Scalar(3));
+    CHECK(rows.contentHash() == absent.tables.contentHash());
     // Every value moves the hash.
     for (const auto& [from, to] :
          {std::pair<std::string, std::string>{"\"immobilised\": true", "\"immobilised\": false"},

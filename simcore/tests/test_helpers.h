@@ -469,6 +469,13 @@ struct WorldTestAccess {
     // and the spotting test of one observer and one target where they stand (T-HULK-8), with the range it
     // starts from (eye x signature: open ground, no concealment).
     static std::vector<Hulk>& hulkList(World& w) { return w.hulks_; }
+    static std::int32_t hulkStopPen(const World& w, std::size_t k) { return w.hulkStopPen(w.hulks_[k]); }
+    // The hulk step alone, for vehicle v dying with `fate` (no other step of the tick runs).
+    static void hulkStep(World& w, std::uint32_t v, VehicleOutcome fate) {
+        w.hulkNew_.push_back({.vehicle = v, .died = true, .fate = fate});
+        w.updateHulks();
+    }
+    static Pathfinder pathFinder(const World& w) { return w.paths_->finder(); } // a copy
     static bool spotsNow(const World& w, std::uint32_t o, std::uint32_t t) {
         const Vec2 from = w.soldierPosition(o);
         return w.spots(o, w.soldierEye(o), from, cellOf(from), t, w.spotSignatureOf(t), w.soldierPosition(t),

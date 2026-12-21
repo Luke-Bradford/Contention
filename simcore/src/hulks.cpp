@@ -170,7 +170,7 @@ void World::updateHulks() {
     std::vector<std::uint32_t> lit; // the hulks that began burning in this step
     for (const HulkCandidate& n : hulkNew_) {
         const std::uint32_t v = n.vehicle;
-        const bool burns = n.died && n.fate == VehicleOutcome::BrewedUp;
+        const bool burns = n.fate == VehicleOutcome::BrewedUp; // never the fate of one that lives on
         std::uint32_t k = hulkIndexOf(v);
         if (k != kNoHulk) {
             // 2 item 2: an immobilised vehicle that dies keeps its hulk and cells; brewed_up turns it
@@ -223,7 +223,7 @@ void World::updateHulks() {
             s.mountState != MountState::None)
             continue;
         const bool hot = std::any_of(s.members.begin(), s.members.end(), [&](std::uint32_t m) {
-            return hp_[m] > 0 && !aboard(m) && rules_->classSight(classOf(m)).usesCover &&
+            return hp_[m] > 0 && rules_->classSight(classOf(m)).usesCover &&
                    litHeat(cellOf(soldierPosition(m)));
         });
         if (hot) takeCover(si, coverOffsets_);
