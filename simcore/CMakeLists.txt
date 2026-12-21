@@ -232,7 +232,7 @@ if(SIMCORE_BUILD_TESTS)
             -P ${SIMCLI_CHECK})
         add_test(NAME simcli_orders_smoke_the_lane COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_CROSSING_ARGS}|--ticks|18000|--orders|${SIMCLI_PLANS}/smoke_the_lane.json" -DEXPECT_EXIT=0
-            "-DEXPECT=smoke 5 dropped 0\n.*crossing won player 1 reason vehicle_lost tick 2012 wounded W1:lost@2012 W2:lost@2012 W3:lost@2012 W4:lost@2012 vehicles 3:lost"
+            "-DEXPECT=smoke 5 dropped 0\n.*crossing won player 0 reason crossed tick 2155 wounded W1:treated@2155 W2:treated@2155 W3:treated@2155 W4:treated@2155 vehicles 3:across"
             -P ${SIMCLI_CHECK})
         add_test(NAME simcli_orders_rejects_entry COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_CROSSING_ARGS}|--ticks|100|--orders|${CMAKE_CURRENT_SOURCE_DIR}/tests/orders_bad.json" -DEXPECT_EXIT=2

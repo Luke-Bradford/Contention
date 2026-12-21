@@ -1,7 +1,7 @@
 // Height in line of sight (#1323; docs/design/height-sight.md). T-HLOS-1 to T-HLOS-9 are the design's
-// acceptance tests (13); T-HLOS-6 (missiles) is in test_missile.cpp, beside its rig. Expected values are
-// docs/research/52-height-sight-examples.py's. The rules are the repository's combat_rules.json; unit and
-// weapon rows are written here.
+// acceptance tests (13), and T-HLOS-10 hull-down's (#1324, S-HLOS-2); T-HLOS-6 (missiles) is in
+// test_missile.cpp, beside its rig. Expected values are docs/research/52-height-sight-examples.py's. The
+// rules are the repository's combat_rules.json; unit and weapon rows are written here.
 
 #include <doctest/doctest.h>
 
@@ -21,6 +21,7 @@
 #include "simcore/grid.h"
 #include "simcore/los.h"
 #include "simcore/map.h"
+#include "simcore/rng.h"
 #include "simcore/world.h"
 #include "test_helpers.h"
 
@@ -30,7 +31,8 @@ namespace {
 
 const char* kWeapons =
     "id,name,kind,range_m,rof_per_min,acc_short,acc_long,suppression,ke_pen,he_pen,damage\n"
-    "rifle,Test Rifle,small_arms,400,60,0.5,0.5,1,0,0,1\n";
+    "rifle,Test Rifle,small_arms,400,60,0.5,0.5,1,0,0,1\n"
+    "atgm_light,LT-2 light ATGM,atgm,2500,2,0.85,0.75,8,0,28,8\n"; // #1324: fire() hands its p to the missile
 
 const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
                      "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
@@ -44,9 +46,11 @@ const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_of
                      "aa,a,Aa,aa,air_defence,1,1000,60,40,1,1,1,1,,1,x,tracked\n"           // 7
                      "heli,a,Heli,helicopter,uav,1,1000,200,200,1,1,1,1,,1,x,air\n"         // 8
                      "uav,a,Uav,drone,uav,1,1,120,120,0,0,0,0,,1,x,air\n"                   // 9
-                     "rifleman,a,Rifleman,infantry,rifle,1,1000000,6,5,0,0,0,0,rifle,1,x,foot\n"; // 10
+                     "rifleman,a,Rifleman,infantry,rifle,1,1000000,6,5,0,0,0,0,rifle,1,x,foot\n"    // 10
+                     "mbtgun,a,MbtGun,mbt,mbt,1,1000000,60,40,10,6,4,2,rifle,1,x,tracked\n"         // 11
+                     "mbtatgm,a,MbtAtgm,mbt,mbt,1,1000000,60,40,10,6,4,2,atgm_light,1,x,tracked\n"; // 12
 
-enum : std::uint32_t { Section, Sapper, Mbt, Ifv, Apc, Truck, Gun, Aa, Heli, Uav, Rifleman };
+enum : std::uint32_t { Section, Sapper, Mbt, Ifv, Apc, Truck, Gun, Aa, Heli, Uav, Rifleman, MbtGun, MbtAtgm };
 
 constexpr int kProne = 0, kCrouched = 1, kStanding = 2; // World::Stance
 
@@ -825,10 +829,256 @@ TEST_CASE(
                               UnitClass::Artillery, UnitClass::AirDefence}) {
         CAPTURE(static_cast<int>(k));
         CHECK(bad([k](HeightSightRules& h) { h.classM[static_cast<std::size_t>(k)].sightM = 0; }));
+        // #1324 (height-sight.md 6): a hull above 0 and no higher than the sights.
+        CHECK(bad([k](HeightSightRules& h) { h.classM[static_cast<std::size_t>(k)].hullM = 0; }));
+        CHECK(bad([k](HeightSightRules& h) {
+            h.classM[static_cast<std::size_t>(k)].hullM = std::numeric_limits<Scalar>::quiet_NaN();
+        }));
+        CHECK(bad([k](HeightSightRules& h) {
+            VehicleSightHeight& v = h.classM[static_cast<std::size_t>(k)];
+            v.hullM = v.sightM + Scalar(0.1);
+        }));
+        CHECK_FALSE(bad([k](HeightSightRules& h) {
+            VehicleSightHeight& v = h.classM[static_cast<std::size_t>(k)];
+            v.hullM = v.sightM; // equal is allowed (the loader's "at most sight_m")
+        }));
     }
+    // #1324: hull_down.hit_mult scales a probability: [0, 1], both ends allowed.
+    CHECK(bad([](HeightSightRules& h) { h.hullDownHitMult = Scalar(-0.1); }));
+    CHECK(bad([](HeightSightRules& h) { h.hullDownHitMult = Scalar(1.5); }));
+    CHECK(bad([](HeightSightRules& h) { h.hullDownHitMult = std::numeric_limits<Scalar>::quiet_NaN(); }));
+    CHECK_FALSE(bad([](HeightSightRules& h) { h.hullDownHitMult = 0; }));
+    CHECK_FALSE(bad([](HeightSightRules& h) { h.hullDownHitMult = 1; }));
     // Off, the numbers are never read: no check.
     CHECK_FALSE(bad([](HeightSightRules& h) {
         h.enabled = false;
         h.standingM = 0;
     }));
+    CHECK_FALSE(bad([](HeightSightRules& h) {
+        h.enabled = false;
+        h.classM[static_cast<std::size_t>(UnitClass::Mbt)].hullM = 0;
+        h.hullDownHitMult = 2;
+    }));
+}
+
+// ---- Hull-down (S-HLOS-2, #1324; height-sight.md 6, T-HLOS-10) ----
+
+TEST_CASE("height sight: reliefBlocked() is losOpacity()'s relief step alone") {
+    // On 8.2's ridge with no feature, terrain or smoke, a ray is 0 when the relief does not block it and
+    // exactly 1 when it does: reliefBlocked() must agree on every pair, both ways, with and without the
+    // shortcut of 5.
+    auto r = flatGrid(512, 64);
+    for (std::uint32_t x = 0; x < 512; ++x)
+        for (std::uint32_t y = 0; y < 64; ++y)
+            r.setHeight(x, y, ridge(x));
+    int blocked = 0, clear = 0;
+    for (std::int32_t ax = 240; ax <= 420; ax += 20)
+        for (std::int32_t bx = 250; bx <= 430; bx += 30)
+            for (const auto& [ha, hb] :
+                 {std::pair{Scalar(1.1), Scalar(1.1)}, std::pair{Scalar(2.4), Scalar(0.4)},
+                  std::pair{Scalar(1.6), Scalar(2.0)}})
+                for (const bool shortcut : {true, false}) {
+                    const CellXY a{ax, 10}, b{bx, 40};
+                    CAPTURE(ax);
+                    CAPTURE(bx);
+                    CAPTURE(ha);
+                    const Scalar o = los(r, a, b, ha, hb, shortcut);
+                    REQUIRE((o == 0 || o == 1));
+                    CHECK(reliefBlocked(&r, a, b, {ha, hb, shortcut}) == (o == 1));
+                    CHECK(reliefBlocked(&r, b, a, {hb, ha, shortcut}) == (o == 1));
+                    (o == 1 ? blocked : clear) += 1;
+                }
+    CHECK(blocked > 20); // both outcomes are exercised
+    CHECK(clear > 20);
+    // It reads the relief only: a hedge across a flat line blocks the sum, not the relief.
+    auto h = flatGrid(256, 64);
+    for (std::uint32_t y = 0; y < 64; ++y)
+        h.setFeature(75, y, Feature::Hedge);
+    // The shortcut of 5 would skip this flat ray before any cell is read, so it is off here.
+    REQUIRE(los(h, {50, 32}, {100, 32}, Scalar(1.1), Scalar(1.1), false) >= Scalar(1));
+    REQUIRE(reliefTestRuns(&h, {50, 32}, {100, 32}, {Scalar(1.1), Scalar(1.1), false}));
+    CHECK_FALSE(reliefBlocked(&h, {50, 32}, {100, 32}, {Scalar(1.1), Scalar(1.1), false}));
+    // No test, no block: a negative height, the same cell, no grid.
+    auto bank = flatGrid(256, 64);
+    bankColumn(bank, 75, Scalar(3));
+    REQUIRE(reliefBlocked(&bank, {50, 32}, {100, 32}, {Scalar(1.1), Scalar(1.1)}));
+    CHECK_FALSE(reliefBlocked(&bank, {50, 32}, {100, 32}, {Scalar(-1), Scalar(1.1)}));
+    CHECK_FALSE(reliefBlocked(&bank, {50, 32}, {100, 32}, {Scalar(1.1), Scalar(-1)}));
+    CHECK_FALSE(reliefBlocked(&bank, {75, 32}, {75, 32}, {Scalar(0.4), Scalar(0.4)}));
+    CHECK_FALSE(reliefBlocked(nullptr, {50, 32}, {100, 32}, {Scalar(1.1), Scalar(1.1)}));
+}
+
+TEST_CASE("height sight: hull_m of every ground vehicle class, none for the rest and when off") {
+    auto g = flatGrid(256, 64);
+    const auto data = tablesFor(Hs::On);
+    World w({.seed = 1, .data = data.get(), .grid = &g});
+    for (std::uint32_t u = 0; u <= Rifleman; ++u)
+        w.submit(spawnCmd(0, {Scalar(21 + 10 * u), 65}, u));
+    w.step();
+    const auto man = [&](std::uint32_t u) { return w.squads()[u].members.front(); };
+    // height-sight.md 2.1's hull_m column (data/combat_rules.json), and each the table's own row.
+    const auto row = [&](UnitClass c) {
+        return data->combat->heightSight.classM[static_cast<std::size_t>(c)].hullM;
+    };
+    CHECK(w.hullHeight(man(Mbt)) == Scalar(1.6));
+    CHECK(w.hullHeight(man(Ifv)) == Scalar(1.9));
+    CHECK(w.hullHeight(man(Apc)) == Scalar(1.9));
+    CHECK(w.hullHeight(man(Truck)) == Scalar(2.0));
+    CHECK(w.hullHeight(man(Gun)) == Scalar(1.8));
+    CHECK(w.hullHeight(man(Aa)) == Scalar(1.9));
+    CHECK(w.hullHeight(man(Mbt)) == row(UnitClass::Mbt));
+    CHECK(w.hullHeight(man(Gun)) == row(UnitClass::Artillery));
+    CHECK(w.hullHeight(man(Aa)) == row(UnitClass::AirDefence));
+    for (const std::uint32_t u : {Section, Sapper, Rifleman, Heli, Uav}) {
+        CAPTURE(u);
+        CHECK(w.hullHeight(man(u)) < 0); // no class_m row: never hull-down
+    }
+    CHECK(w.hullHeight(99999) < 0);
+    for (const Hs mode : {Hs::Off, Hs::Absent}) {
+        const auto off = tablesFor(mode);
+        World o({.seed = 1, .data = off.get(), .grid = &g});
+        o.submit(spawnCmd(0, {21, 65}, Mbt));
+        o.step();
+        CHECK(o.hullHeight(0) < 0);
+    }
+    World noGrid({.seed = 1, .data = data.get()});
+    noGrid.submit(spawnCmd(0, {21, 65}, Mbt));
+    noGrid.step();
+    CHECK(noGrid.hullHeight(0) < 0);
+}
+
+namespace {
+
+// T-HLOS-10 (height-sight.md 13): a 256 x 64 open grid with a bank across column 75 at `bank` metres (none
+// at 0); shooter S (soldier 0, player 0) in cell (50, 32) and target V (soldier 1, player 1) in cell (100,
+// 32), 100 m away. Both hold fire and are placed exactly, then one still tick, so only the test's fire()
+// calls shoot.
+struct HullRig {
+    GameplayGrid g;
+    std::unique_ptr<DataTables> data;
+    std::unique_ptr<World> w;
+
+    HullRig(Scalar bank, std::uint32_t shooterUnit, std::uint32_t targetUnit,
+            std::unique_ptr<DataTables> tables = tablesFor(Hs::On))
+        : g(flatGrid(256, 64)), data(std::move(tables)) {
+        if (bank > 0) bankColumn(g, 75, bank);
+        w = std::make_unique<World>(WorldConfig{.seed = 3, .data = data.get(), .grid = &g});
+        w->submit(spawnCmd(0, GameplayGrid::cellCentre(50, 32), shooterUnit));
+        w->submit(spawnCmd(1, GameplayGrid::cellCentre(100, 32), targetUnit));
+        for (const std::uint32_t s : {0u, 1u})
+            w->submit({.tick = 0,
+                       .player = PlayerId(s),
+                       .type = CommandType::SetFireMode,
+                       .squad = s,
+                       .fireMode = FireMode::HoldFire});
+        w->step();
+        REQUIRE(w->soldierCount() == 2);
+        WorldTestAccess::place(*w, 0, GameplayGrid::cellCentre(50, 32));
+        WorldTestAccess::place(*w, 1, GameplayGrid::cellCentre(100, 32));
+        w->step(); // a still tick: moved_ clear (a man target is crouched)
+    }
+    // p of one direct shot. fire() hands it to the missile it launches (vehicles.md 10.5) and draws nothing
+    // then, so a missile shooter's p is read exactly; the same lines make a gun's p before that branch.
+    Scalar shotP() {
+        const std::size_t n = w->missiles().size();
+        WorldTestAccess::fire(*w, 0, 1);
+        REQUIRE(w->missiles().size() == n + 1);
+        return w->missiles().back().hitChance;
+    }
+};
+
+} // namespace
+
+TEST_CASE("height sight: T-HLOS-10 a hull-down tank is hit at half the chance (World::fire)") {
+    const Scalar mult = tables().combat->heightSight.hullDownHitMult;
+    REQUIRE(mult == Scalar(0.5)); // height-sight.md 2.1
+    // The geometry of 13: at 2.1 m the sights ray clears the bank (2.4 > 2.1), the hull ray does not
+    // ((2.4 + 1.6) / 2 = 2.0 < 2.1); at 1.9 m both clear; at 2.5 m neither.
+    for (const auto& [bank, sights, hull] :
+         {std::tuple{Scalar(2.1), false, true}, std::tuple{Scalar(1.9), false, false},
+          std::tuple{Scalar(2.5), true, true}}) {
+        CAPTURE(bank);
+        HullRig r(bank, MbtAtgm, Mbt);
+        CHECK(reliefBlocked(&r.g, {50, 32}, {100, 32}, {Scalar(2.4), Scalar(2.4)}) == sights);
+        CHECK(reliefBlocked(&r.g, {50, 32}, {100, 32}, {Scalar(2.4), Scalar(1.6)}) == hull);
+        CHECK(r.w->hullDown(0, 1) == (!sights && hull));
+        CHECK(r.w->hullDown(1, 0) == (!sights && hull)); // the same line, the other tank
+        CHECK_FALSE(r.w->hullDown(0, 99999));            // no such soldier
+        CHECK_FALSE(r.w->hullDown(99999, 1));
+    }
+    const Scalar flat = HullRig(0, MbtAtgm, Mbt).shotP();
+    const Scalar low = HullRig(Scalar(1.9), MbtAtgm, Mbt).shotP();
+    const Scalar hullDown = HullRig(Scalar(2.1), MbtAtgm, Mbt).shotP();
+    const Scalar hidden = HullRig(Scalar(2.5), MbtAtgm, Mbt).shotP();
+    REQUIRE(flat > 0);
+    CHECK(low == flat);            // the bank hides nothing: the built p
+    CHECK(hullDown == low * mult); // one more factor, exactly
+    CHECK(hullDown == flat * Scalar(0.5));
+    CHECK(hidden == 0); // not seen: p x (1 - 1)
+    // The factor is the data's: a copy at 0.25 gives a quarter.
+    {
+        auto quarter = tablesFor(Hs::On);
+        quarter->combat->heightSight.hullDownHitMult = Scalar(0.25);
+        CHECK(HullRig(Scalar(2.1), MbtAtgm, Mbt, std::move(quarter)).shotP() == flat * Scalar(0.25));
+    }
+    // T-HLOS-8: off (enabled false or the block absent), no hull-down: the built p over the 2.1 m bank.
+    for (const Hs mode : {Hs::Off, Hs::Absent}) {
+        CAPTURE(static_cast<int>(mode));
+        HullRig r(Scalar(2.1), MbtAtgm, Mbt, tablesFor(mode));
+        CHECK_FALSE(r.w->hullDown(0, 1));
+        CHECK(r.shotP() == flat);
+    }
+}
+
+TEST_CASE("height sight: a gun's hits on a hull-down tank halve, and hull-down draws nothing") {
+    // The rifle row (acc 0.5 at every range) on an MBT: 400 shots over the 1.9 m bank and over the 2.1 m
+    // bank. Hit counts follow p (0.5, then 0.25).
+    const auto hits = [](Scalar bank) {
+        HullRig r(bank, MbtGun, Mbt);
+        for (int k = 0; k < 400; ++k)
+            WorldTestAccess::fire(*r.w, 0, 1);
+        REQUIRE(countEvents(*r.w, CombatEventType::Shot, 0) == 400);
+        return countEvents(*r.w, CombatEventType::Hit, 0);
+    };
+    const int seen = hits(Scalar(1.9)), down = hits(Scalar(2.1));
+    CAPTURE(seen);
+    CAPTURE(down);
+    CHECK(seen > 160); // ~200 of 400 at p 0.5
+    CHECK(seen < 240);
+    CHECK(down > 70); // ~100 of 400 at p 0.25
+    CHECK(down < 130);
+    // 6: no new draw. A missile's launch draws nothing (its rolls wait for the impact tick), so a hull-down
+    // launch leaves the stream exactly as it was.
+    HullRig r(Scalar(2.1), MbtAtgm, Mbt);
+    REQUIRE(r.w->hullDown(0, 1));
+    const Rng before = WorldTestAccess::rng(*r.w);
+    r.shotP();
+    const Rng after = WorldTestAccess::rng(*r.w);
+    for (int k = 0; k < 4; ++k)
+        CHECK(before.state()[k] == after.state()[k]);
+}
+
+TEST_CASE("height sight: only a ground vehicle target is hull-down, and only to a shooter with a height") {
+    // A crouched man (1.1 m) behind a 1.5 m bank: his sight line from the tank clears it ((2.4 + 1.1) / 2 =
+    // 1.75 > 1.5), and a ray to his feet would not ((2.4 + 0) / 2 = 1.2): he has no hull, so p is the built
+    // p of the same shot over flat ground.
+    {
+        HullRig flat(0, MbtAtgm, Rifleman);
+        HullRig bank(Scalar(1.5), MbtAtgm, Rifleman);
+        REQUIRE(bank.w->sightHeight(1) == Scalar(1.1));
+        CHECK_FALSE(bank.w->hullDown(0, 1));
+        CHECK(bank.shotP() == flat.shotP());
+    }
+    // A helicopter has no sight height (outside ground sight): no relief test, so no hull-down.
+    {
+        HullRig r(Scalar(2.1), Heli, Mbt);
+        REQUIRE(r.w->sightHeight(0) < 0);
+        CHECK_FALSE(r.w->hullDown(0, 1));
+    }
+    // Hull-down needs the sights seen: over a 2.5 m bank neither the sights nor the hull are, and the tank
+    // is not hull-down (it is hidden).
+    {
+        HullRig r(Scalar(2.5), MbtAtgm, Mbt);
+        CHECK_FALSE(r.w->hullDown(0, 1));
+    }
 }

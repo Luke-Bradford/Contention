@@ -134,6 +134,12 @@ Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, 
 // with no grid, a == b, a negative height, or when the shortcut skips the ray).
 bool reliefTestRuns(const GameplayGrid* grid, CellXY a, CellXY b, LosHeights heights);
 
+// height-sight.md 2.2 alone (#1324, hull-down 6): whether the relief blocks the ray from a to b at these
+// heights, with the same end order, walk and shortcut as losOpacity(), so it is true exactly when
+// losOpacity() with these heights stops at a blocking cell. Terrain, features and smoke are not read. False
+// whenever the test does not run (reliefTestRuns() false).
+bool reliefBlocked(const GameplayGrid* grid, CellXY a, CellXY b, LosHeights heights);
+
 // buildings.md 7.2: the features an elevated soldier sees over (walls already add no opacity). Props of
 // every type are low too (props.md 2.1 item 5: the tallest, 2.4 m, is far below a first floor).
 constexpr bool isLowFeature(Feature f) {

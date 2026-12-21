@@ -79,6 +79,23 @@ bool reliefTestRuns(const GameplayGrid* grid, CellXY a, CellXY b, LosHeights hei
     return Relief(grid, a, b, heights).on;
 }
 
+bool reliefBlocked(const GameplayGrid* grid, CellXY a, CellXY b, LosHeights heights) {
+    orderEnds(a, b, heights);
+    const Relief relief(grid, a, b, heights);
+    if (!relief.on) return false;
+    bool blocked = false;
+    // losOpacity()'s walk and its relief step, without the cell terms.
+    walkRay(a, b, [&](CellXY c) {
+        if (c == b) return true; // b is the last visit and never an intermediate cell
+        if (relief.blocks(grid, c)) {
+            blocked = true;
+            return false;
+        }
+        return true;
+    });
+    return blocked;
+}
+
 TerrainSight cellTerrainSight(const GameplayGrid* grid, const CombatRules& rules, CellXY c) {
     TerrainSight ts = rules.terrainSight(terrainOfCell(grid, c));
     if (!grid || !grid->hasCellStates() || !grid->inBounds(c.x, c.y)) return ts;

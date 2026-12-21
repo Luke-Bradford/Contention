@@ -788,14 +788,14 @@ struct ManTargetRules {
 // with `enabled` false, have no relief test anywhere and hash as before (height-sight.md 4).
 struct VehicleSightHeight {
     Scalar sightM = 0; // the vehicle's sights: its eye, and the point an observer must see
-    Scalar hullM = 0;  // top of the hull (hull-down, height-sight.md 6; not read before S-HLOS-2)
+    Scalar hullM = 0;  // top of the hull (hull-down, height-sight.md 6; World::hullHeight(), #1324)
 };
 struct HeightSightRules {
     bool enabled = false;                            // the block was loaded and its `enabled` is true
     Scalar standingM = 0, crouchedM = 0, proneM = 0; // stance_m
     std::array<VehicleSightHeight, kUnitClassCount> classM{}; // by UnitClass; ground vehicle classes only
     Scalar aimPointM = 0;                                     // the observed check's aim point (2.4)
-    Scalar hullDownHitMult = 1;                               // hull_down.hit_mult (6; S-HLOS-2)
+    Scalar hullDownHitMult = 1;                               // hull_down.hit_mult (6; World::fire, #1324)
 };
 
 // combat_rules.json -> drills (#820, drills.md 2; loaded by #836). Every sub-block is parsed, validated and
