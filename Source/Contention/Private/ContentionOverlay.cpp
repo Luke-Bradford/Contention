@@ -1,6 +1,8 @@
 #include "ContentionOverlay.h"
 
 #include "HAL/IConsoleManager.h"
+#include "simcore/los.h"
+#include "simcore/world.h"
 
 namespace ContentionOverlay
 {
@@ -179,6 +181,16 @@ FLinearColor LosColour(float Opacity)
 	}
 	const float T = FMath::Clamp(Opacity, 0.f, 1.f);
 	return FMath::Lerp(FLinearColor(0.2f, 1.f, 0.3f, 1.f), FLinearColor(1.f, 0.75f, 0.1f, 1.f), T);
+}
+
+float LosRayOpacity(const simcore::World& Sim, const simcore::GameplayGrid* Grid, const simcore::CombatRules& Rules,
+	uint32 Observer, simcore::Vec2 From, uint32 Target, simcore::Vec2 To)
+{
+	// The pair in the call's own order (observer first), as spotting passes it. The ray is the same drawn from either end:
+	// los.h, losOpacity(), "the relief test runs inside the walk, ... from the lexicographically smaller end (the heights
+	// swapped with the ends)" (Contention.Overlay.LosRelief checks it).
+	const simcore::LosHeights Heights{Sim.sightHeight(Observer), Sim.sightHeight(Target)};
+	return simcore::losOpacity(Grid, Rules, simcore::cellOf(From), simcore::cellOf(To), {}, false, {}, Heights);
 }
 
 const TCHAR* FormationName(simcore::Formation Value)
