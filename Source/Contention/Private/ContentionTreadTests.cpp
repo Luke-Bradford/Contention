@@ -157,6 +157,61 @@ bool FContentionTreadPrintTest::RunTest(const FString&)
 	return true;
 }
 
+// #1285, Codex's Strike trial (strike_ground.bend, reed_contact.crush, tread_grade.scrub_contact, strike_ground.compression): the
+// brush of one pose against values from his formulas, the load and shape, the soil depth only where a shoe was (a belt spanning a
+// trench sinks nothing there, while the same belt still brushes a clump standing in the trench), and the ink boxes for the tiles.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionTreadStrikeTest, "Contention.Tread.Strike", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FContentionTreadStrikeTest::RunTest(const FString&)
+{
+	// Python (strike_ground.bend with crush's belly) for a clump of width 1 and a pose at the origin heading east:
+	// on a belt 1.0; between the belts 0.52 (the belly); 0.5 m beyond a shoe's outer edge 0.265778; 3.3 m ahead on a belt 0.52; 6 m off 0.
+	TestEqual(TEXT("on the belt"), StrikeBrush(FVector2f(0.f, 1.49f), 1.f, 0.0, 0.0, 0.0).Load, 1.f, 1e-5f);
+	TestEqual(TEXT("between the belts: the belly"), StrikeBrush(FVector2f(0.f, 0.f), 1.f, 0.0, 0.0, 0.0).Load, 0.52f, 1e-5f);
+	TestEqual(TEXT("beside a belt"), StrikeBrush(FVector2f(0.f, 2.272f), 1.f, 0.0, 0.0, 0.0).Load, 0.265778f, 1e-4f);
+	TestEqual(TEXT("beside a belt, the other side"), StrikeBrush(FVector2f(0.f, -2.272f), 1.f, 0.0, 0.0, 0.0).Load, 0.265778f, 1e-4f);
+	TestEqual(TEXT("ahead of the belt"), StrikeBrush(FVector2f(3.3f, 1.49f), 1.f, 0.0, 0.0, 0.0).Load, 0.52f, 1e-5f);
+	TestEqual(TEXT("out of reach"), StrikeBrush(FVector2f(6.f, 0.f), 1.f, 0.0, 0.0, 0.0).Load, 0.f);
+	const FBrush North = StrikeBrush(FVector2f(2.272f, 0.f), 1.f, 0.0, 0.0, UE_DOUBLE_PI / 2.0);
+	TestEqual(TEXT("the frame turns with the heading"), North.Load, 0.265778f, 1e-4f);
+	TestEqual(TEXT("and the brush carries it"), North.HeadingRad, UE_DOUBLE_PI / 2.0, 1e-9);
+	TestEqual(TEXT("sod: 1.38 x the most"), StrikeLoad(0.5f, 0.6f), 0.828f, 1e-5f);
+	TestEqual(TEXT("at most 1"), StrikeLoad(0.8f, 0.f), 1.f);
+	TestTrue(TEXT("strike shape: length kept, narrower, 3% high"), StrikeScale(1.f).Equals(FVector(1.0, 0.69, 0.03), 1e-6));
+	TestTrue(TEXT("unloaded: as planted"), StrikeScale(0.f).Equals(FVector::OneVector));
+
+	// A 2 m trench across the drive, 0.6 m deep (as in Contention.Tread.Prints): no support on its floor.
+	FLayer Layer(DefaultPageBudget);
+	const auto Trench = [](double X, double) { return X > 494.0 && X < 496.0 ? -0.6 : 0.0; };
+	Drive(Layer, 470.0, 520.0, 0.5, 100, Always, Trench);
+	const auto P = [&Layer](FVector2f AtM) { return Layer.Pressure(AtM); };
+	const float OnBelt = StrikeDepthM(P, FVector2f(485.f, static_cast<float>(BeltY)));
+	TestTrue(TEXT("the ground sinks under a supported belt"), OnBelt > 0.f && OnBelt <= StrikeDepthMm / 1000.f + 1e-6f);
+	TestEqual(TEXT("whole millimetres"), OnBelt * 1000.f, FMath::RoundToFloat(OnBelt * 1000.f), 1e-3f);
+	TestEqual(TEXT("not on the trench floor (no shoe reached it)"), StrikeDepthM(P, FVector2f(495.f, static_cast<float>(BeltY))), 0.f);
+	TestEqual(TEXT("not between the belts"), StrikeDepthM(P, FVector2f(485.f, static_cast<float>(Y0))), 0.f);
+	const FVector2f Floor(495.f, static_cast<float>(BeltY));
+	TestEqual(TEXT("no wheel load on the trench floor"), StrikeWheel(P, Floor, 1.f), 0.f);
+	TestEqual(TEXT("but the belt over it brushes a clump there"), StrikeLoad(StrikeWheel(P, Floor, 1.f), StrikeBrush(Floor, 1.f, 495.0, Y0, 0.0).Load), 1.f);
+	TestTrue(TEXT("the drive's pages are held"), Layer.HasPage(FVector2f(485.f, static_cast<float>(BeltY))));
+	TestFalse(TEXT("ground it never reached is not"), Layer.HasPage(FVector2f(100.f, 100.f)));
+	TestFalse(TEXT("nor off the map"), Layer.HasPage(FVector2f(-1.f, 485.f)));
+	TArray<FBox2f> Inked, Cleared, Ink;
+	Layer.TakeChanges(Inked, Cleared, &Ink);
+	bool bInside = Ink.Num() > 0;
+	bool bBelt = false;
+	for (const FBox2f& B : Ink)
+	{
+		const FVector2f Page(FMath::FloorToFloat(B.Min.X / 16.f) * 16.f, FMath::FloorToFloat(B.Min.Y / 16.f) * 16.f);
+		bInside &= B.Max.X <= Page.X + 16.f + 1e-4f && B.Max.Y <= Page.Y + 16.f + 1e-4f;
+		bBelt |= B.IsInsideOrOn(FVector2f(485.f, static_cast<float>(BeltY)));
+	}
+	TestTrue(TEXT("the ink boxes lie within their pages"), bInside);
+	TestTrue(TEXT("and cover the belt"), bBelt);
+	Layer.TakeChanges(Inked, Cleared, &Ink);
+	TestTrue(TEXT("taken once"), Ink.IsEmpty());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionTreadPagesTest, "Contention.Tread.Pages", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FContentionTreadPagesTest::RunTest(const FString&)
 {

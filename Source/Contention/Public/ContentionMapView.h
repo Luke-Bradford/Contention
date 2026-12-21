@@ -228,11 +228,30 @@ public:
 	// The planting's grass and rush clumps on the pages under Inked pressed down (ContentionTread::BendScale of Pressure at each root,
 	// ContentionTread::FLayer::Pressure), those on the pages under Cleared stood up again. Only the clumps whose shape changes are
 	// moved. Returns the clumps moved.
-	int32 PressTreadPlants(TFunctionRef<float(FVector2f AtM)> Pressure, TConstArrayView<FBox2f> Inked, TConstArrayView<FBox2f> Cleared);
+	//
+	// #1285, the Strike stems trial (Contention.TreadStrike bit 1; ContentionTread::StrikeBrush): with Stems, each observed pose of
+	// this tick (map x, y, yaw) first brushes the clumps within its reach (each keeps the most it was brushed and that pose's heading,
+	// until its page is cleared), then every clump on a page touched, inked or brushed is shaped by ContentionTread::StrikeLoad of its
+	// wheel and brush (ContentionTread::StrikeScale, laid along the heading past StrikeLayFrom). A clump whose page holds no retained
+	// ink (HasPage false) stands: the brush lasts only as long as the page it lies on.
+	struct FTreadStems
+	{
+		TConstArrayView<FVector3d> Poses;
+		TFunctionRef<bool(FVector2f AtM)> HasPage;
+	};
+	int32 PressTreadPlants(TFunctionRef<float(FVector2f AtM)> Pressure, TConstArrayView<FBox2f> Inked, TConstArrayView<FBox2f> Cleared,
+		const FTreadStems* Stems = nullptr);
+	// #1285, the Strike soil trial (Contention.TreadStrike bit 2): the Alloy trial's fine tiles (ContentionMapViewAlloy.cpp) under
+	// new ink or cleared pages are built again, each at most every ContentionTread::StrikeTileGapS, with the ground sunk by ContentionTread::StrikeDepthM
+	// of the battle view's layer (AContentionBattleView::TreadDepthLayer). Only the fine strip has the vertices for it; DrawnGroundM
+	// (the hull's seat, the plants, everything else) does not see it, and a tile edge against a coarse tile does not sink.
+	void QueueTreadTiles(TConstArrayView<FBox2f> Ink, TConstArrayView<FBox2f> Cleared);
+	FString TreadTileSummary() const;
 	// Every pressed clump stood up (the layer cleared or turned off). Returns the clumps moved.
 	int32 StandTreadPlants();
 	int32 TreadPlantsPressed() const { return TreadPressed; }
 	int32 TreadPlantsTracked() const { return TreadPlants.Num(); }
+	int64 TreadPlantBrushes() const { return TreadBrushes; } // #1285: times a pose raised a clump's brush (the Strike stems)
 
 	// #1284, Codex's Alloy west-lane trial (ContentionAlloy, ContentionMapViewAlloy.cpp; Contention.Alloy, whose paint bit is the
 	// battle view's). With the ground on, the lane's 12.5 cm landform is drawn on the fine ground tiles while the camera is near the
@@ -546,10 +565,25 @@ private:
 		FTransform Base;
 		FVector2f AtM = FVector2f::ZeroVector;
 		uint8 Level = 0; // the shape drawn: pressure in sixteenths (0 upright)
+		// #1285 (the Strike stems): the most a pose brushed it (x 255) and that pose's heading; the shape drawn is the Strike one,
+		// and laid along LaidYawRad.
+		uint8 Brush = 0;
+		float BrushYawRad = 0.f;
+		bool bStrike = false;
+		bool bLaid = false;
+		float LaidYawRad = 0.f;
 	};
 	TArray<FTreadPlant> TreadPlants;
 	TMap<int32, TArray<int32>> TreadPlantPages;
 	int32 TreadPressed = 0;
+	int64 TreadBrushes = 0;
+	// #1285: the fine tiles waiting to sink under the track layer, and when each may be built again (FPlatformTime seconds).
+	TSet<int32> TreadTilesPending;
+	TMap<int32, double> TreadTileNext;
+	int32 TreadTileBuilds = 0;
+	int32 TreadTilesSunk = 0;   // of them, with any vertex sunk
+	float TreadWorstTileMs = 0.f;
+	float TreadDeepestMm = 0.f;
 	mutable int8 bTreadPassProbe = -1; // HasTreadPass's answer for ValeGroundMid's material (-1 not asked yet)
 	// #1284: the Alloy trial. Alloy is null without the profile (AlloyMissing says why).
 	TSharedPtr<const ContentionAlloy::FLandform> Alloy;

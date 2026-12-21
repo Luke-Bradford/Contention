@@ -136,6 +136,13 @@ void AContentionMapView::LoadValeAlloy()
 	AlloyTileBuilds = 0;
 	AlloyFineSwitches = 0;
 	AlloyWorstTileMs = 0.f;
+	// #1285: the Strike soil trial's tiles belong to the strip loaded here.
+	TreadTilesPending.Reset();
+	TreadTileNext.Reset();
+	TreadTileBuilds = 0;
+	TreadTilesSunk = 0;
+	TreadWorstTileMs = 0.f;
+	TreadDeepestMm = 0.f;
 	if (bWasOn)
 	{
 		// No component keeps the old trial instance: every chunk and tile that exists now goes back to the default material

@@ -148,6 +148,59 @@ FVector BendScale(float Force)
 	return FVector(1.0 + 0.23 * F, 1.0 + 0.23 * F, 1.0 - 0.87 * F);
 }
 
+FBrush StrikeBrush(FVector2f PlantM, float Width, double XM, double YM, double YawRad)
+{
+	FBrush Out;
+	const double DX = PlantM.X - XM, DY = PlantM.Y - YM;
+	if (!(FMath::Abs(DX) <= 5.0 && FMath::Abs(DY) <= 5.0))
+	{
+		return Out;
+	}
+	const double C = std::cos(YawRad), S = std::sin(YawRad);
+	const double Along = DX * C + DY * S, Side = DY * C - DX * S;
+	// tread_grade.scrub_contact: the belly, grass (not woody) x 0.52 (reed_contact.crush).
+	const double Clearance = std::hypot(FMath::Max(0.0, FMath::Abs(Along) - 3.32), FMath::Max(0.0, FMath::Abs(Side) - 1.92));
+	const double Belly = 0.52 * FMath::Max(0.0, 1.0 - Clearance / 0.72);
+	// strike_ground.bend: the projected belt.
+	const double Reach = 0.12 + FMath::Min(0.89, 0.54 * static_cast<double>(Width));
+	const double Outside = FMath::Max(FMath::Max(-2.98 - Along, Along - 2.79), FMath::Max(FMath::Abs(FMath::Abs(Side) - 1.49) - 0.282, 0.0));
+	const double Belt = 1.0 - Outside / Reach;
+	Out.Load = static_cast<float>(FMath::Clamp(FMath::Max(Belly, Belt), 0.0, 1.0));
+	Out.HeadingRad = YawRad;
+	return Out;
+}
+
+float StrikeWheel(TFunctionRef<float(FVector2f AtM)> Pressure, FVector2f PlantM, float Width)
+{
+	float Wheel = Pressure(PlantM);
+	const float R = FMath::Min(0.79f, 0.54f * Width);
+	for (int32 K = 0; K < 8; ++K)
+	{
+		const double A = K * UE_DOUBLE_PI / 4.0;
+		Wheel = FMath::Max(Wheel, 0.87f * Pressure(PlantM + FVector2f(static_cast<float>(R * std::cos(A)), static_cast<float>(R * std::sin(A)))));
+	}
+	return Wheel;
+}
+
+float StrikeLoad(float Wheel, float Brush)
+{
+	return FMath::Clamp(StrikeSod * FMath::Max(Wheel, Brush), 0.f, 1.f);
+}
+
+FVector StrikeScale(float Load)
+{
+	const double L = FMath::Clamp(static_cast<double>(Load), 0.0, 1.0);
+	return FVector(1.0, 1.0 - 0.31 * L, 1.0 - 0.97 * L);
+}
+
+float StrikeDepthM(TFunctionRef<float(FVector2f AtM)> Pressure, FVector2f AtM)
+{
+	constexpr float D = 1.f / 32.f;
+	const float C = (Pressure(AtM + FVector2f(-D, -D)) + Pressure(AtM + FVector2f(D, -D)) + Pressure(AtM + FVector2f(-D, D))
+		+ Pressure(AtM + FVector2f(D, D))) / 4.f;
+	return FMath::RoundToFloat(StrikeDepthMm * C) / 1000.f;
+}
+
 struct FLayer::FImpl
 {
 	// One texel under or behind a belt in the current visible stretch: the trail's ink there, the most support any fitted shoe gave it
@@ -194,6 +247,7 @@ struct FLayer::FImpl
 	bool Ink[WindowPages * WindowPages] = {}; // window pages that may hold a non-neutral texel (the rest are neutral)
 	bool bAllDirty = true;
 	TArray<FBox2f> Inked, Cleared;
+	TMap<FIntPoint, FBox2f> InkBoxes; // #1285: per page (SW corner), the union of the texels written since TakeChanges
 	TWeakObjectPtr<UTexture2D> Tex;
 	FStats Stats;
 	double TickSeconds = 0.0;
@@ -273,6 +327,15 @@ struct FLayer::FImpl
 			Ink[(WY / PageTexels) * WindowPages + WX / PageTexels] = true;
 		}
 		const FVector2f AtM(static_cast<float>(X) / TexelsPerM, static_cast<float>(Y) / TexelsPerM);
+		const FBox2f TexelBox(AtM, AtM + FVector2f(1.f / TexelsPerM));
+		if (FBox2f* Box = InkBoxes.Find(FIntPoint(X - X % PageTexels, Y - Y % PageTexels)))
+		{
+			*Box += TexelBox;
+		}
+		else
+		{
+			InkBoxes.Add(FIntPoint(X - X % PageTexels, Y - Y % PageTexels), TexelBox);
+		}
 		if (Inked.IsEmpty() || !Inked.Last().IsInsideOrOn(AtM))
 		{
 			// One box per page touched (merged with the last one): the plants under it are looked at again.
@@ -448,6 +511,7 @@ void FLayer::Reset()
 	M.Resident.Reset();
 	M.Tracks.Reset();
 	M.Inked.Reset();
+	M.InkBoxes.Reset();
 	M.Stats.PagesUsed = 0;
 	++M.Stats.Resets;
 	M.Repack();
@@ -714,12 +778,27 @@ float FLayer::Pressure(FVector2f AtM) const
 	return FMath::Min(1.f, static_cast<float>(Sum) / (255.f * UE_ARRAY_COUNT(Offsets)) * 1.48f);
 }
 
-void FLayer::TakeChanges(TArray<FBox2f>& OutInked, TArray<FBox2f>& OutCleared)
+bool FLayer::HasPage(FVector2f AtM) const
+{
+	const int32 X = FMath::FloorToInt32(AtM.X * TexelsPerM), Y = FMath::FloorToInt32(AtM.Y * TexelsPerM);
+	return X >= 0 && Y >= 0 && X < MapTexels && Y < MapTexels && Impl->Resident.Contains(FIntPoint(X - X % PageTexels, Y - Y % PageTexels));
+}
+
+void FLayer::TakeChanges(TArray<FBox2f>& OutInked, TArray<FBox2f>& OutCleared, TArray<FBox2f>* OutInk)
 {
 	OutInked = MoveTemp(Impl->Inked);
 	OutCleared = MoveTemp(Impl->Cleared);
 	Impl->Inked.Reset();
 	Impl->Cleared.Reset();
+	if (OutInk)
+	{
+		OutInk->Reset();
+		for (const TPair<FIntPoint, FBox2f>& B : Impl->InkBoxes)
+		{
+			OutInk->Add(B.Value);
+		}
+	}
+	Impl->InkBoxes.Reset();
 }
 
 const FStats& FLayer::Stats() const

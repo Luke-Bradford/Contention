@@ -156,6 +156,8 @@ public:
 	bool GetVehicleHull(uint32 Soldier, FTransform& OutFrame, FBox& OutHull) const;
 	// #1235: the track contact layer's state and counts, one line (Contention.TreadReport and the run summary).
 	FString TreadSummary() const;
+	// #1285: the track layer the Strike soil trial sinks the fine ground under (Contention.TreadStrike bit 2 with the layer on), else null.
+	const ContentionTread::FLayer* TreadDepthLayer() const;
 	// #1284: Codex's Alloy ADC paint (tools/art/court/ALLOY.md; Contention.Alloy bit 2). On, every model's M_Vehicle_adc instance is
 	// made again on M_Vehicle_adc_Alloy (tools/unreal/setup_vale_alloy.py: a smoother normal, its own roughness and a soil splash on
 	// the hull's paint) with the same parameters, and vehicles drawn later take it too; off, the reverse. False, with Error, when
@@ -688,6 +690,8 @@ private:
 	double TreadWorstFrameMs = 0.0;
 	TMap<int32, FVector4f> TreadLastAt; // each ADC tank's position and map yaw on the last tick observed, for the motion log line
 	TMap<int32, uint8> TreadMotion;     // and how it was moving then (0 still, 1 rolling, 2 pivoting, 3 reversing)
+	int32 TreadStrikeMode = 0;          // #1285: Contention.TreadStrike as the layer was made with
+	TArray<FVector3d> TreadPoses;       // #1285: this tick's observed poses (map x, y, yaw) for the Strike stems
 	// What each batch drew last (world transforms, custom floats): an unchanged batch is not touched, a same-count one updated in place.
 	TArray<FTransform> PlateDrawnTransforms[ContentionPlates::MeshCount];
 	TArray<float> PlateDrawnData[ContentionPlates::MeshCount];

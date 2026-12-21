@@ -141,8 +141,12 @@ public:
 	// tread_grade.pressure at a map point: retained pressure over the root and four points 2 texels round it, the root counted three
 	// times, times 1.48, at most 1. Reads the pages; never allocates or refreshes one.
 	float Pressure(FVector2f AtM) const;
-	// The ground (map metres) with new ink, and the pages cleared (reused or reset), since the last call.
-	void TakeChanges(TArray<FBox2f>& OutInked, TArray<FBox2f>& OutCleared);
+	// #1285: whether the 16 m page under a map point holds retained ink now (a page the pool has not given away).
+	bool HasPage(FVector2f AtM) const;
+	// The ground (map metres) with new ink, and the pages cleared (reused or reset), since the last call. OutInk (optional, #1285):
+	// the texels written, one box per page per call (the union of that page's new ink, a texel's own square each), for the
+	// refined ground that sinks under it.
+	void TakeChanges(TArray<FBox2f>& OutInked, TArray<FBox2f>& OutCleared, TArray<FBox2f>* OutInk = nullptr);
 
 	const FStats& Stats() const;
 	// The CPU window texel at a map texel (neutral outside the window), for the tests.
@@ -160,4 +164,35 @@ inline const FColor Neutral(255, 0, 0, 255);
 // A clump's shape for a pressure (tread_study.Passage.blades): none below 0.07; else wider by 0.23 f and lower by 0.87 f.
 inline constexpr float BendFrom = 0.07f;
 CONTENTION_API FVector BendScale(float Force);
+
+// #1285, Codex's Strike study (tools/art/court/STRIKE.md, strike_ground.py, reed_contact.py, tread_grade.py, sod_ground.py,
+// strike_study.py), as a trial behind Contention.TreadStrike. Map metres; headings are map yaws (radians from +X towards +Y).
+//
+// The stems (strike_ground.bend with strike_study.Passage.contact at sod=True): a clump's load is the most of
+//   - the wheel (reed_contact.crush): retained pressure at its root and at eight points r = min(0.79, 0.54 w) round it, those x 0.87;
+//   - the belly (tread_grade.scrub_contact): 1 - clearance / 0.72 from the hull's 3.32 x 1.92 m half box, x 0.52 for grass;
+//   - the projected belt: 1 - outside / reach, outside the shoe run (2.98 m behind to 2.79 m ahead of the centre, 1.49 m to either
+//     side, 0.282 m half wide), reach = 0.12 + min(0.89, 0.54 w): a run over a hollow brushes tall stems without a soil mark;
+// times 1.38 (the sod layer), at most 1. w is the clump's planted width (its scale). Poses only within 5 m (both axes) count.
+struct FBrush
+{
+	float Load = 0.f;
+	double HeadingRad = 0.0; // the pose's heading that gave the load: a clump loaded past StrikeLayFrom lies along it
+};
+// Belly and belt of one observed pose on a clump (no pressure; StrikeWheel is the pressure part).
+CONTENTION_API FBrush StrikeBrush(FVector2f PlantM, float Width, double XM, double YM, double YawRad);
+CONTENTION_API float StrikeWheel(TFunctionRef<float(FVector2f AtM)> Pressure, FVector2f PlantM, float Width);
+// The clump's load from its wheel and its best brush: min(1, 1.38 max(wheel, brush)).
+CONTENTION_API float StrikeLoad(float Wheel, float Brush);
+inline constexpr float StrikeSod = 1.38f;
+inline constexpr float StrikeLayFrom = 0.55f;
+// The clump's scale for a load (strike_study.Passage.plant, grass): length kept, width x (1 - 0.31 L), height x (1 - 0.97 L).
+CONTENTION_API FVector StrikeScale(float Load);
+// The soil pressure (strike_ground.compression, alloy_grade.Grade.node): the refined ground sinks round(26 c) mm, c the mean
+// tread_grade.pressure at four points 1/32 m round the node. Pressure comes from the retained (support-gated) pages, so it is
+// only where a fitted shoe was. Metres, >= 0.
+inline constexpr float StrikeDepthMm = 26.f;
+CONTENTION_API float StrikeDepthM(TFunctionRef<float(FVector2f AtM)> Pressure, FVector2f AtM);
+// A fine tile is about 10 ms to build at 12.5 cm (#1284): one sinking under the layer is built again at most this often.
+inline constexpr double StrikeTileGapS = 0.5;
 } // namespace ContentionTread

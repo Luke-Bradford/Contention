@@ -47,6 +47,20 @@ TAutoConsoleVariable<int32> CVarTreadPages(TEXT("Contention.TreadPages"), Conten
 TAutoConsoleVariable<int32> CVarTreadDiag(TEXT("Contention.TreadDiag"), 0,
 	TEXT("Profiling ablations for the track layer (#1279), bits: 1 no texture upload, 2 no grass presses. 0 (default): neither."), ECVF_Default);
 
+// #1285: Codex's Strike study as a trial (tools/art/court/STRIKE.md; ContentionTread::Strike*), bits: 1 the stems (the projected belt
+// and belly brush the grass and rush clumps near an observed hull, even over a hollow with no print; the Strike clump shape, laid
+// along the belt), 2 the soil (the Alloy trial's fine strip sinks up to 26 mm under the retained, support-gated pressure; needs
+// Contention.Alloy 1 and the camera near the strip). 0 (default): neither. A change clears the layer and makes it again.
+TAutoConsoleVariable<int32> CVarTreadStrike(TEXT("Contention.TreadStrike"), 0,
+	TEXT("Codex's Strike trial on the track layer (#1285), bits: 1 belt-brushed stems, 2 the Alloy fine strip sunk under the retained "
+		 "pressure. 0 (default): neither. A change clears the layer."),
+	ECVF_Default);
+
+int32 StrikeMode()
+{
+	return CVarTreadStrike.GetValueOnGameThread() & 3;
+}
+
 int32 PageBudget()
 {
 	const int32 Want = CVarTreadPages.GetValueOnGameThread();
@@ -132,7 +146,7 @@ void AContentionBattleView::UpdateTread()
 	const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
 	const simcore::GameplayGrid* Grid = Subsystem ? Subsystem->GetGrid() : nullptr;
 	const bool bOn = CVarTread.GetValueOnGameThread() == 1 && Map && Sim && Grid && Map->HasTreadPass();
-	if (!bOn || (Tread && Tread->PageBudget() != PageBudget()))
+	if (!bOn || (Tread && (Tread->PageBudget() != PageBudget() || TreadStrikeMode != StrikeMode())))
 	{
 		if (Tread)
 		{
@@ -142,9 +156,15 @@ void AContentionBattleView::UpdateTread()
 				Map->SetTreadPass(nullptr, TreadArea, 0.f);
 			}
 			UE_LOG(LogContention, Display, TEXT("Track contact: layer %s (%d pages); %d grass clumps stood up; %s"),
-				bOn ? TEXT("made again for a new page pool") : TEXT("off"), Tread->PageBudget(), Stood, *TreadSummary());
+				!bOn ? TEXT("off") : Tread->PageBudget() != PageBudget() ? TEXT("made again for a new page pool")
+					: TEXT("made again for a new Strike trial mode"), Tread->PageBudget(), Stood, *TreadSummary());
+			const bool bWasSinking = (TreadStrikeMode & 2) != 0;
 			Tread.Reset();
 			bTreadPassSet = false;
+			if (bWasSinking && Map)
+			{
+				Map->QueueTreadTiles({}, {FBox2f(FVector2f(0.f), FVector2f(1024.f))}); // the sunk fine tiles drawn level again
+			}
 		}
 		if (!bOn)
 		{
@@ -155,6 +175,7 @@ void AContentionBattleView::UpdateTread()
 	{
 		Tread = MakeUnique<ContentionTread::FLayer>(PageBudget());
 		TreadTexture = Tread->Texture(this);
+		TreadStrikeMode = StrikeMode();
 		// A new layer is empty: it belongs to this battle, viewer and fog switch from now on.
 		TreadSim = Sim;
 		TreadViewer = static_cast<int32>(UContentionSimSubsystem::GetLocalPlayer());
@@ -162,9 +183,9 @@ void AContentionBattleView::UpdateTread()
 		TreadTick = -1;
 		TreadLastAt.Reset(); // the motion log starts again with the layer: a fresh battle reuses soldier indices
 		TreadMotion.Reset();
-		UE_LOG(LogContention, Display, TEXT("Track contact: layer on, %d pages of 16 m (%.1f MiB of ink), a %d x %d window of %.0f m"),
+		UE_LOG(LogContention, Display, TEXT("Track contact: layer on, %d pages of 16 m (%.1f MiB of ink), a %d x %d window of %.0f m; Strike trial %d"),
 			Tread->PageBudget(), Tread->PageBudget() * ContentionTread::PageTexels * ContentionTread::PageTexels * 3.0 / (1024.0 * 1024.0),
-			ContentionTread::WindowTexels, ContentionTread::WindowTexels, ContentionTread::WindowM);
+			ContentionTread::WindowTexels, ContentionTread::WindowTexels, ContentionTread::WindowM, TreadStrikeMode);
 	}
 	// Display-time permission (TREAD.md 2): the layer is the viewer's it was observed for. A new viewer, the fog switched, another sim
 	// (a fresh battle) or a tick that went back (a rewind) clears it.
@@ -185,6 +206,7 @@ void AContentionBattleView::UpdateTread()
 		TreadLastAt.Reset();
 		TreadMotion.Reset();
 	}
+	TreadPoses.Reset();
 	if (Tick != TreadTick)
 	{
 		// Each ADC tank's pose on this tick, as the sim has it and the local player sees it (a tick hidden from him resets its trail).
@@ -237,6 +259,10 @@ void AContentionBattleView::UpdateTread()
 			}
 			TreadLastAt.Add(I, FVector4f(Now.X, Now.Y, Yaw, 0.f));
 			Tread->Observe(static_cast<uint32>(I), Tick, At.x, At.y, YawRad, V.bShown && V.bPlaced, Bed, Height);
+			if (V.bShown && V.bPlaced)
+			{
+				TreadPoses.Emplace(At.x, At.y, YawRad); // #1285: what the Strike stems brush from (seen ticks only, as the prints)
+			}
 		}
 		Tread->EndTick();
 		TreadTick = Tick;
@@ -262,14 +288,21 @@ void AContentionBattleView::UpdateTread()
 		TreadArea = Area;
 		bTreadPassSet = true;
 	}
-	TArray<FBox2f> Inked, Cleared;
-	Tread->TakeChanges(Inked, Cleared);
-	if ((!Inked.IsEmpty() || !Cleared.IsEmpty()) && !(CVarTreadDiag.GetValueOnGameThread() & 2))
+	TArray<FBox2f> Inked, Cleared, Ink;
+	Tread->TakeChanges(Inked, Cleared, (TreadStrikeMode & 2) ? &Ink : nullptr);
+	const bool bStems = (TreadStrikeMode & 1) != 0;
+	if ((!Inked.IsEmpty() || !Cleared.IsEmpty() || (bStems && !TreadPoses.IsEmpty())) && !(CVarTreadDiag.GetValueOnGameThread() & 2))
 	{
 		const double PlantStart = FPlatformTime::Seconds();
 		const ContentionTread::FLayer& Layer = *Tread;
-		TreadPlantsMoved += Map->PressTreadPlants([&Layer](FVector2f AtM) { return Layer.Pressure(AtM); }, Inked, Cleared);
+		const auto HasPage = [&Layer](FVector2f AtM) { return Layer.HasPage(AtM); };
+		const AContentionMapView::FTreadStems Stems{TreadPoses, HasPage};
+		TreadPlantsMoved += Map->PressTreadPlants([&Layer](FVector2f AtM) { return Layer.Pressure(AtM); }, Inked, Cleared, bStems ? &Stems : nullptr);
 		TreadPlantSeconds += FPlatformTime::Seconds() - PlantStart;
+	}
+	if ((TreadStrikeMode & 2) && (!Ink.IsEmpty() || !Cleared.IsEmpty()))
+	{
+		Map->QueueTreadTiles(Ink, Cleared);
 	}
 	TreadWorstFrameMs = FMath::Max(TreadWorstFrameMs, (FPlatformTime::Seconds() - FrameStart) * 1000.0);
 }
@@ -299,5 +332,19 @@ FString AContentionBattleView::TreadSummary() const
 	Out += FString::Printf(TEXT("; grass: %d of %d clumps pressed now, %lld moves, %.3f ms; worst frame %.3f ms"),
 		Map ? Map->TreadPlantsPressed() : 0, Map ? Map->TreadPlantsTracked() : 0, TreadPlantsMoved, TreadPlantSeconds * 1000.0,
 		TreadWorstFrameMs);
+	if (Tread)
+	{
+		Out += FString::Printf(TEXT("; Strike trial %d (stems %s, %lld brushes; soil %s)"), TreadStrikeMode, (TreadStrikeMode & 1) ? TEXT("on") : TEXT("off"),
+			Map ? Map->TreadPlantBrushes() : 0, (TreadStrikeMode & 2) ? TEXT("on") : TEXT("off"));
+		if ((TreadStrikeMode & 2) && Map)
+		{
+			Out += FString::Printf(TEXT(", %s; Alloy %s"), *Map->TreadTileSummary(), *Map->DescribeValeAlloy());
+		}
+	}
 	return Out;
+}
+
+const ContentionTread::FLayer* AContentionBattleView::TreadDepthLayer() const
+{
+	return Tread && (TreadStrikeMode & 2) ? Tread.Get() : nullptr;
 }
