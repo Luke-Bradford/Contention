@@ -480,7 +480,8 @@ private:
 	float ScreenSmokeShadow = -1.f; // the SixWayShadow last set on ScreenSmokeMid
 	// #1249: smoke screens in Codex's low rolling screen clip (Bank916Kit, tools/unreal/setup_screen_bank.py): the same grey clip
 	// material through a dynamic instance of its own with the bank's three sheets, same shadow, same five floats. Null unless all
-	// three sheets are built (then every screen draws in the grey clip, as #1220). Blast dust and the wrecks never use it.
+	// three sheets are built (then every screen draws in the grey clip, as #1220). Blast dust and the wrecks never use it; the
+	// collapse rolls only with Contention.CollapseDust 3 (a trial).
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> BankSmoke;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BankSmokeMid;
 	float BankSmokeShadow = -1.f; // the SixWayShadow last set on BankSmokeMid

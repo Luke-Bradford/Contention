@@ -23,15 +23,15 @@
 #   & tools/unreal/run_smoke_screen_shots.ps1 -Out D:\Contention\work\1220\shots -AtS 60
 #   & tools/unreal/run_smoke_screen_shots.ps1 -Out D:\Contention\work\1220\lowsun -AtS 60 -LightPreset lowsun -Name screen_lowsun
 #   & tools/unreal/run_smoke_screen_shots.ps1 -Out D:\Contention\work\1220\ft -FrameTime -AtS 60
-#   & tools/unreal/run_smoke_screen_shots.ps1 -Out D:\Contention\work\1249\shots -Clip -AtS 30,60,110
+#   & tools/unreal/run_smoke_screen_shots.ps1 -Out D:\Contention\work\1249\shots -Clip -AtS 24,60,185
 #   & tools/unreal/run_smoke_screen_shots.ps1 -Out D:\Contention\work\1249\ft -Clip -FrameTime -AtS 60
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [switch]$Probe,
-    [double]$ProbeS = 145,
+    [ValidateRange(30, 600)][double]$ProbeS = 145,
     [switch]$FrameTime,
     [switch]$Clip,
-    [double[]]$AtS = @(60),
+    [ValidateRange(3, 600)][double[]]$AtS = @(60),
     [double]$DustS = 0,
     [string[]]$Also = @(),
     [ValidateSet("", "overcast", "lowsun")][string]$LightPreset = "",
@@ -125,7 +125,11 @@ if ($DustS -gt 0) {
     Add-View $dustAim 40 1 "new_dust_40m" @("Contention.SmokeReport")
     Add-View $dustAim 40 0 "old_dust_40m"
 }
-if (@($Also | Where-Object { $_ -match '=\s*Shot\b' }).Count) { throw "-Also takes no Shot (the stills' names would not line up)" }
+# Each entry "<seconds>=<command>": no ';' (the schedule's delimiter, ContentionCapture.ps1) or '"', and no Shot.
+foreach ($a in $Also) {
+    if ($a -notmatch '^\d+(\.\d+)?=[^;"]+$') { throw "-Also '$a': want '<seconds>=<console command>' without ';' or a double quote" }
+    if ($a -match '=\s*Shot\b') { throw "-Also takes no Shot (the stills' names would not line up)" }
+}
 $schedule += $Also
 $all2 = @($schedule | Sort-Object { [double](($_ -split '=', 2)[0]) })
 $null = Invoke-ContentionCapture -Out $Out -Name $Name -Schedule $all2 -ShotNames $names -Seconds ([math]::Ceiling($at + 2)) `
