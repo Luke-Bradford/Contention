@@ -4,6 +4,12 @@
 #include "simcore/command.h"
 #include "simcore/grid.h"
 
+namespace simcore
+{
+class World;
+struct CombatRules;
+}
+
 // Debug overlays (#14): toggleable views of the sim's own data, so AI and rules can be judged by eye without reading
 // code. Everything shown is read from simcore (positions, squads, spotting, line of sight through simcore/los.h, the
 // gameplay grid); nothing is measured from meshes or the rendered scene (CLAUDE.md rule 3). AContentionHUD draws them
@@ -64,6 +70,15 @@ CONTENTION_API FLinearColor FeatureColour(simcore::Feature Feature);
 // Line of sight ray colour from simcore::losOpacity: clear (< 1) is green, fading towards yellow as it thickens;
 // blocked (>= 1) is a dark red. Opaque: canvas lines ignore alpha.
 CONTENTION_API FLinearColor LosColour(float Opacity);
+// The opacity of the LOS overlay's ray from soldier Observer standing at From to soldier Target at To (U-HLOS, #1325;
+// height-sight.md 2.1-2.4): simcore::losOpacity between their cells with the sim's own sight height of each end,
+// World::sightHeight() (h(s): stance, vehicle sights, floor), read through the World and never recomputed here. These
+// are the heights spotting and canEngage pass, so a ray is relief-blocked (exactly 1) where the sim's is. With height in
+// sight off both heights are negative and the ray is the 2D one, the same bits as before. As the overlay always has, it
+// leaves out smoke, weather and the upstairs rule (buildings.md 7.2). From and To are parameters so a test can ask about
+// a soldier at a point he does not stand on (the crossing cue's road samples).
+CONTENTION_API float LosRayOpacity(const simcore::World& Sim, const simcore::GameplayGrid* Grid,
+	const simcore::CombatRules& Rules, uint32 Observer, simcore::Vec2 From, uint32 Target, simcore::Vec2 To);
 CONTENTION_API const TCHAR* FormationName(simcore::Formation Formation);
 
 // What the squad label shows; filled from simcore::World by the HUD.

@@ -303,7 +303,6 @@ void AContentionHUD::DrawLineOfSight()
 				DrawGroundRing(A, 0.f, ContentionWeather::SightRingM(Range, SightM) * CmPerMetre,
 					OwnColour * FLinearColor(1.f, 1.f, 1.f, 0.35f));
 			}
-			const simcore::CellXY FromCell = simcore::cellOf(From);
 			for (uint32 E = 0; E < Count && Rays < MaxLosRays; ++E)
 			{
 				if (!Sim.soldierAlive(E) || Sim.soldierOwner(E) == S.owner)
@@ -317,7 +316,9 @@ void AContentionHUD::DrawLineOfSight()
 					continue;
 				}
 				++Rays;
-				const float Opacity = simcore::losOpacity(Grid, Rules, FromCell, simcore::cellOf(To));
+				// Height in sight (#1325): the sim's sight heights of both men, so the ground blocks the ray where it
+				// blocks spotting.
+				const float Opacity = ContentionOverlay::LosRayOpacity(Sim, Grid, Rules, M, From, E, To);
 				DrawWorldLine(A + Eye, B + Eye, ContentionOverlay::LosColour(Opacity));
 			}
 			const uint32 T = Sim.soldierTarget(M);
