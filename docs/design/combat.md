@@ -43,8 +43,9 @@ that was bent for fun says so).
 ## 1. Line of sight (built, #83)
 
 LOS is a pure function of the grid, the smoke layer of the current tick (section 6.6) and two cells:
-`los(A, B) → opacity`. It is 2D (no height) for
-now: a later issue adds ridges and building heights.
+`los(A, B) → opacity`. It is 2D (no height) as
+built. Height in sight is designed in `height-sight.md` (#1317, not built): the map's relief between two men blocks
+the ray when it rises above it, at heights per stance and vehicle class; a relief-blocked ray reads opacity 1.
 
 ### 1.1 The ray walk
 The ray runs from the centre of cell A to the centre of cell B. It visits every cell the segment
