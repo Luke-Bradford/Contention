@@ -135,14 +135,15 @@ int32 AContentionMapView::PressTreadPlants(TFunctionRef<float(FVector2f AtM)> Pr
 		// #1285: each observed pose brushes the clumps within 5 m of it (StrikeBrush's gate), on the pages that box reaches.
 		for (const FVector3d& Pose : Stems->Poses)
 		{
+			constexpr float PageM = static_cast<float>(ContentionTread::PageTexels) / ContentionTread::TexelsPerM;
 			const FVector2f At(static_cast<float>(Pose.X), static_cast<float>(Pose.Y));
-			const int32 PX0 = FMath::FloorToInt32((At.X - 5.f) / 16.f), PX1 = FMath::FloorToInt32((At.X + 5.f) / 16.f);
-			const int32 PY0 = FMath::FloorToInt32((At.Y - 5.f) / 16.f), PY1 = FMath::FloorToInt32((At.Y + 5.f) / 16.f);
+			const int32 PX0 = FMath::FloorToInt32((At.X - 5.f) / PageM), PX1 = FMath::FloorToInt32((At.X + 5.f) / PageM);
+			const int32 PY0 = FMath::FloorToInt32((At.Y - 5.f) / PageM), PY1 = FMath::FloorToInt32((At.Y + 5.f) / PageM);
 			for (int32 PY = PY0; PY <= PY1; ++PY)
 			{
 				for (int32 PX = PX0; PX <= PX1; ++PX)
 				{
-					const int32 Page = ContentionTread::PageKey(FVector2f((PX + 0.5f) * 16.f, (PY + 0.5f) * 16.f));
+					const int32 Page = ContentionTread::PageKey(FVector2f((PX + 0.5f) * PageM, (PY + 0.5f) * PageM));
 					const TArray<int32>* Plants = TreadPlantPages.Find(Page);
 					if (!Plants)
 					{
