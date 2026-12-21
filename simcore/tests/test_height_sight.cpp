@@ -284,6 +284,15 @@ TEST_CASE("height sight: T-HLOS-1 a bank across the line (8.1), both ways, with 
     bankColumn(e, 100, Scalar(1.5));
     CHECK(los(e, o, t, 1.0f, 2.0f) == 0);
     CHECK(los(e, o, t, 1.0f, 1.99f) == 1);
+    // The same edge on a 4,000-cell (8 km) ray, both ways: L2 = 16,000,000 and t = 8,000,000 at the middle
+    // cell are exact in float (under 2^24), so f is exactly 0.5 and the ground at exactly 1.5 does not block.
+    auto far = flatGrid(4096, 64);
+    far.setHeight(2000, 32, Scalar(1.5));
+    CHECK(los(far, {0, 32}, {4000, 32}, 1.0f, 2.0f) == 0);
+    CHECK(los(far, {4000, 32}, {0, 32}, 2.0f, 1.0f) == 0);
+    far.setHeight(2000, 32, Scalar(1.5) + std::numeric_limits<Scalar>::epsilon()); // the next float up
+    CHECK(los(far, {0, 32}, {4000, 32}, 1.0f, 2.0f) == 1);
+    CHECK(los(far, {4000, 32}, {0, 32}, 2.0f, 1.0f) == 1);
     // A = B is never blocked, and the end cells never block: a bank under either end.
     CHECK(los(g, {100, 32}, {100, 32}, 0.4f, 0.4f) == 0);
     CHECK(los(g, {100, 32}, {120, 32}, 0.4f, 0.4f) == 0);

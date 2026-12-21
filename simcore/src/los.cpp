@@ -47,6 +47,10 @@ struct Relief {
         // 5: every intermediate cell has 0 < f < 1, so the ray is at least min(zA, zB) there (to within the
         // rounding, under 0.001 m below 1,000 m); a grid no higher than that less 0.01 m cannot block it.
         if (h.shortcut && grid->heightBound() <= std::min(zA, zB) - Scalar(0.01)) return;
+        // Scalar(L2) here and Scalar(t) in blocks() (0 <= t <= L2) are exact while L2 < 2^24, a ray under
+        // 4,096 cells (8.2 km): every sight check's range is far below that. A longer ray (grids go to 65,536
+        // cells a side, `kMaxCells` in grid.cpp) rounds them to nearest, and the quotient is IEEE's correctly
+        // rounded one, so the bits are the same on every platform either way (ADR-0003).
         l2 = static_cast<Scalar>(dx * dx + dy * dy);
         dz = zB - zA;
         on = true;

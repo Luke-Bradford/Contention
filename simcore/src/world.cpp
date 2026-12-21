@@ -2889,8 +2889,10 @@ Scalar World::sightHeightAs(std::uint32_t i, std::optional<MovePace> projected) 
     case UnitClass::Drone:
         return Scalar(-1); // 4: outside ground sight
     }
-    // Every soldier has a squad (see spotSignatureOf()). orders.md 6.2: a broken squad moves by the Fast
-    // rule.
+    // Every soldier has a squad, whoever calls this public function: spawnSquad() is the one place a soldier
+    // is made (`posX_.push_back(slot.x + jx);`, beside `squadOf_.push_back(squadIndex);`), and readSnapshot()
+    // refuses `squadOf_[i] >= nSquads` (`in.require(squadOf_[i] < nSquads);`); `i` was bounds-checked above.
+    // orders.md 6.2: a broken squad moves by the Fast rule.
     const Squad& s = squads_[squadOf_[i]];
     const auto standingPace = [&](MovePace pace) {
         return (s.broken ? MovePace::Fast : pace) != MovePace::Careful;
