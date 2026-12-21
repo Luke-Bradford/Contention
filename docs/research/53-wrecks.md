@@ -20,7 +20,7 @@ No doctrine source found in the time given says "use the wreck"; the rule rests 
 between you and the shooter) and on the PO's ask.
 
 ## 2. What a hull stops, and how long a wreck burns
-- **What it stops.** The game's own armour numbers say it: `units.csv` gives a main battle tank's side 7–10 and an
+- **What it stops.** The game's own armour numbers say it: `units.csv` gives a main battle tank's side 6–10 and an
   IFV's 4 on the scale where the 12.7 mm HMG penetrates 3 and the 30 mm autocannon 5. Using the hulk's side armour
   as the stop threshold (`wrecks.md` §4.2) makes a tank wreck stop HMG and light autocannon fire and a burnt-out
   truck stop no more than a wall, with no new number. The heavy row's `block_pen` 2 is kept as a floor, so no hulk is
