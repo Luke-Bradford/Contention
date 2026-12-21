@@ -431,3 +431,7 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 193. Regex matches are read by named groups, not numbers, so a new group can't shift the others (#1283, PR #1305).
 194. When a safeguard lives in a file outside the diff, a comment at the call site names it and quotes the line, so
      the reviewer can see it (#1283, PR #1305; #1306, PR #1307).
+195. When a reload path nulls a material or instance pointer, grep that function for the call that re-applies
+     materials to existing components (#1284, PR #1311).
+196. Every path that stands plants back up also clears their pressed state (`FTreadPlant::Brush`) (#1285, PR #1313).
+197. Map extents come from the grid or field constants, never literals like 1024 (#1285, PR #1313).
