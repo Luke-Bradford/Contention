@@ -2864,7 +2864,10 @@ Scalar World::spotSignatureOf(std::uint32_t i, std::optional<MovePace> projected
     const ClassSight& cs = rules_->classSight(classOf(i));
     // transport.md 6: a passenger is never spotted.
     if (hp_[i] <= 0 || cs.air || aboard(i)) return Scalar(0);
-    // #1306: the projected posture is moving at the Move's pace, whatever he is doing now.
+    // #1306: the projected posture is moving at the Move's pace, whatever he is doing now. Every soldier has
+    // a squad: spawnSquad() is the one place a soldier is made (`posX_.push_back(slot.x + jx);`, beside
+    // `squadOf_.push_back(squadIndex);`), and readSnapshot() refuses `squadOf_[i] >= nSquads`
+    // (`in.require(squadOf_[i] < nSquads);`).
     return cs.signature *
            (projected ? movingPosture(movePace(squads_[squadOf_[i]], *projected)) : spotPosture(i));
 }
@@ -2898,12 +2901,14 @@ bool World::knownEnemySees(PlayerId side, std::uint32_t soldier, Vec2 at) const 
 
 // #1306 (lead ruling): the cue's form, at the posture of the previewed Move.
 bool World::knownEnemySees(PlayerId side, std::uint32_t soldier, Vec2 at, MovePace pace) const {
-    if (static_cast<std::size_t>(pace) >= kMovePaceCount) return false; // orders.md 7: the Move is ignored
     return knownEnemySeesAs(side, soldier, at, pace);
 }
 
 bool World::knownEnemySeesAs(PlayerId side, std::uint32_t soldier, Vec2 at,
                              std::optional<MovePace> projected) const {
+    // orders.md 7: a Move with an out-of-range pace is ignored. Checked here, before spotSignatureOf()'s
+    // movePace() indexes the pace table, so no caller of this function can skip it.
+    if (projected && static_cast<std::size_t>(*projected) >= kMovePaceCount) return false;
     if (!rules_ || soldier >= posX_.size() || owner_[soldier] != side) return false;
     if (!onMap(at)) return false; // finite and, with a grid, on the map
     const Scalar signature = spotSignatureOf(soldier, projected);
