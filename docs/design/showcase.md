@@ -1,11 +1,11 @@
 # Showcase fight: an assault on the village's south houses (v1: #1320 designed)
 
-*One fight on map 01 where everything the PO asked for on 2026-12-21 (ADR-0013, #1315) happens in a few minutes:
-walls holed and storeys brought down, a vehicle knocked out and left as a wreck, fire both ways, squads crossing
-open ground into cover, smoke. The lead films it after every change; the PO plays it as the attacker. Scenario:
+*One fight on map 01 where everything the PO asked for (ADR-0013, #1315) happens in a few minutes: walls holed and
+storeys brought down, a vehicle knocked out and left as a wreck, fire both ways, squads crossing open ground into
+cover, smoke. The lead films it after every change; the PO plays it as the attacker. Scenario:
 `data/maps/greybox_01/scenario_showcase.json`. Realism notes, the variants tried and every number measured:
-`docs/research/54-showcase-fight.md`. No new rule: it uses the sim and the commander AI as they are. Gaps found,
-filed as issues: §6.*
+`docs/research/54-showcase-fight.md`. No new rule: it uses the sim and the commander AI as they are. Gaps found, filed
+as issues: §6.*
 
 **Design aim:** a short, loud, readable fight with a winner. The attacker has every tool (tank, mortar, smoke,
 engineers, three rifle squads) and the defender enough guns and positions that no single roll decides it (the
@@ -79,8 +79,8 @@ fight.
 - No weather block: clear. Fog would cut the tank's 300–500 m shots.
 
 The second MG team and ADC's rifle squads starting 70–85 m south of the field hedges (50 m further back than the first
-try) are the two scenario choices that made every item happen in most seeds with a defender that still wins 3 matches
-in 10 (research §5, variants A–G).
+try) are the two scenario choices that made each of the five items happen in most seeds (31 to 40 of 40; all five in
+one match: 24 of 40) with a defender that still wins 3 matches in 10 (research §5, variants A–G).
 
 ## 4. What must happen, measured
 Each item is a counter over one match, read from `World` events and reads and nothing else, counted from tick 0 up

@@ -1,16 +1,17 @@
 # Showcase fight: realism notes, variants and measurements (#1320)
 
 Backs `docs/design/showcase.md`. Every number here is a simcli run, AI against AI (`--ai 0,1`), through a scratch
-counter harness outside the repo (§3). The shipped scenario was measured on `main` at eb4529c1; the variants of §5 on
-0831c1ab, and the shipped scenario gives the same 40 final hashes on both. Nothing here is a playtest.
+counter harness outside the repo (§3). The shipped scenario was measured on `main` at eb4529c1 (the merge of #1349);
+the variants of §5 on `main` at 0831c1ab (the merge of #1338), and the shipped scenario gives the same 40 final hashes
+on both. Nothing here is a playtest.
 
 ## 1. What the PO asked for
-ADR-0013 (#1315) judges work by what the PO asked for on 2026-12-21: fun, demolition and destruction, seeing shots
-and impacts, explosions that really change vehicles and buildings, and tight squads using terrain and wrecks for
-cover. #1320 asks for one fight where all of that happens in a few minutes, filmed after every change and played
-by the PO. The lead's notes from the crossing plans (#1318, issue comment) set three constraints: no win without
-contact (the objective is the defended ground), no fight decided by one roll (several weapons and positions on each
-side), and starts close enough for a flank inside the fight's length (careful pace is 1.1 m/s).
+ADR-0013 (#1315) judges work by what the PO asked for: fun, demolition and destruction, seeing shots and impacts,
+explosions that really change vehicles and buildings, and tight squads using terrain and wrecks for cover. #1320 asks
+for one fight where all of that happens in a few minutes, filmed after every change and played by the PO. The lead's
+notes from the crossing plans (#1318, issue comment) set three constraints: no win without contact (the objective is
+the defended ground), no fight decided by one roll (several weapons and positions on each side), and starts close
+enough for a flank inside the fight's length (careful pace is 1.1 m/s).
 
 ## 2. Realism notes
 - **The platoon attack.** Infantry doctrine splits an attack on a position into a support-by-fire element, an
