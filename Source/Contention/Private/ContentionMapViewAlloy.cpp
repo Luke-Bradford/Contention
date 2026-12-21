@@ -124,6 +124,7 @@ FAutoConsoleCommandWithWorldAndArgs AlloyNearCommand(TEXT("Contention.AlloyNearM
 void AContentionMapView::LoadValeAlloy()
 {
 	// Everything this owns, reset first: a second BeginPlay on this actor must not keep the last map's.
+	const bool bWasOn = bAlloyGround;
 	Alloy.Reset();
 	AlloyMissing.Reset();
 	bAlloyGround = false;
@@ -135,6 +136,14 @@ void AContentionMapView::LoadValeAlloy()
 	AlloyTileBuilds = 0;
 	AlloyFineSwitches = 0;
 	AlloyWorstTileMs = 0.f;
+	if (bWasOn)
+	{
+		// No component keeps the old trial instance: every chunk and tile that exists now goes back to the default material
+		// (GroundMaterialFor with bAlloyGround false). The chunks BuildTerrain makes after this call start on it too
+		// (`Mesh->SetMaterial(0, TerrainDrawMaterial);`), and its `GroundSimPtr = nullptr;` makes the next SyncGround destroy
+		// every ground tile (`Tile.Value->DestroyComponent();`).
+		ApplyGroundMaterials();
+	}
 	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
 	if (!Sim || !Sim->GetMap() || Sim->GetMap()->id != TCHAR_TO_UTF8(ContentionBuildingModel::ValeMapId))
 	{

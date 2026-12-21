@@ -2573,9 +2573,10 @@ void AContentionMapView::SyncGround()
 	// Up to TilesPerFrame tiles, but at most one of the Alloy trial's fine strip (#1284): one of those at 12.5 cm builds in about
 	// 10 ms on the home server, so four in a frame would be a 40 ms hitch when the strip comes in.
 	int32 Built = 0;
+	TArray<FIntPoint> Tiles; // one tile a pop: the fine-tile check comes before the next is taken
 	for (int32 N = 0; N < ContentionGroundDamage::TilesPerFrame; ++N)
 	{
-		TArray<FIntPoint> Tiles;
+		Tiles.Reset();
 		GroundQueue.Pop(1, GroundField.TilesX(), Tiles);
 		if (Tiles.IsEmpty())
 		{
