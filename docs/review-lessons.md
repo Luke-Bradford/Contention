@@ -418,8 +418,8 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      not on the next read (#1235, PR #1270).
 187. A guard that relies on another file's layout quotes the line it relies on, so a change there is caught in review
      (#1235, PR #1270).
-188. The sim logs its hash only at ticks 1200, 2400 and 4800: a hash comparison for an event runs past the next logged
-     tick after that event (#1236, PR #1277).
+188. The game logs its sim hash every 1200 ticks (since #1321): a hash comparison for an event runs past the next
+     logged tick after that event (#1236, PR #1277; updated #1321).
 189. A solver that catches up in one call is checked at every caller that passes an "already landed" age, so none
      solves a whole flight in one frame (#1236, PR #1277).
 190. A parser for a UE CSV profile stops at the header row repeated after the last frame, or it counts one extra
@@ -443,3 +443,7 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      ground around it (#1309, PR #1331).
 201. After `gh pr update-branch --rebase` or `git reset --hard`, rebuild before any editor run, or the editor exits
      with "game module could not be found" (#1309, PR #1331).
+202. A sim rule change that alters how a scenario plays runs the Unreal engine tests that drive that scenario (grep
+     `Source/` tests for the scenario name), even with no `Source/` change (#1323, PR #1340, broke #1343).
+203. A ground-blocks-sight test on flat ground checks nothing (the flat-map shortcut skips the walk): turn the
+     shortcut off in the test and assert the walk ran (#1324, PR #1349).
