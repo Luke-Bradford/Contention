@@ -97,6 +97,10 @@ public:
 	// CrewBailed: #151) stepped since the last call, in order. One reader: the HUD (#129). Kept apart from
 	// ConsumeEvents so neither reader steals the other's events.
 	TArray<simcore::CombatEvent> ConsumeMatchEvents();
+	// The film's own copy of every event stepped (#1321, ContentionFilm): kept only once EnableFilmTap has been called (a run
+	// with -ContentionFilm), so no other run holds them. One reader: the film recorder. Presentation memory; the sim never reads it.
+	void EnableFilmTap() { bFilmTap = true; }
+	TArray<simcore::CombatEvent> ConsumeFilmEvents();
 	// Building collapses (buildings.md 19.11) stepped since the last call, in order: each building that reached state 3 or
 	// 4 while an own squad was garrisoned in it, with the own men its collapse killed. One reader: the HUD's feed.
 	TArray<ContentionBuildingHud::FCollapseNews> ConsumeCollapseNews();
@@ -189,6 +193,8 @@ private:
 	TArray<bool> PendingShooterSeen; // parallel to PendingEvents
 	TArray<simcore::Tick> PendingEventTicks; // parallel to PendingEvents
 	TArray<simcore::CombatEvent> PendingMatchEvents;
+	TArray<simcore::CombatEvent> PendingFilmEvents; // filled only while bFilmTap
+	bool bFilmTap = false;
 	TArray<ContentionBuildingHud::FCollapseNews> PendingCollapseNews;
 	TArray<ContentionBuildingHud::FGarrisonNews> PendingGarrisonNews;
 	TArray<ContentionBuildingFire::FFireNews> PendingFireNews;

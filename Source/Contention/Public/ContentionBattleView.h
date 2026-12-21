@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "ContentionAppearance.h"
 #include "ContentionCrewKit.h"
+#include "ContentionFilm.h"
 #include "ContentionFittings.h"
 #include "ContentionGarrisonWindows.h"
 #include "ContentionKeel.h"
@@ -73,7 +74,8 @@ CONTENTION_API FVector2f CoverImpactPoint(const simcore::GameplayGrid* Grid, con
 // closed). -ContentionCapture=<dir> also writes one PNG per frame into <dir> (a developer switch on
 // your own command line; run with -UseFixedTimeStep -FPS=30 for an even frame rate); -ContentionCaptureFrom=<s> starts
 // those frames only at s game seconds (a short capture of a fight, #223); -ContentionCaptureUI draws the HUD into them
-// (the demo video's HUD shots, #893).
+// (the demo video's HUD shots, #893). -ContentionFilm=<dir> films the fight (ContentionFilm.h, #1321); the run's summary ends with
+// "Battle end: tick N hash H", the same with or without the film.
 UCLASS()
 class CONTENTION_API AContentionBattleView : public AActor
 {
@@ -753,6 +755,7 @@ private:
 	float CaptureSeconds = 0.f; // 0 = run until closed
 	float CaptureFrom = 0.f;    // game seconds before -ContentionCapture starts writing frames
 	bool bCaptureUI = false;    // -ContentionCaptureUI: the captured frames include the HUD
+	TUniquePtr<ContentionFilm::FRecorder> Film; // -ContentionFilm (#1321); null without it
 	bool bAssetsReady = false;
 	bool bBreachReady = false; // UContentionBreachComponent::Init found the engine shapes
 	bool bVfxTried = false; // UContentionVfxComponent::Init runs once, when the battle first draws

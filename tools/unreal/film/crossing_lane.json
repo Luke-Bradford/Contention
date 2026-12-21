@@ -1,0 +1,6 @@
+{
+  "note": "The crossing test (#1248, crossing.md) filmed with no orders (#1321): the camera on the lane, the stretch of the main road the EDP tank at (900, 680) watches (y 618-742), looking north from its south end so the road runs up the frame. The casualty squad (force 0) waits at (500, 900) beyond it.",
+  "keys": [
+    {"t": 0, "at": [514, 640], "height": 60, "pitch": -40, "yaw": -90}
+  ]
+}
