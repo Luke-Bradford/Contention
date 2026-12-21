@@ -57,7 +57,7 @@ else()
 endif()
 
 if(SIMCORE_BUILD_TOOLS)
-    add_executable(simcli tools/simcli/main.cpp)
+    add_executable(simcli tools/simcli/main.cpp tools/simcli/orders_file.cpp)
     target_link_libraries(simcli PRIVATE simcore)
     add_executable(pathbench bench/pathbench.cpp)
     target_link_libraries(pathbench PRIVATE simcore)
@@ -131,11 +131,16 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_weather.cpp
         tests/test_dust.cpp
         tests/test_determinism.cpp
+        tests/test_orders_file.cpp
+        tools/simcli/orders_file.cpp
     )
     target_link_libraries(simcore_tests PRIVATE simcore doctest::doctest)
     # Lets a test load the real balance files, so a bad edit to data/ fails here too.
     target_compile_definitions(simcore_tests PRIVATE
-        CONTENTION_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../data")
+        CONTENTION_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../data"
+        CONTENTION_PLANS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/plans")
+    # #1318: the simcli --orders module (tools/simcli/orders_file.*) is tested here too.
+    target_include_directories(simcore_tests PRIVATE tools/simcli)
     add_test(NAME simcore_tests COMMAND simcore_tests)
     if(SIMCORE_BUILD_TOOLS)
         # simcli --advance-to (#131): the map 01 reference run exits 0 and fires; a bad point exits 2 with
@@ -214,6 +219,33 @@ if(SIMCORE_BUILD_TESTS)
         add_test(NAME simcli_crossing_rejects_ai COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_CROSSING_ARGS}|--ticks|1|--ai|1" -DEXPECT_EXIT=2
             "-DEXPECT=a crossing scenario runs no commander" -P ${SIMCLI_CHECK})
+        # --orders (#1318): the two example plans print their documented outcome; bad input exits 2 before
+        # anything runs; the plan's player survives a save game; --trace reads carried and aboard wounded.
+        set(SIMCLI_PLANS ${CMAKE_CURRENT_SOURCE_DIR}/tests/plans)
+        add_test(NAME simcli_orders_way_round COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_CROSSING_ARGS}|--ticks|18000|--orders|${SIMCLI_PLANS}/the_way_round.json" -DEXPECT_EXIT=0
+            "-DEXPECT=crossing won player 0 reason crossed tick 3926 wounded W1:lost@2400 W2:treated@3926 W3:treated@3926 W4:treated@3926 vehicles 3:across"
+            -P ${SIMCLI_CHECK})
+        add_test(NAME simcli_orders_smoke_the_lane COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_CROSSING_ARGS}|--ticks|18000|--orders|${SIMCLI_PLANS}/smoke_the_lane.json" -DEXPECT_EXIT=0
+            "-DEXPECT=smoke 5 dropped 0\n.*crossing won player 1 reason vehicle_lost tick 2090 wounded W1:lost@2090 W2:lost@2090 W3:lost@2090 W4:lost@2090 vehicles 3:lost"
+            -P ${SIMCLI_CHECK})
+        add_test(NAME simcli_orders_rejects_entry COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_CROSSING_ARGS}|--ticks|100|--orders|${CMAKE_CURRENT_SOURCE_DIR}/tests/orders_bad.json" -DEXPECT_EXIT=2
+            "-DEXPECT=--orders [^\n]*orders_bad.json: orders\\[1\\].order: unknown order 'smok'" -P ${SIMCLI_CHECK})
+        add_test(NAME simcli_orders_rejects_tick COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_CROSSING_ARGS}|--ticks|1000|--orders|${SIMCLI_PLANS}/the_way_round.json" -DEXPECT_EXIT=2
+            "-DEXPECT=orders\\[2\\].tick: tick 1200 is outside the run \\(0 to 999, --ticks 1000\\)" -P ${SIMCLI_CHECK})
+        add_test(NAME simcli_orders_needs_scenario COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP01_ARGS}|--ticks|1|--orders|${SIMCLI_PLANS}/the_way_round.json" -DEXPECT_EXIT=2
+            "-DEXPECT=--orders needs --map-file and --scenario" -P ${SIMCLI_CHECK})
+        add_test(NAME simcli_snapshot_orders COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_CROSSING_ARGS}|--ticks|4500|--orders|${SIMCLI_PLANS}/the_way_round.json" -DAT=1500
+            -P ${SIMCLI_SNAPSHOT_CHECK})
+        add_test(NAME simcli_orders_trace COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_CROSSING_ARGS}|--ticks|1201|--trace|1100|--orders|${SIMCLI_PLANS}/the_way_round.json" -DEXPECT_EXIT=0
+            "-DEXPECT=trace 1100 p0 s0 at [0-9.]+,[0-9.]+ alive 5/9 supp 0 wounded 4 carried 0 aboard 4\ntrace 1100 p0 s1 [^\n]*\ntrace 1100 p0 s2 [^\n]*\ntrace 1100 p0 s3 at [0-9.]+,[0-9.]+ alive 1/1 supp 0 wounded 0 carried 0 aboard 0 passengers 9 \\(wounded 4\\)\ntrace 1100 p1 s4 "
+            -P ${SIMCLI_CHECK})
         add_test(NAME simcli_smoke_needs_advance COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--smoke-at|600" -DEXPECT_EXIT=2
             "-DEXPECT=--smoke-at needs --advance-to" -P ${SIMCLI_CHECK})

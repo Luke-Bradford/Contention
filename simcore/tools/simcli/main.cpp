@@ -8,7 +8,19 @@
 //          [--map-file PATH [--scenario NAME [--advance-to X,Y [--smoke-at TICK]]]]
 //          [--ai P[,P] [--ai-level NAME]] [--passive P] [--village MODE] [--delegate
 //          P:S,S,...:POINT[@TICK]]... [--snapshot-at TICK] [--reversals TICKS] [--breach X,Y] [--arcs 0]
-//          [--weather PRESET]
+//          [--weather PRESET] [--orders FILE] [--trace N]
+//
+// --orders FILE (with --scenario; #1318) plays the timed order script FILE for the scenario's squads: each
+// entry {"tick": T, "squad": S, "order": NAME, ...} is submitted as the Command the HUD sends for that order
+// on tick T (orders_file.h lists the orders, their arguments and how a waypoint route is played). The whole
+// file is checked first: an unknown order or key, a squad that is not a scenario force, a tick outside
+// 0 .. --ticks - 1 or a point off the map exits 2 with a message naming the entry, before anything runs.
+// Example plans: simcore/tests/plans/.
+// --trace N (#1318; N a whole number up to 999,999,999; 0, the default, is off) prints, after every step
+// whose tick is a multiple of N, one "trace" line per squad (orders_file.h traceLines: centroid, alive, mean
+// suppression, wounded carried or aboard), and after every step a "trace T sS dropped ORDER" line for each
+// OrderDropped event of that step (ORDER: orders_file.h commandName). Read-only: the final hash is the same
+// with or without it.
 //
 // --weather PRESET (with --data; #938, docs/design/weather.md 3.3) gives the World the schedule
 // {"start": PRESET} (a combat_rules.json weather.presets key), replacing the scenario's `weather` block if it
@@ -136,6 +148,8 @@
 #include "simcore/map.h"
 #include "simcore/scenario.h"
 #include "simcore/world.h"
+
+#include "orders_file.h"
 
 using namespace simcore;
 
@@ -523,7 +537,8 @@ int main(int argc, char** argv) {
     std::optional<std::string> advanceTo; // set when given, even if empty (an empty point is rejected)
     std::optional<std::string> breachArg;
     std::optional<std::uint32_t> smokeAt, snapshotAt, reversalTicks;
-    std::optional<std::string> aiArg, aiLevel, firefightArg, weatherArg;
+    std::optional<std::string> aiArg, aiLevel, firefightArg, weatherArg, ordersArg;
+    std::uint32_t trace = 0; // --trace N (#1318)
     std::uint64_t seedCount = 1;
     std::optional<std::uint32_t> passive, village;
     std::vector<std::string> delegateArgs;
@@ -561,7 +576,17 @@ int main(int argc, char** argv) {
             firefightArg = argv[i + 1];
         else if (!std::strcmp(k, "--weather"))
             weatherArg = argv[i + 1];
-        else if (!std::strcmp(k, "--seeds"))
+        else if (!std::strcmp(k, "--orders"))
+            ordersArg = argv[i + 1];
+        else if (!std::strcmp(k, "--trace")) {
+            // #1318 (review lesson 63, 74): digits only and capped before the narrowing.
+            if (!digitsOnly(argv[i + 1], 9)) {
+                std::fprintf(stderr, "--trace %s: need a whole number of ticks, 0 to 999999999\n",
+                             argv[i + 1]);
+                return 2;
+            }
+            trace = std::uint32_t(v);
+        } else if (!std::strcmp(k, "--seeds"))
             seedCount = v;
         else if (!std::strcmp(k, "--ai"))
             aiArg = argv[i + 1];
@@ -735,6 +760,31 @@ int main(int argc, char** argv) {
     if (village && (mapFile.empty() || scenario || *village < 1 || *village > 2)) {
         std::fprintf(stderr, "--village needs --map-file, no --scenario, and MODE 1 or 2\n");
         return 2;
+    }
+    // --orders (#1318): the whole file is read and checked before anything runs.
+    std::optional<simcli::OrderPlayer> orderPlayer;
+    if (ordersArg) {
+        if (!scenario) {
+            std::fprintf(stderr, "--orders needs --map-file and --scenario\n");
+            return 2;
+        }
+        std::ifstream in(*ordersArg, std::ios::binary);
+        std::ostringstream text;
+        text << in.rdbuf();
+        if (!in) {
+            std::fprintf(stderr, "--orders %s: cannot read the file\n", ordersArg->c_str());
+            return 2;
+        }
+        simcli::OrdersScope scope{.mapSizeM = loadedMap.map->sizeM, .ticks = ticks};
+        for (const ScenarioForce& f : scenario->forces)
+            scope.forcePlayers.push_back(f.player);
+        std::string why;
+        auto entries = simcli::parseOrders(text.str(), scope, why);
+        if (!entries) {
+            std::fprintf(stderr, "--orders %s: %s\n", ordersArg->c_str(), why.c_str());
+            return 2;
+        }
+        orderPlayer.emplace(std::move(*entries), scope.forcePlayers);
     }
     if (passive && (!scenario || *passive > 255)) {
         std::fprintf(stderr, "--passive needs --scenario and a player id\n");
@@ -1023,6 +1073,7 @@ int main(int argc, char** argv) {
                           .target = p});
             }
         }
+        if (orderPlayer) orderPlayer->beforeStep(w); // --orders (#1318): the plan's Commands for this tick
         // --breach: on tick 1 (the scenario's squads spawn during tick 0's step), from what the World shows.
         if (breachAt && w.tick() == 1)
             for (std::uint32_t s = 0; s < w.squads().size(); ++s)
@@ -1276,6 +1327,8 @@ int main(int argc, char** argv) {
             impacts += e.type == CombatEventType::Impact;
             smokes += e.type == CombatEventType::SmokeLaunched;
             smokeDropped += e.type == CombatEventType::OrderDropped && e.order == CommandType::Smoke;
+            if (trace && e.type == CombatEventType::OrderDropped) // #1318: why a plan's order did nothing
+                std::printf("trace %u s%u dropped %s\n", w.tick(), e.squad, simcli::commandName(e.order));
             // #448: the weapon check needs `tables` (an Impact exists only with data).
             breachDropped += e.type == CombatEventType::OrderDropped && e.order == CommandType::Breach;
             chargesPlaced += e.type == CombatEventType::ChargePlaced;
@@ -1337,6 +1390,7 @@ int main(int argc, char** argv) {
         }
         if (every && w.tick() % every == 0)
             std::printf("tick %u hash %016llx\n", w.tick(), (unsigned long long)w.stateHash());
+        if (trace && w.tick() % trace == 0) std::printf("%s", simcli::traceLines(w).c_str());
     }
     const auto ms =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -1354,8 +1408,8 @@ int main(int argc, char** argv) {
     if (tables) {
         std::printf("shots %zu kills %zu\n", shots, kills);
         std::printf("hits %zu cover hits %zu suppression changes %zu\n", hits, coverHits, stateChanges);
-        std::printf("launches %zu impacts %zu\n", launches, impacts);              // #186
-        if (smokeAt) std::printf("smoke %zu dropped %zu\n", smokes, smokeDropped); // #195
+        std::printf("launches %zu impacts %zu\n", launches, impacts);                           // #186
+        if (smokeAt || ordersArg) std::printf("smoke %zu dropped %zu\n", smokes, smokeDropped); // #195, #1318
         if (contactReacts > 0) std::printf("contact reacts %zu\n", contactReacts); // #836, drills.md 3
         if (breachAt) {                                                            // #448
             std::size_t cells = 0;
@@ -1448,34 +1502,7 @@ int main(int argc, char** argv) {
         }
         std::printf("\n");
     }
-    if (crossing) { // #1255
-        static constexpr const char* kState[] = {"running", "won", "draw"};
-        static constexpr const char* kReason[] = {"none",    "annihilation", "tickets",     "time",
-                                                  "crossed", "vehicle_lost", "wounded_lost"};
-        const MatchOutcome& o = w.matchOutcome();
-        std::printf("crossing %s", kState[std::size_t(o.state)]);
-        if (o.state == MatchState::Won)
-            std::printf(" player %u reason %s tick %u", unsigned(o.winner), kReason[std::size_t(o.reason)],
-                        o.endTick);
-        std::printf(" wounded");
-        for (std::size_t i = 0; i < w.crossingWounded().size(); ++i) {
-            const CrossingWoundedStatus& st = w.crossingWounded()[i];
-            if (st.state == CrossingWoundedState::Pending)
-                std::printf(" W%zu:pending", i + 1);
-            else
-                std::printf(" W%zu:%s@%u", i + 1,
-                            st.state == CrossingWoundedState::Treated ? "treated" : "lost", st.tick);
-        }
-        std::printf(" vehicles");
-        for (std::uint32_t k = 0; k < crossing->vehicles.size(); ++k) {
-            const World::CrossingVehicle v = w.crossingVehicleState(k);
-            std::printf(" %u:%s", crossing->vehicles[k],
-                        v == World::CrossingVehicle::Across ? "across"
-                        : v == World::CrossingVehicle::Lost ? "lost"
-                                                            : "enroute");
-        }
-        std::printf("\n");
-    }
+    if (crossing) std::printf("%s\n", simcli::crossingLine(w, *crossing).c_str()); // #1255
     if (!commanders.empty()) {
         std::printf("ai commands");
         for (const Commander& c : commanders)

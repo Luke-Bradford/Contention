@@ -1,0 +1,18 @@
+{
+  "doc": "Crossing test (docs/design/crossing.md 4.4 and 8, docs/research/51-crossing-test.md 4.4): smoke the lane, all aboard. Run: simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario crossing --ticks 18000 --orders simcore/tests/plans/smoke_the_lane.json. Everyone but the tank holds fire. The rifle squad (1) and the AT team (2) run to the north hedge row just west of the road, out of the tank's sight, and each throws its two grenades onto the road at the lane's north end (two waves, 1:05 and 1:16, the 10 s cooldown apart; every throw within the 30 m range). The casualty squad (0) loads its four wounded into the Bulwark (3) as in the_way_round.json; at 1:20 the Bulwark dashes down the road at fast pace and, at the lane entry (1:37), fires its discharger salvo toward the tank's side. From behind the hedge the grenades reach only the north end of the lane; the tank still sees the rest of it, and it fires on the first tick it sees the carrier (crossing.md 8). Seed 1: the Bulwark is killed near the lane's south end at 1:44 with all four wounded aboard: EDP wins, vehicle_lost. Seeds 1-40: ADC wins (crossed, 4 of 4) on 16, EDP (vehicle_lost) on 24; the same plan without its five smoke orders: 9 and 31 (#1318). The screen hides its throwers and helps, but the dash stays a gamble: the tank sees the uncovered part of the lane, and the first uncovered tick is the shot (research 4.4).",
+  "expect": "crossing won player 1 reason vehicle_lost tick 2090 wounded W1:lost@2090 W2:lost@2090 W3:lost@2090 W4:lost@2090 vehicles 3:lost",
+  "orders": [
+    {"tick": 0, "squad": 1, "order": "hold_fire"},
+    {"tick": 0, "squad": 2, "order": "hold_fire"},
+    {"tick": 0, "squad": 3, "order": "hold_fire"},
+    {"tick": 0, "squad": 1, "order": "move", "to": [500, 748], "pace": "fast"},
+    {"tick": 0, "squad": 2, "order": "move", "to": [486, 748], "pace": "fast"},
+    {"tick": 200, "squad": 0, "order": "mount", "carrier": 3},
+    {"tick": 1300, "squad": 1, "order": "smoke", "at": [518, 730]},
+    {"tick": 1300, "squad": 2, "order": "smoke", "at": [510, 734]},
+    {"tick": 1520, "squad": 1, "order": "smoke", "at": [524, 724]},
+    {"tick": 1520, "squad": 2, "order": "smoke", "at": [507, 727]},
+    {"tick": 1600, "squad": 3, "order": "move", "pace": "fast", "to": [512, 540]},
+    {"tick": 1940, "squad": 3, "order": "smoke", "at": [600, 690]}
+  ]
+}
