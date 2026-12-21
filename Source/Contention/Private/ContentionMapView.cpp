@@ -2575,10 +2575,15 @@ void AContentionMapView::SyncGround()
 	{
 		const double Now = FPlatformTime::Seconds();
 		const int32 TilesX = GroundField.TilesX();
+		if (TilesX <= 0)
+		{
+			TreadTilesPending.Reset(); // no ground tiles to build (QueueTreadTiles adds none then either)
+		}
+		// View only: the set's order decides only which waiting tile is built first.
 		for (auto It = TreadTilesPending.CreateIterator(); It; ++It)
 		{
 			double& Next = TreadTileNext.FindOrAdd(*It, 0.0);
-			if (Now >= Next && TilesX > 0)
+			if (Now >= Next)
 			{
 				GroundQueue.AddTile(*It % TilesX, *It / TilesX, TilesX);
 				Next = Now + ContentionTread::StrikeTileGapS;

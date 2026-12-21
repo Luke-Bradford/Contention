@@ -259,8 +259,18 @@ FString AContentionMapView::TreadTileSummary() const
 		TreadTilesSunk, TreadDeepestMm, TreadWorstTileMs, TreadTilesPending.Num());
 }
 
+void AContentionMapView::ClearTreadBrushes()
+{
+	for (FTreadPlant& P : TreadPlants)
+	{
+		P.Brush = 0;
+	}
+}
+
 int32 AContentionMapView::StandTreadPlants()
 {
+	// #1285: every brush goes too, also on a page with no pressed clump (a brush on a page without retained ink is kept, not drawn).
+	ClearTreadBrushes();
 	TArray<FBox2f> All;
 	for (const TPair<int32, TArray<int32>>& Page : TreadPlantPages)
 	{

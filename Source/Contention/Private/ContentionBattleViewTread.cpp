@@ -163,7 +163,9 @@ void AContentionBattleView::UpdateTread()
 			bTreadPassSet = false;
 			if (bWasSinking && Map)
 			{
-				Map->QueueTreadTiles({}, {FBox2f(FVector2f(0.f), FVector2f(1024.f))}); // the sunk fine tiles drawn level again
+				// The sunk fine tiles drawn level again: every tile the layer's field can reach (CourtTread::Field, MapTexels).
+				const float FieldM = static_cast<float>(ContentionTread::MapTexels) / ContentionTread::TexelsPerM;
+				Map->QueueTreadTiles({}, {FBox2f(FVector2f(0.f), FVector2f(FieldM))});
 			}
 		}
 		if (!bOn)
@@ -197,6 +199,10 @@ void AContentionBattleView::UpdateTread()
 		const TCHAR* Why = Sim != TreadSim ? TEXT("a new battle") : Viewer != TreadViewer ? TEXT("a new viewer")
 			: bFog != bTreadFog ? TEXT("the fog switched") : TEXT("a rewind");
 		Tread->Reset();
+		if (Map)
+		{
+			Map->ClearTreadBrushes(); // #1285: Reset clears only the held pages; a brush on any other page goes too
+		}
 		UE_LOG(LogContention, Display, TEXT("Track contact: layer cleared for %s (player %d, fog %s, tick %lld)"), Why, Viewer,
 			bFog ? TEXT("on") : TEXT("off"), static_cast<long long>(Tick));
 		TreadSim = Sim;

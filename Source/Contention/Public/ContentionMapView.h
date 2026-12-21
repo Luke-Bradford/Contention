@@ -249,6 +249,8 @@ public:
 	FString TreadTileSummary() const;
 	// Every pressed clump stood up (the layer cleared or turned off). Returns the clumps moved.
 	int32 StandTreadPlants();
+	// #1285: every clump's Strike brush forgotten (the layer cleared: a brush must not outlive the observations it came from).
+	void ClearTreadBrushes();
 	int32 TreadPlantsPressed() const { return TreadPressed; }
 	int32 TreadPlantsTracked() const { return TreadPlants.Num(); }
 	int64 TreadPlantBrushes() const { return TreadBrushes; } // #1285: times a pose raised a clump's brush (the Strike stems)

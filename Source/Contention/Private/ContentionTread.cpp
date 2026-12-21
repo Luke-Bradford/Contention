@@ -170,6 +170,7 @@ FBrush StrikeBrush(FVector2f PlantM, float Width, double XM, double YM, double Y
 	return Out;
 }
 
+// The Strike functions use libm trig and floats freely: they shape what is drawn and nothing the sim reads (rule 3, ADR-0003).
 float StrikeWheel(TFunctionRef<float(FVector2f AtM)> Pressure, FVector2f PlantM, float Width)
 {
 	float Wheel = Pressure(PlantM);
