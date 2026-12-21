@@ -275,7 +275,19 @@ bool FContentionAlloyDeliveryTest::RunTest(const FString&)
 	}
 	TestTrue(TEXT("edges toward the 1 m mesh were checked"), Checked > 0);
 	TestEqual(TEXT("and none of their nodes is offset"), Bad, 0);
-	TestTrue(TEXT("within Codex's +-105 mm"), L.Bounds().bIsValid && FMath::Abs(L.OffsetM(L.Bounds().GetCenter().X, L.Bounds().GetCenter().Y)) <= 0.105f);
+	// Every node, not a sample: the pinned profile reaches both ends of Codex's clip, tools/art/court/alloy_lane.py
+	// `z = np.clip(z, -.105, .105) * fade`.
+	int32 LowMm = 0, HighMm = 0;
+	for (int32 J = 0; J < NodesY; ++J)
+	{
+		for (int32 I = 0; I < NodesX; ++I)
+		{
+			LowMm = FMath::Min(LowMm, L.NodeMm(I, J));
+			HighMm = FMath::Max(HighMm, L.NodeMm(I, J));
+		}
+	}
+	TestEqual(TEXT("its lowest node is -105 mm"), LowMm, -105);
+	TestEqual(TEXT("its highest node is +105 mm"), HighMm, 105);
 	return true;
 }
 
