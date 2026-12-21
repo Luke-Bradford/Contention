@@ -2087,6 +2087,18 @@ class Hulks(unittest.TestCase):
         self.hk["footprint_m"]["infantry"] = {"length_m": 1.0, "width_m": 1.0}
         self.assertEqual(self.check(), [f"{self.W}.footprint_m: 'infantry' is not a vehicle_damage.crew class"])
 
+    def test_several_missing_and_extra_classes_are_reported_in_sorted_order(self):
+        del self.hk["footprint_m"]["truck"]
+        del self.hk["footprint_m"]["aa"]
+        self.hk["footprint_m"]["zeta"] = {"length_m": 1.0, "width_m": 1.0}
+        self.hk["footprint_m"]["engineer"] = {"length_m": 1.0, "width_m": 1.0}
+        self.assertEqual(self.check(), [
+            f"{self.W}.footprint_m has no row for vehicle class 'aa' (vehicle_damage.crew has it)",
+            f"{self.W}.footprint_m has no row for vehicle class 'truck' (vehicle_damage.crew has it)",
+            f"{self.W}.footprint_m: 'engineer' is not a vehicle_damage.crew class",
+            f"{self.W}.footprint_m: 'zeta' is not a vehicle_damage.crew class",
+        ])
+
     def test_smoke_ending_with_the_fire_is_clean(self):
         self.hk["burning"]["smoke"]["build_s"] = 150
         self.hk["burning"]["smoke"]["fade_s"] = 30

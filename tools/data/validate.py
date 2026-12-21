@@ -584,6 +584,12 @@ def hulks_errors(doc: dict) -> list[str]:
        by its own hulk (wrecks.md §3.1: every footprint cell is within Chebyshev 2 of its vehicle's cell)."""
     if "hulks" not in doc:
         return []
+    # Unguarded reads are safe: this runs only on a schema-valid file, and combat_rules.schema.json requires
+    #   hulks:            "required": ["doc", "enabled", "immobilised", "footprint_m", "stop_armour", "burning"]
+    #   hulks.burning:    "required": ["burn_s", "heat_cells", "row", "smoke"]
+    #   hulks.burning.smoke: "required": ["radius_m", "build_s", "fade_s"]
+    #   each footprint_m row: "required": ["length_m", "width_m"]
+    # and the top level requires vehicle_damage, features (with hulk) and los.
     hk, where = doc["hulks"], "combat_rules.json: hulks"
     errors: list[str] = []
     for cls, row in hk["footprint_m"].items():                                           # 1
