@@ -1,6 +1,6 @@
 // Tests for ContentionApproachCue (crossing.md 7, #1257): the sampling and runs, then the shipped crossing scenario run
-// through the game's own subsystem: no red while the tank is unspotted, red on the open road once a squad in the lane has
-// spotted it, every verdict the sim's own, and no cue once the vehicle is stopped.
+// through the game's own subsystem: no red while the tank is unspotted, red on the route once side 0 has spotted it, every
+// verdict the sim's own, none in the start zone, and no cue once the vehicle is stopped.
 
 #include "ContentionApproachCue.h"
 #include "ContentionSimSubsystem.h"
@@ -8,6 +8,8 @@
 #include "Misc/AutomationTest.h"
 #include "UObject/StrongObjectPtr.h"
 #include "simcore/command.h"
+#include "simcore/map.h"
+#include "simcore/types.h" // simcore::length
 #include "simcore/world.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -76,7 +78,6 @@ bool FContentionApproachCueCrossingTest::RunTest(const FString&)
 	constexpr uint32 TankSquad = 4;
 	constexpr uint8 Side = 0;
 	const FVector2f Village(510.f, 500.f);
-	const FVector2f SpotterAt(505.f, 700.f);
 	if (!TestTrue(TEXT("five squads"), World.squads().size() == 5))
 	{
 		return false;
@@ -112,28 +113,41 @@ bool FContentionApproachCueCrossingTest::RunTest(const FString&)
 	TArray<bool> Seen = SeenAt(World, Side, V, Samples, ContentionHud::EPace::Normal);
 	TestFalse(TEXT("no red while the tank is unspotted"), Seen.Contains(true));
 
-	// A rifle squad (squad 1) runs into the lane beside the road (crossing.md 2: the road y 618-742 and the field west of
-	// it are open to the tank, south of the ridge copse); it sees the tank, or is seen and fired on, which shows the tank.
-	simcore::Command Go;
-	Go.player = Side;
-	Go.type = simcore::CommandType::Move;
-	Go.squad = 1;
-	Go.target = {SpotterAt.X, SpotterAt.Y};
-	Go.pace = simcore::MovePace::Fast;
-	TestTrue(TEXT("the spotter's move is queued"), Subsystem->SubmitOrder(Go, 1) != 0);
-	int32 Frames = 0;
-	for (; Frames < 360 && !World.spottedBy(Side, Tank); ++Frames)
+	// Stage the spotting, not a lane (#1343). Since relief blocks sight (#1340), where the tank can be seen from is the
+	// ground's answer and moves with the tank (#1326 re-sites it), so the test names no point: a lone soldier of side 0 is
+	// spawned 10 m from wherever the tank stands, toward the Bulwark, and the sim's own spotting (updateSpotting())
+	// decides. Walking a squad up to the tank is no stand-in: of five squad and pace runs sent at it in a probe for #1343,
+	// three lost men to its fire and two never saw it within 3600 ticks. Spotting is all knownEnemySees() reads of the
+	// tank; the spotter's own position never enters the cue.
+	const simcore::Vec2 TankAt = World.soldierPosition(Tank);
+	const simcore::Vec2 Toward = At - TankAt;
+	const float TowardLen = simcore::length(Toward);
+	if (!TestTrue(TEXT("the tank and the Bulwark stand apart"), TowardLen > 10.f))
+	{
+		return false;
+	}
+	const int32 SquadsBefore = static_cast<int32>(World.squads().size());
+	simcore::Command Spot;
+	Spot.player = Side;
+	Spot.type = simcore::CommandType::SpawnSquad;
+	Spot.target = TankAt + Toward * (10.f / TowardLen);
+	Spot.count = 1; // unitType stays kNoUnitType: a generic soldier, who sees as infantry (World::classOf)
+	TestTrue(TEXT("the spotter's spawn is queued"), Subsystem->SubmitOrder(Spot, 1) != 0);
+	for (int32 Frames = 0; Frames < 20 && !World.spottedBy(Side, Tank); ++Frames)
 	{
 		Subsystem->Tick(0.5f); // ten sim steps each
 	}
-	if (!TestTrue(TEXT("the squad in the lane spots the tank"), World.spottedBy(Side, Tank)))
+	if (!TestEqual(TEXT("the spawn adds exactly one squad"), static_cast<int32>(World.squads().size()), SquadsBefore + 1))
 	{
-		const uint32 Lead = World.squads()[1].leader;
-		if (Lead < World.soldierCount())
-		{
-			AddInfo(FString::Printf(TEXT("squad 1's leader at (%.0f, %.0f) on tick %u"), World.soldierPosition(Lead).x,
-				World.soldierPosition(Lead).y, World.tick()));
-		}
+		return false;
+	}
+	const simcore::Squad& Spotter = World.squads()[SquadsBefore];
+	TestTrue(TEXT("it is one man of side 0, on foot"), Spotter.owner == Side && Spotter.members.size() == 1 &&
+		!World.soldierIsVehicle(Spotter.members[0]));
+	if (!TestTrue(TEXT("a soldier 10 m from the tank spots it"), World.spottedBy(Side, Tank)))
+	{
+		AddInfo(FString::Printf(TEXT("tank at (%.0f, %.0f), spotter spawned at (%.0f, %.0f), tick %u"), TankAt.x, TankAt.y,
+			Spot.target.x, Spot.target.y, World.tick()));
 		return false;
 	}
 	AddInfo(FString::Printf(TEXT("tank spotted on tick %u"), World.tick()));
@@ -156,21 +170,37 @@ bool FContentionApproachCueCrossingTest::RunTest(const FString&)
 		bSame &= Seen[I] == World.knownEnemySees(Side, V, {Now[I].X, Now[I].Y}, simcore::MovePace::Normal);
 	}
 	TestTrue(TEXT("every verdict is World::knownEnemySees at that point"), bSame);
-	// Where the red falls is the sim's answer, not this test's: the road's open stretch, which the tank watches
-	// (crossing.md 2: road y 618-742, about 110 m less three hedge shadows), is mostly red, and the start zone (y 850-980,
-	// hidden by the road copses) is not.
-	float RoadSeen = 0.f;
-	bool bStartHidden = true;
-	for (int32 I = 1; I < Now.Num(); ++I)
+	// Where the red falls is the sim's answer, not this test's (#1343: how much of the road the tank watches changed with
+	// #1340 and changes again with #1326), so no metres are pinned. One design rule is checked, read from the scenario:
+	// side 0's start zone (crossing.md 2: hidden by the road copses) shows no red. The zone's bounding box is tested, which
+	// is the zone itself for the rectangles scenarios use and stricter for any other shape.
+	const simcore::LoadedScenario* Scenario = Subsystem->GetScenario();
+	if (!TestNotNull(TEXT("the crossing has a scenario"), Scenario))
 	{
-		const bool bSeg = Seen[I - 1] || Seen[I];
-		const float MidY = 0.5f * (Now[I - 1].Y + Now[I].Y);
-		RoadSeen += bSeg && MidY >= 618.f && MidY <= 742.f ? FVector2f::Distance(Now[I - 1], Now[I]) : 0.f;
-		bStartHidden &= !Seen[I] || Now[I].Y < 850.f;
+		return false;
 	}
-	AddInfo(FString::Printf(TEXT("red on the road between y 618 and 742: %.0f m"), RoadSeen));
-	TestTrue(TEXT("most of the open road (y 618-742) is red"), RoadSeen >= 90.f);
-	TestTrue(TEXT("nothing red in the start zone"), bStartHidden);
+	FBox2f StartZone(ForceInit);
+	for (const simcore::ScenarioSide& S : Scenario->sides)
+	{
+		if (S.player != Side)
+		{
+			continue;
+		}
+		for (const simcore::MapPoint& P : S.startZone)
+		{
+			StartZone += FVector2f(static_cast<float>(P.x), static_cast<float>(P.y));
+		}
+	}
+	if (!TestTrue(TEXT("the scenario gives side 0 a start zone"), StartZone.bIsValid != 0))
+	{
+		return false;
+	}
+	bool bStartHidden = true;
+	for (int32 I = 0; I < Now.Num(); ++I)
+	{
+		bStartHidden &= !Seen[I] || !StartZone.IsInsideOrOn(Now[I]);
+	}
+	TestTrue(TEXT("nothing red in side 0's start zone"), bStartHidden);
 	// A slower pace is harder to see (combat_rules.json move_paces posture_mult 0.6 / 1.0 / 1.2): red careful => normal
 	// => fast, point by point.
 	const TArray<bool> Careful = SeenAt(World, Side, V, Now, ContentionHud::EPace::Careful);
