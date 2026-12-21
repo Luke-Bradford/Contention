@@ -2047,6 +2047,57 @@ class Missiles(unittest.TestCase):
         self.assertIn(f"{self.W}.warning_classes: 'helicopter' is an air class", "\n".join(lines))
 
 
+class HeightSight(unittest.TestCase):
+    """#1322: cross-checks on combat_rules.json `height_sight` (height-sight.md §2.1), on the repository's own
+    block; exact error lists."""
+
+    W = "combat_rules.json: height_sight"
+
+    def setUp(self):
+        data = Path(__file__).resolve().parents[2] / "data"
+        self.doc = json.loads((data / "combat_rules.json").read_text(encoding="utf-8"))
+        self.assertIn("height_sight", self.doc)  # the repo block this class checks must exist (review lesson 178)
+        self.hs = self.doc["height_sight"]
+
+    def check(self):
+        return validate.height_sight_errors(self.doc)
+
+    def test_repo_block_is_clean(self):
+        self.assertEqual(self.check(), [])
+
+    def test_absent_block_is_not_checked(self):
+        del self.doc["height_sight"]
+        self.assertEqual(self.check(), [])
+
+    def test_stances_must_rise_strictly(self):
+        self.hs["stance_m"] = {"standing": 1.6, "crouched": 1.6, "prone": 0.4}
+        self.assertEqual(self.check(), [f"{self.W}.stance_m: crouched 1.6 must be below standing 1.6"])
+
+    def test_prone_above_crouched_is_an_error(self):
+        self.hs["stance_m"] = {"standing": 1.6, "crouched": 0.3, "prone": 0.4}
+        self.assertEqual(self.check(), [f"{self.W}.stance_m: prone 0.4 must be below crouched 0.3"])
+
+    def test_hull_above_sight_is_an_error(self):
+        self.hs["class_m"]["mbt"] = {"sight_m": 2.4, "hull_m": 2.5}
+        self.assertEqual(self.check(), [f"{self.W}.class_m.mbt: hull_m 2.5 must not exceed sight_m 2.4"])
+
+    def test_hull_equal_to_sight_is_clean(self):
+        self.hs["class_m"]["mbt"] = {"sight_m": 2.4, "hull_m": 2.4}
+        self.assertEqual(self.check(), [])
+
+    def test_missing_vehicle_class_is_an_error(self):
+        del self.hs["class_m"]["aa"]
+        self.assertEqual(self.check(), [f"{self.W}.class_m has no row for ground vehicle class 'aa'"])
+
+    def test_infantry_row_is_not_a_vehicle_class(self):
+        self.hs["class_m"]["infantry"] = {"sight_m": 1.6, "hull_m": 1.0}
+        self.assertEqual(self.check(), [f"{self.W}.class_m: 'infantry' is not a ground vehicle class"])
+
+    def test_air_class_row_is_an_error(self):
+        self.hs["class_m"]["helicopter"] = {"sight_m": 3.0, "hull_m": 2.0}
+        self.assertEqual(self.check(), [f"{self.W}.class_m: 'helicopter' is not a ground vehicle class"])
+
+
 class Transport(unittest.TestCase):
     """#398: cross-checks on combat_rules.json `transport` (transport.md §18), on the §2-§3 block as a
     fixture until #399 adds it to the repository; one negative test per check; exact error lists."""
