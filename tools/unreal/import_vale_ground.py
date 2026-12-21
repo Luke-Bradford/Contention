@@ -31,6 +31,10 @@ and imports its two maps as T_ValeGround_Albedo_<tag> and T_ValeGround_Substrate
 scans and the default maps are left as they are:
   set CONTENTION_VALE_GROUND=D:/Repos/Contention/Saved/Court/Furrow916Kit
   set CONTENTION_VALE_GROUND_VARIANT=Furrow
+#1283 trials Codex's Fallow kit (tools/art/court/FALLOW.md) the same way, as the variant Fallow
+(CONTENTION_VALE_GROUND=<main checkout>/Saved/Court/Fallow916Kit, CONTENTION_VALE_GROUND_VARIANT=Fallow); Furrow stays the default.
+Fallow is Codex's Silt maps (wet wheel tracks on the lanes) with the idle strips 3, 7, 11, 16 and 20 redrawn, so against Furrow
+both differ. Captures: tools/unreal/run_vale_fallow_shots.ps1.
 
 #1235: the material ends with Codex's track pass (tools/art/court/tread_material.py connect(), TREAD.md 4): TreadMask, TreadArea and
 TreadAmount, set at run time by the battle view's track layer (ContentionTread). TreadAmount defaults to 0, which draws the ground
@@ -60,7 +64,10 @@ import vale_ground_rules  # noqa: E402
 REPO = Path(os.environ.get("CONTENTION_REPO", Path(__file__).resolve().parents[2]))
 DELIVERY = "Furrow916Kit"  # #1234: the default delivery, in the main checkout's Saved/Court (was "Organic")
 # Deliveries whose ground.json the repo records (folder name -> record, from the repo root).
-RELEASES = {"Furrow916Kit": "tools/art/court/furrow_release.json"}
+RELEASES = {
+    "Furrow916Kit": "tools/art/court/furrow_release.json",
+    "Fallow916Kit": "tools/art/court/fallow_release.json",
+}
 VARIANT = os.environ.get("CONTENTION_VALE_GROUND_VARIANT", "")
 CC0 = Path(os.environ.get("CONTENTION_CC0", "D:/Contention/tools/cc0/ambientcg"))
 MAP = REPO / "data/maps/brodek_vale/map.json"
