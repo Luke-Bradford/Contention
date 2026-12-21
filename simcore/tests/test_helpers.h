@@ -451,6 +451,7 @@ struct WorldTestAccess {
     // Destruction cells (#613, destruction.md 15 "hooks"): `points` on cell c in class `cls` through the add
     // an impact makes (the destruction step of the next tick applies them), and the state of a table entry
     // set as the step does (rows, costs; the points are raised to the state's threshold).
+    static void addStruckPoints(World& w, std::uint32_t weapon, CellXY c) { w.addStruckPoints(weapon, c); }
     static void addCellPoints(World& w, CellXY c, DestructionClass cls, std::int32_t points) {
         w.addCellPoints(std::uint32_t(c.y) * w.config_.grid->width() + std::uint32_t(c.x), cls, points);
     }
@@ -464,6 +465,18 @@ struct WorldTestAccess {
     // Lone trees (#617): the per-tree state (to make one that cannot be: the snapshot load must refuse it),
     // and the fall direction rule alone.
     static auto& treeStates(World& w) { return w.trees_; }
+    // Vehicle wrecks (#1335): the hulk list (to make one that cannot be: the snapshot load must refuse it),
+    // and the spotting test of one observer and one target where they stand (T-HULK-8), with the range it
+    // starts from (eye x signature: open ground, no concealment).
+    static std::vector<Hulk>& hulkList(World& w) { return w.hulks_; }
+    static bool spotsNow(const World& w, std::uint32_t o, std::uint32_t t) {
+        const Vec2 from = w.soldierPosition(o);
+        return w.spots(o, w.soldierEye(o), from, cellOf(from), t, w.spotSignatureOf(t), w.soldierPosition(t),
+                       LosHeights{.a = w.sightHeight(o), .b = w.sightHeight(t)});
+    }
+    static Scalar openSpotRange(const World& w, std::uint32_t o, std::uint32_t t) {
+        return w.soldierEye(o) * w.spotSignatureOf(t);
+    }
     static std::int32_t fallDirection(Vec2 away) { return World::fallDirection(away); }
     static void setCellState(World& w, CellXY c, DestructionClass cls, std::int32_t state) {
         CellDamage* e =

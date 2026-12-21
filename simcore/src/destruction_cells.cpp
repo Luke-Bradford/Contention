@@ -133,7 +133,12 @@ void World::settleCell(CellXY c) {
     GameplayGrid& grid = *ownGrid_;
     const std::int32_t offsetBefore = groundOffsetCm(c);
     const std::uint32_t at = y * grid.width() + x;
-    if (cellsOn_ && cellLine_[at] != kNoLine) {
+    // wrecks.md 8.3 (#1335): a hulk cell reads its hulk's stage, before the line state and the trunk (a
+    // crater waits under it: it shows only on a featureless cell, below).
+    if (!hulkOwner_.empty() && hulkOwner_[at] != kNoHulk) {
+        grid.setFeature(
+            x, y, hulks_[hulkOwner_[at]].stage == HulkStage::Burning ? Feature::BurningHulk : Feature::Hulk);
+    } else if (cellsOn_ && cellLine_[at] != kNoLine) {
         const auto cls = static_cast<DestructionClass>(cellLine_[at]);
         const CellDamage* e = findCell(at, cls);
         // A gone line cell may have a felled tree's trunk on it (#617: the walk stops at a feature, and a
@@ -217,6 +222,8 @@ void World::applySpill(std::uint32_t b) {
 
 void World::addCellPoints(std::uint32_t cell, DestructionClass cls, std::int32_t points) {
     if (points <= 0) return;
+    // wrecks.md 13 (#1335): a hulk cell takes no destruction points (hulks are not destructible, 16).
+    if (!hulkOwner_.empty() && hulkOwner_[cell] != kNoHulk) return;
     CellDamage* e = touchCell(cell, cls);
     if (!e) return;
     // destruction.md 12.1: a line cell already gone takes no more points.

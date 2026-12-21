@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -373,6 +374,26 @@ struct BreachGap {
     friend bool operator==(const BreachGap&, const BreachGap&) = default;
 };
 
+// Vehicle wrecks (#1335, docs/design/wrecks.md 8.2). A hulk's stage (stored value; append only) and the hulk:
+// its vehicle (soldier index), its stage, the tick that stage began (placement for a cold hulk, the brew-up
+// tick tb for a burning one, the cooling tick for one that burnt out) and its cells in footprint order (3.1;
+// empty when no cell round the vehicle could take one, 3.2). Sim state, hashed when the list is not empty.
+enum class HulkStage : std::uint8_t { Cold = 0, Burning = 1 };
+struct Hulk {
+    std::uint32_t vehicle = 0;
+    HulkStage stage = HulkStage::Cold;
+    Tick stageTick = 0;
+    std::vector<CellXY> cells;
+
+    friend bool operator==(const Hulk&, const Hulk&) = default;
+};
+// wrecks.md 3.1, a pure function: the cells of the 5 x 5 block round cp = cell(p), in row order (dy outer, dx
+// inner), whose centre is inside the hull rectangle (length_m x width_m, centred on p, long axis along the
+// unit heading h; inclusive), or that are cp, and for which canTake(c) holds. canTake decides 3.2 and must
+// also say whether c is in the grid. Every operation in Scalar, in the design's order (no trigonometry).
+std::vector<CellXY> hulkFootprint(Vec2 p, Vec2 h, Scalar lengthM, Scalar widthM,
+                                  const std::function<bool(CellXY)>& canTake);
+
 // Why a missile in flight never struck (vehicles.md 10.5 step 3). Carried by MissileLost; append only.
 enum class MissileLostReason : std::uint8_t {
     Target = 0,   // the target died (or went aboard a carrier) before impact
@@ -609,7 +630,13 @@ enum class CombatEventType : std::uint8_t {
     // Crossing (#1255, crossing.md 4.2 step 1), only with WorldConfig::crossing: WoundedTreated (`target` =
     // the listed wounded man) on the step he is first in the exit zone. MatchEnded, as for victory, ends it.
     // Output only, never read by the sim.
-    WoundedTreated
+    WoundedTreated,
+    // Vehicle wrecks (#1335, wrecks.md 8.4). HulkPlaced (`target` = the vehicle, `hulkStage`, `cells` = its
+    // cell count) when a vehicle that died or was immobilised lays its hulk; HulkStage (`target`,
+    // `hulkStage`) when an existing hulk begins burning or cools. Both in the hulk step (step 6, after the
+    // apply step). Output only, never read by the sim.
+    HulkPlaced,
+    HulkStage
 };
 
 enum class HitKind : std::uint8_t { Wall = 0, Roof = 1 };
@@ -671,6 +698,7 @@ struct CombatEvent {
     // Bounce, Penetration, VehicleDamaged (#1107): where on the hull the hit struck (see Bounce above); a
     // default HullContact (`hit` false) on every other event.
     HullContact contact{};
+    simcore::HulkStage hulkStage = simcore::HulkStage::Cold; // HulkPlaced, HulkStage (#1335)
 };
 
 // A hand grenade in the air (#850, destruction-v2.md 7.2, 12). Sim state, hashed and saved with the
@@ -1360,6 +1388,15 @@ class World {
     const std::vector<PlacedCharge>& charges() const { return charges_; }
     const std::vector<BreachGap>& breaches() const { return breaches_; }
     bool isBreachedCell(CellXY c) const;
+    // Vehicle wrecks (#1335, wrecks.md 8.4), pure reads. hulksOn(): combat rules with vehicle_damage and the
+    // hulks block enabled, and a grid (the hulk cells live on the World's own copy of it). hulks(): every
+    // hulk in creation order (empty when off). hulkAt(c): the vehicle whose hulk owns cell c, kNoSoldier for
+    // none (and off the grid). hulkBurnTicks(): round(burning.burn_s x 20), how long a hulk burns (0 when
+    // off).
+    bool hulksOn() const { return hulksOn_; }
+    const std::vector<Hulk>& hulks() const { return hulks_; }
+    std::uint32_t hulkAt(CellXY c) const;
+    Tick hulkBurnTicks() const { return hulkBurnTicks_; }
     // isBreachableCell(c): c holds a wall or a hedge in any state but gone (a holed wall, a thinned hedge,
     // rubble, a gap: destruction.md 5), the cells a Breach order's aim may be and a charge's gap takes. Not
     // the cells of a building (those are `buildingAt`).
@@ -1890,7 +1927,28 @@ class World {
     void layTrunk(std::uint32_t t, std::int32_t state);
     Feature trunkFeature(std::uint32_t t) const; // the grid feature of tree t's trunk in its state
     void clearTrunk(std::uint32_t t);
-    void repathBlocked();
+    // `tracked` (#1335, wrecks.md 6): the hulk step's call tests tracked leaders too, each with its own
+    // mobility; every other call is wheeled-only, as built.
+    void repathBlocked(bool tracked = false);
+
+    // Vehicle wrecks (#1335, wrecks.md 2-8); in hulks.cpp. initHulks(): construction, after the grid
+    // ownership (hulksOn_, the owner table, the burn ticks). updateHulks(): the hulk step, step 6 right after
+    // the apply step (8.1 a-d). hulkCellAt(c): the index in hulks_ of the hulk owning c, kNoHulk for none
+    // (and off the grid). writeHulkCell(c): c's grid feature from its owner's stage, then its costs (8.1
+    // "writing a cell"). canTakeHulk(c): 3.2 (and c in the grid). heatCell(c): 5.4, c is within
+    // burning.heat_cells (Chebyshev) of a cell of a burning hulk. hulkStopPen(k): 4.2's
+    // max(cover.heavy.block_pen, armour[stop_armour]). hulkIndexOf(v): vehicle v's hulk, kNoHulk for none.
+    // addHulkCloud(c): 5.3, the fire cloud centred on c.
+    static constexpr std::uint32_t kNoHulk = UINT32_MAX;
+    void initHulks();
+    void updateHulks();
+    std::uint32_t hulkCellAt(CellXY c) const;
+    void writeHulkCell(CellXY c);
+    bool canTakeHulk(CellXY c) const;
+    bool heatCell(CellXY c) const;
+    std::int32_t hulkStopPen(const Hulk& k) const;
+    std::uint32_t hulkIndexOf(std::uint32_t vehicle) const;
+    void addHulkCloud(CellXY centre);
     static std::int32_t fallDirection(Vec2 away);
     // The cell step of fall direction 0..7 (E, NE, N, NW, W, SW, S, SE).
     static CellXY fallStep(std::int32_t dir);
@@ -2197,6 +2255,15 @@ class World {
         std::optional<Vec2> killerAt;
     };
     std::vector<BailOut> bailOuts_;
+    // Vehicle wrecks (#1335, wrecks.md 8.1 b): each vehicle that died (with its fate) or was immobilised in
+    // this apply step, ascending. Filled by applyDamage, emptied by the hulk step that follows it, so neither
+    // hashed nor saved.
+    struct HulkCandidate {
+        std::uint32_t vehicle = 0;
+        bool died = false;
+        VehicleOutcome fate = VehicleOutcome::KnockedOut;
+    };
+    std::vector<HulkCandidate> hulkNew_;
     // Soldiers that fired this tick, ascending. Their lastShotTick_ / lastShotSquad_ are written after every
     // target is picked (orders.md 4.1: return fire reads them as of the start of the tick).
     std::vector<std::uint32_t> shooters_;
@@ -2443,6 +2510,15 @@ class World {
     std::vector<Vec2> treeFrom_;
     std::vector<std::uint32_t> treeDirty_;
     bool trunkLaid_ = false;
+
+    // Vehicle wrecks (#1335, wrecks.md 8.2). hulksOn_: see hulksOn(). hulks_: state, in creation order
+    // (hashed when not empty, saved). hulkOwner_[y * width + x]: the index in hulks_ of the hulk owning the
+    // cell, kNoHulk for none (derived: rebuilt on load; sized to the grid only when hulksOn_).
+    // hulkBurnTicks_: burn_s in ticks.
+    bool hulksOn_ = false;
+    std::vector<Hulk> hulks_;
+    std::vector<std::uint32_t> hulkOwner_;
+    Tick hulkBurnTicks_ = 0;
 
     std::vector<Command> pending_; // not yet executed, kept sorted
     Replay replay_;

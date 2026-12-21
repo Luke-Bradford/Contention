@@ -53,7 +53,10 @@ enum class Feature : std::uint8_t {
     Hedge = 1,
     Wall = 2,
     Building = 3,
-    Hulk = 4, // vehicle wreck (later)
+    // A cold vehicle wreck (#1335, docs/design/wrecks.md): never placed by a map (maps.md: "Maps place
+    // `hedge`, `wall` and `building`"); a World's own grid holds it on the cells of a dead or immobilised
+    // vehicle's hull.
+    Hulk = 4,
     // Map props (#274, docs/design/props.md): sight and movement numbers from data/props.json.
     Vehicle = 5,
     Shed = 6,
@@ -65,8 +68,15 @@ enum class Feature : std::uint8_t {
     // combat_rules.json -> building_damage.ruin (CombatRules::features[Ruin]); its movement multipliers are
     // that row's mult_* (BuildingDamageRules::ruinMult), applied by the World when it rebuilds the cell.
     Ruin = 10,
+    // A cell of a burning vehicle wreck (#1335, docs/design/wrecks.md 5.1). Like Ruin, never in a map file:
+    // only a World's own grid holds it, while a brewed-up vehicle's hulk burns. Its sight row is
+    // combat_rules.json -> hulks.burning.row (CombatRules::features[BurningHulk]); its movement multipliers
+    // are that row's mult_*, put into the loaded DataTables::terrain.featureMultiplier[BurningHulk] at load.
+    BurningHulk = 11,
 };
-inline constexpr std::size_t kFeatureCount = 11; // including None: the values a map file can hold
+// Including None: the feature values below the destruction slots (the values a map file can hold, and Ruin
+// and BurningHulk, which only a World's own grid holds).
+inline constexpr std::size_t kFeatureCount = 12;
 // Destruction (#612, docs/design/destruction.md 4): each damaged state of a prop (or line) that has its own
 // sight and movement row gets one grid feature value, allocated from the loaded combat_rules.json ->
 // destruction block in file order (DestructionState::slot). They live only in a World's own grid copy, never

@@ -888,6 +888,31 @@ struct BuildingFireRules {
     const FireClassRule& cls(FireClass c) const { return classes[static_cast<std::size_t>(c) - 1]; }
 };
 
+// Vehicle wrecks (combat_rules.json -> hulks, docs/design/wrecks.md 10; #1335). The block is optional:
+// absent, `present` and `enabled` are false and nothing is placed, and tables hash as before. Seconds stay
+// seconds here (whole numbers by the schema); the World turns them into ticks.
+struct HulkFootprint {
+    Scalar lengthM = 0, widthM = 0; // 3.1; hulkFootprint() halves them
+};
+struct HulkRules {
+    bool present = false;     // the block was loaded (its numbers join the content hash)
+    bool enabled = false;     // its `enabled`: false = no hulk is ever placed
+    bool immobilised = false; // 2 item 2: an immobilised live vehicle lays a cold hulk too
+    // footprint_m by UnitClass: set for the six ground vehicle classes (mbt, ifv, apc, truck, artillery, aa).
+    std::array<HulkFootprint, kUnitClassCount> footprint{};
+    // 4.2: the armour column of the hulk's unit that stops a struck round (with cover.heavy.block_pen as the
+    // floor); nullopt = `none`, the heavy row's block_pen alone.
+    std::optional<ArmourFacing> stopArmour;
+    std::int32_t burnS = 0;     // 5.2
+    std::int32_t heatCells = 0; // 5.4
+    // 5.1: burning.row. Its sight row is also CombatRules::features[Feature::BurningHulk] and its movement
+    // multipliers DataTables::terrain.featureMultiplier[Feature::BurningHulk] (both set at load).
+    FeatureSight burningSight{};
+    std::array<Scalar, kMobilityCount> burningMult{};
+    std::int32_t smokeRadiusM = 0, smokeBuildS = 0, smokeFadeS = 0; // 5.3
+    const HulkFootprint& footprintOf(UnitClass c) const { return footprint[static_cast<std::size_t>(c)]; }
+};
+
 struct CombatRules {
     // los
     std::int32_t peekCells = 0;
@@ -906,8 +931,8 @@ struct CombatRules {
     std::array<CoverEffect, kCoverClassCount> cover{};      // by CoverClass
     std::array<TerrainSight, kTerrainClassCount> terrain{}; // by TerrainClass
     // By Feature; [None] stays all zero. The slots from kFeatureCount on are destruction rows (#612), set by
-    // the destruction loader; the data hash covers the first kFeatureCount, as before, and the slots with
-    // the destruction block.
+    // the destruction loader; the data hash covers the first kFeatureCount, as before, but for BurningHulk
+    // (#1335: hashed with the hulks block, as the slots are with the destruction block).
     std::array<FeatureSight, kGridFeatureCount> features{};
     // destructionLow[slot]: the slot's feature is low like its class (isLowFeature, buildings.md 7.2).
     std::array<bool, kDestructionFeatureSlots> destructionLow{};
@@ -941,6 +966,7 @@ struct CombatRules {
     DestructionRules destruction;       // #612 (destruction.md 3); not enabled = nothing wears
     DestructionV2Rules destructionV2;   // #848 (destruction-v2.md 3); not enabled = destruction v1 exactly
     BuildingFireRules buildingFire;     // #1036 (building-fire.md 3); not enabled = no building burns
+    HulkRules hulks;                    // #1335 (wrecks.md 10); not enabled = no hulk is ever placed
     // #207 (opponent-ai.md 8). Deliberately not in DataTables::contentHash(): the World never reads it, and
     // replays carry the AI's commands, not its settings. Commander::stateHash() covers the level's numbers.
     AiRules ai;

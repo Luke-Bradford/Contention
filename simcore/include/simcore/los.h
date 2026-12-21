@@ -151,6 +151,7 @@ constexpr bool isLowFeature(Feature f) {
     case Feature::Pile:
     case Feature::Bales:
     case Feature::Fence:
+    case Feature::BurningHulk: // wrecks.md 4.3: low, as a cold hulk
         return true;
     case Feature::None:
     case Feature::Wall:
@@ -171,5 +172,10 @@ struct CoverResult {
 };
 CoverResult coverAgainst(const GameplayGrid* grid, const CombatRules& rules, CellXY target, CellXY threat,
                          bool usesCover);
+// wrecks.md 4.5 (#1335): the same, with the features of the cells in `skip` not counted (a live immobilised
+// vehicle's own hulk cells, when it is the target of a spotting check). The terrain still counts. An empty
+// `skip` is the call above exactly.
+CoverResult coverAgainst(const GameplayGrid* grid, const CombatRules& rules, CellXY target, CellXY threat,
+                         bool usesCover, std::span<const CellXY> skip);
 
 } // namespace simcore

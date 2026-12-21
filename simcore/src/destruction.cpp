@@ -234,6 +234,9 @@ std::optional<CellXY> World::struckCell(std::uint32_t target, CellXY threat) con
 void World::addStruckPoints(std::uint32_t weapon, CellXY cell) {
     if ((!propsOn() && !cellsOn_) || weapon >= destrMatrix_.size() || !config_.grid->inBounds(cell.x, cell.y))
         return;
+    // wrecks.md 13 (#1335): a struck round on a hulk cell gives no destruction points. A gone prop's cell
+    // (burnt bales) has no feature, so a hulk may lie on it: the prop must not take the round either.
+    if (hulkCellAt(cell) != kNoHulk) return;
     const std::size_t at = std::size_t(cell.y) * config_.grid->width() + std::size_t(cell.x);
     if (propsOn())
         if (const std::uint32_t p = propAt_[at]; p != kNoProp) {

@@ -187,12 +187,18 @@ Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, 
 
 CoverResult coverAgainst(const GameplayGrid* grid, const CombatRules& rules, CellXY target, CellXY threat,
                          bool usesCover) {
+    return coverAgainst(grid, rules, target, threat, usesCover, {});
+}
+
+CoverResult coverAgainst(const GameplayGrid* grid, const CombatRules& rules, CellXY target, CellXY threat,
+                         bool usesCover, std::span<const CellXY> skip) {
     const TerrainSight ts = cellTerrainSight(grid, rules, target);
     CoverClass cover = ts.cover;
     Scalar concealment = ts.concealment;
     const auto consider = [&](CellXY c) {
         const Feature f = featureOfCell(grid, c);
         if (f == Feature::None) return;
+        if (std::find(skip.begin(), skip.end(), c) != skip.end()) return; // wrecks.md 4.5
         const FeatureSight& fs = rules.featureSight(f);
         if (fs.cover > cover) cover = fs.cover;
         if (fs.concealment > concealment) concealment = fs.concealment;
