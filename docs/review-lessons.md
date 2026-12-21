@@ -422,3 +422,7 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      tick after that event (#1236, PR #1277).
 189. A solver that catches up in one call is checked at every caller that passes an "already landed" age, so none
      solves a whole flight in one frame (#1236, PR #1277).
+190. A parser for a UE CSV profile stops at the header row repeated after the last frame, or it counts one extra
+     all-zero frame (#1279, PR #1292).
+191. On a large instanced component, `UpdateInstanceTransform` is not called with `bMarkRenderStateDirty=true`: in
+     UE 5.8 it rebuilds the whole component and causes a GPU hitch a few frames later (#1279, PR #1292).
