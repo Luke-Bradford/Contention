@@ -39,8 +39,8 @@ the ridge copse, facing west (its ground is 4.6 m up, its sights 7.0 m). From th
 m more at y 580–583. The hedge at y 652 (x 730–880) ends the lane to the north and the village's edge to the south;
 the ground itself hides none of it from the Bulwark's height. The site was chosen from a sweep of every 4 m of open
 ground (research 51 §6.1): of the sites 350–400 m from the lane that hide the start zone, the exit zone and the way
-round, it is among those that watch the most road, and moving it 2 m any way but north keeps all three hidden (a squad
-spawns up to 1 m off its point).
+round, it is among those that watch the most road, and moving it 2 m any way keeps all three hidden (a squad
+spawns up to 1 m off its point). From 4 m north, (880, 620), it sees a corner of the exit zone.
 
 **The lane has two halves.** The road climbs onto the ridge's west end as it goes north. At y 640–693 the ground
 hides the Bulwark's hull and not its sights: it is **hull-down** there (`height-sight.md` §6) and a shot hits at half
@@ -130,8 +130,8 @@ config. A world without a `crossing` block hashes as before.
 ### 4.3 Worked examples (the test's numbers)
 Loading takes about 35 s (§5's worked example): bearers assigned on tick 0, about 3 s to walk the few metres to
 their men, a 2 s lift, then 33 m to the ramp at 1.2 m/s = 28 s, so 3 + 2 + 28 = 33 s, plus boarding. The examples
-round it to 0:40. (As played since S-CARRY, with the dash ordered at 1:00 once every seed is loaded, the lane is in at
-1:28 and the way round at 3:16, §8. The outcomes below are the same.)
+round it to 0:40. (As played since S-CARRY, with the dash ordered at 1:00 once every seed is loaded, the Bulwark is in the
+village at 1:28 by the lane and at 3:16 by the way round, §8. The outcomes below are the same.)
 - **Lane, all aboard.** The casualty squad loads its four wounded into the Bulwark by 0:40; the Bulwark drives the
   road (29 s measured from the start zone to the village) and is in the zone at 1:10. On that step W₁–W₄ are treated
   (step 1), the vehicle is across and every Wᵢ is resolved: **ADC wins, crossed**, 4 of 4, at 1:10. If the tank
