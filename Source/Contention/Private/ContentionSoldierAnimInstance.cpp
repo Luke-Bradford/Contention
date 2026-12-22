@@ -67,6 +67,7 @@ void UContentionSoldierAnimInstance::ClearPose()
 	if (Pose.Num() > 0)
 	{
 		Pose.Reset();
+		PoseWeight = 1.f; // the next pose is drawn whole
 		++PoseVersion;
 	}
 }

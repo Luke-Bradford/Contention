@@ -101,9 +101,9 @@ inline constexpr float ThrowInnerX = 2.f;
 inline constexpr float ThrowOutCmPerSec = 480.f;
 inline constexpr float ThrowUpCmPerSec = 460.f;
 inline constexpr float BlastKnockCmPerSec = 260.f;
-// A death this long after the blast's Hit is the blast's own (a direct HE round's Hit comes up to its flight before it lands, at
-// most vfx.json's max_flight_s, 1.5 s for agl_40); a wounded man who dies later just goes limp.
-inline constexpr float BlastDeathWindowS = 1.75f;
+// A death or a wound shown up to this long after the blast went off is its own (a frame or two, however slow); a wounded man who
+// dies later just goes limp.
+inline constexpr float BlastDeathWindowS = 0.5f;
 // A living or wounded man a blast knocks down (#1345): he falls as a ragdoll for KnockFallS, then eases into his lying clip over KnockEaseS
 // (at once when he runs on, or is dragged or carried off). The sim owns his place, so he is only lifted (this share of the throw's lift).
 inline constexpr float KnockFallS = 1.3f;

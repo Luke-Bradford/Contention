@@ -391,7 +391,7 @@ private:
 		bool bHitFromSet = false;
 		bool bHeavyHit = false;                // that round was heavy (HE, a cannon): he is thrown, not knocked down
 		float BlastInnerM = 0.f;               // #1345: an HE blast hit him (HitFrom is the impact): its inner_m; 0: not a blast
-		float BlastHitAt = -1.f;               // #1345: when that Hit came (game s): a man who dies of it later is not thrown then
+		float BlastHitAt = -1.f;               // #1345: when it went off (game s, the round's arrival): a man who dies of it later is not thrown then
 		bool bBlastKnock = false;              // #1345: it has still to knock him down, if he lives
 		float BlastFrom = 0.f, BlastUntil = -1.f; // #1345: alive near a blast: down flat between these game seconds
 		FVector MoveVelocity = FVector::ZeroVector; // infantry: how fast he is drawn moving (world cm/s), carried into his fall

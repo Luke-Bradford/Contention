@@ -4869,11 +4869,14 @@ void AContentionBattleView::DrawEvents(float Now)
 			Target.bHeavyHit = Heavy;
 			Target.BlastInnerM = 0.f;
 			Target.bBlastKnock = false;
-			Target.BlastHitAt = Now;
+			// When it goes off, not when the sim ruled the Hit: a direct round is still in flight then. This frame's PresentStep and
+			// NoteBlasts, both above, have set DieAt (a man it downed) and BlastFrom (a man it left alive) to the arrival; an older one is past.
+			Target.BlastHitAt = FMath::Max3(Now, Target.DieAt, Target.BlastFrom);
 			// #1345: caught by an HE blast (the Impact of the same shooter and weapon in the same tick, the nearest to him): he is
 			// thrown from where it went off, not from the tube. A grenade in a room throws nobody out of it.
 			float NearestM = TNumericLimits<float>::Max();
-			for (int32 J = 0; J < Events.Num(); ++J)
+			const int32 Bursts = Sim->heRule(E.weapon) ? Events.Num() : 0; // a bullet's hit looks for none
+			for (int32 J = 0; J < Bursts; ++J)
 			{
 				const simcore::CombatEvent& Burst = Events[J];
 				if (Burst.type != simcore::CombatEventType::Impact || Burst.shooter != E.shooter || Burst.weapon != E.weapon
