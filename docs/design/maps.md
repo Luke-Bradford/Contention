@@ -285,7 +285,7 @@ The M5 vertical-slice battle: ten unit types a side, three neutral points. Force
 
 ### Crossing scenario (`scenario_crossing.json`, #1248)
 A small test, not a battle: a cut-off ADC platoon in the north copses must get its Bulwark and four wounded into
-the village past one EDP tank at (900, 680) that watches about 110 m of the main road. No `victory` block (no AI
+the village past one EDP tank at (880, 616) that watches about 105 m of the main road. No `victory` block (no AI
 commander); its own `crossing` block instead. Rules, routes and measurements: `docs/design/crossing.md`.
 
 ## Map 02: Brodek Vale (`brodek_vale`, #914)

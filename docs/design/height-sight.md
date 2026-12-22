@@ -1,6 +1,6 @@
-# Height in line of sight: crests, folds and reverse slopes (v1: #1317 designed, not built; issues #1322-#1326, §14)
+# Height in line of sight: crests, folds and reverse slopes (v1: #1317, built in #1323-#1325; issues §14)
 
-*The sim's line of sight has been 2D since #83: relief raises the ground Unreal draws, but it hides nothing.
+*The sim's line of sight was 2D from #83 until #1323: relief raised the ground Unreal draws, but it hid nothing.
 This page makes the ground block sight. A ray from a man's eye to his target is blocked when the ground
 between them rises above it, with the eye and the target at heights that come from what each man is doing
 (standing, crouched, lying flat) or from the vehicle's class. It joins every check that already reads
@@ -287,14 +287,14 @@ crouched man on the flat at x = 400 does not see a crouched man on the crest. Be
 slope: from x = 400 a tank's sights (2.4 m) see a standing man at x = 290 (20 m behind the top) and not at
 x = 285 (30 m behind) or x = 280.
 
-### 8.3 Map 01: the crossing tank (`crossing.md` §2)
-The EDP tank at (900, 680) stands on the ridge's south flank: `H` = 7.52 m, sights 9.92 m above 0. The lane is
-the main road at x ≈ 513, between the hedge rows (y 618–742), where `H` rises from 0 to 4.3 m onto the ridge's
+### 8.3 Map 01: the crossing tank before its re-site (`crossing.md` §2)
+Until #1326 the EDP tank stood at (900, 680), on the ridge's south flank: `H` = 7.52 m, sights 9.92 m above 0. The
+lane was the main road at x ≈ 513, between the hedge rows (y 618–742), where `H` rises from 0 to 4.3 m onto the ridge's
 west end. With relief, the ridge's west end lies between them. Sampled every metre of road (research §4.3), the
 2D rule shows the tank the road at y 620–657, 664–741 and 750–751; with relief it sees a standing
 man only at y 620–627, a crouched man at 620–621, a man lying flat nowhere, and the Bulwark (APC, 2.3 m) at
-y 620–637 and in four gaps between y 670 and 697 that add up to 12 m. The lane of the crossing test closes. §12
-says what changes.
+y 620–637 and in four gaps between y 670 and 697 that add up to 12 m. The lane of the crossing test closed. #1326
+moved the tank to (880, 616), where relief leaves it 105 m of road (§12).
 
 ## 9. Measured (prototype on `main` a35811a)
 A scratch copy of simcore with §2's test in `losOpacity` and the stance heights of §2.1 behind an environment
@@ -356,12 +356,10 @@ fold" row of its table is answered here, and its ditch and sunken lane get their
 exists. Its orchard row is unrelated to height.
 
 ## 12. The crossing, and a crossing on the Vale
-- **Map 01.** With relief, the tank at (900, 680) no longer watches the lane (§8.3): the ridge it stands on hides
-  the road from it. The crossing test was placed by the 2D rule; it is re-sited **right after S-HLOS-1 merges**
-  (#1326: a data change to `scenario_crossing.json`, the tank's place re-measured with research §4's oracle built on
-  the merged rule, so the lane is again about 110 m of road at 350–400 m). Between the two merges the crossing has
-  an easy lane. Until S-HLOS-1 the crossing plays as measured in `crossing.md` §8, and in that version the tank
-  shoots through ground the player can see drawn: the inconsistency #1317 was opened for.
+- **Map 01.** With relief, a tank at (900, 680) no longer watches the lane (§8.3): the ridge it stands on hides the
+  road from it. #1326 re-sited it at **(880, 616)**, lower on the same slope and 64 m further south: it sees the
+  Bulwark on the road at y 588–693 (about 105 m, 367–375 m away), the start zone, the exit zone and the way round are
+  hidden, and the northern half of the lane is hull-down ground (§6). Measurements: `crossing.md` §8.
 - **Brodek Vale: yes, once two things are done.** A crossing on the Vale becomes possible when (1) S-HLOS-1 is
   built, so its hills hide, and (2) #944 is resolved, so the hills the player sees are the hills the sim has
   (§3). Then the Vale's lanes and folds make the covered approaches that map 01's hedges make now, and a Vale
@@ -415,10 +413,11 @@ crossing test).
    and every row is one. Merged before S-HLOS-1 reads the block.
 2. **#1323 S-HLOS-1 (`role:sim`)**: §2–§5, §7 and T-HLOS-1 to 9; reads `height_sight` into `CombatRules` (content
    hash); exposes `h(s)` for Unreal; reference runs and the 1,800-seed slice soak in the PR.
-3. **#1326 crossing re-site (`role:design`)**: §12, right after #1323.
+3. **#1326 crossing re-site (`role:design`)**: §12, done.
 4. **#1325 U-HLOS (`role:unreal`)**: the LOS overlay (`ContentionHUDOverlays.cpp`) passes the selected soldier's
-   `h(s)` and a standing target, so its rays turn blocked where the sim's do; check on map 01 that the crossing cue
-   (#1257) matches. No new drawing: map 01's ground is already the sim's.
+   `h(s)` and the target's own `h(T)`, both from `World::sightHeight`, not a fixed standing 1.6 m, so its rays block
+   exactly where spotting and `canEngage` do; check on map 01 that the crossing cue (#1257) matches. No new drawing:
+   map 01's ground is already the sim's.
 5. **#1324 S-HLOS-2 (`role:sim`)**: §6 and T-HLOS-10, after #1323.
 6. **#944** (exists): the Vale's ground, before any Vale scenario uses height in sight (commented). **#829**
    (exists): ditches and sunken lanes build on #1323 (§11, commented).

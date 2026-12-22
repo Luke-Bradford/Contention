@@ -1,4 +1,4 @@
-# Crossing test: get the wounded and a vehicle across a covered lane (v1: #1248 designed, not built)
+# Crossing test: get the wounded and a vehicle across a covered lane (v1: #1248; tank re-sited: #1326)
 
 *A small playable test, not a new game mode for the campaign. The PO said the targeting-and-damage loop "doesn't
 sound like fun" (Codex's brief, 20 Dec 2026, "Give the player a reason to disable a vehicle" and "A quarter-second
@@ -25,33 +25,36 @@ see and hit: the sim's existing line of sight, spotting and fire, unchanged.
 | lost | a listed wounded man who died of wounds (§4.2) or died aboard a destroyed carrier (§5.5). Final |
 | across | a listed vehicle that is alive and in the exit zone on this tick |
 | bearer | a soldier carrying, lifting or fetching a wounded man (§5) |
-| lane | the stretch of the main road the tank can see: y ≈ 618–742 at x ≈ 513 (§2) |
+| lane | the stretch of the main road on which the tank sees the Bulwark: y ≈ 588–693 at x ≈ 513 (§2) |
 
 ## 2. Where: map 01, the north road (and why not the Vale)
-**Map 01 (greybox_01), not Brodek Vale.** The sim's line of sight is 2D: relief raises the ground the Unreal view
-draws, but it blocks no sight (`maps.md`, map 01's Ridge row: "Not yet a rule (LOS is 2D)"). The Vale's lanes are
-lanes because of its hills, and in the sim those hills hide nothing: a player would see a crest between his carrier
-and the tank and still be shot through it. Map 01 is nearly flat, so what the player sees is what the sim does:
-woods, hedges and buildings hide, and open fields do not. It is also the slice map, so the ground is known, and
-Codex's samples were taken on it. A Vale version waits for height in LOS.
+**Map 01 (greybox_01), not Brodek Vale.** On map 01 what the player sees is what the sim does: woods, hedges and
+buildings hide, the ridge hides (its drawn ground is the sim's, `height-sight.md` §3), and open fields do not. The
+Vale's drawn ground still differs from the sim's (#944), so a Vale version waits for that (`height-sight.md` §12). Map
+01 is also the slice map, so the ground is known, and Codex's samples were taken on it.
 
-**Height in sight (#1317, `height-sight.md` §8.3, §12).** The tank stands on the ridge's south flank, and the ridge's
-west end lies between it and the lane: once the relief blocks sight, the tank sees the road only at y 620–627 (a
-standing man). The tank must be re-sited when that rule is built; until then the tank shoots through ground the
-player sees drawn.
+**The lane.** One EDP tank stands at (880, 616), on open ground on the south slope of the ridge, about 70 m south of
+the ridge copse, facing west (its ground is 4.6 m up, its sights 7.0 m). From there, with relief (`height-sight.md`
+§2), it sees the Bulwark on the main road at y 588–693, one unbroken stretch of about 105 m, 367–375 m away, and for
+4 m more at y 580–583. The hedge at y 652 (x 730–880) and the ridge's west end close the lane to the north, the
+village's edge to the south. The site was chosen from a sweep of every 4 m of open ground (research 51 §6.1): of the
+sites 350–400 m from the lane that hide the start zone, the exit zone and the way round, it is among those that watch
+the most road, and moving it 2 m any way but north keeps all three hidden (a squad spawns up to 1 m off its point).
 
-**The lane.** One EDP tank stands at (900, 680), on the open ground just south-east of the ridge copse, facing west.
-From there the sim's sight (`los.h` `losOpacity`, measured over every cell) reaches the main road only between the
-two hedge rows of the north field: road y ≈ 618–742 at 387–395 m, about 110 m of road with three hedge shadows a few
-metres long. North of the hedge row at y 740 and south of the orchard at y 606 the road is hidden. A moving carrier
-(signature 2.0) is spotted anywhere on that stretch; a man walking (signature 1.0, posture 1.0) too.
+**The lane has two halves.** The road climbs onto the ridge's west end as it goes north. At y 640–693 the ground
+hides the Bulwark's hull and not its sights: it is **hull-down** there (`height-sight.md` §6) and a shot hits at half
+the chance. At y 588–639 the whole vehicle shows. Men are harder to see than the carrier: one walking the road at the
+normal pace is spotted only at y 590–637, and one crouched (halted, or at the careful pace) nowhere on the road.
+
+*Before #1326* the tank stood at (900, 680), placed by the 2D line of sight; once relief blocked sight (#1323) it saw
+the Bulwark only at y 620–637 and in four short gaps (`height-sight.md` §8.3).
 
 | Place | Seen by the tank? |
 | --- | --- |
 | ADC start zone (x 440–600, y 850–980, the road copses) | no |
-| The lane, road y 618–742 | yes, 387–395 m |
-| The field between the hedge rows (y 640–740, x 300–506) | yes, lengthwise: do not walk the wounded through it |
-| The way round (west of the hedge at x 300, the wood's edge, then the walled field into the village) | no, except a carrier within 4 m of the hedge at x 300 near y 716–738 (hedges stop hiding what is within 2 cells of them, `combat_rules.json` `los.peek_cells`) |
+| The lane, road y 588–693 | the Bulwark yes, 367–375 m; a man on foot only at y 590–637, walking |
+| The field between the hedge rows (y 640–740, x 300–506) | the Bulwark yes, in its south part (up to y ≈ 700 at the west hedge, y ≈ 660 near x 450); a man on foot only beside the west hedge and in the south-east corner |
+| The way round (west of the hedge at x 300, the wood's edge, then the walled field into the village) | no, except a carrier within 4 m of the hedge at x 300 at y 658–702 (hedges stop hiding what is within 2 cells of them, `combat_rules.json` `los.peek_cells`) |
 | The exit zone (the village, x 440–580, y 440–570) | no |
 
 ## 3. Forces and the start (`scenario_crossing.json`)
@@ -61,7 +64,7 @@ metres long. North of the hedge row at y 740 and south of the orchard at y 606 t
 | 1 | ADC | `adc_rifle_squad` | (560, 930) | 9 men, 2 smoke grenades |
 | 2 | ADC | `adc_at_team` | (470, 940) | LT-2 fire-and-forget missile, 2 smoke grenades |
 | 3 | ADC | `adc_apc` | (521, 925) | **Bulwark**, the listed vehicle: 9 seats, 2 discharger salvos, wheeled (hedges and woods stop it) |
-| 4 | EDP | `edp_mbt` | (900, 680) | **Kordan** tank facing (514, 680); fire at will |
+| 4 | EDP | `edp_mbt` | (880, 616) | **Kordan** tank facing (513, 640); fire at will |
 
 **No AI commander.** The scenario has no `victory` block, so neither simcli (without `--ai`) nor Unreal
 (`ContentionAi::ChoosePlayers`, "no victory block: nobody") starts one: the tank holds where it is and fires at what
@@ -126,7 +129,8 @@ config. A world without a `crossing` block hashes as before.
 ### 4.3 Worked examples (the test's numbers)
 Loading takes about 35 s (§5's worked example): bearers assigned on tick 0, about 3 s to walk the few metres to
 their men, a 2 s lift, then 33 m to the ramp at 1.2 m/s = 28 s, so 3 + 2 + 28 = 33 s, plus boarding. The examples
-round it to 0:40.
+round it to 0:40. (As played since S-CARRY, with the dash ordered at 1:00 once every seed is loaded, the lane is in at
+1:28 and the way round at 3:16, §8. The outcomes below are the same.)
 - **Lane, all aboard.** The casualty squad loads its four wounded into the Bulwark by 0:40; the Bulwark drives the
   road (29 s measured from the start zone to the village) and is in the zone at 1:10. On that step W₁–W₄ are treated
   (step 1), the vehicle is across and every Wᵢ is resolved: **ADC wins, crossed**, 4 of 4, at 1:10. If the tank
@@ -151,15 +155,15 @@ different number of men:
 
 | Plan | Arrives | Saved | Risk |
 | --- | --- | --- | --- |
-| Lane, all aboard, no screen | ~1:10 | 4 | the Bulwark dies in 27–30 of 40 seeds (§8: 10–13 of 40 across): everything lost |
-| Way round, all aboard, hold fire | ~3:00 | 3 (W₁ lost at 2:00) | none measured (40 of 40) |
-| Way round, all aboard, firing | — | — | 30 of 40 lost at the hedge corner: it opened fire and showed itself (§8) |
+| Lane, all aboard, no screen | ~1:28 | 4 | the Bulwark dies in 85 of 200 seeds (§8): everything lost |
+| Way round, all aboard | ~3:16 | 3 (W₁ lost at 2:00) | none measured (200 of 200) |
+| Way round, hugging the hedge at x 300 | — | — | 30 of 40 lost: within 4 m of the hedge it is seen, hull and all (§8) |
 | Everyone round on foot | ~9:10 | 1 | a loss: W₂, W₃ at 6:00 |
 
 So the safe plan wins with 3, and the urgent man is the stake: save him only by crossing the lane in the first two
-minutes, with a plan that makes the lane safe (smoke, the missile, or making the tank shoot at something else first)
+minutes, with a plan that makes the lane safer (the missile, or making the tank shoot at something else first)
 or with a gamble. A first-time player probably gambles or goes round; a second-time player knows where the tank
-looks, knows the corner, and decides. `wounded_needed` 3 means the safe plan wins: the test is about the man you
+looks, keeps off the hedge, and decides. `wounded_needed` 3 means the safe plan wins: the test is about the man you
 could also have saved, not about a trap.
 
 ## 5. Wounded: spawn, carry, load (sim follow-up S-CARRY)
@@ -249,17 +253,18 @@ squad's ((500, 900) to (521, 925)): seats needed 5 + 4 = 9 of 9. Each bearer car
 ## 6. Routes and time costs (measured, §8)
 | Route | Who | Time from the start zone to the village | Seen by the tank |
 | --- | --- | --- | --- |
-| Lane (main road) | Bulwark, fast | 29 s | about 110 m at 390 m: the tank gets a shot |
-| Way round west | Bulwark, fast or hold fire | 2:17 | not if it does not fire; the hedge corner shows it if it does |
-| Way round west | rifle squad on foot, normal | 5:27 | never spotted |
+| Lane (main road) | Bulwark, fast | 28 s | about 105 m at 370 m: the tank gets one shot |
+| Way round west | Bulwark, fast or normal | 2:17 | not if it keeps 10 m off the hedge at x 300; within 4 m of it, yes |
+| Way round west | rifle squad on foot, normal | 6:09 | never spotted |
 | Way round west | casualty squad carrying | about 9:10 (656 m at 1.2 m/s + lifting; research §4.3) | never, if it stays west of the hedge |
-| Lane on foot | anyone | 110 m in the open at 390 m | yes: machine gun and HE; do not |
+| Lane on foot | anyone | 105 m in the open at 370 m | walking, at y 590–637: machine gun and HE; north of y 640, no |
 
 ## 7. What the player sees before committing
-Today (no new build): the map, his own units, the tank only once one of his units spots it. Spotting it is a choice:
-a man at the hedge row (within 4 m) sees it at 600 m but can be seen too; a team that halts there is hidden from it
-(stationary infantry are spotted at 360 m, the tank is 390–420 m away) until it fires. The first attempt may
-discover the tank by losing the carrier; that is allowed. The design adds, in the Unreal follow-up (§9):
+The map, his own units, the tank only once one of his units spots it. Spotting it is a choice: men who walk down
+the road reach y ≈ 640 unseen, and from there south to y ≈ 588 they see the tank and it sees them; if they go
+on at the careful pace, or halt, west of x ≈ 520, they stay unseen (stationary infantry are spotted at 360 m) until
+they fire. The first attempt may discover the tank by losing the carrier; that is allowed. The Unreal follow-up (§9)
+adds:
 - **the exit zone and the wounded:** the zone outlined on the ground; each listed wounded man's marker with his
   deadline counting down; the listed vehicle marked "must cross"; the result banner with the count treated;
 - **the approach cue:** while the player previews a move for a vehicle, the stretch of its path that a **known**
@@ -273,24 +278,39 @@ route and an aim point T; the first time its leader comes within 3 cells of A on
 toward T as an accepted `Smoke` order (`combat.md` §6.4). One salvo per order, set before the move, no reflex. §8
 shows why it is not enough on its own: see §11.
 
-## 8. Measured (scratch harness on `main` 83369bb7; details: research §4)
-40 seeds each, the shipped scenario, scripted orders, no AI. "Across" = the Bulwark alive in the village.
+## 8. Measured (`main` 0e6a4f58 with the tank at (880, 616); details: research 51 §6)
+200 seeds each (1–200) unless a row says 40, scripted orders, no AI. "Across" = the Bulwark alive in the village. All
+the lane rows without smoke share their dice (one tank shot per run), so they are one measurement, not six.
+
 | Plan | Across | Notes |
 | --- | --- | --- |
-| Lane, fast, no screen | 10/40 | every penetrating 125 mm hit kills the Bulwark; the tank fires once per 8.6 s |
-| Lane, normal pace | 13/40 | |
-| Lane, two own discharger salvos while driving (ticks 340 and 450) | 9/40 | the clouds land 30 m out and need 2 s to build; the tank fires within a tick of first sight |
-| Way round, fast | 40/40 | median 2:17 to the village |
-| Way round, normal, hold fire | 40/40 | |
-| Way round, normal, fire at will | 10/40 | it sees the tank at 606 m from the hedge corner, fires its HMG, and is spotted and killed |
-| Rifle squad on foot round the west | never spotted | 5:27 |
-| AT team walking from behind the orchard (462, 626) to its edge (494, 630) to fire | tank never knocked out | normal pace: the tank sees it first and hits the team in 28/40; careful pace: it halts short of a line of sight (one disarm in 40) |
-| AT team already set up at the orchard edge, fire at will (tank at (930, 690); the Bulwark fires a salvo from the lane entry, then dashes) | tank knocked out 24/40, immobilised 4, disarmed 4 | a team in place before the tank sees anything shoots first: the missile is a plan, not a reflex |
+| Lane, fast or normal pace, holding fire or not | 115/200 | the tank fires once, 4 ticks after first sight, at y ≈ 687 where the Bulwark is hull-down; the lane takes 8 s and its gun 8.6 s, so there is no second shot |
+| Lane, two own discharger salvos while driving (ticks 340 and 450) | 115/200 | no gain: the shot comes first |
+| The same, the four wounded aboard (leaving at 1:00) | 115/200 | in the village at 1:28, 4 of 4 saved |
+| Rifle squad and AT team go down the road unseen and smoke the lane's north half, wounded aboard | 118–121/200 (five placements), 165–171/200 (one placement, three timings) | not a dependable plan, see below |
+| `simcore/tests/plans/smoke_the_lane.json` | 115/200 | the same with its smoke orders removed |
+| Way round, fast or normal, firing at will or holding fire | 200/200 | 2:17 to the village; never spotted |
+| Way round, hugging the hedge (x 296, y 858 to 660) | 10/40 | spotted at y ≈ 678 and hit in full view |
+| `simcore/tests/plans/the_way_round.json` | 200/200 | 3 of 4 saved, at 3:16 |
+| Rifle squad on foot round the west | never spotted (seeds 1–40) | 6:09 |
+| AT team from behind the orchard (462, 626) to its edge (494, 630), careful pace | tank knocked out 155/200, immobilised 10, disarmed 7 | it halts when it sees the tank, usually unseen itself, and fires first; men lost in 37 |
+| The same at the normal pace | tank knocked out 21/200 | the tank sees it first; men lost in all 200 |
+| AT team already at the orchard edge, fire at will, the Bulwark dashing | tank knocked out 35/200, across 135/200 | at the edge it is within the tank's spotting range from the start, and is shot at first |
 
-Two lessons the second attempt can use, both from the sim as built: **a vehicle that opens fire shows itself**
-(hold fire on the way round), and **a partial screen is worth nothing**, because the tank fires on the first tick it
-sees the target: a gap of one tick costs as much as no smoke. At another tank spot with a 60 m lane, (930, 690), a
-four-grenade screen with a gap left 32 of 40 across against 31 of 40 with none (research §4.4).
+The AT rows start the team near the orchard (a scratch layout). From the shipped start the team does the same walk,
+and it arrives long after W₁'s two minutes: it makes the lane safer for a later crossing, which the way round already
+is.
+
+Three lessons the second attempt can use, all from the sim as built. **Do not hug the hedge** on the way round.
+**The missile works from a careful approach, not from a run.** And **a partial screen is not a plan**: the tank fires
+on the first tick it sees the target, so smoke only moves the place of the one shot. The placements that did well put
+that shot through the thinning edge of a cloud; shifting the grenades a few metres lost all of it. A screen that hides
+only the north half can move the shot to the south half, where the whole hull shows.
+
+**What changed with the re-site.** By the 2D rule the dash crossed on 10 of 40 seeds. It now crosses on 57.5 %,
+because the first shot meets a hull-down target. That is a better question than before: all four men at 57.5 %, or
+three for certain. If the playtest finds the dash too kind, the levers are #1260's lay time (§11) and a longer lane,
+not a hidden bonus for the tank.
 
 ## 9. Build order (issues filed by #1248, none `ai-ready`: the lead starts them)
 In `M5 Slice` (what the test needs to be played): #1254, #1255, #1256, #1257, #1258. In `Post-slice` (the test plays
@@ -334,7 +354,7 @@ When a scenario has `crossing` (the schema covers shapes, ranges and crossing-or
 - **A disarmed tank withdrawing**: today it stays (no commander). An AI rule "a disarmed vehicle reverses out of
   sight" belongs with the opponent AI, Post-slice.
 - **The campaign**: wounded evacuated in a battle could count as recovered (`campaign-battles.md` §9.2).
-- **Height in LOS**, then a Vale version of the test with a real dead-ground route.
+- **A Vale version** of the test with a real dead-ground route, once #944 is resolved (`height-sight.md` §12).
 
 ## 12. Tests the sim must pass
 Open 256 × 256 grid (512 m) unless stated; data `data/`; `casevac` as shipped. "After N steps" = `tick()` = N. A
