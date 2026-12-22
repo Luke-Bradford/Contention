@@ -1707,6 +1707,18 @@ class World {
     std::uint32_t carriedWounded(const Squad& s) const; // 5.5: its wounded not aboard that have a bearer
     void takeCoverAfterHalts();                         // end of movement: halted squads, in index order
     void takeCover(std::uint32_t squad, const std::vector<CellXY>& offsets); // 11.3 Q, then 11.4 per seeker
+    // 14.3 (#1365): the under-fire search of a halted squad or of a reaction: the whole squad to one block of
+    // cover when that is worth it, else takeCover() over the under-fire radius.
+    void takeCoverUnderFire(std::uint32_t squad);
+    bool groupDash(std::uint32_t squad); // false: no dash, and nothing was changed
+    // The longest a squad stays down after a contact (drills.react.pause_s's maximum, 10 s): the cap of a
+    // dash's pause, and the most readSnapshot() accepts for reactUntil.
+    static constexpr Tick kMaxReactTicks = 10 * kTicksPerSecond;
+    // 14.4: the speed of a man running to a cover cell (cover_use.run_to_cover), m/s; the walk without it.
+    bool runsToCover() const { return rules_ && rules_->coverUse.present && rules_->coverUse.runToCover; }
+    Scalar coverRunSpeed() const {
+        return runsToCover() ? walkSpeed() * rules_->pace(MovePace::Fast).speedMult : walkSpeed();
+    }
     // 11.4 steps 2-5 for one man standing in cell `at`: the cell he takes (`at` when he stays). `reserved` is
     // the sorted cell keys of the other men's cover cells. Shared by takeCover() and planHalts().
     CellXY chooseCoverCell(CellXY at, CellXY q, bool guessed, const std::vector<CellXY>& offsets,

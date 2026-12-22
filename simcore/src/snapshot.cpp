@@ -1079,10 +1079,10 @@ bool World::readSnapshot(SnapshotReader& in) {
         // that fails the move.
         in.require(std::isfinite(s.manoeuvreLeft));
         in.require(std::isfinite(s.contactPoint.x) && std::isfinite(s.contactPoint.y)); // #836
-        // #836: a reaction runs at most pause_s (schema maximum 10 s = 200 ticks at 20 Hz) from a tick
-        // already played, so a blob cannot freeze a squad until a far-off tick; the shot and contact ticks
-        // lie in the past.
-        in.require(s.reactUntil <= tick_ + 10 * 20);
+        // #836: a reaction runs at most pause_s (schema maximum 10 s), or a group dash's own pause capped at
+        // the same (#1365), from a tick already played, so a blob cannot freeze a squad until a far-off tick;
+        // the shot and contact ticks lie in the past.
+        in.require(s.reactUntil <= tick_ + kMaxReactTicks);
         in.require(s.lastShotAt == kNeverTick || s.lastShotAt <= tick_);
         in.require(s.contactTick <= tick_);
         // #929: packing up runs at most teardown_s (schema maximum 60 s = 1,200 ticks) from a tick already

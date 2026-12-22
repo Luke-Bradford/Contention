@@ -915,8 +915,7 @@ struct HulkRules {
 
 // Using the cover around you (combat_rules.json -> cover_use, docs/design/formations.md 14.5; #1364). The
 // block is optional: absent, `present` is false, all of section 14 is off and tables hash as before. The
-// whole block is loaded, checked and hashed now, so the data hash moves once; only the route keys are read so
-// far (path.h), the dash keys and run_to_cover are for S-DASH (#1365).
+// route keys are read by the path finder (path.h), the dash keys and run_to_cover by the World (#1365).
 struct CoverUseRules {
     bool present = false;
     std::int32_t openPenaltyPct = 0; // route (14.2): 0 = the shortest way for everyone

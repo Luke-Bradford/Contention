@@ -2069,7 +2069,7 @@ void World::takeCoverAfterHalts() {
             });
             if (!shotAt) continue;
             s.coverRetryTick = tick_ + gap;
-            takeCover(si, underFireOffsets_);
+            takeCoverUnderFire(si);
         }
     }
     std::fill(halted_.begin(), halted_.end(), std::uint8_t(0));
@@ -2180,6 +2180,157 @@ void World::takeCover(std::uint32_t si, const std::vector<CellXY>& offsets) {
         const std::uint64_t key = cellKey(chosen);
         reserved_.insert(std::upper_bound(reserved_.begin(), reserved_.end(), key), key);
     }
+}
+
+void World::takeCoverUnderFire(std::uint32_t si) {
+    if (!groupDash(si)) takeCover(si, underFireOffsets_);
+}
+
+// formations.md 14.3 (#1365): a squad caught in the open runs, together, to one block of cover close enough
+// to be worth it. Vehicles need no test of their own: their classes do not use cover, so they give no men.
+bool World::groupDash(std::uint32_t si) {
+    Squad& s = squads_[si];
+    const CoverUseRules& u = rules_->coverUse;
+    if (!u.present || u.dashRadiusCells == 0 || s.breachPlacer != kNoSoldier) return false;
+
+    // The men, their mean position C and its cell.
+    std::vector<std::uint32_t> men;
+    Vec2 sum{};
+    for (const auto m : s.members) {
+        if (hp_[m] <= 0 || inside(m) || aboard(m) || dragging_[m] != kNoSoldier ||
+            bearing_[m] != kNoSoldier || !rules_->classSight(classOf(m)).usesCover)
+            continue;
+        men.push_back(m);
+        sum = sum + soldierPosition(m);
+    }
+    if (men.size() < 2) return false;
+    const auto count = static_cast<std::int32_t>(men.size());
+    const Vec2 centroid = sum * (Scalar(1) / static_cast<Scalar>(count));
+    const CellXY at = cellOf(centroid);
+    const std::optional<Vec2> threat = seenThreat(s, centroid); // 11.3 rules 1-2: never from a guess
+    if (!threat) return false;
+    const CellXY q = cellOf(*threat);
+
+    // Is it needed?
+    Scalar here = 0;
+    for (const auto m : men) {
+        const std::uint32_t rank = coverRank(cellOf(soldierPosition(m)), q);
+        here += rank == 2 ? Scalar(1) : rank == 1 ? u.dashLightValue : Scalar(0);
+    }
+    const auto gain = static_cast<Scalar>(u.dashGainMen);
+    if (static_cast<Scalar>(count) - here < gain) return false;
+
+    // Cells other squads' living men have reserved; each man's new cell joins them below.
+    reserved_.clear();
+    for (std::uint32_t j = 0; j < posX_.size(); ++j)
+        if (hasCover_[j] && hp_[j] > 0 && squadOf_[j] != si)
+            reserved_.push_back(cellKey({coverX_[j], coverY_[j]}));
+    std::sort(reserved_.begin(), reserved_.end());
+
+    // The rank of every cell an anchor's block can hold, worked out on first use; 0 = not usable.
+    const GameplayGrid& grid = *config_.grid;
+    const std::int32_t radius = u.dashRadiusCells, block = u.dashBlockCells;
+    const std::int32_t reach = radius + block, side = 2 * reach + 1;
+    constexpr std::uint8_t kUnknown = 255;
+    std::vector<std::uint8_t> ranks(static_cast<std::size_t>(side) * static_cast<std::size_t>(side),
+                                    kUnknown);
+    const auto usableRank = [&](CellXY c) -> std::uint32_t {
+        std::uint8_t& r = ranks[static_cast<std::size_t>(c.y - at.y + reach) * std::size_t(side) +
+                                static_cast<std::size_t>(c.x - at.x + reach)];
+        if (r == kUnknown) {
+            const bool usable = grid.inBounds(c.x, c.y) &&
+                                grid.passable(std::uint32_t(c.x), std::uint32_t(c.y), Mobility::Foot) &&
+                                featureOfCell(config_.grid, c) == Feature::None &&
+                                !std::binary_search(reserved_.begin(), reserved_.end(), cellKey(c));
+            r = usable ? static_cast<std::uint8_t>(coverRank(c, q)) : std::uint8_t(0);
+        }
+        return r;
+    };
+
+    // Which block? Anchors in y, x order; the highest score wins, the first of equals.
+    const Vec2 toThreat = *threat - centroid;
+    const Scalar threatM = length(toThreat);
+    Vec2 onward{}; // on the move: toward the current waypoint
+    if (s.moving)
+        onward =
+            (s.path.empty() ? s.destination : s.path[std::min<std::size_t>(s.pathNext, s.path.size() - 1)]) -
+            centroid;
+    const Scalar onwardM = length(onward);
+    std::optional<CellXY> anchor;
+    Scalar best = 0;
+    for (std::int32_t dy = -radius; dy <= radius; ++dy)
+        for (std::int32_t dx = -radius; dx <= radius; ++dx) {
+            const CellXY a{at.x + dx, at.y + dy};
+            if (dx * dx + dy * dy > radius * radius || usableRank(a) == 0) continue;
+            const Vec2 off = Vec2{static_cast<Scalar>(dx), static_cast<Scalar>(dy)} * kCellSizeM;
+            const Scalar near = threatM > 0 ? dot(off, toThreat) / threatM : Scalar(0);
+            if (s.moving) {
+                if (threatM - near < u.dashStandoffM) continue;
+                if (onwardM > 0 && dot(off, onward) / onwardM < -u.dashBackM) continue;
+            } else if (near > u.dashForwardM) {
+                continue;
+            }
+            std::int32_t heavy = 0, light = 0;
+            for (std::int32_t j = -block; j <= block; ++j)
+                for (std::int32_t i = -block; i <= block; ++i) {
+                    const std::uint32_t rank = usableRank({a.x + i, a.y + j});
+                    heavy += rank == 2;
+                    light += rank == 1;
+                }
+            const std::int32_t x = std::min(heavy, count), y = std::min(light, count - x);
+            const Scalar score = static_cast<Scalar>(x) + u.dashLightValue * static_cast<Scalar>(y) -
+                                 length(off) / u.dashMetresPerMan;
+            if (score < here + gain - Scalar(1e-4) || (anchor && score <= best)) continue;
+            if (!coverWalkClear(at, a)) continue; // last: only for an anchor that would win
+            anchor = a;
+            best = score;
+        }
+    if (!anchor) return false;
+
+    // Who goes where, in member order.
+    Scalar farthest = 0;
+    for (const auto m : men) {
+        const Vec2 pos = soldierPosition(m);
+        const CellXY own = cellOf(pos);
+        std::optional<CellXY> pick;
+        std::uint32_t pickRank = 0;
+        Scalar pickD2 = 0;
+        for (std::int32_t j = -block; j <= block; ++j)
+            for (std::int32_t i = -block; i <= block; ++i) {
+                const CellXY c{anchor->x + i, anchor->y + j};
+                const std::uint32_t rank = usableRank(c);
+                if (rank == 0 || rank < pickRank ||
+                    std::binary_search(reserved_.begin(), reserved_.end(), cellKey(c)))
+                    continue;
+                const Scalar d2 =
+                    lengthSq(GameplayGrid::cellCentre(std::uint32_t(c.x), std::uint32_t(c.y)) - pos);
+                if (rank == pickRank && d2 >= pickD2) continue;
+                if (!(c == own) && !coverWalkClear(own, c)) continue;
+                pick = c;
+                pickRank = rank;
+                pickD2 = d2;
+            }
+        // No cell of the block for him: 11.4's own search, round the cells already taken.
+        const CellXY cell = pick ? *pick : chooseCoverCell(own, q, false, underFireOffsets_, reserved_);
+        const Vec2 goal =
+            cell == own ? pos : GameplayGrid::cellCentre(std::uint32_t(cell.x), std::uint32_t(cell.y));
+        goalX_[m] = goal.x;
+        goalY_[m] = goal.y;
+        hasCover_[m] = 1;
+        coverX_[m] = cell.x;
+        coverY_[m] = cell.y;
+        const std::uint64_t key = cellKey(cell);
+        reserved_.insert(std::upper_bound(reserved_.begin(), reserved_.end(), key), key);
+        farthest = std::max(farthest, length(goal - pos));
+    }
+    s.coverThreat = *threat;
+    s.hasCoverThreat = true;
+    // On the move: down until the last man is there and has settled (drills.md 3's pause at the least).
+    if (s.moving)
+        s.reactUntil = tick_ + std::min(kMaxReactTicks,
+                                        secondsToTicks(std::max(rules_->drills.reactPauseS,
+                                                                farthest / coverRunSpeed() + u.dashSettleS)));
+    return true;
 }
 
 // Read-only order preview (#909, formations.md 11). For each request, in list order: what orderMove()
@@ -2781,13 +2932,16 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
     Scalar step = baseStep * speedFactor_[i];
     if (pace && s.moving && i != s.breachPlacer)
         step *= rushing ? rules_->pace(MovePace::Fast).speedMult : pace->speedMult;
+    const bool toCover = !s.broken && !s.fallingBack && !rushing && soldierWalkingToCover(i);
     // combat.md 4.3-4.4: suppression slows a soldier down, unless its squad is broken and running or falling
     // back (orders.md 6).
     // formations.md 13.4 (#823), drills.md 3 (#836): a man walking to a cover cell gets up and runs (no
     // speed_mult), whether his squad is halted or on the move (a reaction's dive).
     if (const SuppressionStateRule* st = stateRule(i);
-        st && !s.broken && !s.fallingBack && !soldierWalkingToCover(i) && !rushing) // a rush ignores it (4)
+        st && !s.broken && !s.fallingBack && !toCover && !rushing) // a rush ignores it (4)
         step *= st->speedMult;
+    // formations.md 14.4 (#1365): with run_to_cover he runs, without follower factor, pace or suppression.
+    if (toCover && runsToCover()) step = coverRunSpeed() * kTickSeconds;
     // drills.md 6: a dragger with his man in tow goes at drag_mps, whatever his suppression or pace.
     if (dragging_[i] != kNoSoldier && dragCarrying(i)) step = rules_->drills.casDragMps * kTickSeconds;
     // crossing.md 5.3: a fetching bearer walks at the walk speed x his suppression speed_mult (no pace, no
@@ -3899,7 +4053,8 @@ void World::updateDrills() {
                         goalX_[m] = posX_[m];
                         goalY_[m] = posY_[m];
                     }
-                takeCover(si, underFireOffsets_); // the same search #823 gives a halted squad, never a second
+                takeCoverUnderFire(
+                    si); // as #823 gives a halted squad, never a second; a dash sets reactUntil
                 s.contactPoint = soldierPosition(shooter);
                 s.contactTick = tick_;
                 s.hasContact = true;
