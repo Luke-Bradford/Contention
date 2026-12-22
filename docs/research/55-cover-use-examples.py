@@ -93,7 +93,9 @@ def route(start, goal, walls, size, hug):
 
 
 def dash(men, threat, walls, radius=None):
-    """14.3 for a halted squad: (anchor, score, [cell per man]) or None."""
+    """14.3 for a halted squad: (anchor, score, [cell per man]) or None.
+
+    The only cover here is walls, which give rank 2 or nothing, so 14.3's light_value term is always 0 and left out."""
     r = DASH["radius_cells"] if radius is None else radius
     b, n, q = DASH["block_cells"], len(men), cell(threat)
     cx, cy = sum(p[0] for p in men) / n, sum(p[1] for p in men) / n
@@ -102,12 +104,12 @@ def dash(men, threat, walls, radius=None):
     if n - here < DASH["gain_men"]:
         return None
     tx, ty = threat[0] - cx, threat[1] - cy
-    dq = math.hypot(tx, ty)
+    dq = math.hypot(tx, ty) or 1.0  # Q = C: tx = ty = 0, so near = 0 (14.3)
 
     def usable(c):
         return c not in walls and rank(c, q, walls) == 2
 
-    best, anchor = here + DASH["gain_men"] - 1e-6, None
+    best, anchor = here + DASH["gain_men"] - 1e-4, None
     for y in range(-r, r + 1):
         for x in range(-r, r + 1):
             c = (at[0] + x, at[1] + y)

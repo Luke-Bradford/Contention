@@ -665,7 +665,7 @@ zones. Common set-up as above, with no zones unless stated; zones are given as `
    the battle set-up passes the scenario's sides into `WorldConfig`, so UE and simcli stay on the same
    hash for scenario runs. No data or validator change.
 
-## 13. Moving like soldiers: tight shapes, cover under fire, a brisker walk (#810, designed)
+## 13. Moving like soldiers: tight shapes, cover under fire, a brisker walk (#810, built in #821–#824)
 
 *From the PO's playtest of 2026-12-13 (`docs/playtests/2026-12-13-slice-demo.md`): "soldiers formations look
 silly, large v's, no using cover, slow to move". Each complaint was measured with simcli before anything was

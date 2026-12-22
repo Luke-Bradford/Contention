@@ -382,7 +382,7 @@
     }
   },
   "cover_use": {
-    "doc": "docs/design/formations.md section 14 (#1346): squads use the cover around them. route: a squad on foot moving at the normal or careful pace pays open_penalty_pct more for every path cell that is not covered ground (a cell with a cover terrain, or within near_cells of a feature that gives cover); fast takes the shortest way. dash: a squad under fire with at least gain_men uncovered men runs together to one block of cover within radius_cells. run_to_cover: a man walking to a cover cell runs at the fast pace. Read by the sim from S-ROUTE and S-DASH; inert until then.",
+    "doc": "docs/design/formations.md section 14 (#1346): squads use the cover around them. route: a squad on foot moving at the normal or careful pace pays open_penalty_pct more for every path cell that is not covered ground (a cell with a cover terrain, or within near_cells of a feature that gives cover); fast takes the shortest way. dash: a squad under fire with at least gain_men uncovered men runs together to one block of cover within radius_cells. run_to_cover: a man walking to a cover cell runs at the fast pace, whatever his follower factor, squad pace or suppression. Read by the sim from S-ROUTE and S-DASH; inert until then.",
     "route": {"open_penalty_pct": 50, "near_cells": 2},
     "dash": {"radius_cells": 8, "block_cells": 2, "gain_men": 2, "light_value": 0.5, "metres_per_man": 10, "forward_m": 12, "back_m": 4, "standoff_m": 20, "settle_s": 2},
     "run_to_cover": true
