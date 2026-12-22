@@ -903,6 +903,32 @@ bool FContentionVfxBlastWeightTest::RunTest(const FString&)
 	TestTrue(TEXT("smoke hangs longer for bigger blasts"), G.LingerS < M.LingerS && M.LingerS < H.LingerS);
 	TestTrue(TEXT("debris flies faster for bigger blasts"), G.DebrisMps < M.DebrisMps && M.DebrisMps < H.DebrisMps);
 
+	// #1345: jets grow with the blast; a chunk's flight; which building an Impact struck.
+	TestTrue(TEXT("jets grow"), G.Jets > 0 && G.Jets < M.Jets && M.Jets < H.Jets);
+	TestEqual(TEXT("up at 9.8 m/s from the ground: two seconds"), ChunkFlightS(0.f, 980.f, 0.f), 2.f, 1e-4f);
+	TestEqual(TEXT("dropped 4.9 m: one second"), ChunkFlightS(490.f, 0.f, 0.f), 1.f, 1e-4f);
+	TestEqual(TEXT("ground it never climbs to: none"), ChunkFlightS(0.f, 100.f, 500.f), 0.f);
+	TestEqual(TEXT("NaN: none"), ChunkFlightS(std::numeric_limits<float>::quiet_NaN(), 100.f, 0.f), 0.f);
+	{
+		TArray<simcore::CombatEvent> Step;
+		Step.SetNum(4);
+		Step[0].type = simcore::CombatEventType::Impact;
+		Step[0].weapon = 7;
+		Step[0].at = {simcore::Scalar(100), simcore::Scalar(50)};
+		Step[1] = Step[2] = Step[3] = Step[0];
+		for (int32 I = 1; I < 4; ++I)
+		{
+			Step[I].type = simcore::CombatEventType::BuildingHit;
+		}
+		Step[1].at = {simcore::Scalar(102), simcore::Scalar(50)};
+		Step[2].at = {simcore::Scalar(101), simcore::Scalar(50)};
+		Step[3].weapon = 8; // another weapon's hit on the same spot
+		TestEqual(TEXT("the nearest hit of its own weapon"), BuildingHitOf(Step, 0), 2);
+		Step[1].at = Step[2].at = {simcore::Scalar(110), simcore::Scalar(50)};
+		TestEqual(TEXT("none within reach"), BuildingHitOf(Step, 0), static_cast<int32>(INDEX_NONE));
+		TestEqual(TEXT("no such event"), BuildingHitOf(Step, 9), static_cast<int32>(INDEX_NONE));
+	}
+
 	TestTrue(TEXT("rockets have a motor"), HasMotor(TEXT("rocket")));
 	TestTrue(TEXT("missiles have a motor"), HasMotor(TEXT("missile")));
 	TestFalse(TEXT("tank guns do not"), HasMotor(TEXT("tank_gun")));

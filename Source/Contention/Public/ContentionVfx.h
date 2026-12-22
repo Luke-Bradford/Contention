@@ -425,8 +425,18 @@ struct FBlastWeight
 	int32 LingerPuffs = 0;  // smoke left hanging and drifting after the column has gone
 	float LingerS = 0.f;
 	float LingerM = 0.f;    // a lingering puff's width at its largest
+	int32 Jets = 0;         // #1345: jets of dirt (or brick and plaster) thrown up and out in the first moment
 };
 CONTENTION_API FBlastWeight BlastWeightOf(EBlastSize Size);
+
+// #1345: a thrown chunk's flight under gravity (cm, cm/s, no drag): seconds until it is back down at GroundZ from StartZ with upward
+// speed Vz. 0 for a chunk that starts under the ground and never reaches it, or for a non-finite input.
+CONTENTION_API float ChunkFlightS(float StartZ, float Vz, float GroundZ);
+
+// #1345: the building an HE round of one step struck: the index of the BuildingHit event for the Impact at ImpactIndex (the same
+// weapon, the nearest within BuildingHitMatchM of its point), INDEX_NONE when it struck none.
+inline constexpr float BuildingHitMatchM = 3.f;
+CONTENTION_API int32 BuildingHitOf(TConstArrayView<simcore::CombatEvent> Events, int32 ImpactIndex);
 
 // The cosmetic drift of smoke that hangs (lingering blast smoke, a missile's streak), in m/s along sim x and y: one steady
 // breeze for the whole battle, so every cloud on screen leans the same way. The sim has no wind; nothing here is read by it.

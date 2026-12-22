@@ -5,6 +5,7 @@
 #   & tools/unreal/run_film.ps1 -Out D:\Contention\work\1321\crossing -Scenario crossing -AI none -From 0 -To 125 `
 #       -Camera tools/unreal/film/crossing_lane.json                               # the crossing test, no orders, the camera on the lane
 #   ... -Switches -ContentionAdvanceTo=510,500   more game switches (here: every squad ordered to that point on tick 0)
+#   ... -Commands '5=Contention.Order spawn adc_rifle_squad 0 488 446'   console commands at game seconds, to stage a fight (#1345)
 #   ... -CheckHash        also runs the same battle without the film and checks the sim hashes are the same (the film never drives it)
 #   ... -NoShots          the shot effects hidden (Contention.FxShots 0: muzzle flashes, gun smoke, impacts, tracers, muzzle lights)
 #                         from the start: the same frames without them, for film_diff.py (#1344)
@@ -49,6 +50,7 @@ param(
     [switch]$NoShots,
     [switch]$NoSheets,
     [string[]]$Switches = @(),
+    [string[]]$Commands = @(),
     [string]$Engine = "D:\UE\5.8",
     [string]$LockDir = "",
     [int]$LockWaitMinutes = 180
@@ -100,6 +102,11 @@ if ($Hud) { $filmArgs += "-ContentionFilmHud" }
 # The HUD starts shown; `showhud` turns it off so a frame is the scene alone (as the demo video's shots, #893).
 # @(...) around the if: a one-item array from an if comes back a string, and += would then glue commands together.
 $schedule = @(if ($Hud) { "0.5=stat none" } else { "0.5=showhud" })
+foreach ($c in $Commands) {
+    # Each is one "<game seconds>=<console command>" of the -ContentionAt list, which splits on ';' and is quoted on the command line.
+    if ($c -notmatch '^\d+(\.\d+)?=Contention\.[A-Za-z]+( [A-Za-z0-9_.\-]+)*$') { throw "-Commands '$c': want <game seconds>=Contention.<Command> [arguments] (letters, digits and _ . - in an argument)" }
+    $schedule += $c
+}
 if ($NoShots) { $schedule += "0.6=Contention.FxShots 0" }
 # Game seconds of the run: through To, the 3 s tail if the match ends just before To (ContentionFilm.h MatchTailSeconds),
 # and a moment more so the last frame is written and the end line logged. The game quits early once the film is done.
