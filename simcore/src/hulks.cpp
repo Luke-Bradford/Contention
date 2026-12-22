@@ -21,7 +21,7 @@ namespace simcore {
 
 namespace {
 
-// "N s" in data means round(N x 20) ticks; build and fade are at least 1 (as smoke.cpp's).
+// N whole seconds of data in ticks, at least 1.
 Tick atLeastOneTick(std::int32_t seconds) {
     return std::max<Tick>(1, static_cast<Tick>(seconds) * kTicksPerSecond);
 }

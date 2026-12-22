@@ -485,6 +485,16 @@ TEST_CASE("hulks: 8.1 without the destruction rules a hulk cell is written from 
         w.step();
     isWritten(w, Feature::Hulk);
     CHECK(featuredCells(*r->w) == kE1);
+    // Two kills in one tick on the same cells: the lower index takes them, here too (13).
+    const auto a = spawn(w, 0, {161, 161}, unit("t_mbt"), kEast);
+    const auto b = spawn(w, 0, {161, 161}, unit("t_mbt"), kEast);
+    WorldTestAccess::markVehicle(w, a, VehicleOutcome::KnockedOut);
+    mark(w, b, VehicleOutcome::KnockedOut);
+    REQUIRE(w.hulks().size() == 3);
+    CHECK(w.hulks()[1].vehicle == a);
+    CHECK(w.hulks()[1].cells == Cells{{79, 80}, {80, 80}, {81, 80}});
+    CHECK(w.hulks()[2].vehicle == b);
+    CHECK(w.hulks()[2].cells.empty());
     // The grid the World was given is not the one it writes (7).
     CHECK(r->grid->featureAt(50, 50) == Feature::None);
 }

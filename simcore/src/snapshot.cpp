@@ -774,6 +774,7 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
     }
     // Vehicle wrecks (#1335, version 36, wrecks.md 8.2), after the other grid layers and before paths for the
     // same reason: always written, its count first (0 included), so a save needs no presence flag.
+    static_assert(sizeof(Tick) == sizeof(std::uint32_t), "Hulk::stageTick is saved as 32 bits");
     out.count(hulks_.size());
     for (const Hulk& k : hulks_) {
         out.u32(k.vehicle);
