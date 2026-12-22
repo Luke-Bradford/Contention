@@ -24,7 +24,9 @@ jobs:
       - name: Configure
         run: cmake -S simcore -B simcore/build -DCMAKE_BUILD_TYPE=Release
       - name: Build
-        run: cmake --build simcore/build --config Release --parallel
+        # Always give a number: a bare --parallel is `make -j` with no limit on Linux, and dozens of compilers at
+        # once got the runner killed (#1375). 4 = the hosted runner's cores.
+        run: cmake --build simcore/build --config Release --parallel 4
       - name: Test
         run: ctest --test-dir simcore/build -C Release --output-on-failure
       - name: Determinism fingerprint
