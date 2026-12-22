@@ -57,9 +57,17 @@ else()
     target_compile_options(simcore PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Werror=shadow -ffp-contract=off)
 endif()
 
+# The simcli modules that simcore_tests tests too: --orders (#1318, orders_file.*) and --showcase-stats (#1353,
+# showcase_stats.*). One library, so each is compiled once.
+if(SIMCORE_BUILD_TOOLS OR SIMCORE_BUILD_TESTS)
+    add_library(simcli_modules STATIC tools/simcli/orders_file.cpp tools/simcli/showcase_stats.cpp)
+    target_include_directories(simcli_modules PUBLIC tools/simcli)
+    target_link_libraries(simcli_modules PUBLIC simcore)
+endif()
+
 if(SIMCORE_BUILD_TOOLS)
-    add_executable(simcli tools/simcli/main.cpp tools/simcli/orders_file.cpp tools/simcli/showcase_stats.cpp)
-    target_link_libraries(simcli PRIVATE simcore)
+    add_executable(simcli tools/simcli/main.cpp)
+    target_link_libraries(simcli PRIVATE simcli_modules)
     add_executable(pathbench bench/pathbench.cpp)
     target_link_libraries(pathbench PRIVATE simcore)
 endif()
@@ -136,17 +144,12 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_determinism.cpp
         tests/test_orders_file.cpp
         tests/test_showcase_stats.cpp
-        tools/simcli/orders_file.cpp
-        tools/simcli/showcase_stats.cpp
     )
-    target_link_libraries(simcore_tests PRIVATE simcore doctest::doctest)
+    target_link_libraries(simcore_tests PRIVATE simcli_modules doctest::doctest)
     # Lets a test load the real balance files, so a bad edit to data/ fails here too.
     target_compile_definitions(simcore_tests PRIVATE
         CONTENTION_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../data"
         CONTENTION_PLANS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/plans")
-    # The simcli modules --orders (#1318, orders_file.*) and --showcase-stats (#1353, showcase_stats.*) are
-    # tested here too.
-    target_include_directories(simcore_tests PRIVATE tools/simcli)
     add_test(NAME simcore_tests COMMAND simcore_tests)
     if(SIMCORE_BUILD_TOOLS)
         # simcli --advance-to (#131): the map 01 reference run exits 0 and fires; a bad point exits 2 with
