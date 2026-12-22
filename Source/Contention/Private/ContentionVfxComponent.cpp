@@ -1826,7 +1826,7 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 	const uint32 Id = Admit(EPool::Blasts, ERung::Never, At, Time + B.ColumnS, Time);
 	++NumBlasts;
 	FRandomStream R(static_cast<int32>(Seed));
-	const FString Surface = SurfaceAt(Subsystem->GetGrid(), ContentionCoords::ToSim(At));
+	const FString Surface = SurfaceHere(ContentionCoords::ToSim(At));
 	const FPuffLook& Ground = Config.SurfaceOf(Surface.IsEmpty() ? FString(TEXT("open")) : Surface); // off the map: open
 	const bool bWater = Surface == TEXT("water") && !Face;
 	const bool bBuilding = Face || Surface == TEXT("building");
@@ -2297,7 +2297,7 @@ void UContentionVfxComponent::VeerMissile(FTracer& T, FVector2f Target2, float N
 	const FVector Head = T.From + (T.To - T.From) * FMath::Clamp((Now - T.Born) / Span, 0.f, 1.f);
 	FRandomStream R(static_cast<int32>(Seed));
 	const FVector2f End2 = MissileVeerPoint(R, Target2);
-	const FString Surface = SurfaceAt(Subsystem->GetGrid(), End2);
+	const FString Surface = SurfaceHere(End2);
 	const bool bImpact = !Surface.IsEmpty(); // off the map: it flies on, no strike
 	const FVector End = bImpact ? Ground(End2) : ContentionCoords::ToWorld(End2, Ground(Target2).Z);
 	T.bResolved = true;
@@ -2403,7 +2403,7 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 	}
 	const simcore::World& Sim = *Subsystem->GetSim();
 	const simcore::DataTables& Data = *Subsystem->GetData();
-	const simcore::GameplayGrid* Grid = Subsystem->GetGrid();
+	const simcore::GameplayGrid* Grid = Subsystem->GetLiveGrid();
 	const uint32 Soldiers = static_cast<uint32>(Sim.soldierCount());
 	while (ShotCounter.Num() < static_cast<int32>(Soldiers))
 	{
@@ -2478,7 +2478,7 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		case EOutcome::Cover:
 			End2 = Data.combat.has_value() ? ContentionImpacts::CoverImpactPoint(Grid, *Data.combat, S2, T2) : T2;
 			End = Ground(End2, 100.f);
-			Surface = SurfaceAt(Grid, End2);
+			Surface = SurfaceHere(End2);
 			break;
 		case EOutcome::DirectHe:
 		{
@@ -2497,11 +2497,11 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			bool bNear = false;
 			End2 = MissEnd(R, S2, T2, Class.ImpactScale, static_cast<float>(Data.weapons[E.weapon].rangeM), UnitOf(E.target), Config,
 				[&] { return Data.combat.has_value() ? ContentionImpacts::CoverImpactPoint(Grid, *Data.combat, S2, T2) : T2; }, &bNear);
-			Surface = SurfaceAt(Grid, End2);
+			Surface = SurfaceHere(End2);
 			bImpact = !Surface.IsEmpty(); // off the map: the tracer still goes there, no impact (2.2)
-			// A near miss on a wall or a building strikes its face at chest height, as a CoverHit does; on the ground, the ground.
-			const bool bFace = bNear && (Surface == TEXT("wall") || Surface == TEXT("building") || Surface == TEXT("hedge"));
-			bNearFace = bFace && Surface != TEXT("hedge");
+			// A near miss on a wall, a building or a hull strikes its face at chest height, as a CoverHit does; on the ground, the ground.
+			bNearFace = bNear && (Surface == TEXT("wall") || Surface == TEXT("building"));
+			const bool bFace = bNearFace || (bNear && (Surface == TEXT("hedge") || Surface == HulkSurface));
 			End = bImpact ? Ground(End2, bFace ? 100.f : 0.f) : ContentionCoords::ToWorld(End2, Ground(T2).Z);
 			NumNearMisses += bNear ? 1 : 0;
 			break;
@@ -2926,7 +2926,7 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			const FVector2f End2 = Data.combat.has_value() ? ContentionImpacts::CoverImpactPoint(Grid, *Data.combat, Pos(E.shooter), Pos(E.target))
 														   : Pos(E.target);
 			End = Ground(End2, 100.f);
-			const FString Surface = SurfaceAt(Grid, End2);
+			const FString Surface = SurfaceHere(End2);
 			ImpactPuff(Surface.IsEmpty() ? FString(TEXT("wall")) : Surface, Class.ImpactScale, End, Now, ERung::HitPuff, Seed);
 		}
 		else
@@ -2986,6 +2986,11 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		const float* Delay = OutDeathDelay.Find(E.target);
 		FBurning& B = AddWreck(Ground(Pos(E.target), BurningRoofCm), Now + (Delay ? *Delay : 0.f), bBrewUp,
 			HashCombine(Step, static_cast<uint32>(I) + BurningSalt));
+		if (bBrewUp)
+		{
+			B.Vehicle = static_cast<int32>(E.target);
+			B.DelayS = Delay ? *Delay : 0.f;
+		}
 		ContentionUnitArt::FWreckAnchors Anchors;
 		if (BattleView->WreckAnchors(E.target, bBrewUp, Anchors))
 		{
@@ -3001,17 +3006,13 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 
 UContentionVfxComponent::FBurning& UContentionVfxComponent::AddWreck(const FVector& Roof, float Start, bool bBrewUp, uint32 Seed)
 {
-	const FBrewUp& Look = Config.BrewUp;
 	FBurning& B = Burning.AddDefaulted_GetRef();
 	B.At = Roof;
 	B.Start = Start;
 	B.bBrewUp = bBrewUp;
 	B.Random.Initialize(static_cast<int32>(Seed));
 	B.Phase = B.Random.FRand();
-	// A knocked-out vehicle catches KoFireChance of the time, a little after it stops (never at 0, which is a brew-up's
-	// at-once fire in WreckLevels).
-	const bool bCatches = B.Random.FRand() < Look.KoFireChance;
-	B.FireFromS = bBrewUp ? 0.f : bCatches ? FMath::Max(0.1f, B.Random.FRandRange(Look.KoFireFromS, Look.KoFireToS)) : -1.f;
+	B.FireFromS = bBrewUp ? 0.f : -1.f; // a knocked-out vehicle never burns: the sim says it is cold cover (wrecks.md 9)
 	B.SmokeAt = Roof;
 	return B;
 }
@@ -3124,7 +3125,7 @@ void UContentionVfxComponent::EmitHullFires(float Now)
 			continue;
 		}
 		const float Age = Now - B.Start;
-		const ContentionHullFire::FLevels L = ContentionHullFire::LevelsAt(Age, B.FireFromS, Look.SmokeRiseMps, Look);
+		const ContentionHullFire::FLevels L = ContentionHullFire::LevelsAt(Age, B.FireFromS, Look.SmokeRiseMps, LookOf(B));
 		if (L.IsEmpty())
 		{
 			continue;
@@ -3188,14 +3189,71 @@ FVector UContentionVfxComponent::WindCmps() const
 	return ContentionCoords::ToWorld(FMath::Sin(Rad), FMath::Cos(Rad)) * Look.WindMps; // ToWorld is linear: a direction in cm
 }
 
+FBrewUp UContentionVfxComponent::LookOf(const FBurning& B) const
+{
+	FBrewUp Look = Config.BrewUp;
+	if (B.BurnS >= 0.f)
+	{
+		Look.BurnS = B.BurnS;
+		Look.FadeS = FMath::Min(B.FadeS, B.BurnS);
+	}
+	return Look;
+}
+
+void UContentionVfxComponent::SyncWrecks(float Now)
+{
+	const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
+	const simcore::DataTables* Data = Subsystem ? Subsystem->GetData() : nullptr;
+	if (!Sim || !Data || !Data->combat || !Sim->hulksOn() || Subsystem->IsMatchOver())
+	{
+		return; // once play has stopped the sim's clock stands still: the fires burn on by the view's
+	}
+	for (FBurning& B : Burning)
+	{
+		if (B.Vehicle == INDEX_NONE)
+		{
+			continue;
+		}
+		const simcore::Hulk* Hulk = nullptr;
+		for (const simcore::Hulk& K : Sim->hulks())
+		{
+			if (static_cast<int32>(K.vehicle) == B.Vehicle)
+			{
+				Hulk = &K;
+				break;
+			}
+		}
+		if (!Hulk)
+		{
+			continue;
+		}
+		const FHulkFire Fire = HulkFireAt(*Hulk, static_cast<int64>(Sim->tick()), Subsystem->GetAlpha(),
+			static_cast<int64>(Sim->hulkBurnTicks()), B.DelayS);
+		const bool bFirst = B.BurnS < 0.f;
+		B.Start = Now - Fire.AgeS;
+		B.BurnS = Fire.BurnS;
+		B.FadeS = static_cast<float>(Data->combat->hulks.smokeFadeS);
+		const bool bCold = Hulk->stage == simcore::HulkStage::Cold;
+		if (bFirst || (bCold && !B.bCooled))
+		{
+			const simcore::Vec2 At = Sim->soldierPosition(Hulk->vehicle);
+			UE_LOG(LogContention, Display, TEXT("Hulk fire (#1337): vehicle %d at (%.1f, %.1f) %s at tick %lld, age %.2f of %.2f s, flames %.2f"),
+				B.Vehicle, At.x, At.y, bCold ? TEXT("cold") : TEXT("burning"), static_cast<int64>(Hulk->stageTick), Fire.AgeS, Fire.BurnS,
+				WreckLevels(Fire.AgeS, B.FireFromS, LookOf(B)).Fire);
+		}
+		B.bCooled = bCold;
+	}
+}
+
 void UContentionVfxComponent::EmitBurning(float Now)
 {
-	const FBrewUp& Look = Config.BrewUp;
-	Burning.RemoveAllSwap([&](const FBurning& B) { return Now - B.Start >= WreckEndS(B.FireFromS, Look); });
+	SyncWrecks(Now);
+	Burning.RemoveAllSwap([&](const FBurning& B) { return Now - B.Start >= WreckEndS(B.FireFromS, LookOf(B)); });
 	const bool bFlips = FlipsReady();
 	const FVector Wind = WindCmps();
 	for (FBurning& B : Burning)
 	{
+		const FBrewUp Look = LookOf(B);
 		const float Age = Now - B.Start;
 		if (Age <= B.EmittedTo)
 		{
@@ -3276,6 +3334,12 @@ void UContentionVfxComponent::EmitBurning(float Now)
 }
 
 // --- Per frame ---
+
+FString UContentionVfxComponent::SurfaceHere(FVector2f Metres) const
+{
+	const simcore::DataTables* Data = Subsystem->GetData();
+	return SurfaceAt(Subsystem->GetLiveGrid(), Metres, Data && Data->combat ? &*Data->combat : nullptr);
+}
 
 FVector UContentionVfxComponent::Ground(FVector2f Metres, float AboveCm) const
 {
@@ -3595,7 +3659,7 @@ void UContentionVfxComponent::DebugFire(const FString& WeaponId, FVector2f From,
 	const FWeaponClass& Class = Config.ClassOf(WeaponId);
 	const FVector Muzzle0 = Ground(From, 120.f);
 	const FVector End = Ground(To, 20.f);
-	const FString Surface = SurfaceAt(Subsystem->GetGrid(), To);
+	const FString Surface = SurfaceHere(To);
 	UE_LOG(LogContention, Display, TEXT("Contention.FxFire %s (%s) from (%.1f, %.1f) at (%.1f, %.1f) on %s"), *WeaponId, *Class.Name, From.X,
 		From.Y, To.X, To.Y, Surface.IsEmpty() ? TEXT("open") : *Surface);
 	const uint32 Seed = HashCombine(GetTypeHash(WeaponId), HashCombine(GetTypeHash(From), GetTypeHash(To)));
@@ -3747,7 +3811,7 @@ void UContentionVfxComponent::UpdateLights(float Now)
 	{
 		for (const FBurning& W : Burning)
 		{
-			const float Fire = WreckLevels(Now - W.Start, W.FireFromS, Config.BrewUp).Fire;
+			const float Fire = WreckLevels(Now - W.Start, W.FireFromS, LookOf(W)).Fire;
 			if (Fire > 0.f && !HullFireOn(W))
 			{
 				Fires.Add({W.At, Fire, false});
@@ -4058,7 +4122,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		for (const FBurning& W : Burning)
 		{
 			const float Age = Now - W.Start;
-			const FWreckLevels L = WreckLevels(Age, W.FireFromS, Look);
+			const FWreckLevels L = WreckLevels(Age, W.FireFromS, LookOf(W));
 			const float Read = ReadScaleAt(W.At);
 			if (L.Fire > 0.f && !HullFireOn(W)) // #907 step 6: the hull fire volume replaces both flames and the column base together
 			{

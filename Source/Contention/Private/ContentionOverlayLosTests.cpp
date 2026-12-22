@@ -64,7 +64,7 @@ bool FContentionOverlayLosReliefTest::RunTest(const FString&)
 	const simcore::World& World = *Subsystem->GetSim();
 	Subsystem->Tick(static_cast<float>(simcore::kTickSeconds)); // the scenario's squads spawn in the first step
 	const simcore::DataTables* Data = Subsystem->GetData();
-	const simcore::GameplayGrid* Grid = Subsystem->GetGrid();
+	const simcore::GameplayGrid* Grid = Subsystem->GetLiveGrid();
 	if (!TestTrue(TEXT("combat rules and a grid"), Data && Data->combat && Grid) || !TestTrue(TEXT("five squads"), World.squads().size() == 5))
 	{
 		return false;

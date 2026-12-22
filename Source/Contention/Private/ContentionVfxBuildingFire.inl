@@ -574,11 +574,23 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 		return;
 	}
 	using namespace ContentionBuildingFire;
-	// The fire clouds' densities by centre cell (building-fire.md 9: one per burning building, at its bbox centre's cell).
+	// The fire clouds' densities by centre cell (building-fire.md 9: one per burning building, at its bbox centre's cell). A
+	// burning hulk's cloud (wrecks.md 5.3) is no building's: skipped.
+	auto IsHulks = [Sim](const simcore::SmokeCloudView& C) {
+		for (const simcore::Hulk& K : Sim->hulks())
+		{
+			const simcore::CellXY At = simcore::cellOf(Sim->soldierPosition(K.vehicle));
+			if (IsHulkCloud(C, K, At.x, At.y, static_cast<int64>(Sim->hulkBurnTicks())))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
 	TMap<FIntPoint, float> CloudDensity;
 	for (const simcore::SmokeCloudView& C : Sim->smokeClouds())
 	{
-		if (C.source == simcore::SmokeSource::Fire)
+		if (C.source == simcore::SmokeSource::Fire && !IsHulks(C))
 		{
 			CloudDensity.Add(FIntPoint(C.centre.x, C.centre.y), static_cast<float>(C.density));
 		}

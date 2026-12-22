@@ -257,7 +257,14 @@ private:
 		TArray<FVector, TInlineAllocator<ContentionUnitArt::MaxWreckHatches>> Hatches; // the cook-off jets' mouths; none: about At
 		float Start = 0.f;
 		float EmittedTo = 0.f; // age up to which flames and smoke have been emitted
-		float FireFromS = 0.f; // ContentionVfx::WreckLevels: 0 brewed up, later a knocked-out vehicle that catches, < 0 never
+		float FireFromS = 0.f; // ContentionVfx::WreckLevels: 0 brewed up, < 0 never (knocked out), later: look-dev only
+		// #1337: a brewed-up vehicle of the battle: its soldier index, whose hulk SyncWrecks keeps Start and the burn time to
+		// (INDEX_NONE: a look-dev wreck or a burning prop, on FBrewUp's times).
+		int32 Vehicle = INDEX_NONE;
+		float DelayS = 0.f;   // how long after the sim's kill its death plays (the killing round's flight)
+		float BurnS = -1.f;   // the hulk's burn time and the fire cloud's fade_s; < 0: FBrewUp's
+		float FadeS = 0.f;
+		bool bCooled = false; // its hulk has been seen cold (logged once)
 		float Phase = 0.f;     // where its looping clips start, 0..1
 		bool bBrewUp = false;  // the ammunition cooks off (jets from the hatches) for the first CookoffS
 		bool bHullFire = false; // a Wreck13 body (FWreckAnchors::bWreck13): Codex's hull fire volume draws its flame and column base
@@ -365,6 +372,10 @@ private:
 	// #1173: sets B.bGasBurst (BrewOn); on such a wreck only the first flash and the light: the gas replaces the round glows and puffs.
 	void BrewUpFireball(FBurning& B, uint32 Seed);
 	// This frame's flames and smoke for every burning vehicle; burnt-out ones are dropped.
+	// #1337 (wrecks.md 9): sets each brewed-up vehicle's fire clock from its hulk's stage in the sim.
+	void SyncWrecks(float Now);
+	// The look wreck B burns by: Config.BrewUp with its hulk's burn and fade times.
+	ContentionVfx::FBrewUp LookOf(const FBurning& B) const;
 	void EmitBurning(float Now);
 	// Building fire (#1035, building-fire.md 12): what one burning building draws, from the sim's buildingFireStage and t_i read
 	// every frame (a loaded game draws the same); anchors from the drawn building's footprint and storeys.
@@ -489,6 +500,8 @@ private:
 	void UpdateLights(float Now);
 	void UpdateDecals(float Now);
 	FVector Ground(FVector2f Metres, float AboveCm = 0.f) const;
+	// ContentionVfx::SurfaceAt on the World's own grid, with the battle's rules (#1337).
+	FString SurfaceHere(FVector2f Metres) const;
 	FTransform Billboard(const FVector& At, float SizeCm, float RollDeg) const;
 
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Puffs;

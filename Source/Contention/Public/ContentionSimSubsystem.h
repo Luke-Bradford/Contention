@@ -66,9 +66,13 @@ public:
 	bool IsRunning() const { return Sim.IsValid(); }
 	const simcore::World* GetSim() const { return Sim.Get(); }
 	const simcore::DataTables* GetData() const { return Data.IsValid() ? &Data->tables : nullptr; }
-	// The gameplay grid the sim runs on (the very object in WorldConfig::grid), for views and overlays that must see
-	// what the sim sees. Null on the open plain.
+	// The map's grid as loaded: terrain classes, heights, and the features the map was drawn with. What the fight changed since is
+	// not in it (the World runs on its own copy): a read of a cell's feature or cover that must agree with the sim takes
+	// GetLiveGrid(). Null on the open plain.
 	const simcore::GameplayGrid* GetGrid() const { return Map.IsValid() ? &Map->grid : nullptr; }
+	// The World's own grid (#1337, wrecks.md 9), with the hulks, ruins, breaches and damaged props and lines the sim has now. Null
+	// without a battle and on the open plain.
+	const simcore::GameplayGrid* GetLiveGrid() const;
 	// The actor drawing the map's ground, buildings and features; null on the open plain or once the battle ends.
 	const AContentionMapView* GetMapView() const { return MapView.Get(); }
 	// The same actor, for the presentation layers that hand it cosmetic marks (destruction B, #616); the sim never sees it.
