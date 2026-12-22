@@ -572,7 +572,11 @@ bool UContentionVfxComponent::Init(UContentionSimSubsystem* InSubsystem, AConten
 				 "effects are drawn"));
 		return false;
 	}
+	// #1382: the scorch's shaders and each batch's (MakeIsm) are finished before their first draw. The battle's first round drew its
+	// scorch as an opaque square and no flash for a frame.
+	double ReadyS = ContentionVfx::ReadyMaterial(ScorchMaterial);
 	auto MakeIsm = [&](UMaterialInterface* Mat, int32 Floats, int32 SortPriority) {
+		ReadyS += ContentionVfx::ReadyMaterial(Mat);
 		UInstancedStaticMeshComponent* Ism = NewObject<UInstancedStaticMeshComponent>(GetOwner());
 		Ism->SetStaticMesh(Plane);
 		Ism->SetMaterial(0, Mat);
@@ -842,8 +846,8 @@ bool UContentionVfxComponent::Init(UContentionSimSubsystem* InSubsystem, AConten
 	}
 	bReady = true;
 	bReadStats = FParse::Param(FCommandLine::Get(), TEXT("ContentionFxRead")); // #1344: the film's readability measure
-	UE_LOG(LogContention, Display, TEXT("Combat effects: ready (%d weapon classes, %d weapons)"), Config.Classes.Num(),
-		Config.Weapons.Num());
+	UE_LOG(LogContention, Display, TEXT("Combat effects: ready (%d weapon classes, %d weapons; materials readied in %.0f ms)"), Config.Classes.Num(),
+		Config.Weapons.Num(), ReadyS * 1000.0);
 	return true;
 }
 
