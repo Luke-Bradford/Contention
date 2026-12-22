@@ -79,6 +79,33 @@ const TCHAR* PointBoneName(EPoint Point)
 	}
 }
 
+float ThrowReachCm(const FVector& Body)
+{
+	return Body.Z > 0.0 ? static_cast<float>(Body.Size2D() * 2.0 * Body.Z / GravityCmPerS2) : 0.f;
+}
+
+FBlastThrow BlastThrow(const FVector& Away, float DistM, float InnerM, float ClearCm)
+{
+	FBlastThrow Out;
+	if (!FMath::IsFinite(DistM) || !(InnerM > 0.f) || !FMath::IsFinite(InnerM))
+	{
+		return Out;
+	}
+	const float Size = FMath::Clamp(FMath::Sqrt(InnerM / 5.f), 0.5f, 1.3f);
+	const float Near = 1.f - FMath::Clamp(DistM / (ThrowInnerX * InnerM), 0.f, 1.f);
+	const float Speed = Near > 0.f ? Size * FMath::Lerp(0.55f, 1.f, Near) : 0.f;
+	Out.Body = Away * ThrowOutCmPerSec * Speed + FVector(0.f, 0.f, ThrowUpCmPerSec * Speed);
+	const float Reach = ThrowReachCm(Out.Body);
+	const float Clear = FMath::Max(0.f, ClearCm);
+	if (Reach > Clear)
+	{
+		Out.Body.X *= Clear / Reach;
+		Out.Body.Y *= Clear / Reach;
+	}
+	Out.Push = Away * BlastKnockCmPerSec * Size;
+	return Out;
+}
+
 float PointRadius(EPoint Point)
 {
 	switch (Point)

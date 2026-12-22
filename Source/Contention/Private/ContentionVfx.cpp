@@ -905,6 +905,7 @@ FBlastWeight BlastWeightOf(EBlastSize Size)
 		W.LingerPuffs = 3;
 		W.LingerS = 10.f;
 		W.LingerM = 4.f;
+		W.Jets = 4;
 		break;
 	case EBlastSize::Mortar:
 		W.FireballM = 3.f;
@@ -916,6 +917,7 @@ FBlastWeight BlastWeightOf(EBlastSize Size)
 		W.LingerPuffs = 6;
 		W.LingerS = 25.f;
 		W.LingerM = 9.f;
+		W.Jets = 8;
 		break;
 	case EBlastSize::TankHe:
 		W.FireballM = 3.5f;
@@ -927,6 +929,7 @@ FBlastWeight BlastWeightOf(EBlastSize Size)
 		W.LingerPuffs = 5;
 		W.LingerS = 20.f;
 		W.LingerM = 8.f;
+		W.Jets = 7;
 		break;
 	case EBlastSize::Charge:
 		W.FireballM = 6.f;
@@ -938,6 +941,7 @@ FBlastWeight BlastWeightOf(EBlastSize Size)
 		W.LingerPuffs = 9;
 		W.LingerS = 35.f;
 		W.LingerM = 12.f;
+		W.Jets = 9;
 		break;
 	case EBlastSize::Heavy:
 		W.FireballM = 8.f;
@@ -949,9 +953,43 @@ FBlastWeight BlastWeightOf(EBlastSize Size)
 		W.LingerPuffs = 10;
 		W.LingerS = 40.f;
 		W.LingerM = 16.f;
+		W.Jets = 11;
 		break;
 	}
 	return W;
+}
+
+float ChunkFlightS(float StartZ, float Vz, float GroundZ)
+{
+	constexpr float G = 980.f;
+	const float Disc = Vz * Vz + 2.f * G * (StartZ - GroundZ);
+	return FMath::IsFinite(Disc) && Disc >= 0.f ? FMath::Max(0.f, (Vz + FMath::Sqrt(Disc)) / G) : 0.f;
+}
+
+int32 BuildingHitOf(TConstArrayView<simcore::CombatEvent> Events, int32 ImpactIndex)
+{
+	if (!Events.IsValidIndex(ImpactIndex))
+	{
+		return INDEX_NONE;
+	}
+	const simcore::CombatEvent& Impact = Events[ImpactIndex];
+	int32 Best = INDEX_NONE;
+	float BestM = BuildingHitMatchM;
+	for (int32 I = 0; I < Events.Num(); ++I)
+	{
+		const simcore::CombatEvent& E = Events[I];
+		if (E.type != CombatEventType::BuildingHit || E.weapon != Impact.weapon)
+		{
+			continue;
+		}
+		const float M = FVector2f::Distance(FVector2f(E.at.x, E.at.y), FVector2f(Impact.at.x, Impact.at.y));
+		if (M <= BestM && (Best == INDEX_NONE || M < BestM))
+		{
+			Best = I;
+			BestM = M;
+		}
+	}
+	return Best;
 }
 
 float StreakSpacingCm(float AlongCm)

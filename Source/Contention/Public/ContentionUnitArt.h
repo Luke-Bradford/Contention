@@ -75,6 +75,7 @@ struct FSoldierAnimInput
 	ESoldierAnim Was = ESoldierAnim::Count; // the clip playing now (Count: none yet)
 	bool bWasDone = false;      // that clip does not loop and has reached its end
 	// Drills (drills.md 10 animation cues, #840), all sim state (CLAUDE.md rule 3):
+	bool bBlastDown = false; // #1345: an HE round went off near him a moment ago: halted, he drops flat
 	bool bReacting = false; // his squad is on the ground after a contact (World::squadReacting)
 	bool bWounded = false;  // a casualty wounded, not killed (World::soldierWounded): lies, crawls, no ragdoll
 	bool bHauled = false;   // wounded and being pulled by a dragger: he lies still while the body slides

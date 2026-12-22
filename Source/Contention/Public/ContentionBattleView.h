@@ -210,6 +210,9 @@ private:
 	{
 		ContentionRagdoll::FBody Body;
 		ContentionRagdoll::FGround Ground;
+		bool bThrown = false; // #1345: off the ground: its Ground is sampled again as he flies
+		float StartedAt = 0.f; // game s
+		bool bLives = false;   // #1345: a living (or wounded) man knocked down: the sim owns his place, so only his fall is a ragdoll's
 		TArray<FTransform> Start;
 		FVector StartPoints[ContentionRagdoll::PointCount];
 		FTransform Component;
@@ -387,6 +390,10 @@ private:
 		FVector HitFrom = FVector::ZeroVector; // infantry: where the last round that hit him came from (world, cm)
 		bool bHitFromSet = false;
 		bool bHeavyHit = false;                // that round was heavy (HE, a cannon): he is thrown, not knocked down
+		float BlastInnerM = 0.f;               // #1345: an HE blast hit him (HitFrom is the impact): its inner_m; 0: not a blast
+		float BlastHitAt = -1.f;               // #1345: when it went off (game s, the round's arrival): a man who dies of it later is not thrown then
+		bool bBlastKnock = false;              // #1345: it has still to knock him down, if he lives
+		float BlastFrom = 0.f, BlastUntil = -1.f; // #1345: alive near a blast: down flat between these game seconds
 		FVector MoveVelocity = FVector::ZeroVector; // infantry: how fast he is drawn moving (world cm/s), carried into his fall
 		float Yaw = 0.f;
 		float GroundZ = 0.f;
@@ -582,7 +589,16 @@ private:
 	// on, else death clip Index % the deaths there are.
 	void PlayDeath(FSoldierView& View, int32 Index, float Now);
 	// Starts View's ragdoll from the pose he is drawn in now, pushed away from HitFrom; false if it cannot (no pose yet).
-	bool StartRagdoll(FSoldierView& View, float Now);
+	// bLives: a living or wounded man, who gets his clip back (#1345).
+	bool StartRagdoll(FSoldierView& View, float Now, bool bLives = false);
+	// #1345: a man a blast wounds, or misses this close, is knocked down by it as a ragdoll, then eases into his clip. bLetGo: ease at once.
+	void KnockLiving(FSoldierView& View, float Now, float DeltaSeconds, bool bLetGo);
+	// #1345: the open ground (cm, at most 10 m) from From along Away before a wall or building cell of the sim's grid.
+	float ThrowClearCm(const FVector& From, const FVector& Away) const;
+	// The drawn ground under a body at At (sim metres), as a plane.
+	ContentionRagdoll::FGround RagdollGround(FVector2f At) const;
+	// #1345: the men near this frame's HE blasts flinch and go down (FSoldierView::BlastFrom, BlastUntil).
+	void NoteBlasts();
 	// Moves a ragdoll on by DeltaSeconds and draws the pose; nothing once it has settled.
 	void UpdateRagdoll(FSoldierView& View, float DeltaSeconds);
 	// Takes a ragdoll off (a look-dev man stood up again).
@@ -768,6 +784,8 @@ private:
 	static constexpr float CrownTargetLiftCm = 120.f; // a unit is looked at this high above his feet (a man's chest, a hull)
 	int32 MaxHidden = 0;      // most enemy soldiers hidden by fog in one frame, for the summary line
 	int32 RagdollsStarted = 0; // for the summary line (#818)
+	int32 BlastThrows = 0;     // #1345: those thrown off the ground by an HE blast
+	int32 BlastKnocks = 0;     // #1345: living and wounded men knocked down by one (not counted among the ragdolls: they get their clips back)
 	int32 RagdollsSettled = 0;
 	float RagdollSettleSum = 0.f; // seconds from death to settled, summed over RagdollsSettled
 	double WallStart = 0.0;

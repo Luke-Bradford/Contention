@@ -99,6 +99,14 @@ public:
 	// how many show and the longest and widest drawn streak (pixels); then the running spawn tallies. Empty when the switch is off.
 	FString ReadLine() const;
 	bool IsReadOn() const { return bReadStats; }
+	// #1345: the HE blasts laid since the last call (not smoke rounds, not a grenade in a window), for the men near them.
+	struct FBlastAt
+	{
+		FVector2f AtM = FVector2f::ZeroVector; // the sim's impact point
+		float Time = 0.f;                      // game seconds it goes off (a shell in flight: its arrival)
+		uint32 Weapon = 0;
+	};
+	TArray<FBlastAt> TakeBlasts() { return MoveTemp(BlastsLaid); }
 	// Buildings whose fire is drawn now (#1035): on fire or smouldering.
 	int32 BuildingFiresLive() const { return BuildingFires.Num(); }
 	// The flipbook materials Init loads, in book order (#1046 test): all or none, so one missing turns every flip off.
@@ -164,6 +172,9 @@ private:
 		// With bScreenMid: drawn in Codex's low rolling screen clip instead of the grey one (#1249: Contention.CollapseDust 3, the
 		// trial of the bank clip on the collapse rolls).
 		bool bBankMid = false;
+		// #1345: a thrown chunk lands: falling to RestZ (world cm) it stops there and lies for the rest of its life.
+		bool bLands = false;
+		float RestZ = 0.f;
 		uint8 ShotFx = 0; // #1344: ERead of the shot effect it belongs to (ReadLine), from ReadTag when it was added
 	};
 
@@ -290,7 +301,15 @@ private:
 	// Target (#907 step 5): the struck vehicle; its smoke comes out of the hole as the vehicle is drawn when each puff is let out
 	// (EmitVents). UINT32_MAX or a vehicle not drawn: the puffs are laid at At up front, as before.
 	void Penetration(const FVector& At, float Scale, float Time, uint32 Seed, uint32 Target = UINT32_MAX);
-	void Blast(const FString& WeaponId, const FVector& At, float Time, uint32 Seed);
+	// Face (#1345): the round struck a building; At is on its drawn wall or roof and Face the way out of it (world, unit).
+	void Blast(const FString& WeaponId, const FVector& At, float Time, uint32 Seed, const FVector* Face = nullptr);
+	// #1345: what makes a blast read at the game camera, over either look of Blast (the Niagara impact, or the sprites): the flash and
+	// its light, jets of dirt thrown up and out, chunks that land and lie, the ground shock ring (bNiagara: the sprites have their
+	// own) and smoke that hangs. Off a building Face: plaster dust, brick and tile, and no ring on the ground.
+	void BlastBurst(const ContentionVfx::FBlast& B, const ContentionVfx::FBlastWeight& W, const FString& Surface, const FVector& At,
+		float Time, uint32 Effect, uint32 Seed, const FVector* Face, bool bNiagara);
+	// #1345: the drawn wall or roof the Impact at ImpactIndex struck (its BuildingHit), and the way out of it; false: none.
+	bool BlastFace(TConstArrayView<simcore::CombatEvent> Events, int32 ImpactIndex, FVector& OutAt, FVector& OutFace) const;
 	// #888: a grenade that went in a window (CombatEvent.interior): a short flash and a puff of smoke and dust at the window,
 	// no ground column, no decal (destruction-v2.md 11.4). Sized by the weapon's blast row.
 	void WindowPuff(const FString& WeaponId, const FVector& At, float Time, uint32 Seed);
@@ -652,13 +671,27 @@ private:
 	FView CameraView;
 	// #1344 (-ContentionFxRead): the shot effect a particle belongs to (FParticle::ShotFx; Add copies ReadTag, which Muzzle and the
 	// impact functions set while they add theirs), and this frame's tally of them on screen.
-	enum ERead : uint8 { ReadNone, ReadFlash, ReadSmoke, ReadImpact, ReadKinds };
+	// #1345: from ReadBlastFlash on, the layers of an HE blast (BlastBurst); Contention.FxShots 0 does not hide those.
+	enum ERead : uint8
+	{
+		ReadNone, ReadFlash, ReadSmoke, ReadImpact, ReadBlastFlash, ReadBlastDirt, ReadBlastChunks, ReadBlastRing, ReadBlastSmoke, ReadKinds
+	};
+	static bool IsShotRead(uint8 Tag) { return Tag > ReadNone && Tag < ReadBlastFlash; }
 	uint8 ReadTag = ReadNone;
+	TArray<FBlastAt> BlastsLaid; // TakeBlasts
 	struct FReadFrame
 	{
 		TSet<uint32> Seen[ReadKinds];
 		int32 Unnamed[ReadKinds] = {}; // particles with no budget record (Effect 0), each counted as one
 		float MaxPx[ReadKinds] = {};
+		FBox2f Extent[ReadKinds]; // #1345: a blast layer's whole extent on screen (pixels from the centre)
+		FReadFrame()
+		{
+			for (FBox2f& B : Extent)
+			{
+				B.Init();
+			}
+		}
 		int32 Tracers = 0;
 		float TracerLenPx = 0.f, TracerWidthPx = 0.f;
 	};

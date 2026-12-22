@@ -43,6 +43,18 @@ class FilmReadTest(unittest.TestCase):
         frames = film_read.parse([line(0, flash=(1, 3.0)), line(0, flash=(5, 8.0))])
         self.assertEqual(frames[0]["flash"], (5, 8.0))
 
+    def test_blast_layers(self):
+        def blast(frame, flash, ring):
+            return line(frame) + f"; blast flash {flash}; blast dirt 0 0 x 0 px; blast ring {ring}"
+
+        frames = film_read.parse([line(0), blast(1, "2 90 x 80 px", "0 0 x 0 px"), blast(2, "1 40 x 30 px", "72 300 x 120 px"),
+                                  blast(3, "0 0 x 0 px", "70 400 x 160 px")])
+        layers = film_read.blast_layers(frames)
+        self.assertEqual(layers["flash"], {"first": 1, "last": 2, "peak": 1, "size": (90, 80)})
+        self.assertEqual(layers["ring"], {"first": 2, "last": 3, "peak": 3, "size": (400, 160)})
+        self.assertNotIn("dirt", layers)  # never shown
+        self.assertNotIn("smoke", layers)  # not in the line
+
 
 if __name__ == "__main__":
     unittest.main()

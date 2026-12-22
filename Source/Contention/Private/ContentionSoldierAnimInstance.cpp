@@ -67,6 +67,7 @@ void UContentionSoldierAnimInstance::ClearPose()
 	if (Pose.Num() > 0)
 	{
 		Pose.Reset();
+		PoseWeight = 1.f; // the next pose is drawn whole
 		++PoseVersion;
 	}
 }
@@ -130,6 +131,7 @@ void FContentionSoldierAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float
 	Current = Instance->Current;
 	Previous = Instance->Previous;
 	CurrentWeight = Instance->CurrentWeight;
+	PoseWeight = Instance->PoseWeight;
 	if (PoseVersion != Instance->PoseVersion)
 	{
 		Pose = Instance->Pose; // a ragdoll moving: every frame until it settles, then never again
@@ -309,17 +311,25 @@ void Sample(const FContentionSoldierClip& Clip, FPoseContext& Out)
 
 bool FContentionSoldierAnimProxy::Evaluate(FPoseContext& Output)
 {
-	if (Pose.Num() > 0)
-	{
+	const auto DrawPose = [this, &Output](float Weight) {
 		const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
 		for (const FCompactPoseBoneIndex Index : Output.Pose.ForEachBoneIndex())
 		{
 			const int32 Mesh = Bones.MakeMeshPoseIndex(Index).GetInt();
 			if (Pose.IsValidIndex(Mesh))
 			{
-				Output.Pose[Index] = Pose[Mesh];
+				FTransform Bone = Pose[Mesh];
+				if (Weight < 1.f)
+				{
+					Bone.Blend(Output.Pose[Index], Pose[Mesh], Weight); // the shorter way round
+				}
+				Output.Pose[Index] = Bone;
 			}
 		}
+	};
+	if (Pose.Num() > 0 && (PoseWeight >= 1.f || !Current.Sequence))
+	{
+		DrawPose(1.f);
 		return true;
 	}
 	if (!Current.Sequence)
@@ -339,5 +349,9 @@ bool FContentionSoldierAnimProxy::Evaluate(FPoseContext& Output)
 	}
 	if (Wall.Phase >= 0.f) ClimbWall(Output.Pose, Wall);
 	else if (VaultPhase >= 0.f) Vault(Output.Pose, VaultPhase, VaultScale);
+	if (Pose.Num() > 0 && PoseWeight > 0.f)
+	{
+		DrawPose(FMath::SmoothStep(0.f, 1.f, PoseWeight)); // easing out of the ragdoll (#1345)
+	}
 	return true;
 }

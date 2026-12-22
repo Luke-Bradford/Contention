@@ -1943,6 +1943,7 @@ void AContentionBattleView::PlayDeath(FSoldierView& View, int32 Index, float Now
 	{
 		return; // falls where the round put him (#818)
 	}
+	StopRagdoll(View); // one he was knocked down with (#1345): the clip draws him now
 	UContentionSoldierAnimInstance* Instance = Cast<UContentionSoldierAnimInstance>(View.Body->GetAnimInstance());
 	ESoldierAnim Played = ESoldierAnim::Count;
 	UAnimSequence* ProneHit = bLying ? Art.Get(ESoldierAnim::ProneHit, Played) : nullptr;
@@ -1970,9 +1971,14 @@ constexpr float HeavyThrowCmPerSec = 450.f;
 constexpr float HeavyLiftCmPerSec = 300.f;
 constexpr float MaxCarriedCmPerSec = 800.f; // his own movement carried into the fall, at most (a window snap is a jump)
 constexpr float RagdollBoundsScale = 2.f; // a body lying full length reaches out of the standing bounds
+constexpr float ReGroundCm = 60.f; // #1345: a thrown body this far from where its ground was sampled samples it again
+// #1345: how long a man near a blast that did not kill him stays flat, and how near: this share of the round's outer_m (where its
+// fragments still reach).
+constexpr float BlastDownSeconds = 2.5f;
+constexpr float BlastDownOuterX = 0.75f;
 } // namespace
 
-bool AContentionBattleView::StartRagdoll(FSoldierView& View, float Now)
+bool AContentionBattleView::StartRagdoll(FSoldierView& View, float Now, bool bLives)
 {
 	using namespace ContentionRagdoll;
 	UContentionSoldierAnimInstance* Instance = Cast<UContentionSoldierAnimInstance>(View.Body->GetAnimInstance());
@@ -1990,6 +1996,8 @@ bool AContentionBattleView::StartRagdoll(FSoldierView& View, float Now)
 		}
 	}
 	TSharedPtr<FRagdollState> R = MakeShared<FRagdollState>();
+	R->bLives = bLives;
+	R->StartedAt = Now;
 	R->Component = View.Body->GetComponentTransform();
 	R->Start = Pose;
 	FVector Points[PointCount];
@@ -1998,27 +2006,114 @@ bool AContentionBattleView::StartRagdoll(FSoldierView& View, float Now)
 		R->StartPoints[I] = Pose[Rig.PointBone[I]].GetLocation();
 		Points[I] = R->Component.TransformPosition(R->StartPoints[I]);
 	}
-	// The ground under him: a plane through the drawn ground here, a metre east and a metre north.
-	const FVector2f At = ContentionCoords::ToSim(R->Component.GetLocation());
-	const FVector Here = ContentionCoords::ToWorld(At, GroundAt(At));
-	const FVector East = ContentionCoords::ToWorld(At + FVector2f(1.f, 0.f), GroundAt(At + FVector2f(1.f, 0.f)));
-	const FVector North = ContentionCoords::ToWorld(At + FVector2f(0.f, 1.f), GroundAt(At + FVector2f(0.f, 1.f)));
-	R->Ground.Origin = Here;
-	R->Ground.SlopeX = FMath::Abs(East.X - Here.X) > 1.f ? (East.Z - Here.Z) / (East.X - Here.X) : 0.f;
-	R->Ground.SlopeY = FMath::Abs(North.Y - Here.Y) > 1.f ? (North.Z - Here.Z) / (North.Y - Here.Y) : 0.f;
+	R->Ground = RagdollGround(ContentionCoords::ToSim(R->Component.GetLocation())); // the ground under him
 	// Pushed away from where the round came from (no shooter known: from in front of him), along the ground.
 	const FVector Facing = FRotator(0.f, View.Yaw, 0.f).Vector();
 	FVector Away = View.bHitFromSet ? R->Component.GetLocation() - View.HitFrom : -Facing;
 	Away.Z = 0.f;
 	Away = Away.GetSafeNormal(UE_SMALL_NUMBER, -Facing);
-	const FVector Push = View.bHeavyHit ? Away * HeavyThrowCmPerSec + FVector(0.f, 0.f, HeavyLiftCmPerSec) : Away * RifleKnockCmPerSec;
-	R->Body.Init(Points, View.MoveVelocity.GetClampedToMaxSize(MaxCarriedCmPerSec), Push);
+	FVector Push = View.bHeavyHit ? Away * HeavyThrowCmPerSec + FVector(0.f, 0.f, HeavyLiftCmPerSec) : Away * RifleKnockCmPerSec;
+	FVector Carried = View.MoveVelocity.GetClampedToMaxSize(MaxCarriedCmPerSec);
+	float InAirS = 0.f;
+	if (View.BlastInnerM > 0.f && Now - View.BlastHitAt > BlastDeathWindowS)
+	{
+		Push = FVector::ZeroVector; // #1345: wounded by it, dying later where he lies
+	}
+	else if (View.BlastInnerM > 0.f && View.bHitFromSet)
+	{
+		// #1345: an HE blast throws him away from where it went off; a man at a window is only knocked back (the wall is round him).
+		const float DistM = static_cast<float>(FVector::Dist2D(R->Component.GetLocation(), View.HitFrom)) / ContentionCoords::CmPerMetre;
+		const FBlastThrow T = BlastThrow(Away, DistM, View.BlastInnerM, View.bInWindow ? 0.f : ThrowClearCm(R->Component.GetLocation(), Away));
+		Push = T.Push;
+		if (bLives)
+		{
+			Carried = FVector(0.f, 0.f, T.Body.Z * KnockLiftX); // the sim owns where he lies: lifted and turned over, not carried off
+		}
+		else if (!View.bInWindow)
+		{
+			Carried += T.Body;
+			InAirS = 2.f * static_cast<float>(T.Body.Z) / GravityCmPerS2;
+			R->bThrown = T.Body.Z > 0.0;
+			BlastThrows += R->bThrown ? 1 : 0;
+		}
+	}
+	R->Body.Init(Points, Carried, Push);
 	View.Ragdoll = R;
+	Instance->SetPoseWeight(1.f);
 	View.Body->SetBoundsScale(RagdollBoundsScale);
-	View.RifleDownAt = Now + 0.35f; // it leaves his hands as he goes down
-	++RagdollsStarted;
+	View.RifleDownAt = Now + 0.35f + InAirS; // it leaves his hands as he goes down
+	++(bLives ? BlastKnocks : RagdollsStarted);
 	UpdateRagdoll(View, 0.f); // this frame's pose: the one he died in
 	return true;
+}
+
+void AContentionBattleView::KnockLiving(FSoldierView& View, float Now, float DeltaSeconds, bool bLetGo)
+{
+	using namespace ContentionRagdoll;
+	if (View.bBlastKnock)
+	{
+		View.bBlastKnock = false; // once a hit
+		const bool bLying = View.Anim != ESoldierAnim::Count && ContentionUnitArt::SoldierDiesLying(View.Anim);
+		if (GRagdoll && !bLetGo && !bLying && !View.bInWindow && Now - View.BlastHitAt <= BlastDeathWindowS && View.Art && View.Art->Rig.IsValid())
+		{
+			StartRagdoll(View, Now, true);
+		}
+	}
+	if (!View.Ragdoll || !View.Ragdoll->bLives)
+	{
+		return;
+	}
+	if (bLetGo)
+	{
+		View.Ragdoll->StartedAt = FMath::Min(View.Ragdoll->StartedAt, Now - KnockFallS); // he runs on, or is moved: start easing now
+	}
+	UpdateRagdoll(View, DeltaSeconds);
+	const float Weight = KnockWeight(Now - View.Ragdoll->StartedAt);
+	UContentionSoldierAnimInstance* Instance = Cast<UContentionSoldierAnimInstance>(View.Body->GetAnimInstance());
+	if (Instance && Weight > 0.f)
+	{
+		Instance->SetPoseWeight(Weight);
+	}
+	else
+	{
+		StopRagdoll(View);
+	}
+}
+
+float AContentionBattleView::ThrowClearCm(const FVector& From, const FVector& Away) const
+{
+	// The sim's own cells: a man is not thrown through a wall or into a building (a hedge or a fence gives).
+	const simcore::GameplayGrid* Grid = Subsystem ? Subsystem->GetGrid() : nullptr;
+	constexpr float MostCm = 1000.f;
+	constexpr float StepCm = 50.f;
+	constexpr float BodyCm = 60.f; // his own reach past the pelvis: he stops this short of the face
+	if (!Grid)
+	{
+		return MostCm;
+	}
+	for (float Cm = StepCm; Cm <= MostCm + BodyCm; Cm += StepCm)
+	{
+		const FVector2f At = ContentionCoords::ToSim(From + Away * Cm);
+		const FString Surface = ContentionVfx::SurfaceAt(Grid, At);
+		if (Surface.IsEmpty() || Surface == TEXT("wall") || Surface == TEXT("building"))
+		{
+			return FMath::Max(0.f, Cm - StepCm - BodyCm);
+		}
+	}
+	return MostCm;
+}
+
+ContentionRagdoll::FGround AContentionBattleView::RagdollGround(FVector2f At) const
+{
+	// A plane through the drawn ground here, a metre east and a metre north.
+	const FVector Here = ContentionCoords::ToWorld(At, GroundAt(At));
+	const FVector East = ContentionCoords::ToWorld(At + FVector2f(1.f, 0.f), GroundAt(At + FVector2f(1.f, 0.f)));
+	const FVector North = ContentionCoords::ToWorld(At + FVector2f(0.f, 1.f), GroundAt(At + FVector2f(0.f, 1.f)));
+	ContentionRagdoll::FGround G;
+	G.Origin = Here;
+	G.SlopeX = FMath::Abs(East.X - Here.X) > 1.f ? (East.Z - Here.Z) / (East.X - Here.X) : 0.f;
+	G.SlopeY = FMath::Abs(North.Y - Here.Y) > 1.f ? (North.Z - Here.Z) / (North.Y - Here.Y) : 0.f;
+	return G;
 }
 
 void AContentionBattleView::UpdateRagdoll(FSoldierView& View, float DeltaSeconds)
@@ -2034,6 +2129,10 @@ void AContentionBattleView::UpdateRagdoll(FSoldierView& View, float DeltaSeconds
 		return; // lying still: the anim instance keeps drawing the last pose
 	}
 	const bool bWasSettled = R.Body.bSettled;
+	if (R.bThrown && FVector::DistSquared2D(R.Body.P[Pelvis], R.Ground.Origin) > FMath::Square(ReGroundCm))
+	{
+		R.Ground = RagdollGround(ContentionCoords::ToSim(R.Body.P[Pelvis])); // #1345: thrown metres away: the ground where he is now
+	}
 	R.Body.Advance(DeltaSeconds, R.Ground);
 	FVector Points[PointCount];
 	for (int32 I = 0; I < PointCount; ++I)
@@ -2045,7 +2144,7 @@ void AContentionBattleView::UpdateRagdoll(FSoldierView& View, float DeltaSeconds
 	{
 		Instance->SetPose(R.Local);
 	}
-	if (R.Body.bSettled && !bWasSettled)
+	if (R.Body.bSettled && !bWasSettled && !R.bLives)
 	{
 		++RagdollsSettled;
 		RagdollSettleSum += R.Body.Age;
@@ -2700,8 +2799,8 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			V.bRestoreClimbRate = false;
 		}
 		// Template mannequins and the MPFB soldiers face +Y, so turn them -90 degrees to face along the yaw. A ragdoll's
-		// body falls in world space from where he died: the component stays put under it.
-		if (!V.Ragdoll)
+		// body falls in world space from where he died: the component stays put under it. A living or wounded man keeps his place.
+		if (!V.Ragdoll || V.Ragdoll->bLives)
 		{
 			V.Body->SetWorldLocationAndRotation(Location, FRotator(0, V.Yaw - (V.Art && V.Art->bFacesY ? 90.f : 0.f), 0));
 		}
@@ -2744,6 +2843,9 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			In.bHauling = bHauling;
 			// His squad's pace (orders.md 3): a rush runs, a careful advance goes bent low (#818).
 			const uint32 SquadIndex = Sim->soldierSquad(S);
+			// #1345: a blast near him: down flat for a moment (not at a window, nor a crewman kneeling at his tube).
+			const bool bBlastNow = Alive && Now >= V.BlastFrom && Now < V.BlastUntil;
+			In.bBlastDown = bBlastNow && !V.bInWindow && V.CrewWeight <= 0.f;
 			In.bReacting = Alive && SquadIndex < Sim->squads().size() && Sim->squadReacting(SquadIndex);
 			In.bRushing = Alive && Sim->soldierRushing(S);
 			In.bBoundDown = Alive && !In.bRushing && SquadIndex < Sim->squads().size() && Sim->squadBoundPhase(SquadIndex) != 0;
@@ -2769,7 +2871,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 				In.StillSeconds = FMath::Max(In.StillSeconds, ContentionUnitArt::KneelAfterSeconds);
 			}
 			In.bFiring = Now < V.FireUntil;
-			In.bHit = Now < V.HitUntil;
+			In.bHit = Now < V.HitUntil || (bBlastNow && Now < V.BlastFrom + ContentionUnitArt::HitHoldSeconds);
 			In.bPushThrough = Crossing.bPushThrough;
 			In.CoverRank = Alive && !V.bInWindow ? Sim->soldierCoverRank(S) : 0;
 			// His team's crew weapon (arcs.md 5.2, #1030): the sim's set-up state; not in a window or aboard (a garrison or a
@@ -2788,6 +2890,11 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 						&& (ManRole == ContentionUnitArt::ESoldierRole::Leader || ManRole == ContentionUnitArt::ESoldierRole::Gunner);
 					In.bCrewGunner = In.SetUp != ContentionUnitArt::ECrewSetUp::None && ManRole == ContentionUnitArt::ESoldierRole::Gunner;
 				}
+			}
+			if (In.bWounded || In.bBlastDown || (V.Ragdoll && V.Ragdoll->bLives))
+			{
+				// Before his clip: it reads the one he was in. Let go of a man who is moved, or who runs on.
+				KnockLiving(V, Now, DeltaSeconds, bHauled || bCarried || (Alive && DrawnSpeed > ContentionUnitArt::MovingMps));
 			}
 			const ESoldierAnim Was = V.Anim;
 			// Blend out of running before lifting. Do not cycle the legs during a plant or a landing.
@@ -4512,6 +4619,44 @@ void AContentionBattleView::PresentBuildingDamaged(uint32 Building, int32 State,
 		Sites.Num(), StepM, Laid, Mode ? Mode->GetInt() : -1);
 }
 
+void AContentionBattleView::NoteBlasts()
+{
+	// #1345: men near a blast that did not kill them flinch and drop when it goes off. Posture only: the sim suppresses them itself.
+	const simcore::World* Sim = Subsystem->GetSim();
+	for (const UContentionVfxComponent::FBlastAt& B : Vfx->TakeBlasts())
+	{
+		const simcore::HeWeaponRule* He = Sim->heRule(B.Weapon);
+		if (!He)
+		{
+			continue;
+		}
+		const float ReachM = static_cast<float>(He->outerM) * BlastDownOuterX;
+		for (int32 I = 0; I < Views.Num() && I < static_cast<int32>(Sim->soldierCount()); ++I)
+		{
+			FSoldierView& V = Views[I];
+			if (!V.Body || !Sim->soldierAlive(I))
+			{
+				continue;
+			}
+			const float DistM = FVector2f::Distance(DrawnSimAt(I), B.AtM);
+			if (DistM <= static_cast<float>(He->innerM))
+			{
+				// Alive this close: off his feet too.
+				V.HitFrom = ContentionCoords::ToWorld(B.AtM, GroundAt(B.AtM));
+				V.bHitFromSet = true;
+				V.BlastInnerM = static_cast<float>(He->innerM);
+				V.BlastHitAt = B.Time;
+				V.bBlastKnock = true;
+			}
+			if (DistM <= ReachM)
+			{
+				V.BlastFrom = B.Time;
+				V.BlastUntil = B.Time + BlastDownSeconds;
+			}
+		}
+	}
+}
+
 void AContentionBattleView::DrawEvents(float Now)
 {
 	const simcore::World* Sim = Subsystem->GetSim();
@@ -4547,6 +4692,7 @@ void AContentionBattleView::DrawEvents(float Now)
 		}
 		First = Last + 1;
 	}
+	NoteBlasts();
 	DestructionFx->Present(Events, Now); // the cosmetic layer of destruction (#616): dust, debris, chips, sections, fire, shake
 	// A vehicle's death fate (#907 step 2): a brew-up throws its turret when its death plays (UpdateSoldier, after this).
 	// The sim pushes VehicleDamaged in the step that zeroes the hp (World::applyDamage); the subsystem steps between view
@@ -4721,6 +4867,35 @@ void AContentionBattleView::DrawEvents(float Now)
 				Target.bHitFromSet = Views[E.shooter].bPlaced;
 			}
 			Target.bHeavyHit = Heavy;
+			Target.BlastInnerM = 0.f;
+			Target.bBlastKnock = false;
+			// When it goes off, not when the sim ruled the Hit: a direct round is still in flight then. This frame's PresentStep and
+			// NoteBlasts, both above, have set DieAt (a man it downed) and BlastFrom (a man it left alive) to the arrival; an older one is past.
+			Target.BlastHitAt = FMath::Max3(Now, Target.DieAt, Target.BlastFrom);
+			// #1345: caught by an HE blast (the Impact of the same shooter and weapon in the same tick, the nearest to him): he is
+			// thrown from where it went off, not from the tube. A grenade in a room throws nobody out of it.
+			float NearestM = TNumericLimits<float>::Max();
+			const int32 Bursts = Sim->heRule(E.weapon) ? Events.Num() : 0; // a bullet's hit looks for none
+			for (int32 J = 0; J < Bursts; ++J)
+			{
+				const simcore::CombatEvent& Burst = Events[J];
+				if (Burst.type != simcore::CombatEventType::Impact || Burst.shooter != E.shooter || Burst.weapon != E.weapon
+					|| !Ticks.IsValidIndex(J) || !Ticks.IsValidIndex(EventIndex) || Ticks[J] != Ticks[EventIndex] || Burst.interior)
+				{
+					continue;
+				}
+				const simcore::HeWeaponRule* He = Sim->heRule(Burst.weapon);
+				const FVector2f BlastAt(Burst.at.x, Burst.at.y);
+				const float M = FVector2f::Distance(DrawnSimAt(E.target), BlastAt);
+				if (He && M < NearestM)
+				{
+					NearestM = M;
+					Target.HitFrom = ContentionCoords::ToWorld(BlastAt, GroundAt(BlastAt));
+					Target.bHitFromSet = true;
+					Target.BlastInnerM = static_cast<float>(He->innerM);
+					Target.bBlastKnock = true;
+				}
+			}
 			if (Heavy && bDebugShots)
 			{
 				DrawDebugSphere(GetWorld(), Impact, 180.f, 12, FColor(255, 140, 40), false, 0.25f, 0, 4.f);
@@ -5504,8 +5679,8 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		}
 		UE_LOG(LogContention, Display, TEXT("Mortar teams: %d tubes (%d deployed at the end), %d launches drawn with recoil"),
 			Tubes.Num(), Deployed, LaunchesDrawn);
-		UE_LOG(LogContention, Display, TEXT("Soldier ragdolls (#818): %d fell, %d settled (%.1f s on average), %d still falling"),
-			RagdollsStarted, RagdollsSettled, RagdollsSettled > 0 ? RagdollSettleSum / RagdollsSettled : 0.f,
+		UE_LOG(LogContention, Display, TEXT("Soldier ragdolls (#818): %d fell (%d thrown by a blast, #1345; %d more knocked down, living), %d settled (%.1f s on average), %d still falling"),
+			RagdollsStarted, BlastThrows, BlastKnocks, RagdollsSettled, RagdollsSettled > 0 ? RagdollSettleSum / RagdollsSettled : 0.f,
 			RagdollsStarted - RagdollsSettled);
 		UE_LOG(LogContention, Display, TEXT("Tracks off (#1258): %d vehicles immobilised (VehicleDamaged mobility), %d immobilised "
 			"hulls drawn with the model mirrored (track off the left)"), TracksShed, TracksMirrored);
