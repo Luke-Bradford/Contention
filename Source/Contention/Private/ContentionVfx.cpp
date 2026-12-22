@@ -966,6 +966,20 @@ EBlastSize BlastSizeOf(const FString& WeaponId, const FString& ClassName)
 	return EBlastSize::Mortar; // mortars, and any HE weapon not named above
 }
 
+FSmokeLook BlastDustLook(const FSmokeLook& Dust)
+{
+	// The lit clip's ridges are several times its mean colour, so at the table's tan they burned to bright edges; and its puffs lie
+	// about four deep (ContentionSmoke::ScreenOverlap), so a puff's opacity adds up to far more than the look asks for.
+	constexpr float Greyed = 0.7f;
+	constexpr float Shade = 0.5f;
+	constexpr float Thinned = 0.45f;
+	FSmokeLook Out = Dust;
+	Out.Colour = FMath::Lerp(Dust.Colour, LingerSmoke, Greyed) * Shade;
+	Out.Colour.A = Dust.Colour.A;
+	Out.MaxAlpha = Dust.MaxAlpha * Thinned;
+	return Out;
+}
+
 FBlastWeight BlastWeightOf(EBlastSize Size)
 {
 	// Fireball, shock ring, debris, lingering smoke. Starting values from reference footage of the size classes (an 81 mm
