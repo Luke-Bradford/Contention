@@ -3,6 +3,29 @@
 *One screen: now, next, blockers, PO actions. The lead updates it. History: `docs/log/` and git.
 Reference hashes: `docs/determinism-runs.md`.*
 
+## PROJECT STOPPED (2026-12-22, PO decision)
+The PO stopped the project: after weeks of work the firefights do not look convincing. Soldiers bunch up, stop and go
+prone in the open and show little awareness of their surroundings; tracers read as laser beams; the battle map looks
+far below the target. No playtest note was ever recorded. Everything below this section describes the project as it
+was when it stopped.
+
+**Works:** the deterministic simulation (`simcore/`), its tests, data and tools; some vehicles; the court street scene.
+**Lessons:** the simulation was built deep before one small fight looked and felt right; art was judged asset by asset
+instead of as a whole frame; every small visual change went through the full review and test process.
+
+**Unfinished work on GitHub**
+- `wip/1365-group-dash`: squads dash to cover (#1365). Part-written, not built or tested.
+- `archive/*`: ten local branches that never merged under that name. Most are earlier copies of merged work.
+- PR #1289 (Vale field margins) and PR #509 (art lane role) are open and unmerged.
+
+**Gone:** the Unreal assets (`Content/`), the art sources, the captures and the playable builds. The PO had them deleted
+on 2026-12-22. They were never backed up, and some were Epic or other licensed material that could not go in a public
+repo. The Unreal project no longer opens with its art; `simcore` builds and runs from this repo alone. Paths such as
+`D:/Contention` in these docs no longer exist.
+
+**Notes kept:** `docs/log/lead-handoff-2026-12.md` (the lead's running notes) and `docs/art/claude-brief-lead-copy.md` (the
+lead's local copy of the art brief, which had diverged from `claude-brief.md`).
+
 ## Current milestone: M5 Slice (playable, not yet playtested by the PO)
 M1 (playable grey-box) was reached 2026-12-07. The slice is scoped in `docs/design/slice.md`. Lanes start
 only `M5 Slice` issues; `Post-slice` waits for the PO's playtest note in `docs/playtests/` (CLAUDE.md
