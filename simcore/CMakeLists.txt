@@ -58,7 +58,7 @@ else()
 endif()
 
 if(SIMCORE_BUILD_TOOLS)
-    add_executable(simcli tools/simcli/main.cpp tools/simcli/orders_file.cpp)
+    add_executable(simcli tools/simcli/main.cpp tools/simcli/orders_file.cpp tools/simcli/showcase_stats.cpp)
     target_link_libraries(simcli PRIVATE simcore)
     add_executable(pathbench bench/pathbench.cpp)
     target_link_libraries(pathbench PRIVATE simcore)
@@ -135,14 +135,17 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_dust.cpp
         tests/test_determinism.cpp
         tests/test_orders_file.cpp
+        tests/test_showcase_stats.cpp
         tools/simcli/orders_file.cpp
+        tools/simcli/showcase_stats.cpp
     )
     target_link_libraries(simcore_tests PRIVATE simcore doctest::doctest)
     # Lets a test load the real balance files, so a bad edit to data/ fails here too.
     target_compile_definitions(simcore_tests PRIVATE
         CONTENTION_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../data"
         CONTENTION_PLANS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/plans")
-    # #1318: the simcli --orders module (tools/simcli/orders_file.*) is tested here too.
+    # The simcli modules --orders (#1318, orders_file.*) and --showcase-stats (#1353, showcase_stats.*) are
+    # tested here too.
     target_include_directories(simcore_tests PRIVATE tools/simcli)
     add_test(NAME simcore_tests COMMAND simcore_tests)
     if(SIMCORE_BUILD_TOOLS)
@@ -252,6 +255,19 @@ if(SIMCORE_BUILD_TESTS)
             "-DARGS=${SIMCLI_CROSSING_ARGS}|--ticks|1201|--trace|1100|--orders|${SIMCLI_PLANS}/the_way_round.json" -DEXPECT_EXIT=0
             "-DEXPECT=trace 1100 p0 s0 at [0-9.]+,[0-9.]+ alive 5/9 supp 0 wounded 4 carried 0 aboard 4\ntrace 1100 p0 s1 [^\n]*\ntrace 1100 p0 s2 [^\n]*\ntrace 1100 p0 s3 at [0-9.]+,[0-9.]+ alive 1/1 supp 0 wounded 0 carried 0 aboard 0 passengers 9 \\(wounded 4\\)\ntrace 1100 p1 s4 "
             -P ${SIMCLI_CHECK})
+        # --showcase-stats (#1353, showcase.md 4): the showcase fight on seed 1, AI against AI, prints this line, and
+        # the flag leaves the final hash alone. It pins the tool, not the balance: any sim change may move the
+        # numbers, so update them together with the reference hashes.
+        add_test(NAME simcli_showcase_stats COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP01_ARGS}|--scenario|showcase|--ai|0,1|--ticks|12000"
+            "-DEXPECT=showcase hole 809 storey 967 ko 1809 fire 680 both_windows 25 cover 1980 cover2 2120 cover_squads 4 smoke 1101 wreck_men 19 attacker 0"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/simcli_showcase_check.cmake)
+        add_test(NAME simcli_showcase_stats_needs_scenario COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP01_ARGS}|--ticks|1|--showcase-stats|1" -DEXPECT_EXIT=2
+            "-DEXPECT=--showcase-stats needs --map-file and a --scenario" -P ${SIMCLI_CHECK})
+        add_test(NAME simcli_showcase_stats_rejects_value COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--showcase-stats|yes" -DEXPECT_EXIT=2
+            "-DEXPECT=--showcase-stats yes: need 0 or 1" -P ${SIMCLI_CHECK})
         add_test(NAME simcli_smoke_needs_advance COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--smoke-at|600" -DEXPECT_EXIT=2
             "-DEXPECT=--smoke-at needs --advance-to" -P ${SIMCLI_CHECK})
