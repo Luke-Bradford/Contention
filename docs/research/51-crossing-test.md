@@ -141,12 +141,12 @@ waypoints), the foot route.
 | --- | --- | --- | --- | --- |
 | (900, 680), before | 620–637 and four gaps in 670–697 (30 m) | 620–631 | 387 m | all |
 | (836, 612) | 576–701 (122 m) | 84 m | 331 m | all; nearer than wanted |
-| **(880, 616)**, shipped | 580–583, 588–693 (110 m) | 588–639 | 373 m | all |
+| **(880, 616)**, shipped | 588–693 (106 m: the lane) and 580–583 (4 m) | 588–639 | 373 m | all |
 | (880, 620) | 574–691 (114 m) | 66 m | 372 m | sees 8 cells of the exit zone |
 
 Every such site looks at the north of the lane across the ridge's west end. In a second sweep (y up to 901, lanes of
-60 m or more) all 171 sites that hide the four areas see the Bulwark hull-down for its first 24 m or more. A 2 m sweep round (880, 616) keeps
-all three areas hidden at x 878–884, y 614–618.
+60 m or more) all 171 sites that hide the four areas see the Bulwark hull-down for its first 24 m or more. A 2 m sweep
+round (880, 616) keeps all three areas hidden at x 878–884, y 614–618.
 
 A man on the road is spotted at y 590–637 at the normal pace, and nowhere when crouched (range 360 m); the ground
 leaves a clear ray to a crouched man at y 588–629 and to a prone one at y 588–623. A rifle squad holding fire that goes

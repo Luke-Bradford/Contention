@@ -285,7 +285,7 @@ the lane rows without smoke share their dice (one tank shot per run), so they ar
 
 | Plan | Across | Notes |
 | --- | --- | --- |
-| Lane, fast or normal pace, holding fire or not | 115/200 | the tank fires once, 4 ticks after first sight, at y ≈ 687 where the Bulwark is hull-down; the lane takes 8 s and its gun 8.6 s, so there is no second shot |
+| Lane, fast or normal pace, holding fire or not | 115/200 | the tank fires once, 4 ticks after first sight, at y ≈ 687 where the Bulwark is hull-down; from there the Bulwark is out of the lane in 8 s (105 m of the 28 s drive) and the gun needs 8.6 s, so there is no second shot |
 | Lane, two own discharger salvos while driving (ticks 340 and 450) | 115/200 | no gain: the shot comes first |
 | The same, the four wounded aboard (leaving at 1:00) | 115/200 | in the village at 1:28, 4 of 4 saved |
 | Rifle squad and AT team go down the road unseen and smoke the lane's north half, wounded aboard | 118–121/200 (five placements), 165–171/200 (one placement, three timings) | not a dependable plan, see below |
