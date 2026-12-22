@@ -55,7 +55,7 @@ struct FLevels
 	// Neither signal: nothing to draw (HULL_FIRE.md: "Drop the instance once both signals are absent").
 	bool IsEmpty() const { return !(Heat > 0.f) && !(Oil > 0.f && TopM > BottomM); }
 };
-// AgeS: seconds since the wreck's death played; FireFromS as WreckLevels (0 a brew-up, later a knocked-out vehicle that catches,
+// AgeS: seconds since the wreck's death played; FireFromS as WreckLevels (0 a brew-up, later a look-dev wreck that catches,
 // < 0 never: empty); RiseMps the smoke's rise speed (FBrewUp::SmokeRiseMps). NaN or a bad rise: empty.
 CONTENTION_API FLevels LevelsAt(float AgeS, float FireFromS, float RiseMps, const ContentionVfx::FBrewUp& Look);
 // The mean WreckLevels fire over the last HeightM / RiseMps seconds before the fire goes out: the smoke still between the floor and

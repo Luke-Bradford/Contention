@@ -277,7 +277,7 @@ void AContentionHUD::DrawLineOfSight()
 		return;
 	}
 	const simcore::CombatRules& Rules = *Data->combat;
-	const simcore::GameplayGrid* Grid = C.Subsystem->GetGrid();
+	const simcore::GameplayGrid* Grid = C.Subsystem->GetLiveGrid();
 	int32 Rays = 0;
 	const float SightM = ContentionWeather::SightM(Sim.weather());
 	for (uint32 Q : PC->GetSelection())
@@ -359,7 +359,7 @@ void AContentionHUD::DrawGridCells()
 		return; // looking at the sky
 	}
 	const float Z = static_cast<float>(Centre.Z) + GridLiftCm;
-	const simcore::GameplayGrid* Grid = C.Subsystem->GetGrid();
+	const simcore::GameplayGrid* Grid = C.Subsystem->GetLiveGrid();
 	const FVector2f CentreM = ContentionCoords::ToSim(Centre);
 	const simcore::CellXY Mid = simcore::cellOf(simcore::Vec2{CentreM.X, CentreM.Y});
 	const float CellCm = static_cast<float>(simcore::kCellSizeM) * CmPerMetre;
@@ -428,8 +428,7 @@ void AContentionHUD::DrawGridCells()
 			}
 			if (C.Sim && C.Sim->isBreachedCell(Cell))
 			{
-				// A cell a breaching charge opened (engineers.md 7, #450): the grid above is the map's, which still has the
-				// wall or hedge there, so these are the cells the sim has cleared.
+				// A cell a breaching charge opened (engineers.md 7, #450): the wall or hedge there is gone from the sim's grid.
 				const FLinearColor Gap(1.f, 0.2f, 0.9f, 1.f);
 				DrawLine(A.X, A.Y, B.X, B.Y, Gap, 3.f);
 				DrawLine(B.X, B.Y, D.X, D.Y, Gap, 3.f);

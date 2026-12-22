@@ -65,6 +65,11 @@ AContentionBattleView* UContentionSimSubsystem::GetBattleView() const
 	return View.Get();
 }
 
+const simcore::GameplayGrid* UContentionSimSubsystem::GetLiveGrid() const
+{
+	return Sim.IsValid() ? Sim->grid() : nullptr;
+}
+
 const simcore::WeatherConfig* UContentionSimSubsystem::GetWeather() const
 {
 	if (WeatherOverride.IsValid())

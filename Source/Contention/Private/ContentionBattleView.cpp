@@ -2083,7 +2083,9 @@ void AContentionBattleView::KnockLiving(FSoldierView& View, float Now, float Del
 float AContentionBattleView::ThrowClearCm(const FVector& From, const FVector& Away) const
 {
 	// The sim's own cells: a man is not thrown through a wall or into a building (a hedge or a fence gives).
-	const simcore::GameplayGrid* Grid = Subsystem ? Subsystem->GetGrid() : nullptr;
+	const simcore::GameplayGrid* Grid = Subsystem ? Subsystem->GetLiveGrid() : nullptr;
+	const simcore::DataTables* Data = Subsystem ? Subsystem->GetData() : nullptr;
+	const simcore::CombatRules* Rules = Data && Data->combat ? &*Data->combat : nullptr;
 	constexpr float MostCm = 1000.f;
 	constexpr float StepCm = 50.f;
 	constexpr float BodyCm = 60.f; // his own reach past the pelvis: he stops this short of the face
@@ -2094,7 +2096,7 @@ float AContentionBattleView::ThrowClearCm(const FVector& From, const FVector& Aw
 	for (float Cm = StepCm; Cm <= MostCm + BodyCm; Cm += StepCm)
 	{
 		const FVector2f At = ContentionCoords::ToSim(From + Away * Cm);
-		const FString Surface = ContentionVfx::SurfaceAt(Grid, At);
+		const FString Surface = ContentionVfx::SurfaceAt(Grid, At, Rules);
 		if (Surface.IsEmpty() || Surface == TEXT("wall") || Surface == TEXT("building"))
 		{
 			return FMath::Max(0.f, Cm - StepCm - BodyCm);

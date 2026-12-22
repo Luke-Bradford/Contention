@@ -23,7 +23,7 @@ uint32 UContentionVfxComponent::TryEject(const FString& WeaponId, const FBlast& 
 		{
 			return EReject::Weapon;
 		}
-		if (const EReject Surface = CheckSurface(Subsystem->GetGrid(), ContactM, Cue); Surface != EReject::None)
+		if (const EReject Surface = CheckSurface(Subsystem->GetLiveGrid(), ContactM, Cue); Surface != EReject::None)
 		{
 			return Surface;
 		}
