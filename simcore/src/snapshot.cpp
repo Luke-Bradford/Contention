@@ -772,6 +772,18 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
                 writeCell(out, c);
         }
     }
+    // Vehicle wrecks (#1335, version 36, wrecks.md 8.2), after the other grid layers and before paths for the
+    // same reason: always written, its count first (0 included), so a save needs no presence flag.
+    static_assert(sizeof(Tick) == sizeof(std::uint32_t), "Hulk::stageTick is saved as 32 bits");
+    out.count(hulks_.size());
+    for (const Hulk& k : hulks_) {
+        out.u32(k.vehicle);
+        out.u8(static_cast<std::uint8_t>(k.stage));
+        out.u32(k.stageTick);
+        out.count(k.cells.size());
+        for (const CellXY c : k.cells)
+            writeCell(out, c);
+    }
     out.boolean(paths_.has_value());
     if (paths_) paths_->save(out);
 
@@ -1535,6 +1547,53 @@ bool World::readSnapshot(SnapshotReader& in) {
             }
             any = true;
         }
+        if (any) paths_->finder().refreshCosts();
+    }
+    // Vehicle wrecks (#1335, wrecks.md 8.2): each value checked before it is stored, the load refused at the
+    // first bad one: a hulk when the block is off; a vehicle that is not a vehicle's soldier index, or listed
+    // twice; a stage that is not 0 or 1; a stage tick after the saved tick, or for a burning hulk more than
+    // burn_s before it; more than 25 cells; a cell off the grid or owned by an earlier hulk. Then, after the
+    // grid's other layers (lines, craters, ruins, props, trees: above), the owner table and each cell as the
+    // hulk step writes it, and one path refresh.
+    {
+        const std::size_t nHulks = in.count(17); // a hulk with no cell: u32, u8, u32 and a 64-bit count
+        // A save with hulks under rules without them is refused first by the header (`in.require(in.u64() ==
+        // replay_.dataHash);` then `if (!in.ok()) return false;`: the hulks block is in the data hash). This
+        // check stays because the cell loop below indexes hulkOwner_, which is empty when hulks are off.
+        if (!in.require(nHulks == 0 || hulksOn_)) return false;
+        std::vector<Hulk> list;
+        for (std::size_t k = 0; k < nHulks; ++k) {
+            Hulk hk;
+            hk.vehicle = in.u32();
+            if (!in.require(hk.vehicle < n && armoured(hk.vehicle))) return false;
+            for (const Hulk& e : list)
+                if (!in.require(e.vehicle != hk.vehicle)) return false;
+            const std::uint8_t stage = in.u8();
+            if (!in.require(stage <= static_cast<std::uint8_t>(HulkStage::Burning))) return false;
+            hk.stage = static_cast<HulkStage>(stage);
+            hk.stageTick = in.u32();
+            if (!in.require(hk.stageTick <= tick_)) return false;
+            if (!in.require(hk.stage != HulkStage::Burning || tick_ - hk.stageTick <= hulkBurnTicks_))
+                return false;
+            const std::size_t nCells = in.count(8);
+            if (!in.require(nCells <= 25)) return false;
+            for (std::size_t j = 0; j < nCells; ++j) {
+                const CellXY c = readCell(in);
+                if (!in.require(ownGrid_->inBounds(c.x, c.y))) return false;
+                const std::size_t at = std::size_t(c.y) * ownGrid_->width() + std::size_t(c.x);
+                if (!in.require(hulkOwner_[at] == kNoHulk)) return false;
+                hulkOwner_[at] = static_cast<std::uint32_t>(list.size());
+                hk.cells.push_back(c);
+            }
+            list.push_back(std::move(hk));
+        }
+        hulks_ = std::move(list);
+        bool any = false;
+        for (const Hulk& k : hulks_)
+            for (const CellXY c : k.cells) {
+                writeHulkCell(c);
+                any = true;
+            }
         if (any) paths_->finder().refreshCosts();
     }
     groundDirty_ = false; // the layers above were settled from the saved state: no offset changed this tick

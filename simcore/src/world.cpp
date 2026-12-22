@@ -364,14 +364,16 @@ World::World(const WorldConfig& config)
     // (the path queue).
     // destruction.md 4 (#612), 5-7 (#613): so does every World with the destruction rules (a prop, a line, a
     // wood or the ground may change on any map), for the same reason.
+    // wrecks.md 7 (#1335): so does every World with the hulks block enabled (a hulk lays its cells on it).
     if (config.grid &&
         ((config.buildings && !config.buildings->empty() && rules_ && rules_->buildingDamage.enabled()) ||
-         breachOn() || (rules_ && rules_->destruction.enabled))) {
+         breachOn() || (rules_ && rules_->destruction.enabled) || (rules_ && rules_->hulks.enabled))) {
         ownGrid_ = std::make_unique<GameplayGrid>(*config.grid);
         config_.grid = ownGrid_.get();
     }
     initDestruction(); // the props' starting states change the grid's cells: before the path queue reads them
     initPropOwners();  // indirect-fire.md 1.1 (#1212): after initProps (propAt_ or this table, never both)
+    initHulks();       // wrecks.md 8 (#1335): after the grid ownership; no hulk exists yet
     if (config_.grid) paths_.emplace(*config_.grid);
     // indirect-fire.md 2: he.weapons rows by weapon index (ids resolved once; a row for an id the weapons
     // table does not have is the validator's error and is ignored here).
@@ -1913,7 +1915,9 @@ void World::releaseCover(const Squad& s) {
 // is not cover (combat.md 6.6): the walk reads the grid only, never the smoke layer.
 // height-sight.md 2.4 (#1323): "hidden" reads relief, c at `hc` and Q crouched (none when height in sight is
 // off: the 2D walk).
+// wrecks.md 5.4 (#1335): a heat cell of a burning hulk ranks 0, whatever its cover or hiddenness.
 std::uint32_t World::coverRank(CellXY c, CellXY q, Scalar hc) const {
+    if (hulksOn_ && heatCell(c)) return 0;
     const CoverClass cover = coverAgainst(config_.grid, *rules_, c, q, true).cover;
     if (cover == CoverClass::Heavy) return 2;
     if (losOpacity(config_.grid, *rules_, c, q, {}, false, {}, {hc, stanceHeight(Stance::Crouched)}) >=
@@ -3012,7 +3016,13 @@ bool World::spots(std::uint32_t o, Scalar eye, Vec2 from, CellXY fromCell, std::
     const CellXY atCell = cellOf(at);
     // Concealment is as built for an elevated pair too (buildings.md 7.3): a man behind a hedge is still hard
     // to make out from upstairs; only the ray's opacity ignores the hedge (7.2).
-    range *= Scalar(1) - coverAgainst(config_.grid, *rules_, atCell, fromCell, false).concealment;
+    // wrecks.md 4.5 (#1335): a vehicle target is not concealed by its own hulk's cells (a live immobilised
+    // one; every other feature, another hulk included, still counts).
+    const std::uint32_t own = hulks_.empty() || !armoured(t) ? kNoHulk : hulkIndexOf(t);
+    range *= Scalar(1) - (own == kNoHulk ? coverAgainst(config_.grid, *rules_, atCell, fromCell, false)
+                                         : coverAgainst(config_.grid, *rules_, atCell, fromCell, false,
+                                                        hulks_[own].cells))
+                             .concealment;
     if (dSq > range * range) return false;
     const Scalar opacity = sightOpacity(fromCell, atCell, elevatedPair(o, t), heights);
     if (opacity >= Scalar(1)) return false;
@@ -3179,6 +3189,7 @@ void World::updateCombat() {
     landRams();       // destruction-v2.md 12 step 5: then the rams queued last tick
     launchRounds();   // step 5c
     applyDamage();
+    updateHulks();          // wrecks.md 8.1 (#1335): the hulk step, after the apply step's bail-outs
     updateBuildingFire();   // building-fire.md 11: the fire step, before the building damage step
     updateBuildingDamage(); // buildings.md 19.5: end of step 6, after the hits and casualty points
     updateDestruction();    // destruction.md 12: then the props (thresholds, flip, timers)
@@ -3264,7 +3275,13 @@ void World::applyDamage() {
         if (wasAlive && armoured(j)) {
             if (marked(VehicleOutcome::BrewedUp)) fate = VehicleOutcome::BrewedUp;
             dies = dies || marked(VehicleOutcome::KnockedOut) || marked(VehicleOutcome::BrewedUp);
-            if (!dies) applyVehicleMarks(j, marks, contacts);
+            if (!dies) {
+                applyVehicleMarks(j, marks, contacts);
+                // wrecks.md 2 item 2 (#1335): immobilised and alive: a candidate for the hulk step, which
+                // leaves one that has its hulk already as it is.
+                if (hulksOn_ && immobilised_[j])
+                    hulkNew_.push_back({.vehicle = j, .died = false, .fate = fate});
+            }
         }
         // #1107: the death's contact is its fate mark's hit, or (hp ran out, no fate mark) the last
         // Penetration.
@@ -3293,6 +3310,8 @@ void World::applyDamage() {
                                      lastHitBy_[j] != kNoTarget
                                          ? std::optional<Vec2>(soldierPosition(lastHitBy_[j]))
                                          : std::nullopt});
+                // wrecks.md 2 item 1 (#1335): its hulk is laid (or lit) in the hulk step.
+                if (hulksOn_) hulkNew_.push_back({.vehicle = j, .died = true, .fate = fate});
             }
             deaths_.push_back(j);
             // transport.md 8 (#400): its passengers, before casualty points (they follow below). A carrier
@@ -4152,7 +4171,11 @@ void World::resolveShot(std::uint32_t shooter, std::uint32_t target, std::uint32
             }
         }
     }
-    if (struck && pen <= cover.blockPen) {
+    // wrecks.md 4.2 (#1335): a round struck on a hulk cell is stopped up to the hulk's armour (no new draw).
+    std::int32_t blockPen = cover.blockPen;
+    if (strikeCell && hulksOn_)
+        if (const std::uint32_t k = hulkCellAt(*strikeCell); k != kNoHulk) blockPen = hulkStopPen(hulks_[k]);
+    if (struck && pen <= blockPen) {
         events_.push_back({.type = CombatEventType::CoverHit,
                            .shooter = shooter,
                            .target = target,
@@ -4732,6 +4755,22 @@ std::uint64_t World::stateHash() const {
             h.add(static_cast<std::uint8_t>(t.cleared));
             h.add(static_cast<std::uint64_t>(t.trunk.size()));
             for (const CellXY c : t.trunk) {
+                h.add(c.x);
+                h.add(c.y);
+            }
+        }
+    }
+    // Vehicle wrecks (#1335, wrecks.md 8.2): the hulk list in creation order, only when it has a hulk, so a
+    // run in which no vehicle dies or is immobilised keeps its hash. The owner table and the cells' grid
+    // features and costs follow from it.
+    if (!hulks_.empty()) {
+        h.add(static_cast<std::uint64_t>(hulks_.size()));
+        for (const Hulk& k : hulks_) {
+            h.add(k.vehicle);
+            h.add(static_cast<std::uint8_t>(k.stage));
+            h.add(k.stageTick);
+            h.add(static_cast<std::uint64_t>(k.cells.size()));
+            for (const CellXY c : k.cells) {
                 h.add(c.x);
                 h.add(c.y);
             }

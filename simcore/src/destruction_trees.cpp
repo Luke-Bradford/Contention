@@ -234,20 +234,20 @@ void World::crushTrees(CellXY from, CellXY now, bool& changed) {
 // holds while the search runs, and if there is no way it halts with MoveFailed. A leader standing on a closed
 // cell is not blocked by it (`walkClear` does not test its first cell; the path finder accepts an impassable
 // start), so he can leave.
-void World::repathBlocked() {
+void World::repathBlocked(bool tracked) {
     if (!paths_) return;
     const GameplayGrid& grid = *config_.grid;
     for (std::uint32_t si = 0; si < squads_.size(); ++si) {
         Squad& s = squads_[si];
-        if (!s.moving || s.leader == kNoSoldier || hp_[s.leader] <= 0 || !drives_[s.leader] ||
-            mobilityOf(s.leader) != Mobility::Wheeled)
-            continue;
+        if (!s.moving || s.leader == kNoSoldier || hp_[s.leader] <= 0 || !drives_[s.leader]) continue;
+        const Mobility m = mobilityOf(s.leader);
+        if (m != Mobility::Wheeled && !(tracked && m == Mobility::Tracked)) continue;
         bool blocked = s.pathTicket != 0;
         if (!blocked && !s.path.empty()) {
             CellXY a = cellOf(soldierPosition(s.leader));
             for (std::size_t k = s.pathNext; k < s.path.size() && !blocked; ++k) {
                 const CellXY b = cellOf(s.path[k]);
-                blocked = !walkClear(grid, a, b, Mobility::Wheeled);
+                blocked = !walkClear(grid, a, b, m);
                 a = b;
             }
         }

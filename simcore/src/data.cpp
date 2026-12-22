@@ -110,8 +110,9 @@ constexpr std::pair<std::string_view, Feature> kPropTypes[] = {{"vehicle", Featu
                                                                {"pile", Feature::Pile},
                                                                {"bales", Feature::Bales},
                                                                {"fence", Feature::Fence}};
-static_assert(std::size(kFeatures) + std::size(kPropTypes) + 2 == kFeatureCount, // None, Ruin (#295)
-              "every Feature but None and Ruin needs a spelling");
+// None, Ruin (#295) and BurningHulk (#1335): no map file or data file names them.
+static_assert(std::size(kFeatures) + std::size(kPropTypes) + 3 == kFeatureCount,
+              "every Feature but None, Ruin and BurningHulk needs a spelling");
 
 // Upper bound on durations in combat_rules.json that the sim turns into ticks (an hour = 72,000 ticks), so
 // lround and the tick additions stay well-defined whatever the file says.
@@ -1475,6 +1476,132 @@ void parseHeightSight(const JsonValue& d, JsonReader& r, CombatRules& c) {
         out.hullDownHitMult = numIn(*hd, "hit_mult", hp, 0, 1, false);
     }
     out.enabled = enabled;
+}
+
+// hulks (#1335, docs/design/wrecks.md 10). Optional: absent = no hulk. Present, exactly the schema's keys,
+// every one required, with the schema's shapes and ranges (the sim relies on them: length_m <= 8 and width_m
+// <= 4 keep every footprint cell within Chebyshev 2 of the vehicle's cell, 3.1). The cross-field checks
+// (length_m >= width_m, footprint keys = vehicle_damage.crew keys, build_s + fade_s <= burn_s, peek) are the
+// validator's (#1334).
+void parseHulks(const JsonValue& d, JsonReader& r, CombatRules& c) {
+    HulkRules& h = c.hulks;
+    constexpr std::string_view p = "hulks";
+    if (d.kind != JsonValue::Kind::Object) {
+        r.fail(p, "must be an object");
+        return;
+    }
+    h.present = true;
+    const auto exactKeys = [&](const JsonValue& obj, std::string_view path,
+                               std::initializer_list<std::string_view> keys) {
+        for (const auto& m : obj.members)
+            if (std::find(keys.begin(), keys.end(), m.first) == keys.end())
+                r.fail(path, "unknown key '" + std::string(m.first) + "'");
+        for (const std::string_view key : keys)
+            r.member(obj, key, path);
+    };
+    // [lo, hi], or (lo, hi] when `openLo`. Written as !(inside) so that a NaN fails too.
+    const auto numIn = [&](const JsonValue& obj, std::string_view key, std::string_view path, Scalar lo,
+                           Scalar hi, bool openLo) {
+        if (!obj.find(key)) return Scalar(0); // exactKeys reported it
+        const Scalar v = r.number(obj, key, path);
+        if (!(openLo ? v > lo : v >= lo) || !(v <= hi))
+            r.fail(JsonReader::join(path, key),
+                   std::string("must be ") + (openLo ? "above " : "between ") + std::to_string(lo) +
+                       (openLo ? " and at most " : " and ") + std::to_string(hi));
+        return v;
+    };
+    const auto intIn = [&](const JsonValue& obj, std::string_view key, std::string_view path, std::int32_t lo,
+                           std::int32_t hi) {
+        if (!obj.find(key)) return std::int32_t(0); // exactKeys reported it
+        const std::int32_t v = r.integer(obj, key, path);
+        if (v < lo || v > hi)
+            r.fail(JsonReader::join(path, key),
+                   "must be between " + std::to_string(lo) + " and " + std::to_string(hi));
+        return v;
+    };
+    exactKeys(d, p, {"doc", "enabled", "immobilised", "footprint_m", "stop_armour", "burning"});
+    if (const JsonValue* v = d.find("doc"); v && v->kind != JsonValue::Kind::String)
+        r.fail("hulks.doc", "must be a string");
+    if (d.find("enabled")) h.enabled = r.boolean(d, "enabled", p);
+    if (d.find("immobilised")) h.immobilised = r.boolean(d, "immobilised", p);
+    // 3.1: the six ground vehicle classes, by their units.csv spelling.
+    constexpr std::pair<std::string_view, UnitClass> kHullClasses[] = {{"mbt", UnitClass::Mbt},
+                                                                       {"ifv", UnitClass::Ifv},
+                                                                       {"apc", UnitClass::Apc},
+                                                                       {"truck", UnitClass::Truck},
+                                                                       {"artillery", UnitClass::Artillery},
+                                                                       {"aa", UnitClass::AirDefence}};
+    if (const JsonValue* f = d.find("footprint_m")) {
+        const std::string fp = "hulks.footprint_m";
+        if (f->kind != JsonValue::Kind::Object) {
+            r.fail(fp, "must be an object");
+        } else {
+            exactKeys(*f, fp, {"mbt", "ifv", "apc", "truck", "artillery", "aa"});
+            for (const auto& [name, cls] : kHullClasses) {
+                const JsonValue* row = f->find(name);
+                if (!row) continue;
+                const std::string rp = JsonReader::join(fp, name);
+                if (row->kind != JsonValue::Kind::Object) {
+                    r.fail(rp, "must be an object");
+                    continue;
+                }
+                exactKeys(*row, rp, {"length_m", "width_m"});
+                HulkFootprint& k = h.footprint[static_cast<std::size_t>(cls)];
+                k.lengthM = numIn(*row, "length_m", rp, 0, 8, true);
+                k.widthM = numIn(*row, "width_m", rp, 0, 4, true);
+            }
+        }
+    }
+    if (d.find("stop_armour")) {
+        // `none` first: the oneOf fallback on a bad value (an error is reported then anyway).
+        constexpr std::pair<std::string_view, std::int32_t> kStop[] = {{"none", -1},
+                                                                       {"front", ArmourFront},
+                                                                       {"side", ArmourSide},
+                                                                       {"rear", ArmourRear},
+                                                                       {"top", ArmourTop}};
+        const std::int32_t s = r.oneOf(d, "stop_armour", p, kStop);
+        if (s >= 0) h.stopArmour = static_cast<ArmourFacing>(s);
+    }
+    if (const JsonValue* b = d.find("burning")) {
+        const std::string bp = "hulks.burning";
+        if (b->kind != JsonValue::Kind::Object) {
+            r.fail(bp, "must be an object");
+            return;
+        }
+        exactKeys(*b, bp, {"burn_s", "heat_cells", "row", "smoke"});
+        h.burnS = intIn(*b, "burn_s", bp, 1, 3600);
+        h.heatCells = intIn(*b, "heat_cells", bp, 0, 4);
+        if (const JsonValue* row = b->find("row")) {
+            const std::string rp = "hulks.burning.row";
+            if (row->kind != JsonValue::Kind::Object) {
+                r.fail(rp, "must be an object");
+            } else {
+                exactKeys(
+                    *row, rp,
+                    {"cover", "concealment", "opacity", "peek", "mult_foot", "mult_wheeled", "mult_tracked"});
+                FeatureSight& s = h.burningSight;
+                if (row->find("cover")) s.cover = r.oneOf(*row, "cover", rp, kCoverClasses);
+                s.concealment = numIn(*row, "concealment", rp, 0, 1, false);
+                s.opacity = numIn(*row, "opacity", rp, 0, 1, false);
+                if (row->find("peek")) s.peek = r.boolean(*row, "peek", rp);
+                for (const auto& [mobility, m] : kMobilities)
+                    h.burningMult[static_cast<std::size_t>(m)] =
+                        numIn(*row, "mult_" + std::string(mobility), rp, 0, kMaxCostMultiplier, false);
+            }
+        }
+        if (const JsonValue* sm = b->find("smoke")) {
+            const std::string sp = "hulks.burning.smoke";
+            if (sm->kind != JsonValue::Kind::Object) {
+                r.fail(sp, "must be an object");
+            } else {
+                exactKeys(*sm, sp, {"radius_m", "build_s", "fade_s"});
+                h.smokeRadiusM = intIn(*sm, "radius_m", sp, 2, 40);
+                if (h.smokeRadiusM % 2 != 0) r.fail(sp + ".radius_m", "must be even (whole cells)");
+                h.smokeBuildS = intIn(*sm, "build_s", sp, 1, 600);
+                h.smokeFadeS = intIn(*sm, "fade_s", sp, 1, 600);
+            }
+        }
+    }
 }
 
 } // namespace
@@ -2867,7 +2994,17 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
     if (const JsonValue* ds = doc->find("destruction")) parseDestruction(*ds, r, c);
     if (const JsonValue* d2 = doc->find("destruction_v2")) parseDestructionV2(*d2, r, c); // #848
     if (const JsonValue* hs = doc->find("height_sight")) parseHeightSight(*hs, r, c);     // #1323
-    if (r.ok()) out.tables.combat = c;
+    if (const JsonValue* hk = doc->find("hulks")) parseHulks(*hk, r, c);                  // #1335
+    if (!r.ok()) return;
+    // wrecks.md 5.1: a burning hulk cell reads the block's row, for sight and cover here and for movement in
+    // the loaded terrain rules (every World copy of them carries it). Without the block both stay at their
+    // defaults: no cell ever holds the feature.
+    if (c.hulks.present) {
+        c.features[static_cast<std::size_t>(Feature::BurningHulk)] = c.hulks.burningSight;
+        out.tables.terrain.featureMultiplier[static_cast<std::size_t>(Feature::BurningHulk)] =
+            c.hulks.burningMult;
+    }
+    out.tables.combat = c;
 }
 
 void parsePropsJson(std::string_view text, std::string_view file, DataLoadResult& out) {
@@ -3363,9 +3500,11 @@ std::uint64_t DataTables::contentHash() const {
             h.add(x);
     // #90; featureHeightM is presentation only. Only the rows of the features a map file can hold: the
     // destruction rows' movement numbers (#612) are in the destruction block's own hash.
+    // #1335: BurningHulk's row is hashed with the hulks block, so tables without it keep their hash.
     for (std::size_t f = 0; f < kFeatureCount; ++f)
-        for (auto m : terrain.featureMultiplier[f])
-            h.add(m);
+        if (f != static_cast<std::size_t>(Feature::BurningHulk))
+            for (auto m : terrain.featureMultiplier[f])
+                h.add(m);
     h.add(terrain.propMaxCells); // #274 (props.json; the prop rows are in the two feature tables)
     // Tables without combat rules keep the hash they had before #83, so their replays stay valid.
     if (combat) {
@@ -3391,7 +3530,9 @@ std::uint64_t DataTables::contentHash() const {
             h.add(e.concealment);
             h.add(e.opacityPerM);
         }
-        for (std::size_t f = 0; f < kFeatureCount; ++f) { // the destruction slots are hashed with their block
+        // The destruction slots are hashed with their block, BurningHulk's row with the hulks block (#1335).
+        for (std::size_t f = 0; f < kFeatureCount; ++f) {
+            if (f == static_cast<std::size_t>(Feature::BurningHulk)) continue;
             const FeatureSight& e = c.features[f];
             h.add(static_cast<std::uint8_t>(e.cover));
             h.add(e.concealment);
@@ -3522,6 +3663,28 @@ std::uint64_t DataTables::contentHash() const {
                 for (Scalar v : {e.radiusM, e.buildS, e.lifeS, e.fadeS})
                     h.add(v);
             }
+        }
+        // #1335 (wrecks.md 10): only when the block is there, so data without it keeps its hash; `enabled`
+        // false is hashed too (it changes nothing in play but is a different file).
+        if (const HulkRules& k = c.hulks; k.present) {
+            h.add(static_cast<std::uint8_t>(k.enabled));
+            h.add(static_cast<std::uint8_t>(k.immobilised));
+            for (const HulkFootprint& f : k.footprint) {
+                h.add(f.lengthM);
+                h.add(f.widthM);
+            }
+            h.add(static_cast<std::uint8_t>(k.stopArmour ? *k.stopArmour : kArmourFacingCount));
+            h.add(k.burnS);
+            h.add(k.heatCells);
+            h.add(static_cast<std::uint8_t>(k.burningSight.cover));
+            h.add(k.burningSight.concealment);
+            h.add(k.burningSight.opacity);
+            h.add(static_cast<std::uint8_t>(k.burningSight.peek));
+            for (const Scalar m : k.burningMult)
+                h.add(m);
+            h.add(k.smokeRadiusM);
+            h.add(k.smokeBuildS);
+            h.add(k.smokeFadeS);
         }
         const GarrisonRules& g = c.garrison; // #225 (buildings.md 2): the World reads it from S1
         h.add(g.floorHeightM);

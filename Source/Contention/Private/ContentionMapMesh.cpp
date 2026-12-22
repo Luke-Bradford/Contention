@@ -267,6 +267,7 @@ FLinearColor FeatureBlockColour(simcore::Feature Value)
 	case Feature::Wall: return FLinearColor::FromSRGBColor(FColor(200, 200, 195));   // light grey
 	case Feature::Building: return FLinearColor::FromSRGBColor(FColor(180, 120, 90));
 	case Feature::Hulk: return FLinearColor::FromSRGBColor(FColor(40, 40, 40));
+	case Feature::BurningHulk: return FLinearColor::FromSRGBColor(FColor(230, 80, 15));
 	// Map props (props.md 8).
 	case Feature::Vehicle: return FLinearColor::FromSRGBColor(FColor(110, 28, 24));  // dark red
 	case Feature::Shed: return FLinearColor::FromSRGBColor(FColor(115, 75, 42));     // brown

@@ -1214,7 +1214,12 @@ TEST_CASE("breach: state joins the hash with the breach rules only") {
 }
 
 TEST_CASE("breach: without the block there are no engineer squads and the grid is shared as before") {
-    auto r = rig({.data = &noBreachTables()});
+    // Nor hulks (#1335, wrecks.md 7): with that block enabled every World owns its grid. A copy of the tables
+    // (the rules by value), so the shared ones keep the block.
+    DataTables noHulks = noBreachTables();
+    noHulks.combat->hulks.enabled = false;
+    REQUIRE(noBreachTables().combat->hulks.enabled);
+    auto r = rig({.data = &noHulks});
     World& w = *r->world;
     const std::uint32_t s = spawn(w, 0, "adc_combat_engineers", {101, 70});
     CHECK(w.squadCharges(s) == 0);

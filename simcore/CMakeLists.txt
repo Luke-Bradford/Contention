@@ -27,6 +27,7 @@ add_library(simcore
     src/garrison.cpp
     src/grenade.cpp
     src/grid.cpp
+    src/hulks.cpp
     src/indirect.cpp
     src/json.cpp
     src/los.cpp
@@ -95,6 +96,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_destruction_trees.cpp
         tests/test_grid.cpp
         tests/test_height_sight.cpp
+        tests/test_hulks.cpp
         tests/test_indirect.cpp
         tests/test_json.cpp
         tests/test_los.cpp
