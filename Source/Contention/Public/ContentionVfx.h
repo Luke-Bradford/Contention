@@ -141,6 +141,13 @@ struct FSmokeLook
 	FString Burst;
 };
 
+// The grey smoke a blast leaves hanging (linear).
+inline const FLinearColor LingerSmoke(0.2f, 0.19f, 0.18f);
+
+// #1371: how the sim's blast dust cloud is drawn, from vfx.json's weather.dust: greyer, darker and thinner, so the men lying in it can
+// be counted and it matches the burst's grey smoke. Its height is unchanged; its footprint and life are the sim's.
+CONTENTION_API FSmokeLook BlastDustLook(const FSmokeLook& Dust);
+
 // vfx.json -> weather.presets.<preset> (#940, weather.md 7.1-7.2): how one sim weather preset is drawn. Look values
 // only: the sim reads none of them. The fog's density is not here: it is the sim's k = 1 / sight_m (ContentionWeather).
 struct FWeatherLook

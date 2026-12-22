@@ -102,6 +102,7 @@ constexpr float BurstLightS = 0.3f;
 constexpr float BurstLightCandela = 35.f;
 constexpr float BurstJetDrag = 3.5f;
 constexpr float BurstSoilShade = 0.4f;
+constexpr float BurstSmokeAlpha = 0.18f; // #1371: thin enough to count the men under it
 constexpr float BurstChunkLieS = 5.f;
 constexpr float BurstChunkMinPx = 2.f;
 const FLinearColor BurstSubsoil(0.085f, 0.058f, 0.036f);
@@ -128,7 +129,6 @@ const FLinearColor MotorColour(1.f, 0.72f, 0.4f);
 // left; the live ones play out.
 constexpr int32 LingerCap = 1200;
 constexpr float LingerFadeInS = 0.25f;
-const FLinearColor LingerSmoke(0.2f, 0.19f, 0.18f);
 const FLinearColor StreakSmoke(0.55f, 0.55f, 0.53f);
 constexpr float VehicleHalfCm = 180.f;          // the placeholder hull's half width: the aim point is on its side
 // Reading at RTS distance (#341): soldier-scale effects are drawn larger with camera distance (ContentionVfx::ReadScale,
@@ -1818,7 +1818,7 @@ void UContentionVfxComponent::BlastBurst(const FBlast& B, const FBlastWeight& W,
 			const float OffZ = R.FRandRange(0.05f, 0.4f);
 			const float From = Time + R.FRandRange(0.15f, 0.8f);
 			const float Rise = R.FRandRange(30.f, 70.f);
-			Linger(Base + FVector(OffX, OffY, OffZ) * LingerCm, From, W.LingerS, LingerCm * 0.4f, LingerCm, Smoke, 0.5f, Rise, Config.ReadBlast, R);
+			Linger(Base + FVector(OffX, OffY, OffZ) * LingerCm, From, W.LingerS, LingerCm * 0.4f, LingerCm, Smoke, BurstSmokeAlpha, Rise, Config.ReadBlast, R);
 		}
 	}
 }
@@ -3495,6 +3495,7 @@ void UContentionVfxComponent::DrawSmoke(float Now, float DeltaSeconds, TArray<FT
 	const float GreyClipS = BookArt[static_cast<int32>(EBook::GreySmoke)].ClipS;
 	TArray<ContentionSmoke::FScreenPuff> ScreenPuffs;
 	int32 ScreenPuffsDrawn = 0;
+	const FSmokeLook DustLook = BlastDustLook(Config.Dust);
 	for (const simcore::SmokeCloudView& C : Clouds)
 	{
 		if (C.density <= 0)
@@ -3520,9 +3521,9 @@ void UContentionVfxComponent::DrawSmoke(float Now, float DeltaSeconds, TArray<FT
 			Key = TEXT("fire");
 		}
 		// A blast dust cloud (#939, weather.md 5 and 7.3): drawn like smoke over exactly its footprint, in the dust look
-		// (vfx.json weather.dust). Its density already peaks at blast_dust.density, so its opacity does too.
+		// (vfx.json weather.dust through BlastDustLook, #1371). Its density already peaks at blast_dust.density, so its opacity does too.
 		const bool bDust = C.source == simcore::SmokeSource::Dust;
-		const FSmokeLook* Look = bDust ? &Config.Dust : Config.Smoke.Find(Key);
+		const FSmokeLook* Look = bDust ? &DustLook : Config.Smoke.Find(Key);
 		if (!Look)
 		{
 			Look = bFire ? &FireSmoke : Config.Smoke.Find(TEXT("grenade"));

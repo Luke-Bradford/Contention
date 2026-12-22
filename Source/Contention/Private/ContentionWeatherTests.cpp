@@ -293,6 +293,29 @@ bool FContentionWeatherConfigTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionBlastDustLookTest, "Contention.Weather.BlastDustLook",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+// #1371: the blast dust cloud is drawn darker, greyer and thinner than vfx.json's weather.dust, but never invisible: the sim's
+// cloud blocks sight, so the player has to see where it is. Its height is the table's.
+bool FContentionBlastDustLookTest::RunTest(const FString&)
+{
+	ContentionVfx::FConfig Config;
+	if (!TestTrue(TEXT("vfx.json loads"), ContentionVfx::LoadConfig(Config)))
+	{
+		return false;
+	}
+	const ContentionVfx::FSmokeLook& Table = Config.Dust;
+	const ContentionVfx::FSmokeLook Drawn = ContentionVfx::BlastDustLook(Table);
+	const auto Tan = [](const FLinearColor& C) { return (C.R - C.B) / FMath::Max(C.R, 1e-4f); };
+	TestTrue(TEXT("darker"), Drawn.Colour.GetLuminance() < 0.6f * Table.Colour.GetLuminance());
+	TestTrue(TEXT("greyer"), Tan(Drawn.Colour) < 0.5f * Tan(Table.Colour));
+	TestTrue(TEXT("thinner"), Drawn.MaxAlpha < 0.5f * Table.MaxAlpha);
+	TestTrue(TEXT("still drawn"), Drawn.MaxAlpha >= 0.3f);
+	TestEqual(TEXT("height kept"), Drawn.TopM, Table.TopM);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionWeatherLookTest, "Contention.Weather.LookFollowsSchedule",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
