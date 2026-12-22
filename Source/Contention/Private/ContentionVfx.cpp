@@ -382,9 +382,34 @@ bool ParseConfig(const FString& JsonText, FConfig& Out, FString& OutError)
 			Out.HazeAlpha = Num(*M, TEXT("alpha"), Out.HazeAlpha);
 			Out.HazeGrowX = Num(*M, TEXT("grow_x"), Out.HazeGrowX);
 		}
+		// #1344's keys (the schema bounds them; here a value that is not a finite float keeps the default, alphas and shares are
+		// clamped to 0..1 and lives capped at MaxShotFxLifeS, so a bad file can never leave an effect up for good).
+		auto Life = [](float S) { return FMath::Clamp(S, 0.f, MaxShotFxLifeS); };
+		if (const TSharedPtr<FJsonObject> M = Obj(*R, TEXT("muzzle_puff")))
+		{
+			Out.MuzzlePuffLifeS = Life(FiniteNum(*M, TEXT("life_s"), Out.MuzzlePuffLifeS));
+			Out.MuzzlePuffAlpha = FMath::Clamp(FiniteNum(*M, TEXT("alpha"), Out.MuzzlePuffAlpha), 0.f, 1.f);
+			Out.MuzzlePuffGrowX = FMath::Max(1.f, FiniteNum(*M, TEXT("grow_x"), Out.MuzzlePuffGrowX));
+		}
+		if (const TSharedPtr<FJsonObject> K = Obj(*R, TEXT("impact_kick")))
+		{
+			Out.ImpactKickLifeS = Life(FiniteNum(*K, TEXT("life_s"), Out.ImpactKickLifeS));
+			Out.ImpactKickAlpha = FMath::Clamp(FiniteNum(*K, TEXT("alpha"), Out.ImpactKickAlpha), 0.f, 1.f);
+			Out.ImpactKickGrowX = FMath::Max(1.f, FiniteNum(*K, TEXT("grow_x"), Out.ImpactKickGrowX));
+		}
+		if (const TSharedPtr<FJsonObject> C = Obj(*R, TEXT("cover_chip")))
+		{
+			Out.ChipLifeS = Life(FiniteNum(*C, TEXT("life_s"), Out.ChipLifeS));
+			Out.ChipMinPx = FMath::Max(0.f, FiniteNum(*C, TEXT("min_px"), Out.ChipMinPx));
+		}
+		if (const TSharedPtr<FJsonObject> N = Obj(*R, TEXT("near_miss")))
+		{
+			Out.NearMissShare = FMath::Clamp(FiniteNum(*N, TEXT("share"), Out.NearMissShare), 0.f, 1.f);
+			Out.NearMissSideM = FMath::Clamp(FiniteNum(*N, TEXT("side_m"), Out.NearMissSideM), 0.f, MaxNearMissSideM);
+		}
 		if (const TSharedPtr<FJsonObject> L = Obj(*R, TEXT("impact_linger")))
 		{
-			Out.LingerLifeX = Num(*L, TEXT("life_x"), Out.LingerLifeX);
+			Out.LingerLifeX = FiniteNum(*L, TEXT("life_x"), Out.LingerLifeX);
 			Out.LingerAlpha = Num(*L, TEXT("alpha"), Out.LingerAlpha);
 			Out.LingerGrowX = Num(*L, TEXT("grow_x"), Out.LingerGrowX);
 		}
@@ -523,6 +548,34 @@ FRandomStream CosmeticStream(uint32 Step, int32 EventIndex)
 bool DrawsTracer(const FWeaponClass& Class, int32 ShotCounter)
 {
 	return Class.Tracer.IsSet() && Class.TracerEvery > 0 && ShotCounter % Class.TracerEvery == 0;
+}
+
+FVector2f NearMissPoint(FVector2f CoverPoint, FVector2f Shooter, FVector2f Target, float Side)
+{
+	const FVector2f Line = Target - Shooter;
+	const float D = Line.Size();
+	const FVector2f U = D > UE_KINDA_SMALL_NUMBER ? Line / D : FVector2f(1.f, 0.f);
+	return CoverPoint + FVector2f(-U.Y, U.X) * Side;
+}
+
+FVector2f MissEnd(FRandomStream& Random, FVector2f Shooter, FVector2f Target, float ImpactScale, float RangeM,
+	const simcore::UnitDef* TargetUnit, const FConfig& Config, TFunctionRef<FVector2f()> CoverPoint, bool* OutNear)
+{
+	const float ClearM = MissClearM(TargetUnit);
+	const FVector2f Past = MissPoint(Random, Shooter, Target, ImpactScale, RangeM, ClearM);
+	const float Roll = Random.FRand();
+	const float Side = Random.FRandRange(-1.f, 1.f) * Config.NearMissSideM;
+	const bool bNear = TargetUnit && ClearM == 0.f && Roll < Config.NearMissShare;
+	if (OutNear)
+	{
+		*OutNear = bNear;
+	}
+	return bNear ? NearMissPoint(CoverPoint(), Shooter, Target, Side) : Past;
+}
+
+int32 BurstShotCounter(int32 Counter, float SinceLastShotS)
+{
+	return SinceLastShotS < 0.f || SinceLastShotS > BurstResetS ? 0 : Counter;
 }
 
 float ArrivalTime(const FWeaponClass& Class, float DistanceM)

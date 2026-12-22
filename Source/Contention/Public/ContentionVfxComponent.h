@@ -94,6 +94,11 @@ public:
 	int32 LiveBore() const { return BoreShots.Num(); }
 	// Surface bursts drawn now (#1116): each one dust volume and one fragment batch.
 	int32 LiveEject() const { return EjectShots.Num(); }
+	// #1344 (-ContentionFxRead): what this frame drew on screen of the shot effects, for the film's readability measure: for the
+	// muzzle flash, the muzzle smoke and the impact, how many effects show and the largest one's size across (pixels); for tracers,
+	// how many show and the longest and widest drawn streak (pixels); then the running spawn tallies. Empty when the switch is off.
+	FString ReadLine() const;
+	bool IsReadOn() const { return bReadStats; }
 	// Buildings whose fire is drawn now (#1035): on fire or smouldering.
 	int32 BuildingFiresLive() const { return BuildingFires.Num(); }
 	// The flipbook materials Init loads, in book order (#1046 test): all or none, so one missing turns every flip off.
@@ -159,6 +164,7 @@ private:
 		// With bScreenMid: drawn in Codex's low rolling screen clip instead of the grey one (#1249: Contention.CollapseDust 3, the
 		// trial of the bank clip on the collapse rolls).
 		bool bBankMid = false;
+		uint8 ShotFx = 0; // #1344: ERead of the shot effect it belongs to (ReadLine), from ReadTag when it was added
 	};
 
 	struct FTracer
@@ -262,6 +268,7 @@ private:
 		float CosHalfFov = 0.5f;
 		float HeightM = 90.f; // camera height above the ground (combat-vfx.md 1)
 		FVector Focus = FVector::ZeroVector;
+		FVector2f ViewPx = FVector2f(1920.f, 1080.f); // the viewport (#1344: ScreenPx)
 		bool bValid = false;
 	};
 
@@ -277,6 +284,7 @@ private:
 	void Muzzle(const ContentionVfx::FWeaponClass& Class, const FVector& At, const FVector& Dir, float Time, uint32 Seed,
 		int32 Anchor = INDEX_NONE, const FVector* BarrelPivot = nullptr);
 	void ImpactPuff(const FString& Surface, float Scale, const FVector& At, float Time, ContentionVfx::ERung Rung, uint32 Seed);
+	void Chip(const FVector& At, float Scale, float Time); // #1344: a round's spark off a wall or building face
 	void SoftHit(const FVector& At, float Time, uint32 Seed);
 	void Bounce(const FVector& At, const FVector& ShotDir, float Scale, float Time, uint32 Seed);
 	// Target (#907 step 5): the struck vehicle; its smoke comes out of the hole as the vehicle is drawn when each puff is let out
@@ -624,6 +632,7 @@ private:
 	TArray<const ContentionVfx::FWeaponClass*> WeaponClass; // by weapon index
 	TArray<FLinearColor> PlayerTracer;                       // by player id
 	TArray<int32> ShotCounter;                               // by soldier (3.2)
+	TArray<float> LastShotAt;                                // by soldier: game time of his last Shot, < 0 none yet (#1344)
 	TArray<FParticle> Particles;
 	TArray<FTracer> Tracers;
 	TArray<FLight> LightRequests;
@@ -641,6 +650,25 @@ private:
 	int32 PeakScreenPuffs = 0; // most clip puffs drawn for smoke screens in one frame
 	TArray<float> ImpactTimes;       // spawn times in the last second (impacts_per_s)
 	FView CameraView;
+	// #1344 (-ContentionFxRead): the shot effect a particle belongs to (FParticle::ShotFx; Add copies ReadTag, which Muzzle and the
+	// impact functions set while they add theirs), and this frame's tally of them on screen.
+	enum ERead : uint8 { ReadNone, ReadFlash, ReadSmoke, ReadImpact, ReadKinds };
+	uint8 ReadTag = ReadNone;
+	struct FReadFrame
+	{
+		TSet<uint32> Seen[ReadKinds];
+		int32 Unnamed[ReadKinds] = {}; // particles with no budget record (Effect 0), each counted as one
+		float MaxPx[ReadKinds] = {};
+		int32 Tracers = 0;
+		float TracerLenPx = 0.f, TracerWidthPx = 0.f;
+	};
+	FReadFrame ReadNow;
+	bool bReadStats = false;
+	// Pixels from the screen's centre (x right, y up) of a world point; false when it is behind the camera or off the screen.
+	bool ScreenPx(const FVector& At, FVector2f& Out) const;
+	// How opaque a particle is drawn at T (0..1 through its life), and the least that counts as showing.
+	static float ReadOpacity(const FParticle& P, float T, float GlowScale);
+	static constexpr float ReadMinOpacity = 0.2f;
 	uint32 NextEffect = 1;
 	bool bReady = false;
 	// Tallies for the summary line.
@@ -670,6 +698,7 @@ private:
 	int32 PeakHoles = 0, PeakPanes = 0, PeakGables = 0, PeakStreakGroups = 0;
 	// #1075: MG rounds drawn from the burst atlas, and of them those anchored to a crew weapon's muzzle; MG tracers drawn with it.
 	int32 NumMgPulses = 0, NumMgAnchored = 0, NumMgTracers = 0;
+	int32 NumNearMisses = 0; // #1344: misses at a man drawn beside him (ContentionVfx::MissEnd)
 	// #1081: tank gun blasts laid (of them from a drawn barrel's lip), on rough ground with a profile, rough without one
 	// (no free atlas slot, or heights a profile could not pack: the nine heights instead), on water (gas only); the most live at once.
 	int32 NumBore = 0, NumBoreBarrel = 0, NumBoreProfiles = 0, NumBoreNoSlot = 0, NumBoreWater = 0, PeakBoreLive = 0;

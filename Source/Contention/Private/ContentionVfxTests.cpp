@@ -144,6 +144,28 @@ bool FContentionVfxTracerTest::RunTest(const FString&)
 	{
 		TestEqual(FString::Printf(TEXT("mg shot %d"), N), DrawsTracer(Mg, N), N % 2 == 0);
 	}
+	// #1344: every burst opens with a tracer; inside a burst the counter runs on (one in tracer_every).
+	TestEqual(TEXT("first Shot starts a burst"), BurstShotCounter(5, -1.f), 0);
+	TestEqual(TEXT("a Shot after a pause starts a burst"), BurstShotCounter(5, BurstResetS + 0.1f), 0);
+	TestEqual(TEXT("a Shot inside a burst keeps the count"), BurstShotCounter(5, 0.3f), 5);
+	{
+		// An MG firing 2-Shot bursts (0.3 s apart, 2 s between bursts): each burst draws a tracer, on its first Shot.
+		int32 Counter = 0, Tracers = 0;
+		float Last = -1.f;
+		for (int32 Burst = 0; Burst < 4; ++Burst)
+		{
+			for (int32 K = 0; K < 2; ++K)
+			{
+				const float Now = Burst * 2.f + K * 0.3f;
+				const int32 N = BurstShotCounter(Counter, Last < 0.f ? -1.f : Now - Last);
+				Tracers += DrawsTracer(Mg, N) && K == 0 ? 1 : 0;
+				TestFalse(FString::Printf(TEXT("burst %d: no tracer on its second Shot"), Burst), K == 1 && DrawsTracer(Mg, N));
+				Counter = N + 1;
+				Last = Now;
+			}
+		}
+		TestEqual(TEXT("one tracer in each of 4 bursts"), Tracers, 4);
+	}
 	TestFalse(TEXT("rifle never"), DrawsTracer(C.ClassOf(TEXT("rifle_556")), 0));
 	TestTrue(TEXT("tank gun always (1)"), DrawsTracer(C.ClassOf(TEXT("cannon_120")), 1));
 	TestTrue(TEXT("tank gun always (4)"), DrawsTracer(C.ClassOf(TEXT("cannon_120")), 4));
@@ -206,6 +228,46 @@ bool FContentionVfxMissTest::RunTest(const FString&)
 		TestEqual(TEXT("a man: 2.2 unchanged"), MissClearM(Unit("adc_rifle_squad")), 0.f);
 		TestEqual(TEXT("an engineer: 2.2 unchanged"), MissClearM(Unit("adc_combat_engineers")), 0.f);
 		TestEqual(TEXT("no unit"), MissClearM(nullptr), 0.f);
+
+		// #1344: near misses. S fires north (+y) at T, his cover 1 m short of him; Side is across the line of fire.
+		const FVector2f CoverAt = T - FVector2f(0.f, 1.f);
+		TestTrue(TEXT("NearMissPoint: moved across the line only"),
+			NearMissPoint(CoverAt, S, T, 0.5f).Equals(CoverAt + FVector2f(-0.5f, 0.f), 1e-3f));
+		TestTrue(TEXT("NearMissPoint: shooter on the target is finite"), NearMissPoint(T, T, T, 0.5f).Equals(T + FVector2f(0.f, 0.5f), 1e-3f));
+		FConfig Near;
+		Near.NearMissShare = 0.5f;
+		Near.NearMissSideM = 0.6f;
+		int32 NearCount = 0, TankNear = 0, NoneNear = 0;
+		bool bNearIn = true, bPastSame = true, bTankSame = true, bSameDraws = true, bAgree = true;
+		for (int32 Seed = 0; Seed < 1000; ++Seed)
+		{
+			const uint32 Step = static_cast<uint32>(Seed);
+			auto Cover = [&] { return CoverAt; };
+			FRandomStream Man = CosmeticStream(Step, 1), Audio = CosmeticStream(Step, 1), Tank = CosmeticStream(Step, 1);
+			FRandomStream Plain = CosmeticStream(Step, 1), PlainTank = CosmeticStream(Step, 1), None = CosmeticStream(Step, 1);
+			bool bNear = false, bTankNear = false, bNoneNear = false;
+			const FVector2f M = MissEnd(Man, S, T, 1.2f, 900.f, Unit("adc_rifle_squad"), Near, Cover, &bNear);
+			// The audio passes no OutNear: the same event ends at the same point.
+			bAgree &= M.Equals(MissEnd(Audio, S, T, 1.2f, 900.f, Unit("adc_rifle_squad"), Near, Cover), 0.f);
+			const FVector2f Past = MissPoint(Plain, S, T, 1.2f, 900.f);
+			bNearIn &= !bNear || (FMath::Abs(M.X - CoverAt.X) <= 0.6f + 1e-3f && FMath::IsNearlyEqual(M.Y, CoverAt.Y, 1e-3f));
+			bPastSame &= bNear || M.Equals(Past, 0.f);
+			const FVector2f V = MissEnd(Tank, S, T, 1.2f, 900.f, Unit("adc_mbt"), Near, Cover, &bTankNear);
+			bTankSame &= V.Equals(MissPoint(PlainTank, S, T, 1.2f, 900.f, VehicleMissClearM), 0.f);
+			MissEnd(None, S, T, 1.2f, 900.f, nullptr, Near, Cover, &bNoneNear);
+			NearCount += bNear ? 1 : 0;
+			TankNear += bTankNear ? 1 : 0;
+			NoneNear += bNoneNear ? 1 : 0;
+			bSameDraws &= Man.GetCurrentSeed() == Tank.GetCurrentSeed(); // whatever the target, the stream moves on alike
+		}
+		TestTrue(TEXT("near misses: about half of 1000"), NearCount > 430 && NearCount < 570);
+		TestTrue(TEXT("near misses: on his cover, within side_m of the line"), bNearIn);
+		TestTrue(TEXT("the other misses at a man end at the miss point"), bPastSame);
+		TestTrue(TEXT("a miss at a tank ends at its miss point"), bTankSame);
+		TestEqual(TEXT("no near miss at a tank"), TankNear, 0);
+		TestEqual(TEXT("no near miss with no unit"), NoneNear, 0);
+		TestTrue(TEXT("effects and audio agree"), bAgree);
+		TestTrue(TEXT("same draws for a man and a tank"), bSameDraws);
 	}
 
 	// T-VFX-5
@@ -376,6 +438,32 @@ bool FContentionVfxReadScaleTest::RunTest(const FString&)
 		TestEqual(TEXT("default mask length"), Bare.TracerMaskLengthM, C.TracerMaskLengthM);
 		TestEqual(TEXT("default mask glow"), Bare.TracerMaskGlow, C.TracerMaskGlow);
 		TestTrue(TEXT("default pale dust"), Bare.PaleDust.Equals(C.PaleDust, 0.002f));
+		// #1344's keys are optional: without them the defaults are the shipped values.
+		TestEqual(TEXT("default muzzle puff life"), Bare.MuzzlePuffLifeS, C.MuzzlePuffLifeS);
+		TestEqual(TEXT("default muzzle puff alpha"), Bare.MuzzlePuffAlpha, C.MuzzlePuffAlpha);
+		TestEqual(TEXT("default muzzle puff growth"), Bare.MuzzlePuffGrowX, C.MuzzlePuffGrowX);
+		TestEqual(TEXT("default near-miss share"), Bare.NearMissShare, C.NearMissShare);
+		TestEqual(TEXT("default near-miss spread"), Bare.NearMissSideM, C.NearMissSideM);
+		TestEqual(TEXT("default kick life"), Bare.ImpactKickLifeS, C.ImpactKickLifeS);
+		TestEqual(TEXT("default kick alpha"), Bare.ImpactKickAlpha, C.ImpactKickAlpha);
+		TestEqual(TEXT("default kick growth"), Bare.ImpactKickGrowX, C.ImpactKickGrowX);
+		TestEqual(TEXT("default chip life"), Bare.ChipLifeS, C.ChipLifeS);
+		TestEqual(TEXT("default chip floor"), Bare.ChipMinPx, C.ChipMinPx);
+		TestEqual(TEXT("default flash floor"), Bare.FlashMinPx, C.FlashMinPx);
+		TestEqual(TEXT("default muzzle afterglow"), Bare.MuzzleAfterglowS, C.MuzzleAfterglowS);
+	}
+	// #1344: the shipped values of the new keys, and a bad value keeps the default or is clamped.
+	TestEqual(TEXT("muzzle_puff.life_s"), C.MuzzlePuffLifeS, 1.f);
+	TestEqual(TEXT("near_miss.share"), C.NearMissShare, 0.5f);
+	TestEqual(TEXT("impact_kick.life_s"), C.ImpactKickLifeS, 0.45f, 1e-6f);
+	TestEqual(TEXT("cover_chip.min_px"), C.ChipMinPx, 3.f);
+	FConfig Odd;
+	if (TestTrue(TEXT("odd values parse"), ParseConfig(TEXT("{\"weapon_classes\": {}, \"weapons\": {}, \"readability\": {"
+		"\"near_miss\": {\"share\": 2, \"side_m\": -1}, \"impact_kick\": {\"life_s\": 1e300}}}"), Odd, Error)))
+	{
+		TestEqual(TEXT("share clamped to 1"), Odd.NearMissShare, 1.f);
+		TestEqual(TEXT("negative spread clamped to 0"), Odd.NearMissSideM, 0.f);
+		TestEqual(TEXT("a kick life past a float keeps the default"), Odd.ImpactKickLifeS, Bare.ImpactKickLifeS);
 	}
 	return true;
 }

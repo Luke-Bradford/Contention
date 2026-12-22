@@ -172,7 +172,7 @@ struct FConfig
 	// readability (3.3-3.5, 4.1, 5.1, 7.5). Defaults are the shipped values.
 	float TracerMinWidthPx = 3.f;
 	float TracerMinLengthPx = 8.f;
-	float FlashMinPx = 3.f;
+	float FlashMinPx = 8.f; // #1344: 3 before
 	float BlastFlashMinPx = 6.f;
 	float BlastColumnMinPx = 12.f;
 	FLinearColor UnseenColour = FLinearColor::White;
@@ -195,10 +195,25 @@ struct FConfig
 	float TracerMaskMaxLengthM = 20.f;
 	float TracerMaskWidthX = 1.5f;
 	float TracerMaskGlow = 1.f;
-	float MuzzleAfterglowS = 0.12f;
+	float MuzzleAfterglowS = 0.2f; // #1344: 0.12 before
 	float HazeLifeS = 5.f;          // muzzle_haze
 	float HazeAlpha = 0.2f;
 	float HazeGrowX = 1.8f;
+	// muzzle_puff (#1344): one denser gun smoke puff per Shot over the haze, readable for about a second.
+	float MuzzlePuffLifeS = 1.f;
+	float MuzzlePuffAlpha = 0.5f;
+	float MuzzlePuffGrowX = 3.f;
+	// near_miss (#1344): the share of misses at a man that strike beside him (his cover, or the ground just short of him) instead
+	// of 2.2's point past him, spread SideM either side of the line.
+	float NearMissShare = 0.5f;
+	float NearMissSideM = 0.6f;
+	// impact_kick (#1344): a dense spurt of dust where a round strikes, puff size x Scale growing to grow_x of it over life_s.
+	float ImpactKickLifeS = 0.45f;
+	float ImpactKickAlpha = 0.95f;
+	float ImpactKickGrowX = 2.8f;
+	// cover_chip (#1344): the spark of a round striking a wall or a building (a CoverHit, or a near miss on its face).
+	float ChipLifeS = 0.3f;
+	float ChipMinPx = 3.f;
 	float LingerLifeX = 3.f;        // impact_linger
 	float LingerAlpha = 0.4f;
 	float LingerGrowX = 2.2f;
@@ -267,6 +282,14 @@ CONTENTION_API FRandomStream CosmeticStream(uint32 Step, int32 EventIndex);
 // --- 3: rounds in the air ---
 // A Shot draws a tracer when the class has one every n Shots and the shooter's counter (before this Shot) is a multiple.
 CONTENTION_API bool DrawsTracer(const FWeaponClass& Class, int32 ShotCounter);
+// #1344: the longest a muzzle puff, impact kick or chip may last however the data reads, and the widest a near miss spreads.
+inline constexpr float MaxShotFxLifeS = 10.f;
+inline constexpr float MaxNearMissSideM = 5.f;
+// #1344: a soldier's Shot more than this after his last one starts a new burst.
+inline constexpr float BurstResetS = 1.f;
+// #1344: the counter a Shot is drawn with (DrawsTracer): 0 when it starts a burst (SinceLastShotS > BurstResetS, or his first
+// Shot: a negative SinceLastShotS), so every burst opens with a tracer and the class's one-in-n holds inside it; else Counter.
+CONTENTION_API int32 BurstShotCounter(int32 Counter, float SinceLastShotS);
 // t_f = min(d / speed, max_flight) (2.1). Never negative.
 CONTENTION_API float ArrivalTime(const FWeaponClass& Class, float DistanceM);
 // The miss point M of a Shot from S at T (2.2), 2D sim metres; RangeM is the weapon's range (weapons.csv). ClearM is added
@@ -279,6 +302,14 @@ CONTENTION_API FVector2f MissPoint(FRandomStream& Random, FVector2f Shooter, FVe
 // dust of a round that missed it under the tank (the #907 duel frames).
 inline constexpr float VehicleMissClearM = 4.5f;
 CONTENTION_API float MissClearM(const simcore::UnitDef* Target);
+// #1344: a near miss at a man: the point his cover would stop the round (ContentionImpacts::CoverImpactPoint, or just short of
+// him in the open), moved Side metres across the line of fire (sim metres).
+CONTENTION_API FVector2f NearMissPoint(FVector2f CoverPoint, FVector2f Shooter, FVector2f Target, float Side);
+// #1344: a Miss's end point, as the effects and the audio both find it: MissPoint (2.2); then, at a man (infantry or engineer),
+// near_miss.share of them land beside him instead (NearMissPoint from CoverPoint(), sim metres; *OutNear set). Its two extra draws
+// come after MissPoint's and are made for every miss, so a stream draws the same whatever the target.
+CONTENTION_API FVector2f MissEnd(FRandomStream& Random, FVector2f Shooter, FVector2f Target, float ImpactScale, float RangeM,
+	const simcore::UnitDef* TargetUnit, const FConfig& Config, TFunctionRef<FVector2f()> CoverPoint, bool* OutNear = nullptr);
 
 // --- #388: guided missiles (vehicles.md 10.5, 10.6) ---
 // How long a missile launched on LaunchTick flies before the sim resolves it on ImpactTick, in seconds: the sim's own

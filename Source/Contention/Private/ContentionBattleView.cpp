@@ -5463,7 +5463,13 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 	++FrameCount;
 	if (Film)
 	{
+		const int32 FramesBefore = Film->FramesWritten();
 		Film->Update(*GetWorld(), *Subsystem, *this);
+		if (Film->FramesWritten() > FramesBefore && Vfx->IsReadOn())
+		{
+			// #1344: what the frame just filmed shows of the shot effects (Vfx->Render ran before it this frame).
+			UE_LOG(LogContention, Display, TEXT("Film read: frame %d: %s"), FramesBefore, *Vfx->ReadLine());
+		}
 		if (Film->IsDone() && Subsystem->IsMatchOver() && CaptureSeconds > 0.f)
 		{
 			// The match ended inside the film and its tail is filmed: nothing more will be stepped or filmed, so the run ends a
