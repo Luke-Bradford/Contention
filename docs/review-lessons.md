@@ -456,3 +456,5 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 207. A time stored by two code paths needs one stated origin (the sim's ruling or the round's arrival) (#1345, PR #1373).
 208. Check ground effects on "urban" cells as well as open ground and road: village grass counts as concrete (#1345,
      PR #1373).
+209. Numbers a scenario's or plan's `doc` string takes from an issue or another PR are measured before the first push,
+     not listed as unconfirmed in the PR body (#1374, PR #1384).
