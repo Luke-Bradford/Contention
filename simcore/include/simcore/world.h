@@ -1039,15 +1039,19 @@ class World {
     HaltPlan planHalt(std::uint32_t squad, Vec2 destination, Vec2 heading,
                       Formation formation = Formation::Auto, bool hasFinalHeading = false) const;
     // Read-only route preview (#1286, crossing.md 7's approach cue): the waypoints a Move of squad `squad` to
-    // `target` would give it now, as squadPath() lists them once its path arrives. orderMove()'s own request
-    // (moveRequest(): the map clamp, snapGoal, the leader's mobility and cell) searched at once by a copy of
-    // the world's path finder, then takePaths()'s waypoints. No state change and no Rng draw. Empty without a
-    // grid, for a squad index that is not a squad, and when the Move would not path: a target the order
-    // drops (moveTargetUsable, a broken squad's Move toward its threat, an immobilised vehicle), no living
-    // member, no enterable goal, no path within pathMaxExpansions. Also empty for a squad inside a building
-    // or boarding, aboard or dismounting a carrier: its Move leaves first and paths from there later. The
-    // search's scratch is the size of the grid: ask when the target changes, not every frame.
-    std::vector<Vec2> previewRoute(std::uint32_t squad, Vec2 target) const;
+    // `target` at `pace` (nullopt: the squad's own pace now) would give it now, as squadPath() lists them
+    // once its path arrives. orderMove()'s own request (moveRequest(): the map clamp, snapGoal, the leader's
+    // mobility and cell) searched at once by a copy of the world's path finder, then takePaths()'s waypoints.
+    // No state change and no Rng draw. Empty without a grid, for a squad index that is not a squad, and when
+    // the Move would not path: a target the order drops (moveTargetUsable, a broken squad's Move toward its
+    // threat, an immobilised vehicle), no living member, no enterable goal, no path within pathMaxExpansions.
+    // Also empty for a squad inside a building or boarding, aboard or dismounting a carrier: its Move leaves
+    // first and paths from there later; and for an out-of-range pace (orders.md 7: the Move would be
+    // ignored). The pace decides whether a squad on foot keeps to cover (formations.md 14.2, #1364), judged
+    // as the Move will leave the squad: a fall-back in progress is ignored, a broken squad runs. The search's
+    // scratch is the size of the grid: ask when the target changes, not every frame.
+    std::vector<Vec2> previewRoute(std::uint32_t squad, Vec2 target,
+                                   std::optional<MovePace> pace = std::nullopt) const;
     // The approach cue's sight test (#1286, crossing.md 7): true when an enemy of `side` that `side` has
     // spotted now (spottedBy) would spot `soldier`, one of `side`'s men, were he standing at `at`, by
     // updateSpotting()'s own per-pair test (spots(): eye x signature x posture, concealment, sightOpacity).
@@ -1063,8 +1067,8 @@ class World {
     // posture.moving x that pace's posture_mult, the pace being Fast for a broken squad as its real Move's is
     // (orders.md 6.2, paceRule()). Firing and pinned are not projected: the cue can't know them. Signature,
     // the upper-storey flag, a passenger's invisibility, the enemies `side` has spotted now and no contact
-    // marks are as in the form above. `pace` is the pace the previewed Move would carry (previewRoute() takes
-    // none: a route does not depend on it). Also false for an out-of-range pace (orders.md 7: the Move would
+    // marks are as in the form above. `pace` is the pace the previewed Move would carry, as
+    // previewRoute() takes it. Also false for an out-of-range pace (orders.md 7: the Move would
     // be ignored). Read-only: no state change and no Rng draw.
     bool knownEnemySees(PlayerId side, std::uint32_t soldier, Vec2 at, MovePace pace) const;
     bool soldierWalkingToCover(std::uint32_t i) const;
@@ -1653,7 +1657,11 @@ class World {
         Vec2 destination{};
         PathRequest path{}; // when Ok
     };
+    // `path.covered` is left false: the pace decides it (coveredRoute()), and planHalts() needs no route.
     MoveRequest moveRequest(std::uint32_t leader, Vec2 target) const;
+    // formations.md 14.2 (#1364): whether a leader's path request keeps to covered ground; `running` = broken
+    // or falling back.
+    bool coveredRoute(Mobility mobility, MovePace pace, bool running) const;
     // takePaths()'s waypoints for a found path (pathWaypoints(), then outside any facade for a leader on
     // foot); shared with previewRoute().
     std::vector<Vec2> routeWaypoints(const std::vector<GridCell>& cells, Vec2 destination,

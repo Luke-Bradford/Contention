@@ -1604,6 +1604,69 @@ void parseHulks(const JsonValue& d, JsonReader& r, CombatRules& c) {
     }
 }
 
+// cover_use (#1364, docs/design/formations.md 14.5). Optional: absent = all of section 14 off. Present,
+// exactly the schema's keys, every one required, with the schema's shapes and ranges.
+void parseCoverUse(const JsonValue& d, JsonReader& r, CombatRules& c) {
+    CoverUseRules& u = c.coverUse;
+    constexpr std::string_view p = "cover_use", rp = "cover_use.route", dp = "cover_use.dash";
+    // An object with exactly `keys`; false when it is not an object at all.
+    const auto exactObject = [&](const JsonValue& obj, std::string_view path,
+                                 std::initializer_list<std::string_view> keys) {
+        if (obj.kind != JsonValue::Kind::Object) {
+            r.fail(path, "must be an object");
+            return false;
+        }
+        for (const auto& m : obj.members)
+            if (std::find(keys.begin(), keys.end(), m.first) == keys.end())
+                r.fail(path, "unknown key '" + std::string(m.first) + "'");
+        for (const std::string_view key : keys)
+            r.member(obj, key, path);
+        return true;
+    };
+    const auto intIn = [&](const JsonValue& obj, std::string_view key, std::string_view path, std::int32_t lo,
+                           std::int32_t hi) {
+        if (!obj.find(key)) return std::int32_t(0); // exactObject reported it
+        const std::int32_t v = r.integer(obj, key, path);
+        if (v < lo || v > hi)
+            r.fail(JsonReader::join(path, key),
+                   "must be between " + std::to_string(lo) + " and " + std::to_string(hi));
+        return v;
+    };
+    // [0, hi], or (0, hi] when `above0`. Written as !(inside) so that a NaN fails too.
+    const auto numTo = [&](const JsonValue& obj, std::string_view key, std::string_view path, Scalar hi,
+                           bool above0 = false) {
+        if (!obj.find(key)) return Scalar(0); // exactObject reported it
+        const Scalar v = r.number(obj, key, path);
+        if (!(above0 ? v > 0 : v >= 0) || !(v <= hi))
+            r.fail(JsonReader::join(path, key), std::string("must be ") + (above0 ? "above" : "at least") +
+                                                    " 0 and at most " + std::to_string(int(hi)));
+        return v;
+    };
+    if (!exactObject(d, p, {"doc", "route", "dash", "run_to_cover"})) return;
+    u.present = true;
+    if (const JsonValue* v = d.find("doc"); v && v->kind != JsonValue::Kind::String)
+        r.fail("cover_use.doc", "must be a string");
+    if (d.find("run_to_cover")) u.runToCover = r.boolean(d, "run_to_cover", p);
+    if (const JsonValue* v = d.find("route"); v && exactObject(*v, rp, {"open_penalty_pct", "near_cells"})) {
+        u.openPenaltyPct = intIn(*v, "open_penalty_pct", rp, 0, 400);
+        u.nearCells = intIn(*v, "near_cells", rp, 0, 8);
+    }
+    if (const JsonValue* v = d.find("dash");
+        v && exactObject(*v, dp,
+                         {"radius_cells", "block_cells", "gain_men", "light_value", "metres_per_man",
+                          "forward_m", "back_m", "standoff_m", "settle_s"})) {
+        u.dashRadiusCells = intIn(*v, "radius_cells", dp, 0, 12);
+        u.dashBlockCells = intIn(*v, "block_cells", dp, 1, 4);
+        u.dashGainMen = intIn(*v, "gain_men", dp, 1, 12);
+        u.dashLightValue = numTo(*v, "light_value", dp, 1);
+        u.dashMetresPerMan = numTo(*v, "metres_per_man", dp, 100, true);
+        u.dashForwardM = numTo(*v, "forward_m", dp, 50);
+        u.dashBackM = numTo(*v, "back_m", dp, 50);
+        u.dashStandoffM = numTo(*v, "standoff_m", dp, 100);
+        u.dashSettleS = numTo(*v, "settle_s", dp, 10);
+    }
+}
+
 } // namespace
 
 void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoadResult& out) {
@@ -2995,6 +3058,7 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
     if (const JsonValue* d2 = doc->find("destruction_v2")) parseDestructionV2(*d2, r, c); // #848
     if (const JsonValue* hs = doc->find("height_sight")) parseHeightSight(*hs, r, c);     // #1323
     if (const JsonValue* hk = doc->find("hulks")) parseHulks(*hk, r, c);                  // #1335
+    if (const JsonValue* cu = doc->find("cover_use")) parseCoverUse(*cu, r, c);           // #1364
     if (!r.ok()) return;
     // wrecks.md 5.1: a burning hulk cell reads the block's row, for sight and cover here and for movement in
     // the loaded terrain rules (every World copy of them carries it). Without the block both stay at their
@@ -3685,6 +3749,17 @@ std::uint64_t DataTables::contentHash() const {
             h.add(k.smokeRadiusM);
             h.add(k.smokeBuildS);
             h.add(k.smokeFadeS);
+        }
+        // #1364 (formations.md 14.5): the whole block, and only when it is there, so data without it keeps
+        // its hash.
+        if (const CoverUseRules& u = c.coverUse; u.present) {
+            for (const std::int32_t v :
+                 {u.openPenaltyPct, u.nearCells, u.dashRadiusCells, u.dashBlockCells, u.dashGainMen})
+                h.add(v);
+            for (const Scalar v : {u.dashLightValue, u.dashMetresPerMan, u.dashForwardM, u.dashBackM,
+                                   u.dashStandoffM, u.dashSettleS})
+                h.add(v);
+            h.add(static_cast<std::uint8_t>(u.runToCover));
         }
         const GarrisonRules& g = c.garrison; // #225 (buildings.md 2): the World reads it from S1
         h.add(g.floorHeightM);

@@ -16,7 +16,8 @@ constexpr std::uint32_t kNoParent = std::numeric_limits<std::uint32_t>::max();
 
 } // namespace
 
-Pathfinder::Pathfinder(const GameplayGrid& grid) : grid_(&grid), width_(0) {
+Pathfinder::Pathfinder(const GameplayGrid& grid, const CombatRules* rules)
+    : grid_(&grid), rules_(rules), width_(0) {
     refreshCosts();
 }
 
@@ -56,6 +57,28 @@ void Pathfinder::scanCosts() {
             }
         minCost_[m] = lowest;
     }
+    scanCovered();
+}
+
+// formations.md 14.2 (#1364): a cell is covered ground when its terrain class gives cover, or a cell within
+// Chebyshev near_cells of it, itself included, holds a feature whose sight row gives cover. The class's own
+// row, not cellTerrainSight(): a crater or spilled rubble gives a man cover but is no route.
+void Pathfinder::scanCovered() {
+    coveredGround_.clear();
+    if (!rules_ || !rules_->coverUse.present || rules_->coverUse.openPenaltyPct == 0) return;
+    const std::int64_t w = grid_->width(), h = grid_->height(), reach = rules_->coverUse.nearCells;
+    coveredGround_.assign(std::size_t(w * h), 0);
+    for (std::int64_t y = 0; y < h; ++y)
+        for (std::int64_t x = 0; x < w; ++x) {
+            const auto ux = std::uint32_t(x), uy = std::uint32_t(y);
+            if (rules_->terrainSight(grid_->terrainAt(ux, uy)).cover != CoverClass::None)
+                coveredGround_[std::size_t(y * w + x)] = 1;
+            if (rules_->featureSight(grid_->featureAt(ux, uy)).cover == CoverClass::None) continue;
+            for (std::int64_t j = std::max<std::int64_t>(0, y - reach); j <= std::min(h - 1, y + reach); ++j)
+                for (std::int64_t i = std::max<std::int64_t>(0, x - reach); i <= std::min(w - 1, x + reach);
+                     ++i)
+                    coveredGround_[std::size_t(j * w + i)] = 1;
+        }
 }
 
 std::uint64_t Pathfinder::heuristic(std::uint32_t x, std::uint32_t y) const {
@@ -108,6 +131,8 @@ std::uint32_t Pathfinder::step(std::uint32_t budget) {
     std::uint32_t used = 0;
     const Mobility m = req_.mobility;
     const std::uint32_t goalId = req_.goal.y * width_ + req_.goal.x;
+    const bool penalise = req_.covered && !coveredGround_.empty();
+    const std::uint64_t penaltyPct = penalise ? std::uint64_t(rules_->coverUse.openPenaltyPct) : 0;
     while (!done() && used < budget) {
         if (open_.empty()) {
             finish(PathStatus::NoPath);
@@ -141,7 +166,9 @@ std::uint32_t Pathfinder::step(std::uint32_t budget) {
             if (diagonal && (!grid_->passable(ux, cy, m) || !grid_->passable(cx, uy, m))) continue;
             const std::uint32_t nid = uy * width_ + ux;
             if (closed_[nid] == gen_) continue;
-            const std::uint64_t gNew = gCur + std::uint64_t(c) * (diagonal ? kDiagonalStep : kStraightStep);
+            std::uint64_t cost = std::uint64_t(c) * (diagonal ? kDiagonalStep : kStraightStep);
+            if (penalise && !coveredGround_[nid]) cost += cost * penaltyPct / 100; // formations.md 14.2
+            const std::uint64_t gNew = gCur + cost;
             if (seen_[nid] == gen_ && g_[nid] <= gNew) continue;
             seen_[nid] = gen_;
             g_[nid] = gNew;
@@ -221,7 +248,10 @@ void hashRequest(StateHasher& h, const PathRequest& r) {
     h.add(r.start.y);
     h.add(r.goal.x);
     h.add(r.goal.y);
-    h.add(static_cast<std::uint8_t>(r.mobility));
+    // `covered` (#1364) is the mobility byte's top bit: distinct for every request, and a request that is not
+    // covered hashes as it did before.
+    static_assert(kMobilityCount <= 0x80);
+    h.add(static_cast<std::uint8_t>(static_cast<std::uint8_t>(r.mobility) | (r.covered ? 0x80 : 0)));
     h.add(r.maxExpansions);
 }
 } // namespace
