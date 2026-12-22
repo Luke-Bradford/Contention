@@ -35,11 +35,12 @@ Vale's drawn ground still differs from the sim's (#944), so a Vale version waits
 
 **The lane.** One EDP tank stands at (880, 616), on open ground on the south slope of the ridge, about 70 m south of
 the ridge copse, facing west (its ground is 4.6 m up, its sights 7.0 m). From there, with relief (`height-sight.md`
-§2), it sees the Bulwark on the main road at y 588–693, one unbroken stretch of about 105 m, 367–375 m away, and for
-4 m more at y 580–583. The hedge at y 652 (x 730–880) and the ridge's west end close the lane to the north, the
-village's edge to the south. The site was chosen from a sweep of every 4 m of open ground (research 51 §6.1): of the
-sites 350–400 m from the lane that hide the start zone, the exit zone and the way round, it is among those that watch
-the most road, and moving it 2 m any way but north keeps all three hidden (a squad spawns up to 1 m off its point).
+§2), it sees the Bulwark on the main road at y 588–693, one unbroken stretch of about 105 m, 367–375 m away, and for 4
+m more at y 580–583. The hedge at y 652 (x 730–880) ends the lane to the north and the village's edge to the south;
+the ground itself hides none of it from the Bulwark's height. The site was chosen from a sweep of every 4 m of open
+ground (research 51 §6.1): of the sites 350–400 m from the lane that hide the start zone, the exit zone and the way
+round, it is among those that watch the most road, and moving it 2 m any way but north keeps all three hidden (a squad
+spawns up to 1 m off its point).
 
 **The lane has two halves.** The road climbs onto the ridge's west end as it goes north. At y 640–693 the ground
 hides the Bulwark's hull and not its sights: it is **hull-down** there (`height-sight.md` §6) and a shot hits at half
