@@ -278,10 +278,8 @@ TEST_CASE("T-CROSS-1: the loader repeats crossing.md 10's checks and the schema'
     checkRefused(crossingWith("\"vehicles\": [3]", "\"vehicles\": [5]"), "force 5 does not exist");     // 2
     checkRefused(crossingWith("\"vehicles\": [3]", "\"vehicles\": [3, 3]"), "force 3 is listed twice"); // 2
     checkRefused(crossingWith("\"vehicles\": [3]", "\"vehicles\": []"), "needs 1 to 8 entries");
-    checkRefused(
-        crossingWith("\"unit\": \"edp_mbt\", \"at\": [900, 680], \"face\": [514, 680]",
-                     "\"unit\": \"edp_mbt\", \"at\": [900, 680], \"face\": [514, 680], \"wounded\": 0"),
-        "must be between 1 and 11");
+    checkRefused(crossingWith("\"unit\": \"edp_mbt\"", "\"unit\": \"edp_mbt\", \"wounded\": 0"),
+                 "must be between 1 and 11");
     checkRefused(crossingWith("\"wounded_needed\": 3", "\"wounded_needed\": 5"), "5 is more than the 4"); // 4
     checkRefused(crossingWith("\"at\": [521, 925]", "\"at\": [521, 500]"),
                  "force 3 starts in the exit zone"); // 5
@@ -289,10 +287,8 @@ TEST_CASE("T-CROSS-1: the loader repeats crossing.md 10's checks and the schema'
     checkRefused(crossingWith("\"at\": [470, 940], \"face\": [470, 700]}",
                               "\"at\": [470, 940], \"face\": [470, 700], \"wounded\": 4}"),
                  "lists 4 deadlines but the side's forces have 8 wounded");
-    checkRefused(
-        crossingWith("\"unit\": \"edp_mbt\", \"at\": [900, 680], \"face\": [514, 680]",
-                     "\"unit\": \"edp_mbt\", \"at\": [900, 680], \"face\": [514, 680], \"wounded\": 1"),
-        "only the crossing side's forces may have wounded");
+    checkRefused(crossingWith("\"unit\": \"edp_mbt\"", "\"unit\": \"edp_mbt\", \"wounded\": 1"),
+                 "only the crossing side's forces may have wounded");
     // 6: a vehicle, and a count not below the unit's size (the AT team has 3 men).
     checkRefused(crossingWith("\"at\": [521, 925], \"face\": [519, 800]}",
                               "\"at\": [521, 925], \"face\": [519, 800], \"wounded\": 1}"),
