@@ -8,7 +8,7 @@
 //          [--map-file PATH [--scenario NAME [--advance-to X,Y [--smoke-at TICK]]]]
 //          [--ai P[,P] [--ai-level NAME]] [--passive P] [--village MODE] [--delegate
 //          P:S,S,...:POINT[@TICK]]... [--snapshot-at TICK] [--reversals TICKS] [--breach X,Y] [--arcs 0]
-//          [--weather PRESET] [--orders FILE] [--trace N]
+//          [--weather PRESET] [--orders FILE] [--trace N] [--showcase-stats 1]
 //
 // --orders FILE (with --scenario; #1318) plays the timed order script FILE for the scenario's squads: each
 // entry {"tick": T, "squad": S, "order": NAME, ...} is submitted as the Command the HUD sends for that order
@@ -54,6 +54,9 @@
 // rank shares, how many men under fire stand in the open against their own shooter and have cover within 3
 // and 8 cells, and the moving speed, suppressed / pinned share and path-wait share. Read-only: the final
 // hash is the same with or without it. (Options take a value, so the flag is `--move-stats 1`.)
+// --showcase-stats 1 (with --scenario; #1353, docs/design/showcase.md 4) prints one "showcase" line after the
+// run: when each of the showcase fight's five items first happened, and their counts (showcase_stats.h
+// defines each field). Read-only like --move-stats; 0, the default, is off, and any other value exits 2.
 //
 // --snapshot-at TICK (#265) saves the World, every commander and every Delegation between two steps when the
 // World reaches TICK, loads them back and runs on with the loaded ones. It prints "snapshot at T bytes N same
@@ -150,6 +153,7 @@
 #include "simcore/world.h"
 
 #include "orders_file.h"
+#include "showcase_stats.h"
 
 using namespace simcore;
 
@@ -542,7 +546,7 @@ int main(int argc, char** argv) {
     std::uint64_t seedCount = 1;
     std::optional<std::uint32_t> passive, village;
     std::vector<std::string> delegateArgs;
-    bool demo = false, duel = false, moveStats = false;
+    bool demo = false, duel = false, moveStats = false, showcase = false;
     bool noArcs =
         false; // --arcs 0 (#929): drop the combat_rules.json `arcs` block (units fire all round at once)
     if (argc % 2 == 0) {
@@ -600,7 +604,14 @@ int main(int argc, char** argv) {
             village = std::uint32_t(v);
         else if (!std::strcmp(k, "--move-stats"))
             moveStats = v != 0;
-        else if (!std::strcmp(k, "--arcs"))
+        else if (!std::strcmp(k, "--showcase-stats")) {
+            const std::string on = argv[i + 1];
+            if (on != "0" && on != "1") {
+                std::fprintf(stderr, "--showcase-stats %s: need 0 or 1\n", argv[i + 1]);
+                return 2;
+            }
+            showcase = on == "1";
+        } else if (!std::strcmp(k, "--arcs"))
             noArcs = v == 0;
         else if (!std::strcmp(k, "--demo"))
             demo = v != 0;
@@ -785,6 +796,14 @@ int main(int argc, char** argv) {
             return 2;
         }
         orderPlayer.emplace(std::move(*entries), scope.forcePlayers);
+    }
+    std::optional<simcli::ShowcaseStats> showcaseStats; // --showcase-stats (#1353)
+    if (showcase) {
+        if (!scenario || scenario->forces.empty()) {
+            std::fprintf(stderr, "--showcase-stats needs --map-file and a --scenario with forces\n");
+            return 2;
+        }
+        showcaseStats.emplace(scenario->forces[0].player);
     }
     if (passive && (!scenario || *passive > 255)) {
         std::fprintf(stderr, "--passive needs --scenario and a player id\n");
@@ -1153,6 +1172,7 @@ int main(int argc, char** argv) {
         }
         w.step();
         if (moveStats) sampleMoveStats(moveStatsAcc, w, w.tick() % 20 == 0);
+        if (showcaseStats) showcaseStats->afterStep(w, *tables);
         if (reversalTicks && w.tick() <= *reversalTicks && !lastPos.empty())
             for (std::uint32_t i = 0; i < w.soldierCount() && i < lastPos.size(); ++i) {
                 if (!w.soldierAlive(i)) continue;
@@ -1397,6 +1417,7 @@ int main(int argc, char** argv) {
 
     std::printf("soldiers %zu squads %zu ticks %u\n", w.soldierCount(), w.squads().size(), w.tick());
     if (moveStats) printMoveStats(moveStatsAcc);
+    if (showcaseStats) std::printf("%s\n", showcaseStats->line().c_str());
     if (reversalTicks) {
         std::size_t all = 0, three = 0;
         for (const std::size_t r : walkbacks) {
