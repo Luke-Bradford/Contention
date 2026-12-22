@@ -1,7 +1,8 @@
 # Crossing test: site, measurements and realism notes (#1248)
 
 Backs `docs/design/crossing.md`. Everything measured here ran on `main` at 83369bb7, through a scratch harness
-outside the repo (§3). Nothing in this note is a playtest: these are sim runs with scripted orders.
+outside the repo (§3), except §6 (the tank re-sited for height in sight, #1326), which replaces the figures of
+§4.1–4.6 for the shipped scenario. Nothing in this note is a playtest: these are sim runs with scripted orders.
 
 ## 1. Why the test
 The PO, through Codex's brief (`docs/art/claude-brief.md`, 20 Dec 2026, #916), said the current targeting-and-damage
@@ -125,3 +126,66 @@ that makes the lane safe.
   the lift, not runs.
 - Anything with an AI commander (the test has none by design).
 - Unreal: nothing in the test was looked at in the engine; the scenario is not wired to a play path yet (U-CROSS).
+
+## 6. The tank re-sited for height in sight (#1326)
+Measured on `main` 0e6a4f58, where relief blocks sight (#1323) and hull-down halves the hit chance (#1324). Same method
+as §3, with the scratch program built against that commit; the sight figures use the sim's `losOpacity` with
+heights (tank 2.4 m, Bulwark 2.3 m, hull 1.9 m, standing 1.6 m, crouched 1.1 m) and the spotting range of §3.
+
+### 6.1 The sweep
+Every 4 m of x 781–1001, y 541–841 (4,008 cells of open ground), each scored on the metres of main road where it spots
+a Bulwark driving fast, and on whether it sees any of: the start zone, the exit zone, the Bulwark's way round (§4.3's
+waypoints), the foot route.
+
+| Tank at | Bulwark seen on the road, y | of it with the hull showing | Distance to (513, 680) | Hidden: start, exit, way round |
+| --- | --- | --- | --- | --- |
+| (900, 680), before | 620–637 and four gaps in 670–697 (30 m) | 620–631 | 387 m | all |
+| (836, 612) | 576–701 (122 m) | 84 m | 331 m | all; nearer than wanted |
+| **(880, 616)**, shipped | 588–693 (106 m: the lane) and 580–583 (4 m) | 588–639 | 373 m | all |
+| (880, 620) | 574–691 (114 m) | 66 m | 372 m | sees 8 cells of the exit zone |
+
+Every such site looks at the north of the lane across the ridge's west end. In a second sweep (y up to 901, lanes of
+60 m or more) all 171 sites that hide the four areas see the Bulwark hull-down for its first 24 m or more. A 2 m sweep
+round (880, 616) keeps all three areas hidden at x 878–884, y 614–618.
+
+A man on the road is spotted at y 590–637 at the normal pace, and nowhere when crouched (range 360 m); the ground
+leaves a clear ray to a crouched man at y 588–629 and to a prone one at y 588–623. A rifle squad holding fire that goes
+down the road to y 690 and on at the careful pace toward (505, 615) spots the tank, halts at y ≈ 632 and is never
+spotted (seeds 1–40, 5,000 ticks).
+
+### 6.2 Runs
+Seeds 1–200 unless noted.
+
+| Orders | Across | Tank | Notes |
+| --- | --- | --- | --- |
+| Lane from tick 20: fast; fast, hold fire; normal; fast with salvos at ticks 340 and 450 | 115 each | untouched | seeds 1–40: 24. In the village at tick 580 (§4.2 counted 600). First spotted at tick 431 (y 689), shot at tick 435, one shot in every run |
+| Way round (§4.3), normal pace, fire at will or hold fire | 200 | untouched | tick 2740. Fast pace, fire at will: the same |
+| The same with waypoints (296, 858), (296, 660) beside the hedge | 10 of seeds 1–40 | untouched | spotted at (297, 678) |
+| Loaded, leaving at tick 1200 | 115 | untouched | in the village at tick 1755, 4 of 4 treated |
+| `smoke_the_lane.json`; the same without its smoke | 115; 115 | untouched | tick 2155 on seed 1 |
+| `the_way_round.json` | 200 | untouched | tick 3926 on seed 1, 3 of 4 |
+| Rifle squad on foot (§4.3's route), hold fire | | untouched | never spotted (seeds 1–40); arrives at tick 7374 on seed 1 |
+| AT team placed at (462, 626), to (494, 630), careful | | knocked out 155, immobilised 10, disarmed 7 | men lost in 37 runs |
+| The same, normal | | knocked out 21, immobilised 3, disarmed 5 | men lost in 200 |
+| AT team placed at (494, 630); the Bulwark halts at (514, 720), fires a salvo at tick 400, dashes at 460 | 135 | knocked out 35, immobilised 6, disarmed 11 | men lost in 198 |
+
+**Smoke from the road.** Rifle squad and AT team run down the road to y ≈ 692, out of sight, and throw onto the
+road ahead; the Bulwark dashes, loaded, about when the second wave is thrown. The y of each grenade on the road
+(x 517–520):
+
+| Grenades at y | Across |
+| --- | --- |
+| 682, 668, 665, 664 (three timings; one throw dropped on seed 1 in the best) | 165, 165, 171 |
+| 686, 672, 670, 656 | 121 |
+| 682, 668, 675, 668 | 118 |
+| 688, 672, 680, 664 | 118 |
+| 690, 678, 684, 670 | 121 |
+| 684, 672, 672 | 118 |
+
+The hit chance is multiplied by 1 − opacity, so the first group's gain is one shot fired through a cloud's thin edge.
+Five other placements within a few metres do not have it, so no design claim rests on it. With grenades at y 682, 650,
+666 and 634 the first shot falls at y ≈ 627, in the open half: 115.
+
+Not measured: anything in the engine beyond the automation tests, and the AT walk from the shipped start as a full plan
+(four scratch attempts by different routes knocked the tank out on 0–5 of 40 seeds: the team's path round the orchard
+decides it).
