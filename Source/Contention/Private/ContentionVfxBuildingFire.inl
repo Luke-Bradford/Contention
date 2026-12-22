@@ -575,7 +575,8 @@ void UContentionVfxComponent::EmitBuildingFires(float Now)
 	}
 	using namespace ContentionBuildingFire;
 	// The fire clouds' densities by centre cell (building-fire.md 9: one per burning building, at its bbox centre's cell). A
-	// burning hulk's cloud (wrecks.md 5.3) is no building's: skipped.
+	// burning hulk's cloud (wrecks.md 5.3) is no building's: skipped. Both lists are short: one hulk per vehicle lost or
+	// immobilised, one cloud per burning building or hulk; and a cloud is compared field by field, nothing is allocated.
 	auto IsHulks = [Sim](const simcore::SmokeCloudView& C) {
 		for (const simcore::Hulk& K : Sim->hulks())
 		{

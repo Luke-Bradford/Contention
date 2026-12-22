@@ -3191,6 +3191,8 @@ FVector UContentionVfxComponent::WindCmps() const
 
 FBrewUp UContentionVfxComponent::LookOf(const FBurning& B) const
 {
+	// A plain copy of FBrewUp (floats and colours, nothing on the heap), a few times per live wreck per frame.
+	static_assert(std::is_trivially_copyable_v<FBrewUp> && sizeof(FBrewUp) <= 256);
 	FBrewUp Look = Config.BrewUp;
 	if (B.BurnS >= 0.f)
 	{
@@ -3225,6 +3227,7 @@ void UContentionVfxComponent::SyncWrecks(float Now)
 		}
 		if (!Hulk)
 		{
+			// Never for a hulk seen before: wrecks.md 8.3, "Nothing removes a hulk", and World::hulksOn_ is set once, in initHulks().
 			continue;
 		}
 		const FHulkFire Fire = HulkFireAt(*Hulk, static_cast<int64>(Sim->tick()), Subsystem->GetAlpha(),
