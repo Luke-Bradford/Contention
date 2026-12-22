@@ -230,7 +230,9 @@ TEST_CASE("cover use: which cells are covered ground (14.2)") {
         CHECK_FALSE(covered(g, {3, 2}));
         CHECK(covered(g, {61, 29}));
         CHECK_FALSE(covered(g, {60, 29}));
-        CHECK_FALSE(covered(g, {63, 1})); // no wrap round the row's end
+        CHECK(covered(g, {62, 31}));      // the last row
+        CHECK_FALSE(covered(g, {63, 1})); // no wrap round a row's start, nor its end
+        CHECK_FALSE(covered(g, {1, 30}));
     }
     SUBCASE("each feature by its own sight row") {
         std::size_t giving = 0;
@@ -319,6 +321,37 @@ TEST_CASE("cover use: T-USE-2 who keeps to cover, and the preview is the path th
         CHECK_FALSE(hugs(w.squads()[si].path));
         WorldTestAccess::setBroken(w, si, false); // rallied: a normal Move to that point keeps to the wall
         CHECK(hugs(w.previewRoute(si, w.squads()[si].destination, MovePace::Normal)));
+    }
+    SUBCASE("broken alone and falling back alone each go straight at a stored normal pace") {
+        // A dead leader makes the squad ask for its path again (#143) without a new order, so the new request
+        // reads the flags as set here: neither (along the wall), broken only, falling back only.
+        for (const auto& [broken, falling] : {std::pair{false, false}, {true, false}, {false, true}}) {
+            CAPTURE(broken);
+            CAPTURE(falling);
+            World w(config);
+            const std::uint32_t si = spawnAtStart(w, kNoUnitType, 4);
+            REQUIRE(hugs(routeOf(w, si, CommandType::Move)));
+            for (const auto m : w.squads()[si].members) {
+                WorldTestAccess::place(w, m, centre(kFrom));
+                if (broken) // above the rally threshold, so he stays broken
+                    WorldTestAccess::setSuppression(w, m, 95, SuppressionState::Pinned, w.tick(),
+                                                    std::nullopt);
+            }
+            WorldTestAccess::setBroken(w, si, broken);
+            WorldTestAccess::setFallingBack(w, si, falling);
+            const std::uint32_t old = w.squads()[si].leader;
+            WorldTestAccess::kill(w, old);
+            w.step();
+            for (int t = 0; w.squadPathPending(si) && t < 40; ++t)
+                w.step();
+            const Squad& s = w.squads()[si];
+            REQUIRE(s.leader != old);
+            REQUIRE(s.pace == MovePace::Normal);
+            REQUIRE(s.broken == broken);
+            REQUIRE(s.fallingBack == falling);
+            REQUIRE_FALSE(s.path.empty());
+            CHECK(hugs(s.path) == (!broken && !falling));
+        }
     }
     SUBCASE("a broken squad runs straight whatever pace the order carries") {
         World w(config);
