@@ -6,6 +6,9 @@
 namespace simcore
 {
 class GameplayGrid;
+struct CombatRules;
+struct Hulk;
+struct SmokeCloudView;
 enum ArmourFacing : uint8; // simcore/data.h: std::uint8_t, the same type
 struct CombatEvent;
 struct UnitDef;
@@ -78,7 +81,8 @@ struct FBlast
 };
 
 // A brewed-up vehicle (#151, vehicles.md 8.5 fate brewed_up): flames at the hull and a column of dark smoke for BurnS,
-// dying down over the last FadeS. vfx.json -> hits.brew_up when the design lane adds it; these defaults until then.
+// dying down over the last FadeS. vfx.json -> hits.brew_up when the design lane adds it; these defaults until then. A wreck
+// with a hulk in the sim burns for the sim's time instead of BurnS and FadeS (#1337: HulkFireAt).
 struct FBrewUp
 {
 	// #907: a wreck burns for minutes, not one: issue 907 asks for "burning for minutes, then smouldering".
@@ -98,16 +102,13 @@ struct FBrewUp
 	FLinearColor SmokeColour = FLinearColor(0.07f, 0.064f, 0.058f); // #907: 0.035 read as flat black paper in light (w1)
 	FLinearColor GreySmokeColour = FLinearColor(0.28f, 0.27f, 0.25f); // a knocked-out deck's smoke and the smoulder
 	// #907, the wreck's life (WreckLevels). A knocked-out vehicle (vehicles.md 8.5) smokes grey from the engine deck,
-	// thickening over GreySpreadS; it catches fire KoFireChance of the time at an age between KoFireFromS and KoFireToS,
-	// the fire taking CatchS to grow (a brew-up is alight at once). One that never catches smokes for GreyHoldS. Every
-	// wreck then smoulders, a thin grey thread dying away over SmoulderS.
+	// thickening over GreySpreadS, for GreyHoldS, and never catches fire: the sim says it is cold cover (wrecks.md 9, #1337).
+	// CatchS: how long a fire that starts late takes to grow (look-dev only: Contention.FxWreck ko with a catch_s; a
+	// brew-up is alight at once). Every wreck then smoulders, a thin grey thread dying away over SmoulderS.
 	float GreySpreadS = 15.f;
 	float GreyHoldS = 90.f;
 	float SmoulderS = 90.f;
 	float CatchS = 6.f;
-	float KoFireChance = 0.5f;
-	float KoFireFromS = 8.f;
-	float KoFireToS = 30.f;
 	// Brew-up: the ammunition cooks off, jets of flame from the hatches, JetsPerS for the first CookoffS.
 	float CookoffS = 5.f;
 	float JetsPerS = 1.8f;
@@ -325,8 +326,10 @@ CONTENTION_API FVector2f MissileVeerPoint(FRandomStream& Random, FVector2f Targe
 
 // --- 4: impacts ---
 // The surface name at a 2D point (4.1): the cell's feature if it has one, else its terrain class. Empty when the
-// point is off the map (no impact is drawn). Without a grid (the open plain): `open`.
-CONTENTION_API FString SurfaceAt(const simcore::GameplayGrid* Grid, FVector2f Metres);
+// point is off the map (no impact is drawn). Without a grid (the open plain): `open`. Pass the World's own grid
+// (UContentionSimSubsystem::GetLiveGrid), so hulks, ruins and damaged props and lines are what the sim has there. Rules name the
+// class of a damaged cell (a holed wall is `wall`, a burnt-out car `hulk`); null, or a felled tree: the ground under it.
+CONTENTION_API FString SurfaceAt(const simcore::GameplayGrid* Grid, FVector2f Metres, const simcore::CombatRules* Rules);
 // The ground's own surface there: its terrain class only, whatever stands on the cell (#1236: a thrown turret lands on the soil
 // beside a wreck, not on the wreck's hulk cell). Empty off the map; `open` without a grid.
 CONTENTION_API FString GroundSurfaceAt(const simcore::GameplayGrid* Grid, FVector2f Metres);
@@ -394,6 +397,23 @@ CONTENTION_API int32 BrewUpDue(float FromS, float ToS, float PerS, float Level);
 CONTENTION_API FWreckLevels WreckLevels(float AgeS, float FireFromS, const FBrewUp& Look);
 // The age at which WreckLevels is zero for good: the wreck can be forgotten.
 CONTENTION_API float WreckEndS(float FireFromS, const FBrewUp& Look);
+
+// #1337 (wrecks.md 5.2, 9): a brewed-up vehicle's fire as its hulk says. AgeS: since the fire is seen to start (negative while
+// the killing round is still in flight); BurnS: the age at which the sim's hulk turns cold. So WreckLevels with this BurnS draws
+// flames exactly while the hulk is in stage Burning, and none once it is Cold.
+struct FHulkFire
+{
+	float AgeS = 0.f;
+	float BurnS = 0.f;
+};
+// Hulk: a hulk that burns, or one that burnt out (its stageTick is then the cooling tick); Tick: World::tick(), one past the last
+// step; Alpha: how far the view is from that step to the next; BurnTicks: World::hulkBurnTicks(); DelayS: how long after the
+// sim's kill the death is shown.
+CONTENTION_API FHulkFire HulkFireAt(const simcore::Hulk& Hulk, int64 Tick, float Alpha, int64 BurnTicks, float DelayS);
+// Whether a Fire smoke cloud is this hulk's (wrecks.md 5.3: centred on the vehicle's cell (CellX, CellY), started the tick after
+// the brew-up), not a burning building's.
+CONTENTION_API bool IsHulkCloud(const simcore::SmokeCloudView& Cloud, const simcore::Hulk& Hulk, int32 CellX, int32 CellY,
+	int64 BurnTicks);
 // Where a looping clip of ClipS is at AgeS, 0..1, started Phase (0..1) of the way in: wrecks side by side do not flicker in step.
 CONTENTION_API float LoopAge(float AgeS, float ClipS, float Phase);
 // #904: a clip's age 0..1 played fast at first and slowly at the end, 1 - (1 - T)^2 with T clamped to 0..1: a blast's dust
@@ -425,8 +445,18 @@ struct FBlastWeight
 	int32 LingerPuffs = 0;  // smoke left hanging and drifting after the column has gone
 	float LingerS = 0.f;
 	float LingerM = 0.f;    // a lingering puff's width at its largest
+	int32 Jets = 0;         // #1345: jets of dirt (or brick and plaster) thrown up and out in the first moment
 };
 CONTENTION_API FBlastWeight BlastWeightOf(EBlastSize Size);
+
+// #1345: a thrown chunk's flight under gravity (cm, cm/s, no drag): seconds until it is back down at GroundZ from StartZ with upward
+// speed Vz. 0 for a chunk that starts under the ground and never reaches it, or for a non-finite input.
+CONTENTION_API float ChunkFlightS(float StartZ, float Vz, float GroundZ);
+
+// #1345: the building an HE round of one step struck: the index of the BuildingHit event for the Impact at ImpactIndex (the same
+// weapon, the nearest within BuildingHitMatchM of its point), INDEX_NONE when it struck none.
+inline constexpr float BuildingHitMatchM = 3.f;
+CONTENTION_API int32 BuildingHitOf(TConstArrayView<simcore::CombatEvent> Events, int32 ImpactIndex);
 
 // The cosmetic drift of smoke that hangs (lingering blast smoke, a missile's streak), in m/s along sim x and y: one steady
 // breeze for the whole battle, so every cloud on screen leans the same way. The sim has no wind; nothing here is read by it.

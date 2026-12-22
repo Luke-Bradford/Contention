@@ -1,0 +1,27 @@
+# --showcase-stats (#1353): runs simcli twice, without and with the flag, and fails unless both print the same
+# final hash, only the second prints a "showcase" line, and that line is EXPECT.
+# cmake -DSIMCLI=<exe> -DARGS=<|-list> -DEXPECT=<the line> -P this
+string(REPLACE "|" ";" ARGS "${ARGS}")
+execute_process(COMMAND ${SIMCLI} ${ARGS} RESULT_VARIABLE code OUTPUT_VARIABLE plain ERROR_VARIABLE err)
+if(NOT code EQUAL 0)
+    message(FATAL_ERROR "plain run exited ${code}: ${err}")
+endif()
+execute_process(COMMAND ${SIMCLI} ${ARGS} --showcase-stats 1 RESULT_VARIABLE code OUTPUT_VARIABLE flagged
+                ERROR_VARIABLE err)
+message("${flagged}${err}")
+if(NOT code EQUAL 0)
+    message(FATAL_ERROR "flagged run exited ${code}: ${err}")
+endif()
+if(plain MATCHES "showcase hole")
+    message(FATAL_ERROR "a run without the flag prints a showcase line")
+endif()
+string(REGEX MATCH "showcase hole[^\r\n]*" line "${flagged}")
+if(NOT line STREQUAL EXPECT)
+    message(FATAL_ERROR "line     '${line}'\nexpected '${EXPECT}'")
+endif()
+string(REGEX MATCH "final hash [0-9a-f]+" a "${plain}")
+string(REGEX MATCH "final hash [0-9a-f]+" b "${flagged}")
+if(a STREQUAL "" OR NOT a STREQUAL b)
+    message(FATAL_ERROR "plain '${a}' != flagged '${b}'")
+endif()
+message("both: ${a}")

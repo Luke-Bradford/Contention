@@ -464,9 +464,9 @@ ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
 	{
 		return ESoldierAnim::Run; // the scramble to cover under fire (#824); on arrival the dive drops him
 	}
-	if (In.bReacting && !bMoving)
+	if ((In.bReacting || In.bBlastDown) && !bMoving)
 	{
-		// ContactReact (drills.md 3, 10): every man not running to cover goes to ground at once and fires from there.
+		// A blast near him (#1345) puts him down the same way. ContactReact (drills.md 3, 10): every man not running to cover goes to ground at once and fires from there.
 		if (bStanding)
 		{
 			return ESoldierAnim::Dive;

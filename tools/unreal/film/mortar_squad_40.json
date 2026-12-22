@@ -1,0 +1,4 @@
+{
+  "note": "#1345: the staged casualty test on greybox_01 (run_1345_squad.ps1): a mortar round on a rifle squad halted in the open at (488, 446), from 40 m.",
+  "keys": [{"t": 0, "at": [488, 446], "height": 40, "pitch": "bands", "move": "cut"}]
+}

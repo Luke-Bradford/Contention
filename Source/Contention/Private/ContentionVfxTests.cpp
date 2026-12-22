@@ -278,10 +278,10 @@ bool FContentionVfxMissTest::RunTest(const FString&)
 	}
 	Grid->setFeature(10, 10, simcore::Feature::Wall);
 	Grid->setTerrain(20, 20, simcore::TerrainClass::Field);
-	TestEqual(TEXT("wall cell"), SurfaceAt(&*Grid, FVector2f(21.f, 21.f)), FString(TEXT("wall")));
-	TestEqual(TEXT("field cell"), SurfaceAt(&*Grid, FVector2f(41.f, 41.f)), FString(TEXT("field")));
-	TestTrue(TEXT("off the map: no impact"), SurfaceAt(&*Grid, FVector2f(-5.f, 41.f)).IsEmpty());
-	TestTrue(TEXT("off the far edge: no impact"), SurfaceAt(&*Grid, FVector2f(200.f, 41.f)).IsEmpty());
+	TestEqual(TEXT("wall cell"), SurfaceAt(&*Grid, FVector2f(21.f, 21.f), nullptr), FString(TEXT("wall")));
+	TestEqual(TEXT("field cell"), SurfaceAt(&*Grid, FVector2f(41.f, 41.f), nullptr), FString(TEXT("field")));
+	TestTrue(TEXT("off the map: no impact"), SurfaceAt(&*Grid, FVector2f(-5.f, 41.f), nullptr).IsEmpty());
+	TestTrue(TEXT("off the far edge: no impact"), SurfaceAt(&*Grid, FVector2f(200.f, 41.f), nullptr).IsEmpty());
 	return true;
 }
 
@@ -558,15 +558,15 @@ bool FContentionVfxWreckTest::RunTest(const FString&)
 	TestEqual(TEXT("brew-up: ends"), WreckEndS(0.f, Look), 140.f);
 	TestEqual(TEXT("brew-up: nothing at the end"), WreckLevels(140.f, 0.f, Look).Grey, 0.f);
 
-	// Knocked out, catching at 20 s: grey thickens, the fire grows over CatchS, the grey giving way to it.
-	TestEqual(TEXT("ko: grey starts thin"), WreckLevels(0.f, 20.f, Look).Grey, 0.f);
-	TestEqual(TEXT("ko: grey half spread"), WreckLevels(5.f, 20.f, Look).Grey, 0.5f, 1e-5f);
-	TestEqual(TEXT("ko: no fire before it catches"), WreckLevels(19.f, 20.f, Look).Fire, 0.f);
+	// Catching at 20 s (look-dev only, Contention.FxWreck ko): grey thickens, the fire grows over CatchS, the grey giving way to it.
+	TestEqual(TEXT("late fire: grey starts thin"), WreckLevels(0.f, 20.f, Look).Grey, 0.f);
+	TestEqual(TEXT("late fire: grey half spread"), WreckLevels(5.f, 20.f, Look).Grey, 0.5f, 1e-5f);
+	TestEqual(TEXT("late fire: no fire before it catches"), WreckLevels(19.f, 20.f, Look).Fire, 0.f);
 	const FWreckLevels Catching = WreckLevels(22.5f, 20.f, Look);
-	TestEqual(TEXT("ko: fire half grown"), Catching.Fire, 0.5f, 1e-5f);
-	TestEqual(TEXT("ko: grey half gone"), Catching.Grey, 0.5f, 1e-5f);
-	TestEqual(TEXT("ko: full fire"), WreckLevels(30.f, 20.f, Look).Fire, 1.f);
-	TestEqual(TEXT("ko: ends after its fire and smoulder"), WreckEndS(20.f, Look), 160.f);
+	TestEqual(TEXT("late fire: fire half grown"), Catching.Fire, 0.5f, 1e-5f);
+	TestEqual(TEXT("late fire: grey half gone"), Catching.Grey, 0.5f, 1e-5f);
+	TestEqual(TEXT("late fire: full fire"), WreckLevels(30.f, 20.f, Look).Fire, 1.f);
+	TestEqual(TEXT("late fire: ends after its fire and smoulder"), WreckEndS(20.f, Look), 160.f);
 
 	// Knocked out, never catching: grey that hangs, then smoulders away.
 	TestEqual(TEXT("smoke only: no fire ever"), WreckLevels(30.f, -1.f, Look).Fire, 0.f);
@@ -769,15 +769,12 @@ bool FContentionVfxBrewUpTest::RunTest(const FString&)
 	TestEqual(TEXT("no wind_to_deg: default"), Config.BrewUp.WindToDeg, FBrewUp().WindToDeg);
 	TestTrue(TEXT("wreck keys parse"),
 		ParseConfig(TEXT("{\"weapon_classes\": {}, \"weapons\": {}, \"hits\": {\"brew_up\": {\"burn_s\": 1e300, "
-						 "\"smoulder_s\": 1e300, \"grey_hold_s\": -5, \"catch_s\": 4, \"ko_fire_chance\": 2, \"ko_fire_from_s\": 20, "
-						 "\"ko_fire_to_s\": 10, \"jets_per_s\": 1000, \"jet_m\": 0, \"wind_mps\": 99, \"wind_to_deg\": 1e300}}}"),
+						 "\"smoulder_s\": 1e300, \"grey_hold_s\": -5, \"catch_s\": 4, \"jets_per_s\": 1000, \"jet_m\": 0, \"wind_mps\": 99, \"wind_to_deg\": 1e300}}}"),
 			Config, Error));
 	TestEqual(TEXT("burn_s capped at an hour"), Config.BrewUp.BurnS, 3600.f);
 	TestEqual(TEXT("smoulder_s capped at an hour"), Config.BrewUp.SmoulderS, 3600.f);
 	TestEqual(TEXT("grey_hold_s not negative"), Config.BrewUp.GreyHoldS, 0.f);
 	TestEqual(TEXT("catch_s read"), Config.BrewUp.CatchS, 4.f);
-	TestEqual(TEXT("ko_fire_chance at most 1"), Config.BrewUp.KoFireChance, 1.f);
-	TestEqual(TEXT("ko_fire_to_s not before ko_fire_from_s"), Config.BrewUp.KoFireToS, 20.f);
 	TestEqual(TEXT("jets_per_s capped"), Config.BrewUp.JetsPerS, 30.f);
 	TestTrue(TEXT("jet_m kept positive"), Config.BrewUp.JetM > 0.f);
 	TestEqual(TEXT("wind_mps capped"), Config.BrewUp.WindMps, 30.f);
@@ -902,6 +899,32 @@ bool FContentionVfxBlastWeightTest::RunTest(const FString&)
 	TestTrue(TEXT("shock rings grow"), G.ShockRingM < M.ShockRingM && M.ShockRingM < H.ShockRingM);
 	TestTrue(TEXT("smoke hangs longer for bigger blasts"), G.LingerS < M.LingerS && M.LingerS < H.LingerS);
 	TestTrue(TEXT("debris flies faster for bigger blasts"), G.DebrisMps < M.DebrisMps && M.DebrisMps < H.DebrisMps);
+
+	// #1345: jets grow with the blast; a chunk's flight; which building an Impact struck.
+	TestTrue(TEXT("jets grow"), G.Jets > 0 && G.Jets < M.Jets && M.Jets < H.Jets);
+	TestEqual(TEXT("up at 9.8 m/s from the ground: two seconds"), ChunkFlightS(0.f, 980.f, 0.f), 2.f, 1e-4f);
+	TestEqual(TEXT("dropped 4.9 m: one second"), ChunkFlightS(490.f, 0.f, 0.f), 1.f, 1e-4f);
+	TestEqual(TEXT("ground it never climbs to: none"), ChunkFlightS(0.f, 100.f, 500.f), 0.f);
+	TestEqual(TEXT("NaN: none"), ChunkFlightS(std::numeric_limits<float>::quiet_NaN(), 100.f, 0.f), 0.f);
+	{
+		TArray<simcore::CombatEvent> Step;
+		Step.SetNum(4);
+		Step[0].type = simcore::CombatEventType::Impact;
+		Step[0].weapon = 7;
+		Step[0].at = {simcore::Scalar(100), simcore::Scalar(50)};
+		Step[1] = Step[2] = Step[3] = Step[0];
+		for (int32 I = 1; I < 4; ++I)
+		{
+			Step[I].type = simcore::CombatEventType::BuildingHit;
+		}
+		Step[1].at = {simcore::Scalar(102), simcore::Scalar(50)};
+		Step[2].at = {simcore::Scalar(101), simcore::Scalar(50)};
+		Step[3].weapon = 8; // another weapon's hit on the same spot
+		TestEqual(TEXT("the nearest hit of its own weapon"), BuildingHitOf(Step, 0), 2);
+		Step[1].at = Step[2].at = {simcore::Scalar(110), simcore::Scalar(50)};
+		TestEqual(TEXT("none within reach"), BuildingHitOf(Step, 0), static_cast<int32>(INDEX_NONE));
+		TestEqual(TEXT("no such event"), BuildingHitOf(Step, 9), static_cast<int32>(INDEX_NONE));
+	}
 
 	TestTrue(TEXT("rockets have a motor"), HasMotor(TEXT("rocket")));
 	TestTrue(TEXT("missiles have a motor"), HasMotor(TEXT("missile")));

@@ -251,6 +251,10 @@ bool FContentionUnitArtSoldierAnimTest::RunTest(const FString&)
 		In.bWalkingToCover = true;
 	}) == ESoldierAnim::Run);
 	TestTrue(TEXT("contact: and drops on arrival"), Drill(ESoldierAnim::Run, 0.f, Reacting) == ESoldierAnim::Dive);
+	const auto NearBlast = [](FSoldierAnimInput& In) { In.bBlastDown = true; }; // #1345
+	TestTrue(TEXT("a blast near him: a standing man dives"), Drill(ESoldierAnim::Idle, 0.f, NearBlast) == ESoldierAnim::Dive);
+	TestTrue(TEXT("a blast near him: a kneeling man lies"), Drill(ESoldierAnim::Kneel, 0.f, NearBlast) == ESoldierAnim::Prone);
+	TestTrue(TEXT("a blast near him: a man on the move keeps moving"), Drill(ESoldierAnim::Walk, 1.2f, NearBlast) == ESoldierAnim::Walk);
 	TestTrue(TEXT("the dive plays out"), Drill(ESoldierAnim::Dive, 0.f, [](FSoldierAnimInput&) {}) == ESoldierAnim::Dive);
 	const auto Wounded = [](FSoldierAnimInput& In) { In.bWounded = true; };
 	TestTrue(TEXT("wounded on his feet: goes down"), Drill(ESoldierAnim::Walk, 0.f, Wounded) == ESoldierAnim::Dive);

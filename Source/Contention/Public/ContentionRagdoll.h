@@ -89,6 +89,37 @@ struct CONTENTION_API FBody
 	void Step(const FGround& Ground);
 };
 
+// #1345: how an HE blast throws the man it killed. Within ThrowInnerX times the round's inner_m (combat_rules.json he.weapons, where
+// the sim kills outright) he leaves the ground: Body moves all of him (cm/s), most beside the round, none at that edge. Further out
+// Push knocks him over, away from the blast. A bigger round throws harder (the root of inner_m over a 120 mm mortar's 5 m, 0.5-1.3).
+struct FBlastThrow
+{
+	FVector Body = FVector::ZeroVector;
+	FVector Push = FVector::ZeroVector;
+};
+inline constexpr float ThrowInnerX = 2.f;
+inline constexpr float ThrowOutCmPerSec = 480.f;
+inline constexpr float ThrowUpCmPerSec = 460.f;
+inline constexpr float BlastKnockCmPerSec = 260.f;
+// A death or a wound shown up to this long after the blast went off is its own (a frame or two, however slow); a wounded man who
+// dies later just goes limp.
+inline constexpr float BlastDeathWindowS = 0.5f;
+// A living or wounded man a blast knocks down (#1345): he falls as a ragdoll for KnockFallS, then eases into his lying clip over KnockEaseS
+// (at once when he runs on, or is dragged or carried off). The sim owns his place, so he is only lifted (this share of the throw's lift).
+inline constexpr float KnockFallS = 1.3f;
+inline constexpr float KnockEaseS = 0.7f;
+inline constexpr float KnockLiftX = 0.2f;
+// How much of the ragdoll is drawn AgeS after the knock: 1 while he falls, 0 once his clip has him.
+constexpr float KnockWeight(float AgeS)
+{
+	return AgeS <= KnockFallS ? 1.f : AgeS >= KnockFallS + KnockEaseS ? 0.f : 1.f - (AgeS - KnockFallS) / KnockEaseS;
+}
+// Away: along the ground from the blast to him (unit). ClearCm: the open ground that way before a wall or a building; he is thrown no
+// further than that.
+CONTENTION_API FBlastThrow BlastThrow(const FVector& Away, float DistM, float InnerM, float ClearCm);
+// How far (cm) BlastThrow's body carries him before he is back at the height he left (no drag).
+CONTENTION_API float ThrowReachCm(const FVector& Body);
+
 // Radius of each point above the ground (cm): the flesh around the joint.
 CONTENTION_API float PointRadius(EPoint Point);
 

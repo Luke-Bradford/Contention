@@ -334,7 +334,8 @@ void UContentionAudioComponent::PresentStep(TConstArrayView<CombatEvent> Events,
 	UpdateListener(); // distance, delay, layers and gain are fixed when the sound is scheduled (3.4)
 	const simcore::World& Sim = *Subsystem->GetSim();
 	const simcore::DataTables& Data = *Subsystem->GetData();
-	const simcore::GameplayGrid* Grid = Subsystem->GetGrid();
+	const simcore::GameplayGrid* Grid = Subsystem->GetLiveGrid();
+	const simcore::CombatRules* Rules = Data.combat.has_value() ? &*Data.combat : nullptr;
 	const uint32 Soldiers = static_cast<uint32>(Sim.soldierCount());
 	const simcore::PlayerId Local = UContentionSimSubsystem::GetLocalPlayer();
 	const bool bFog = ContentionFog::IsFogOn();
@@ -390,7 +391,7 @@ void UContentionAudioComponent::PresentStep(TConstArrayView<CombatEvent> Events,
 		{
 		case ContentionVfx::EOutcome::Cover:
 			End2 = Data.combat.has_value() ? ContentionImpacts::CoverImpactPoint(Grid, *Data.combat, S2, T2) : T2;
-			Surface = ContentionVfx::SurfaceAt(Grid, End2);
+			Surface = ContentionVfx::SurfaceAt(Grid, End2, Rules);
 			Surface = Surface.IsEmpty() ? FString(TEXT("wall")) : Surface;
 			break;
 		case ContentionVfx::EOutcome::DirectHe:
@@ -401,7 +402,7 @@ void UContentionAudioComponent::PresentStep(TConstArrayView<CombatEvent> Events,
 			FRandomStream R = ContentionVfx::CosmeticStream(Step, I);
 			End2 = ContentionVfx::MissEnd(R, S2, T2, VClass.ImpactScale, static_cast<float>(Data.weapons[E.weapon].rangeM),
 				UnitOf(E.target), Vfx, [&] { return Data.combat.has_value() ? ContentionImpacts::CoverImpactPoint(Grid, *Data.combat, S2, T2) : T2; });
-			Surface = ContentionVfx::SurfaceAt(Grid, End2);
+			Surface = ContentionVfx::SurfaceAt(Grid, End2, Rules);
 			break;
 		}
 		default: break;
@@ -576,7 +577,7 @@ void UContentionAudioComponent::PresentStep(TConstArrayView<CombatEvent> Events,
 				{
 					const FVector2f End2 = Data.combat.has_value()
 						? ContentionImpacts::CoverImpactPoint(Grid, *Data.combat, Pos(E.shooter), At) : At;
-					const FString Surface = ContentionVfx::SurfaceAt(Grid, End2);
+					const FString Surface = ContentionVfx::SurfaceAt(Grid, End2, Rules);
 					if (const FString* Set = Config.Surfaces.Find(Surface.IsEmpty() ? FString(TEXT("wall")) : Surface))
 					{
 						ScheduleAt(*Set, End2, HeardFromFocus(End2), Config.ImpactLevelDb, Now + Delay(Heard, Prop), nullptr, Step, I,
@@ -975,7 +976,9 @@ void UContentionAudioComponent::UpdateBeds(float Now)
 		return;
 	}
 	NextBedSample = Now + Config.BedUpdateS;
-	const simcore::GameplayGrid* Grid = Subsystem->GetGrid();
+	const simcore::GameplayGrid* Grid = Subsystem->GetLiveGrid();
+	const simcore::DataTables* Data = Subsystem->GetData();
+	const simcore::CombatRules* Rules = Data && Data->combat ? &*Data->combat : nullptr;
 	TArray<FString> Surfaces;
 	const float Cell = static_cast<float>(simcore::kCellSizeM);
 	const float R = Config.BedSampleRadiusM;
@@ -985,7 +988,7 @@ void UContentionAudioComponent::UpdateBeds(float Now)
 		{
 			if (X * X + Y * Y <= R * R)
 			{
-				const FString S = ContentionVfx::SurfaceAt(Grid, Focus2 + FVector2f(X, Y));
+				const FString S = ContentionVfx::SurfaceAt(Grid, Focus2 + FVector2f(X, Y), Rules);
 				if (!S.IsEmpty())
 				{
 					Surfaces.Add(S);

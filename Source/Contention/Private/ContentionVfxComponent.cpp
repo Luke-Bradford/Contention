@@ -93,6 +93,20 @@ constexpr uint32 BurningSalt = 15485863u;
 constexpr uint32 BrewUpFireballSalt = 0xB12E0Fu; // #907 step 5: the brew-up fireball's own stream, apart from the wreck's fire
 constexpr float MuzzleLightCandela = 0.06f;
 constexpr float BlastLightCandela = 2.f;
+// #1345, BlastBurst: the flash, its afterglow and its light (seconds, candela at a 3 m flash; the overcast sun is 1 lux, #221), the
+// jets' drag (1/s) and the share of the surface's colour the thrown soil has (subsoil is darker), and how long chunks lie.
+constexpr uint32 BurstSalt = 0x1345B0u;
+constexpr float BurstFlashS = 0.16f;
+constexpr float BurstFireS = 0.4f;
+constexpr float BurstLightS = 0.3f;
+constexpr float BurstLightCandela = 35.f;
+constexpr float BurstJetDrag = 3.5f;
+constexpr float BurstSoilShade = 0.4f;
+constexpr float BurstChunkLieS = 5.f;
+constexpr float BurstChunkMinPx = 2.f;
+const FLinearColor BurstSubsoil(0.085f, 0.058f, 0.036f);
+const FLinearColor BrickChunk(0.24f, 0.075f, 0.04f);
+const FLinearColor TileChunk(0.3f, 0.06f, 0.03f);
 constexpr int32 MuzzleLightPool = 16; // vfx.json budget.muzzle_lights caps the ones used
 constexpr int32 BlastLightPool = 8;
 constexpr int32 FireLightPool = 6; // #907: the burning wrecks nearest the camera's focus light the ground
@@ -1641,23 +1655,192 @@ void UContentionVfxComponent::WindowPuff(const FString& WeaponId, const FVector&
 	Linger(Base, Time + 0.2f, 6.f, Width * 0.6f, Width * 1.6f, StreakSmoke, 0.3f, 25.f, Config.ReadSecondary, R);
 }
 
-void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, float Time, uint32 Seed)
+bool UContentionVfxComponent::BlastFace(TConstArrayView<CombatEvent> Events, int32 ImpactIndex, FVector& OutAt, FVector& OutFace) const
+{
+	const int32 Hit = BuildingHitOf(Events, ImpactIndex);
+	const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
+	const AContentionMapView* Map = Subsystem ? Subsystem->GetMapView() : nullptr;
+	if (Hit == INDEX_NONE || !Sim || !Map || Events[Hit].building >= Sim->buildingCount())
+	{
+		return false;
+	}
+	const CombatEvent& E = Events[Hit];
+	const bool bRoof = E.sectionKind == simcore::HitKind::Roof;
+	if (!Map->BuildingSurfacePoint(E.building, bRoof, FVector2f(E.at.x, E.at.y), E.storey, OutAt))
+	{
+		return false;
+	}
+	OutFace = FVector::UpVector;
+	const simcore::BuildingInfo& Info = Sim->buildingInfo(E.building);
+	if (!bRoof && E.face < Info.faceNormal.size())
+	{
+		const simcore::Vec2 N = Info.faceNormal[E.face];
+		OutFace = FVector(static_cast<double>(N.x), -static_cast<double>(N.y), 0.0).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector); // sim y is world -Y
+	}
+	return true;
+}
+
+void UContentionVfxComponent::BlastBurst(const FBlast& B, const FBlastWeight& W, const FString& Surface, const FVector& At, float Time,
+	uint32 Effect, uint32 Seed, const FVector* Face, bool bNiagara)
+{
+	FRandomStream R(static_cast<int32>(HashCombine(Seed, BurstSalt)));
+	const FPuffLook& Look = Config.SurfaceOf(Surface.IsEmpty() ? FString(TEXT("open")) : Surface);
+	// Only a building or a wall throws masonry: under grass, a road or the village's "urban" cells (concrete, for small arms) is earth.
+	const bool bMasonry = Face || Surface == TEXT("building") || Surface == TEXT("wall");
+	const FVector Up = Face ? (*Face + FVector(0, 0, 0.7f)).GetSafeNormal() : FVector::UpVector; // off a wall: out and up
+	const FVector Base = At + (Face ? *Face * 40.f : FVector(0, 0, 30.f));
+	const float FlashCm = FMath::Max(B.FlashM * CmPerMetre, PxToCm(At, Config.BlastFlashMinPx));
+	const float ColumnCm = B.ColumnM * CmPerMetre;
+	const FLinearColor Dust = ImpactDust(Look.Colour, Config);
+
+	// 1. The flash: a white core and a wide orange glow for a tenth of a second or two, then a short fire-coloured afterglow; the light
+	// it throws on the ground, the walls and the men.
+	{
+		TGuardValue<uint8> Tag(ReadTag, ReadBlastFlash);
+		const FVector Mid = Base + Up * FlashCm * 0.35f;
+		Add(EKind::Glow, Mid, Time, BurstFlashS, FlashCm * 2.f, FlashCm * 2.8f, Fireball * (FireballGlow * 1.6f), Effect).Read = Config.ReadBlast;
+		Add(EKind::Glow, Mid, Time, BurstFlashS, FlashCm * 1.1f, FlashCm * 1.3f, FLinearColor(1.f, 0.9f, 0.7f) * (FireballGlow * 2.5f), Effect).Read =
+			Config.ReadBlast;
+		FParticle& Star = Add(EKind::Flash, Mid, Time, BurstFlashS * 0.7f, FlashCm * 2.6f, FlashCm * 3.4f, Fireball * (FireballGlow * 1.5f), Effect);
+		Star.Roll = R.FRandRange(0.f, 360.f);
+		Star.Read = Config.ReadBlast;
+		for (int32 K = 0; K < 4; ++K)
+		{
+			const FVector From = Mid + RandomUnit(R) * FlashCm * 0.35f; // one draw a line here: the order in an argument list is open (#1059)
+			const float Life = BurstFireS * R.FRandRange(0.7f, 1.2f);
+			const float Swell = FlashCm * R.FRandRange(0.8f, 1.2f);
+			FParticle& P = Add(EKind::Glow, From, Time + 0.03f, Life, FlashCm * 0.5f, Swell, FLinearColor(1.f, 0.42f, 0.12f) * FireballGlow, Effect);
+			P.Vel = (Up + RandomUnit(R) * 0.6f) * FlashCm * 1.5f;
+			P.Drag = 3.f;
+			P.Read = Config.ReadBlast;
+		}
+		LightRequests.Add({Base + Up * 200.f, Time, BurstLightS, 8.f * B.FlashM * CmPerMetre, BurstLightCandela * FMath::Square(B.FlashM / 3.f), true});
+	}
+
+	// 2. Jets of thrown earth: dense dark streaks up and out, up to column_m, which slow, sag and thin within the column's first half.
+	{
+		TGuardValue<uint8> Tag(ReadTag, ReadBlastDirt);
+		constexpr int32 PerJet = 11; // enough to overlap: a jet reads as one streak, not as beads
+		const FLinearColor Thrown = bMasonry ? ColumnSoil(Look.Colour, true, Config)
+			: FMath::Lerp(Look.Colour * BurstSoilShade, BurstSubsoil, 0.7f); // under any surface, a paved road too, there is earth
+		for (int32 J = 0; J < W.Jets; ++J)
+		{
+			const float Lean = J == 0 ? 0.1f : R.FRandRange(0.3f, 0.75f);
+			const FVector Dir = (Up + RandomUnit(R) * Lean).GetSafeNormal();
+			const float Reach = ColumnCm * (J == 0 ? 1.f : R.FRandRange(0.45f, 0.9f));
+			const float Shade = R.FRandRange(0.75f, 1.2f);
+			for (int32 K = 0; K < PerJet; ++K)
+			{
+				const float Along = (K + 1.f) / PerJet;
+				const float Width = ColumnCm * FMath::Lerp(0.34f, 0.14f, Along); // broad at the foot, thin at the tip
+				FParticle& P = Add(EKind::Puff, Base, Time + 0.02f, B.ColumnS * R.FRandRange(0.35f, 0.6f), Width * 0.4f, Width * 1.5f,
+					Thrown * Shade, Effect);
+				P.Vel = Dir * Reach * Along * BurstJetDrag; // v0 / drag = the reach
+				P.Drag = BurstJetDrag;
+				P.Gravity = 350.f;
+				P.Alpha0 = 0.8f;
+				P.Read = Config.ReadBlast;
+				P.Cell = static_cast<uint8>(R.RandRange(0, 3));
+				P.Roll = R.FRandRange(0.f, 360.f);
+				P.Spin = R.FRandRange(-40.f, 40.f);
+			}
+		}
+	}
+
+	// 3. Chunks thrown out that land and lie: clods, or brick, plaster and tile off a building or a wall.
+	if (!IsFar())
+	{
+		TGuardValue<uint8> Tag(ReadTag, ReadBlastChunks);
+		for (int32 K = 0; K < W.Debris * 2; ++K)
+		{
+			FVector Dir = (Up + RandomUnit(R) * 0.8f).GetSafeNormal();
+			Dir.Z = FMath::Max(Dir.Z, 0.15);
+			const FVector Vel = Dir * W.DebrisMps * CmPerMetre * R.FRandRange(0.35f, 1.f);
+			const float Size = R.FRandRange(12.f, 30.f) * FMath::Sqrt(B.FlashM / 3.f);
+			// Where it comes down: the drawn ground there (one step: the flight to the blast's own ground picks the point).
+			const float FootZ = static_cast<float>(Ground(ContentionCoords::ToSim(At)).Z);
+			const FVector Down = Base + Vel * ChunkFlightS(static_cast<float>(Base.Z), static_cast<float>(Vel.Z), FootZ);
+			const float RestZ = static_cast<float>(Ground(ContentionCoords::ToSim(Down)).Z);
+			const float Flight = ChunkFlightS(static_cast<float>(Base.Z), static_cast<float>(Vel.Z), RestZ);
+			const float Pick = R.FRand();
+			const FLinearColor Chunk = !bMasonry ? FMath::Lerp(Look.Colour * 0.3f, BurstSubsoil, 0.5f) : Pick < 0.45f ? BrickChunk : Pick < 0.7f ? TileChunk : Dust * 0.8f;
+			FParticle& P = Add(EKind::Puff, Base, Time, Flight + BurstChunkLieS * R.FRandRange(0.7f, 1.3f), Size, Size, Chunk, Effect);
+			P.Vel = Vel;
+			P.Gravity = 980.f;
+			P.Alpha0 = 3.f; // solid until the last third of its life (opacity is clamped at 1)
+			P.bLands = true;
+			P.RestZ = RestZ;
+			P.Read = Config.ReadBlast;
+			P.MinPx = BurstChunkMinPx;
+			P.Cell = static_cast<uint8>(K % 4);
+			P.Roll = R.FRandRange(0.f, 360.f);
+			P.Spin = R.FRandRange(-300.f, 300.f);
+		}
+	}
+
+	// 4. The ground shock ring: pale dust jumping off the ground in a circle that runs out ahead of everything else.
+	if (bNiagara && !Face && W.ShockRingM > 0.f && W.ShockRingS > 0.f)
+	{
+		TGuardValue<uint8> Tag(ReadTag, ReadBlastRing);
+		const float RingCm = W.ShockRingM * CmPerMetre;
+		constexpr int32 Shock = 72; // overlapping and thin: one skirt of dust, not a circle of puffs
+		for (int32 K = 0; K < Shock; ++K)
+		{
+			const float A = (K + R.FRandRange(-0.3f, 0.3f)) * UE_TWO_PI / Shock;
+			const FVector Out(FMath::Cos(A), FMath::Sin(A), 0.f);
+			const float Life = W.ShockRingS * R.FRandRange(2.f, 4.f);
+			const float Wide = RingCm * R.FRandRange(0.18f, 0.28f);
+			FParticle& P = Add(EKind::Puff, At + FVector(0, 0, 5.f) + Out * FlashCm * 0.3f, Time, Life, RingCm * 0.08f, Wide, FMath::Lerp(Dust, FLinearColor::White, 0.25f), Effect);
+			// v0 / drag = the radius, 95 % of it by 3 x ring_s.
+			P.Vel = Out * RingCm * R.FRandRange(0.55f, 0.9f) / W.ShockRingS;
+			P.Drag = 1.f / W.ShockRingS;
+			P.Alpha0 = 0.24f;
+			P.Read = Config.ReadBlast;
+			P.Cell = static_cast<uint8>(K % 4);
+			P.Roll = R.FRandRange(0.f, 360.f);
+		}
+	}
+
+	// 5. Smoke that hangs over the strike and drifts off with the wind (the sprites' look lays its own).
+	if (bNiagara)
+	{
+		TGuardValue<uint8> Tag(ReadTag, ReadBlastSmoke);
+		const float LingerCm = W.LingerM * CmPerMetre;
+		const FLinearColor Smoke = FMath::Lerp(LingerSmoke, Look.Colour * BurstSoilShade, 0.4f);
+		for (int32 K = 0; K < W.LingerPuffs; ++K)
+		{
+			const float OffX = R.FRandRange(-0.3f, 0.3f);
+			const float OffY = R.FRandRange(-0.3f, 0.3f);
+			const float OffZ = R.FRandRange(0.05f, 0.4f);
+			const float From = Time + R.FRandRange(0.15f, 0.8f);
+			const float Rise = R.FRandRange(30.f, 70.f);
+			Linger(Base + FVector(OffX, OffY, OffZ) * LingerCm, From, W.LingerS, LingerCm * 0.4f, LingerCm, Smoke, 0.5f, Rise, Config.ReadBlast, R);
+		}
+	}
+}
+
+void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, float Time, uint32 Seed, const FVector* Face)
 {
 	const FBlast& B = Config.BlastOf(WeaponId);
 	const FBlastWeight W = BlastWeightOf(BlastSizeOf(WeaponId, Config.ClassOf(WeaponId).Name)); // #819
 	const uint32 Id = Admit(EPool::Blasts, ERung::Never, At, Time + B.ColumnS, Time);
 	++NumBlasts;
 	FRandomStream R(static_cast<int32>(Seed));
-	const FString Surface = SurfaceAt(Subsystem->GetGrid(), ContentionCoords::ToSim(At));
+	const FString Surface = SurfaceHere(ContentionCoords::ToSim(At));
 	const FPuffLook& Ground = Config.SurfaceOf(Surface.IsEmpty() ? FString(TEXT("open")) : Surface); // off the map: open
-	const bool bWater = Surface == TEXT("water");
-	const bool bBuilding = Surface == TEXT("building");
+	const bool bWater = Surface == TEXT("water") && !Face;
+	const bool bBuilding = Face || Surface == TEXT("building");
 	const float ColumnMul = Surface == TEXT("marsh") ? 0.7f : 1.f;
 	// Readable at every height (7.1): flash >= 6 px, column >= 12 px tall.
 	const float FlashCm = FMath::Max(B.FlashM * CmPerMetre, PxToCm(At, Config.BlastFlashMinPx));
 	const float ColumnCm = B.ColumnM * CmPerMetre * ColumnMul;
 	const float Grow = FMath::Max(1.f, PxToCm(At, Config.BlastColumnMinPx) / FMath::Max(1.f, ColumnCm));
 	const FVector Base = At + FVector(0, 0, 30.f);
+
+	if (!bWater)
+	{
+		BlastBurst(B, W, bBuilding ? FString(TEXT("building")) : Surface, At, Time, Id, Seed, Face, ShellImpactActive() && !bBuilding); // #1345
+	}
 
 	// #904: on open ground the layered Niagara impact replaces layers 1-3c below (flash, light, fireball, column, debris, dust,
 	// lingering smoke); the scorch decal and the camera shake stay. Water and buildings keep the old look for now.
@@ -1782,6 +1965,9 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 				P.Spin = R.FRandRange(-200.f, 200.f);
 			}
 		}
+	}
+	if (!bWater && !Face) // #1345: a round on a wall or a roof raises no ring on the ground
+	{
 		// 3. Dust ring: low and spreading to ring_m over 1 s, fading by column_s. None on water.
 		const FLinearColor Dust = ImpactDust(Ground.Colour, Config);
 		const int32 Ring = 18; // #341: overlapping, so the ring reads as one skirt of dust rather than separate blobs
@@ -2111,7 +2297,7 @@ void UContentionVfxComponent::VeerMissile(FTracer& T, FVector2f Target2, float N
 	const FVector Head = T.From + (T.To - T.From) * FMath::Clamp((Now - T.Born) / Span, 0.f, 1.f);
 	FRandomStream R(static_cast<int32>(Seed));
 	const FVector2f End2 = MissileVeerPoint(R, Target2);
-	const FString Surface = SurfaceAt(Subsystem->GetGrid(), End2);
+	const FString Surface = SurfaceHere(End2);
 	const bool bImpact = !Surface.IsEmpty(); // off the map: it flies on, no strike
 	const FVector End = bImpact ? Ground(End2) : ContentionCoords::ToWorld(End2, Ground(Target2).Z);
 	T.bResolved = true;
@@ -2217,7 +2403,7 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 	}
 	const simcore::World& Sim = *Subsystem->GetSim();
 	const simcore::DataTables& Data = *Subsystem->GetData();
-	const simcore::GameplayGrid* Grid = Subsystem->GetGrid();
+	const simcore::GameplayGrid* Grid = Subsystem->GetLiveGrid();
 	const uint32 Soldiers = static_cast<uint32>(Sim.soldierCount());
 	while (ShotCounter.Num() < static_cast<int32>(Soldiers))
 	{
@@ -2292,7 +2478,7 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		case EOutcome::Cover:
 			End2 = Data.combat.has_value() ? ContentionImpacts::CoverImpactPoint(Grid, *Data.combat, S2, T2) : T2;
 			End = Ground(End2, 100.f);
-			Surface = SurfaceAt(Grid, End2);
+			Surface = SurfaceHere(End2);
 			break;
 		case EOutcome::DirectHe:
 		{
@@ -2311,11 +2497,11 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			bool bNear = false;
 			End2 = MissEnd(R, S2, T2, Class.ImpactScale, static_cast<float>(Data.weapons[E.weapon].rangeM), UnitOf(E.target), Config,
 				[&] { return Data.combat.has_value() ? ContentionImpacts::CoverImpactPoint(Grid, *Data.combat, S2, T2) : T2; }, &bNear);
-			Surface = SurfaceAt(Grid, End2);
+			Surface = SurfaceHere(End2);
 			bImpact = !Surface.IsEmpty(); // off the map: the tracer still goes there, no impact (2.2)
-			// A near miss on a wall or a building strikes its face at chest height, as a CoverHit does; on the ground, the ground.
-			const bool bFace = bNear && (Surface == TEXT("wall") || Surface == TEXT("building") || Surface == TEXT("hedge"));
-			bNearFace = bFace && Surface != TEXT("hedge");
+			// A near miss on a wall, a building or a hull strikes its face at chest height, as a CoverHit does; on the ground, the ground.
+			bNearFace = bNear && (Surface == TEXT("wall") || Surface == TEXT("building"));
+			const bool bFace = bNearFace || (bNear && (Surface == TEXT("hedge") || Surface == HulkSurface));
 			End = bImpact ? Ground(End2, bFace ? 100.f : 0.f) : ContentionCoords::ToWorld(End2, Ground(T2).Z);
 			NumNearMisses += bNear ? 1 : 0;
 			break;
@@ -2503,8 +2689,13 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			}
 			break;
 		case EOutcome::DirectHe:
-			Blast(UTF8_TO_TCHAR(Data.weapons[E.weapon].id.c_str()), End, Arrive, Seed);
+		{
+			FVector FaceAt, Face;
+			const bool bFace = BlastFace(Events, Pair.End[I], FaceAt, Face);
+			Blast(UTF8_TO_TCHAR(Data.weapons[E.weapon].id.c_str()), bFace ? FaceAt : End, Arrive, Seed, bFace ? &Face : nullptr);
+			BlastsLaid.Add({End2, Arrive, E.weapon});
 			break;
+		}
 		case EOutcome::Hit:
 		{
 			// The sim's Bounce or Penetration for this Hit (#151); the armour guess only for a sim without the rules.
@@ -2598,7 +2789,10 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 				}
 				else
 				{
-					Blast(Weapon, At, Now, Seed);
+					FVector FaceAt, Face;
+					const bool bFace = BlastFace(Events, I, FaceAt, Face);
+					Blast(Weapon, bFace ? FaceAt : At, Now, Seed, bFace ? &Face : nullptr);
+					BlastsLaid.Add({FVector2f(E.at.x, E.at.y), Now, E.weapon});
 				}
 			}
 			break;
@@ -2732,7 +2926,7 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			const FVector2f End2 = Data.combat.has_value() ? ContentionImpacts::CoverImpactPoint(Grid, *Data.combat, Pos(E.shooter), Pos(E.target))
 														   : Pos(E.target);
 			End = Ground(End2, 100.f);
-			const FString Surface = SurfaceAt(Grid, End2);
+			const FString Surface = SurfaceHere(End2);
 			ImpactPuff(Surface.IsEmpty() ? FString(TEXT("wall")) : Surface, Class.ImpactScale, End, Now, ERung::HitPuff, Seed);
 		}
 		else
@@ -2792,6 +2986,11 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		const float* Delay = OutDeathDelay.Find(E.target);
 		FBurning& B = AddWreck(Ground(Pos(E.target), BurningRoofCm), Now + (Delay ? *Delay : 0.f), bBrewUp,
 			HashCombine(Step, static_cast<uint32>(I) + BurningSalt));
+		if (bBrewUp)
+		{
+			B.Vehicle = static_cast<int32>(E.target);
+			B.DelayS = Delay ? *Delay : 0.f;
+		}
 		ContentionUnitArt::FWreckAnchors Anchors;
 		if (BattleView->WreckAnchors(E.target, bBrewUp, Anchors))
 		{
@@ -2807,17 +3006,13 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 
 UContentionVfxComponent::FBurning& UContentionVfxComponent::AddWreck(const FVector& Roof, float Start, bool bBrewUp, uint32 Seed)
 {
-	const FBrewUp& Look = Config.BrewUp;
 	FBurning& B = Burning.AddDefaulted_GetRef();
 	B.At = Roof;
 	B.Start = Start;
 	B.bBrewUp = bBrewUp;
 	B.Random.Initialize(static_cast<int32>(Seed));
 	B.Phase = B.Random.FRand();
-	// A knocked-out vehicle catches KoFireChance of the time, a little after it stops (never at 0, which is a brew-up's
-	// at-once fire in WreckLevels).
-	const bool bCatches = B.Random.FRand() < Look.KoFireChance;
-	B.FireFromS = bBrewUp ? 0.f : bCatches ? FMath::Max(0.1f, B.Random.FRandRange(Look.KoFireFromS, Look.KoFireToS)) : -1.f;
+	B.FireFromS = bBrewUp ? 0.f : -1.f; // a knocked-out vehicle never burns: the sim says it is cold cover (wrecks.md 9)
 	B.SmokeAt = Roof;
 	return B;
 }
@@ -2930,7 +3125,7 @@ void UContentionVfxComponent::EmitHullFires(float Now)
 			continue;
 		}
 		const float Age = Now - B.Start;
-		const ContentionHullFire::FLevels L = ContentionHullFire::LevelsAt(Age, B.FireFromS, Look.SmokeRiseMps, Look);
+		const ContentionHullFire::FLevels L = ContentionHullFire::LevelsAt(Age, B.FireFromS, Look.SmokeRiseMps, LookOf(B));
 		if (L.IsEmpty())
 		{
 			continue;
@@ -2994,14 +3189,74 @@ FVector UContentionVfxComponent::WindCmps() const
 	return ContentionCoords::ToWorld(FMath::Sin(Rad), FMath::Cos(Rad)) * Look.WindMps; // ToWorld is linear: a direction in cm
 }
 
+FBrewUp UContentionVfxComponent::LookOf(const FBurning& B) const
+{
+	// A plain copy of FBrewUp (floats and colours, nothing on the heap), a few times per live wreck per frame.
+	static_assert(std::is_trivially_copyable_v<FBrewUp> && sizeof(FBrewUp) <= 256);
+	FBrewUp Look = Config.BrewUp;
+	if (B.BurnS >= 0.f)
+	{
+		Look.BurnS = B.BurnS;
+		Look.FadeS = FMath::Min(B.FadeS, B.BurnS);
+	}
+	return Look;
+}
+
+void UContentionVfxComponent::SyncWrecks(float Now)
+{
+	const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
+	const simcore::DataTables* Data = Subsystem ? Subsystem->GetData() : nullptr;
+	if (!Sim || !Data || !Data->combat || !Sim->hulksOn() || Subsystem->IsMatchOver())
+	{
+		return; // once play has stopped the sim's clock stands still: the fires burn on by the view's
+	}
+	for (FBurning& B : Burning)
+	{
+		if (B.Vehicle == INDEX_NONE)
+		{
+			continue;
+		}
+		const simcore::Hulk* Hulk = nullptr;
+		for (const simcore::Hulk& K : Sim->hulks())
+		{
+			if (static_cast<int32>(K.vehicle) == B.Vehicle)
+			{
+				Hulk = &K;
+				break;
+			}
+		}
+		if (!Hulk)
+		{
+			// Never for a hulk seen before: wrecks.md 8.3, "Nothing removes a hulk", and World::hulksOn_ is set once, in initHulks().
+			continue;
+		}
+		const FHulkFire Fire = HulkFireAt(*Hulk, static_cast<int64>(Sim->tick()), Subsystem->GetAlpha(),
+			static_cast<int64>(Sim->hulkBurnTicks()), B.DelayS);
+		const bool bFirst = B.BurnS < 0.f;
+		B.Start = Now - Fire.AgeS;
+		B.BurnS = Fire.BurnS;
+		B.FadeS = static_cast<float>(Data->combat->hulks.smokeFadeS);
+		const bool bCold = Hulk->stage == simcore::HulkStage::Cold;
+		if (bFirst || (bCold && !B.bCooled))
+		{
+			const simcore::Vec2 At = Sim->soldierPosition(Hulk->vehicle);
+			UE_LOG(LogContention, Display, TEXT("Hulk fire (#1337): vehicle %d at (%.1f, %.1f) %s at tick %lld, age %.2f of %.2f s, flames %.2f"),
+				B.Vehicle, At.x, At.y, bCold ? TEXT("cold") : TEXT("burning"), static_cast<int64>(Hulk->stageTick), Fire.AgeS, Fire.BurnS,
+				WreckLevels(Fire.AgeS, B.FireFromS, LookOf(B)).Fire);
+		}
+		B.bCooled = bCold;
+	}
+}
+
 void UContentionVfxComponent::EmitBurning(float Now)
 {
-	const FBrewUp& Look = Config.BrewUp;
-	Burning.RemoveAllSwap([&](const FBurning& B) { return Now - B.Start >= WreckEndS(B.FireFromS, Look); });
+	SyncWrecks(Now);
+	Burning.RemoveAllSwap([&](const FBurning& B) { return Now - B.Start >= WreckEndS(B.FireFromS, LookOf(B)); });
 	const bool bFlips = FlipsReady();
 	const FVector Wind = WindCmps();
 	for (FBurning& B : Burning)
 	{
+		const FBrewUp Look = LookOf(B);
 		const float Age = Now - B.Start;
 		if (Age <= B.EmittedTo)
 		{
@@ -3082,6 +3337,12 @@ void UContentionVfxComponent::EmitBurning(float Now)
 }
 
 // --- Per frame ---
+
+FString UContentionVfxComponent::SurfaceHere(FVector2f Metres) const
+{
+	const simcore::DataTables* Data = Subsystem->GetData();
+	return SurfaceAt(Subsystem->GetLiveGrid(), Metres, Data && Data->combat ? &*Data->combat : nullptr);
+}
 
 FVector UContentionVfxComponent::Ground(FVector2f Metres, float AboveCm) const
 {
@@ -3164,10 +3425,18 @@ FString UContentionVfxComponent::ReadLine() const
 		return FString();
 	}
 	auto Count = [this](int32 K) { return ReadNow.Seen[K].Num() + ReadNow.Unnamed[K]; };
+	// #1345: a blast's layers: how many blasts show one (lingering smoke has no budget record: its puffs), and its extent on screen.
+	FString Blasts;
+	const TCHAR* const Names[] = {TEXT("flash"), TEXT("dirt"), TEXT("chunks"), TEXT("ring"), TEXT("smoke")};
+	for (int32 K = ReadBlastFlash; K < ReadKinds; ++K)
+	{
+		const FVector2f Size = Count(K) > 0 ? ReadNow.Extent[K].GetSize() : FVector2f::ZeroVector;
+		Blasts += FString::Printf(TEXT("; blast %s %d %.0f x %.0f px"), Names[K - ReadBlastFlash], Count(K), Size.X, Size.Y);
+	}
 	return FString::Printf(TEXT("flash %d %.1f px; smoke %d %.1f px; impact %d %.1f px; tracer %d %.1f x %.1f px; spawned flashes %d, "
-								"impacts %d, tracers %d"),
+								"impacts %d, tracers %d%s"),
 		Count(ReadFlash), ReadNow.MaxPx[ReadFlash], Count(ReadSmoke), ReadNow.MaxPx[ReadSmoke], Count(ReadImpact),
-		ReadNow.MaxPx[ReadImpact], ReadNow.Tracers, ReadNow.TracerLenPx, ReadNow.TracerWidthPx, NumFlashes, NumImpacts, NumTracers);
+		ReadNow.MaxPx[ReadImpact], ReadNow.Tracers, ReadNow.TracerLenPx, ReadNow.TracerWidthPx, NumFlashes, NumImpacts, NumTracers, *Blasts);
 }
 
 float UContentionVfxComponent::PxToCm(const FVector& At, float Px) const
@@ -3393,7 +3662,7 @@ void UContentionVfxComponent::DebugFire(const FString& WeaponId, FVector2f From,
 	const FWeaponClass& Class = Config.ClassOf(WeaponId);
 	const FVector Muzzle0 = Ground(From, 120.f);
 	const FVector End = Ground(To, 20.f);
-	const FString Surface = SurfaceAt(Subsystem->GetGrid(), To);
+	const FString Surface = SurfaceHere(To);
 	UE_LOG(LogContention, Display, TEXT("Contention.FxFire %s (%s) from (%.1f, %.1f) at (%.1f, %.1f) on %s"), *WeaponId, *Class.Name, From.X,
 		From.Y, To.X, To.Y, Surface.IsEmpty() ? TEXT("open") : *Surface);
 	const uint32 Seed = HashCombine(GetTypeHash(WeaponId), HashCombine(GetTypeHash(From), GetTypeHash(To)));
@@ -3545,7 +3814,7 @@ void UContentionVfxComponent::UpdateLights(float Now)
 	{
 		for (const FBurning& W : Burning)
 		{
-			const float Fire = WreckLevels(Now - W.Start, W.FireFromS, Config.BrewUp).Fire;
+			const float Fire = WreckLevels(Now - W.Start, W.FireFromS, LookOf(W)).Fire;
 			if (Fire > 0.f && !HullFireOn(W))
 			{
 				Fires.Add({W.At, Fire, false});
@@ -3734,7 +4003,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		{
 			continue; // not yet: a round still in flight, a later flash of a burst
 		}
-		if (!bShots && P.ShotFx != ReadNone)
+		if (!bShots && IsShotRead(P.ShotFx))
 		{
 			continue; // #1344: Contention.FxShots 0
 		}
@@ -3746,6 +4015,14 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		P.Vel *= FMath::Exp(-P.Drag * Dt);
 		P.Vel.Z -= P.Gravity * Dt;
 		P.Pos += P.Vel * Dt;
+		if (P.bLands && P.Vel.Z <= 0.f && P.Pos.Z <= P.RestZ)
+		{
+			// #1345: a chunk is down: it stops where it lands and lies there.
+			P.Pos.Z = P.RestZ;
+			P.Vel = FVector::ZeroVector;
+			P.Gravity = P.Spin = 0.f;
+			P.bLands = false;
+		}
 		const float T = (Now - P.Born) / P.Life;
 		const float Real = FMath::Lerp(P.Size0, P.Size1, Ease(T));
 		const float Size = FMath::Max(P.Read > 0.f ? ReadSize(Real, ReadScaleAt(P.Pos), P.Read) : Real, PxToCm(P.Pos, P.MinPx));
@@ -3765,6 +4042,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 			}
 			const float Px = Size / FMath::Max(UE_KINDA_SMALL_NUMBER, PxToCm(P.Pos, 1.f));
 			ReadNow.MaxPx[P.ShotFx] = FMath::Max(ReadNow.MaxPx[P.ShotFx], Px);
+			ReadNow.Extent[P.ShotFx] += FBox2f(OnPx - FVector2f(Px * 0.5f), OnPx + FVector2f(Px * 0.5f));
 		}
 		// A puff's billboard stands on its point rather than straddling it: a cloud born on the ground would otherwise
 		// be half under it (and the soft-depth fade eats the rest).
@@ -3847,7 +4125,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		for (const FBurning& W : Burning)
 		{
 			const float Age = Now - W.Start;
-			const FWreckLevels L = WreckLevels(Age, W.FireFromS, Look);
+			const FWreckLevels L = WreckLevels(Age, W.FireFromS, LookOf(W));
 			const float Read = ReadScaleAt(W.At);
 			if (L.Fire > 0.f && !HullFireOn(W)) // #907 step 6: the hull fire volume replaces both flames and the column base together
 			{

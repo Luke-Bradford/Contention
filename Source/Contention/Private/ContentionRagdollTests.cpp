@@ -2,6 +2,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Misc/AutomationTest.h"
 #include "ReferenceSkeleton.h"
+#include <limits>
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -142,6 +143,57 @@ bool FContentionRagdollFallTest::RunTest(const FString&)
 	Thrown.Init(Start, FVector::ZeroVector, FVector(450, 0, 300));
 	Thrown.Advance(0.1f, Flat);
 	TestTrue(TEXT("thrown: the chest rises at first"), Thrown.P[Chest].Z > Start[Chest].Z);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionRagdollBlastThrowTest, "Contention.Ragdoll.BlastThrow",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionRagdollBlastThrowTest::RunTest(const FString&)
+{
+	// #1345: a 120 mm round (inner_m 5): thrown away from the blast, hardest beside it; past twice inner_m only knocked over.
+	const FVector East(1, 0, 0);
+	constexpr float Open = 1000.f;
+	const FBlastThrow Beside = BlastThrow(East, 1.f, 5.f, Open);
+	const FBlastThrow Edge = BlastThrow(East, 9.f, 5.f, Open);
+	const FBlastThrow Far = BlastThrow(East, 10.f, 5.f, Open);
+	TestTrue(TEXT("beside it: off the ground, away"), Beside.Body.X > 0.0 && Beside.Body.Z > 0.0 && Beside.Body.Y == 0.0);
+	TestTrue(TEXT("nearer is harder"), Beside.Body.X > Edge.Body.X && Edge.Body.X > 0.0);
+	TestTrue(TEXT("past twice inner_m he stays on the ground"), Far.Body.IsZero());
+	TestTrue(TEXT("but is knocked away from the blast"), Far.Push.X > 0.0 && Far.Push.Z == 0.0);
+	TestTrue(TEXT("a grenade throws less than a mortar round"), BlastThrow(East, 0.5f, 1.f, Open).Body.X < Beside.Body.X);
+	// A wall 1 m off: up as before, along the ground no further than the wall.
+	const FBlastThrow Wall = BlastThrow(East, 1.f, 5.f, 100.f);
+	TestEqual(TEXT("the wall stops the throw"), ThrowReachCm(Wall.Body), 100.f, 0.1f);
+	TestEqual(TEXT("not the lift"), Wall.Body.Z, Beside.Body.Z);
+	TestTrue(TEXT("no room: straight up"), BlastThrow(East, 1.f, 5.f, 0.f).Body.X == 0.0);
+	const float NaN = std::numeric_limits<float>::quiet_NaN();
+	TestTrue(TEXT("no blast radius: nothing"), BlastThrow(East, 1.f, 0.f, Open).Push.IsZero());
+	TestTrue(TEXT("NaN distance: nothing"), BlastThrow(East, NaN, 5.f, Open).Body.IsZero());
+
+	// The body itself: it lands about where the throw says, settles and stays whole.
+	FVector Start[PointCount];
+	Standing(Start);
+	FBody Body;
+	Body.Init(Start, Beside.Body, Beside.Push);
+	const FGround Flat;
+	float Highest = 0.f;
+	for (int32 I = 0; I < 300 && !Body.bSettled; ++I)
+	{
+		Body.Advance(1.f / 30.f, Flat);
+		Highest = FMath::Max(Highest, static_cast<float>(FMath::Min(Body.P[AnkleL].Z, Body.P[AnkleR].Z)));
+	}
+	TestTrue(TEXT("no NaN"), AllFinite(Body));
+	TestTrue(TEXT("both feet left the ground"), Highest > 30.f);
+	TestTrue(TEXT("settled"), Body.bSettled);
+	TestTrue(FString::Printf(TEXT("thrown metres, not tens of metres (%.0f cm)"), Body.P[Pelvis].X),
+		Body.P[Pelvis].X > 200.0 && Body.P[Pelvis].X < 800.0);
+	TestTrue(TEXT("lying"), Body.P[Chest].Z < 45.0 && Body.P[Pelvis].Z < 45.0);
+
+	// A wounded man knocked down: all ragdoll while he falls, all clip at the end, never a step between.
+	TestEqual(TEXT("falling"), KnockWeight(KnockFallS), 1.f);
+	TestEqual(TEXT("half way back"), KnockWeight(KnockFallS + 0.5f * KnockEaseS), 0.5f, 0.001f);
+	TestEqual(TEXT("his clip"), KnockWeight(KnockFallS + KnockEaseS), 0.f);
 	return true;
 }
 

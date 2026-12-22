@@ -240,9 +240,6 @@ bool ParseConfig(const FString& JsonText, FConfig& Out, FString& OutError)
 			B.GreyHoldS = FMath::Clamp(Num(*P, TEXT("grey_hold_s"), B.GreyHoldS), 0.f, MaxWreckS);
 			B.SmoulderS = FMath::Clamp(Num(*P, TEXT("smoulder_s"), B.SmoulderS), 0.f, MaxWreckS);
 			B.CatchS = FMath::Clamp(Num(*P, TEXT("catch_s"), B.CatchS), 0.f, MaxWreckS);
-			B.KoFireChance = FMath::Clamp(Num(*P, TEXT("ko_fire_chance"), B.KoFireChance), 0.f, 1.f);
-			B.KoFireFromS = FMath::Clamp(Num(*P, TEXT("ko_fire_from_s"), B.KoFireFromS), 0.f, MaxWreckS);
-			B.KoFireToS = FMath::Clamp(Num(*P, TEXT("ko_fire_to_s"), B.KoFireToS), B.KoFireFromS, MaxWreckS);
 			B.CookoffS = FMath::Clamp(Num(*P, TEXT("cookoff_s"), B.CookoffS), 0.f, MaxWreckS);
 			B.JetsPerS = FMath::Clamp(Num(*P, TEXT("jets_per_s"), B.JetsPerS), 0.f, MaxBrewUpPerS);
 			B.JetM = FMath::Max(0.1f, Num(*P, TEXT("jet_m"), B.JetM));
@@ -614,7 +611,46 @@ float MissClearM(const simcore::UnitDef* Target)
 		: 0.f;
 }
 
-FString SurfaceAt(const simcore::GameplayGrid* Grid, FVector2f Metres)
+namespace
+{
+// The feature a damaged cell was before (destruction.md 4: the damaged states' rows are grid features from kFeatureCount up);
+// any other value unchanged, None for a value no class owns or without rules.
+simcore::Feature UndamagedFeature(simcore::Feature Value, const simcore::CombatRules* Rules)
+{
+	using simcore::DestructionClass;
+	using simcore::Feature;
+	if (static_cast<size_t>(Value) < simcore::kFeatureCount)
+	{
+		return Value;
+	}
+	static const TPair<DestructionClass, Feature> Classes[] = {
+		{DestructionClass::Vehicle, Feature::Vehicle},
+		{DestructionClass::Shed, Feature::Shed},
+		{DestructionClass::Pile, Feature::Pile},
+		{DestructionClass::Bales, Feature::Bales},
+		{DestructionClass::Fence, Feature::Fence},
+		{DestructionClass::Hedge, Feature::Hedge},
+		{DestructionClass::Wall, Feature::Wall},
+	};
+	for (const TPair<DestructionClass, Feature>& Class : Classes)
+	{
+		if (!Rules)
+		{
+			break;
+		}
+		for (const simcore::DestructionState& State : Rules->destruction.cls(Class.Key).states)
+		{
+			if (State.slot >= 0 && simcore::destructionFeature(static_cast<size_t>(State.slot)) == Value)
+			{
+				return Class.Value;
+			}
+		}
+	}
+	return Feature::None;
+}
+} // namespace
+
+FString SurfaceAt(const simcore::GameplayGrid* Grid, FVector2f Metres, const simcore::CombatRules* Rules)
 {
 	if (!Grid)
 	{
@@ -626,12 +662,14 @@ FString SurfaceAt(const simcore::GameplayGrid* Grid, FVector2f Metres)
 		return FString();
 	}
 	using simcore::Feature;
-	switch (simcore::featureOfCell(Grid, C))
+	switch (UndamagedFeature(simcore::featureOfCell(Grid, C), Rules))
 	{
 	case Feature::Hedge: return TEXT("hedge");
 	case Feature::Wall: return TEXT("wall");
 	case Feature::Building: return TEXT("building");
-	case Feature::Hulk: return HulkSurface;
+	case Feature::Ruin: return TEXT("building"); // a ruined building's cell, on the World's own grid
+	case Feature::Hulk:
+	case Feature::BurningHulk: return HulkSurface;
 	// Map props (#274) have no surface row of their own: the nearest look (taste call, #223 PR).
 	case Feature::Vehicle: return HulkSurface;
 	case Feature::Shed: return TEXT("building");
@@ -856,6 +894,31 @@ float WreckEndS(float FireFromS, const FBrewUp& Look)
 	return (FireFromS >= 0.f ? FireFromS + Look.BurnS : Look.GreyHoldS) + FMath::Max(0.f, Look.SmoulderS);
 }
 
+FHulkFire HulkFireAt(const simcore::Hulk& Hulk, int64 Tick, float Alpha, int64 BurnTicks, float DelayS)
+{
+	const double BurnS = static_cast<double>(BurnTicks) / simcore::kTicksPerSecond;
+	const double Delay = FMath::Clamp(static_cast<double>(DelayS), 0.0, BurnS); // Clamp lets NaN through; no caller has one
+	// The view draws between the last tick and this one: just after the step that set the stage, its age is Alpha.
+	const double StageS = FMath::Max(0.0, static_cast<double>(Tick - static_cast<int64>(Hulk.stageTick)) - 1.0 + Alpha)
+		/ simcore::kTicksPerSecond;
+	FHulkFire Out;
+	Out.BurnS = static_cast<float>(BurnS - Delay);
+	Out.AgeS = Hulk.stage == simcore::HulkStage::Burning
+		? static_cast<float>(FMath::Min(StageS, BurnS) - Delay)
+		: Out.BurnS + static_cast<float>(StageS); // cooled at stageTick: never below BurnS, so never alight
+	return Out;
+}
+
+bool IsHulkCloud(const simcore::SmokeCloudView& Cloud, const simcore::Hulk& Hulk, int32 CellX, int32 CellY, int64 BurnTicks)
+{
+	if (Cloud.source != simcore::SmokeSource::Fire || Cloud.centre.x != CellX || Cloud.centre.y != CellY)
+	{
+		return false;
+	}
+	const int64 LitAt = static_cast<int64>(Hulk.stageTick) - (Hulk.stage == simcore::HulkStage::Burning ? 0 : BurnTicks);
+	return static_cast<int64>(Cloud.startTick) == LitAt + 1;
+}
+
 float FastStartAge(float T)
 {
 	const float Rest = FMath::IsFinite(T) ? 1.f - FMath::Clamp(T, 0.f, 1.f) : 1.f; // Clamp lets NaN through
@@ -905,6 +968,7 @@ FBlastWeight BlastWeightOf(EBlastSize Size)
 		W.LingerPuffs = 3;
 		W.LingerS = 10.f;
 		W.LingerM = 4.f;
+		W.Jets = 4;
 		break;
 	case EBlastSize::Mortar:
 		W.FireballM = 3.f;
@@ -916,6 +980,7 @@ FBlastWeight BlastWeightOf(EBlastSize Size)
 		W.LingerPuffs = 6;
 		W.LingerS = 25.f;
 		W.LingerM = 9.f;
+		W.Jets = 8;
 		break;
 	case EBlastSize::TankHe:
 		W.FireballM = 3.5f;
@@ -927,6 +992,7 @@ FBlastWeight BlastWeightOf(EBlastSize Size)
 		W.LingerPuffs = 5;
 		W.LingerS = 20.f;
 		W.LingerM = 8.f;
+		W.Jets = 7;
 		break;
 	case EBlastSize::Charge:
 		W.FireballM = 6.f;
@@ -938,6 +1004,7 @@ FBlastWeight BlastWeightOf(EBlastSize Size)
 		W.LingerPuffs = 9;
 		W.LingerS = 35.f;
 		W.LingerM = 12.f;
+		W.Jets = 9;
 		break;
 	case EBlastSize::Heavy:
 		W.FireballM = 8.f;
@@ -949,9 +1016,43 @@ FBlastWeight BlastWeightOf(EBlastSize Size)
 		W.LingerPuffs = 10;
 		W.LingerS = 40.f;
 		W.LingerM = 16.f;
+		W.Jets = 11;
 		break;
 	}
 	return W;
+}
+
+float ChunkFlightS(float StartZ, float Vz, float GroundZ)
+{
+	constexpr float G = 980.f;
+	const float Disc = Vz * Vz + 2.f * G * (StartZ - GroundZ);
+	return FMath::IsFinite(Disc) && Disc >= 0.f ? FMath::Max(0.f, (Vz + FMath::Sqrt(Disc)) / G) : 0.f;
+}
+
+int32 BuildingHitOf(TConstArrayView<simcore::CombatEvent> Events, int32 ImpactIndex)
+{
+	if (!Events.IsValidIndex(ImpactIndex))
+	{
+		return INDEX_NONE;
+	}
+	const simcore::CombatEvent& Impact = Events[ImpactIndex];
+	int32 Best = INDEX_NONE;
+	float BestM = BuildingHitMatchM;
+	for (int32 I = 0; I < Events.Num(); ++I)
+	{
+		const simcore::CombatEvent& E = Events[I];
+		if (E.type != CombatEventType::BuildingHit || E.weapon != Impact.weapon)
+		{
+			continue;
+		}
+		const float M = FVector2f::Distance(FVector2f(E.at.x, E.at.y), FVector2f(Impact.at.x, Impact.at.y));
+		if (M <= BestM && (Best == INDEX_NONE || M < BestM))
+		{
+			Best = I;
+			BestM = M;
+		}
+	}
+	return Best;
 }
 
 float StreakSpacingCm(float AlongCm)

@@ -10,6 +10,9 @@ For each effect: the share of frames that show at least one (and at least one --
 when shown, and the frames each spawned effect is on screen on average (on-screen effect-frames over effects spawned in the film;
 effects spawned off screen count too, so this is a floor). Pixels are the drawn quad's size: a flipbook tile holds its flame or puff
 with a margin, so the visible flash is smaller than its quad.
+
+A film with an HE burst in it (#1345) also gets one line per layer the burst itself draws (flash, dirt, chunks, ring, smoke): the first
+and last frame it shows in and the largest box round all its particles on screen. The Niagara blast under them is not in the lines.
 """
 
 from __future__ import annotations
@@ -28,6 +31,9 @@ LINE = re.compile(
 
 KINDS = ("flash", "smoke", "impact", "tracer")
 
+BLAST_LAYERS = ("flash", "dirt", "chunks", "ring", "smoke")
+BLAST = re.compile(r"; blast (?P<layer>" + "|".join(BLAST_LAYERS) + r") (?P<n>\d+) (?P<w>\d+) x (?P<h>\d+) px")
+
 
 def parse(lines):
     """Frames (dicts) from the log lines, in frame order; a frame logged twice keeps its last line."""
@@ -37,7 +43,10 @@ def parse(lines):
         if not m:
             continue
         g = m.groupdict()
+        blast = {b["layer"]: (int(b["n"]), int(b["w"]), int(b["h"])) for b in BLAST.finditer(line)}
         frames[int(g["frame"])] = {
+            "frame": int(g["frame"]),
+            "blast": blast,
             "flash": (int(g["fn"]), float(g["fpx"])),
             "smoke": (int(g["sn"]), float(g["spx"])),
             "impact": (int(g["in"]), float(g["ipx"])),
@@ -76,6 +85,17 @@ def summarise(frames, min_px=4.0):
     return out
 
 
+def blast_layers(frames):
+    """Per blast layer that shows at all: first and last frame, and the frame and size (w, h) of its largest box."""
+    out = {}
+    for layer in BLAST_LAYERS:
+        shown = [(f["frame"], *f["blast"][layer]) for f in frames if f["blast"].get(layer, (0, 0, 0))[0] > 0]
+        if shown:
+            peak = max(shown, key=lambda s: s[2] * s[3])
+            out[layer] = {"first": shown[0][0], "last": shown[-1][0], "peak": peak[0], "size": (peak[2], peak[3])}
+    return out
+
+
 def report(summary, min_px):
     lines = []
     for kind, r in summary.items():
@@ -101,6 +121,8 @@ def main(argv=None):
         print(f"no 'Film read' lines in {log}: film with -Switches -ContentionFxRead", file=sys.stderr)
         return 1
     print(report(summarise(frames, a.min_px), a.min_px))
+    for layer, r in blast_layers(frames).items():
+        print(f"blast {layer:6s} frames {r['first']}-{r['last']}, largest {r['size'][0]} x {r['size'][1]} px (frame {r['peak']})")
     return 0
 
 

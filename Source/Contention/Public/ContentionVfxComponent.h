@@ -99,6 +99,14 @@ public:
 	// how many show and the longest and widest drawn streak (pixels); then the running spawn tallies. Empty when the switch is off.
 	FString ReadLine() const;
 	bool IsReadOn() const { return bReadStats; }
+	// #1345: the HE blasts laid since the last call (not smoke rounds, not a grenade in a window), for the men near them.
+	struct FBlastAt
+	{
+		FVector2f AtM = FVector2f::ZeroVector; // the sim's impact point
+		float Time = 0.f;                      // game seconds it goes off (a shell in flight: its arrival)
+		uint32 Weapon = 0;
+	};
+	TArray<FBlastAt> TakeBlasts() { return MoveTemp(BlastsLaid); }
 	// Buildings whose fire is drawn now (#1035): on fire or smouldering.
 	int32 BuildingFiresLive() const { return BuildingFires.Num(); }
 	// The flipbook materials Init loads, in book order (#1046 test): all or none, so one missing turns every flip off.
@@ -164,6 +172,9 @@ private:
 		// With bScreenMid: drawn in Codex's low rolling screen clip instead of the grey one (#1249: Contention.CollapseDust 3, the
 		// trial of the bank clip on the collapse rolls).
 		bool bBankMid = false;
+		// #1345: a thrown chunk lands: falling to RestZ (world cm) it stops there and lies for the rest of its life.
+		bool bLands = false;
+		float RestZ = 0.f;
 		uint8 ShotFx = 0; // #1344: ERead of the shot effect it belongs to (ReadLine), from ReadTag when it was added
 	};
 
@@ -246,7 +257,14 @@ private:
 		TArray<FVector, TInlineAllocator<ContentionUnitArt::MaxWreckHatches>> Hatches; // the cook-off jets' mouths; none: about At
 		float Start = 0.f;
 		float EmittedTo = 0.f; // age up to which flames and smoke have been emitted
-		float FireFromS = 0.f; // ContentionVfx::WreckLevels: 0 brewed up, later a knocked-out vehicle that catches, < 0 never
+		float FireFromS = 0.f; // ContentionVfx::WreckLevels: 0 brewed up, < 0 never (knocked out), later: look-dev only
+		// #1337: a brewed-up vehicle of the battle: its soldier index, whose hulk SyncWrecks keeps Start and the burn time to
+		// (INDEX_NONE: a look-dev wreck or a burning prop, on FBrewUp's times).
+		int32 Vehicle = INDEX_NONE;
+		float DelayS = 0.f;   // how long after the sim's kill its death plays (the killing round's flight)
+		float BurnS = -1.f;   // the hulk's burn time and the fire cloud's fade_s; < 0: FBrewUp's
+		float FadeS = 0.f;
+		bool bCooled = false; // its hulk has been seen cold (logged once)
 		float Phase = 0.f;     // where its looping clips start, 0..1
 		bool bBrewUp = false;  // the ammunition cooks off (jets from the hatches) for the first CookoffS
 		bool bHullFire = false; // a Wreck13 body (FWreckAnchors::bWreck13): Codex's hull fire volume draws its flame and column base
@@ -290,7 +308,15 @@ private:
 	// Target (#907 step 5): the struck vehicle; its smoke comes out of the hole as the vehicle is drawn when each puff is let out
 	// (EmitVents). UINT32_MAX or a vehicle not drawn: the puffs are laid at At up front, as before.
 	void Penetration(const FVector& At, float Scale, float Time, uint32 Seed, uint32 Target = UINT32_MAX);
-	void Blast(const FString& WeaponId, const FVector& At, float Time, uint32 Seed);
+	// Face (#1345): the round struck a building; At is on its drawn wall or roof and Face the way out of it (world, unit).
+	void Blast(const FString& WeaponId, const FVector& At, float Time, uint32 Seed, const FVector* Face = nullptr);
+	// #1345: what makes a blast read at the game camera, over either look of Blast (the Niagara impact, or the sprites): the flash and
+	// its light, jets of dirt thrown up and out, chunks that land and lie, the ground shock ring (bNiagara: the sprites have their
+	// own) and smoke that hangs. Off a building Face: plaster dust, brick and tile, and no ring on the ground.
+	void BlastBurst(const ContentionVfx::FBlast& B, const ContentionVfx::FBlastWeight& W, const FString& Surface, const FVector& At,
+		float Time, uint32 Effect, uint32 Seed, const FVector* Face, bool bNiagara);
+	// #1345: the drawn wall or roof the Impact at ImpactIndex struck (its BuildingHit), and the way out of it; false: none.
+	bool BlastFace(TConstArrayView<simcore::CombatEvent> Events, int32 ImpactIndex, FVector& OutAt, FVector& OutFace) const;
 	// #888: a grenade that went in a window (CombatEvent.interior): a short flash and a puff of smoke and dust at the window,
 	// no ground column, no decal (destruction-v2.md 11.4). Sized by the weapon's blast row.
 	void WindowPuff(const FString& WeaponId, const FVector& At, float Time, uint32 Seed);
@@ -346,6 +372,10 @@ private:
 	// #1173: sets B.bGasBurst (BrewOn); on such a wreck only the first flash and the light: the gas replaces the round glows and puffs.
 	void BrewUpFireball(FBurning& B, uint32 Seed);
 	// This frame's flames and smoke for every burning vehicle; burnt-out ones are dropped.
+	// #1337 (wrecks.md 9): sets each brewed-up vehicle's fire clock from its hulk's stage in the sim.
+	void SyncWrecks(float Now);
+	// The look wreck B burns by: Config.BrewUp with its hulk's burn and fade times.
+	ContentionVfx::FBrewUp LookOf(const FBurning& B) const;
 	void EmitBurning(float Now);
 	// Building fire (#1035, building-fire.md 12): what one burning building draws, from the sim's buildingFireStage and t_i read
 	// every frame (a loaded game draws the same); anchors from the drawn building's footprint and storeys.
@@ -470,6 +500,8 @@ private:
 	void UpdateLights(float Now);
 	void UpdateDecals(float Now);
 	FVector Ground(FVector2f Metres, float AboveCm = 0.f) const;
+	// ContentionVfx::SurfaceAt on the World's own grid, with the battle's rules (#1337).
+	FString SurfaceHere(FVector2f Metres) const;
 	FTransform Billboard(const FVector& At, float SizeCm, float RollDeg) const;
 
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Puffs;
@@ -652,13 +684,27 @@ private:
 	FView CameraView;
 	// #1344 (-ContentionFxRead): the shot effect a particle belongs to (FParticle::ShotFx; Add copies ReadTag, which Muzzle and the
 	// impact functions set while they add theirs), and this frame's tally of them on screen.
-	enum ERead : uint8 { ReadNone, ReadFlash, ReadSmoke, ReadImpact, ReadKinds };
+	// #1345: from ReadBlastFlash on, the layers of an HE blast (BlastBurst); Contention.FxShots 0 does not hide those.
+	enum ERead : uint8
+	{
+		ReadNone, ReadFlash, ReadSmoke, ReadImpact, ReadBlastFlash, ReadBlastDirt, ReadBlastChunks, ReadBlastRing, ReadBlastSmoke, ReadKinds
+	};
+	static bool IsShotRead(uint8 Tag) { return Tag > ReadNone && Tag < ReadBlastFlash; }
 	uint8 ReadTag = ReadNone;
+	TArray<FBlastAt> BlastsLaid; // TakeBlasts
 	struct FReadFrame
 	{
 		TSet<uint32> Seen[ReadKinds];
 		int32 Unnamed[ReadKinds] = {}; // particles with no budget record (Effect 0), each counted as one
 		float MaxPx[ReadKinds] = {};
+		FBox2f Extent[ReadKinds]; // #1345: a blast layer's whole extent on screen (pixels from the centre)
+		FReadFrame()
+		{
+			for (FBox2f& B : Extent)
+			{
+				B.Init();
+			}
+		}
 		int32 Tracers = 0;
 		float TracerLenPx = 0.f, TracerWidthPx = 0.f;
 	};

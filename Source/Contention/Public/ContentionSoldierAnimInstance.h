@@ -34,6 +34,7 @@ struct CONTENTION_API FContentionSoldierAnimProxy : public FAnimInstanceProxy
 	float VaultScale = 1.f;
 	float CurrentWeight = 1.f; // 1: only Current
 	TArray<FTransform> Pose;   // set: drawn instead of the clips (local transform per mesh bone)
+	float PoseWeight = 1.f;    // under 1: blended with them
 	uint32 PoseVersion = 0;
 };
 
@@ -69,6 +70,9 @@ public:
 	void SetPose(const TArray<FTransform>& LocalByMeshBone);
 	void ClearPose();
 	bool HasPose() const { return Pose.Num() > 0; }
+	// How much of the fixed pose is drawn over the clips playing under it (1: only the pose). A man knocked down who lives eases
+	// back into his clip with it (#1345).
+	void SetPoseWeight(float Weight) { PoseWeight = FMath::Clamp(Weight, 0.f, 1.f); }
 
 	// Moves the clip times on: Clip by DeltaSeconds (looping or holding the end), blend weight toward 1.
 	static void Advance(FContentionSoldierClip& Clip, float DeltaSeconds);
@@ -89,5 +93,6 @@ private:
 	float BlendSeconds = 0.f;
 	float CurrentWeight = 1.f;
 	TArray<FTransform> Pose;
+	float PoseWeight = 1.f;
 	uint32 PoseVersion = 0; // bumped on every SetPose / ClearPose: the proxy copies the pose only when it changed
 };

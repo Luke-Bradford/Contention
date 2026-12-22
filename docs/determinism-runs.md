@@ -6,6 +6,7 @@
 
 CI runs each on Linux and Windows and fails if the two differ; it does not assert these values. The lead
 re-runs them on the home server after hash-changing merges. Recent moves (each ablation restored the old values):
+- #1335 vehicle hulks as cover (S-HULK, PR #1366; design `wrecks.md`, #1319): 14 of 16 runs moved (movement and pathbench read no data and hold). Map 01 battle, smoke, village garrison and slice play differently (slice dead 57:49 to 61:54); the other ten move by content hash only. With the `hulks` block removed from a data copy the new binary returns main's 15 simcli values. Slice seeds 1-1,800: ADC 46.2% to 45.0%. Snapshot format 35 to 36. Lead re-ran all 16 at `6bd8301`: all match PR #1366.
 - #1324 hull-down (S-HLOS-2, PR #1349): a direct shot at a hull-down vehicle hits at `hull_down.hit_mult` 0.5; no new draw or state, data hash unchanged. Only slice moved, `a1f694f73f193339` to `55f9c2af49ba13be`; the other 15 hold, and with the line switched off the branch returns main's 15 simcli values. Slice seeds 1-1,800: ADC 831 to 832 (46.2%). Lead re-ran slice, AI vs AI and crossing way round at `eb4529c`: all match.
 - #1323 relief blocks line of sight (S-HLOS-1, PR #1340; design `height-sight.md`, #1317): 14 of 16 runs moved (movement and pathbench read no data and hold). With the `height_sight` block removed from a data copy the new binary returns main's 15 simcli values. Armed, demo, map 01, mortar duel, breach and crossing move by hash only (content hash); map 01 battle, hold_wall, smoke, AI vs AI, village garrison, slice, delegate and crossing way round play differently (slice dead 49:57 to 38:62). Slice seeds 1-1,800: ADC 46.6% to 46.2% of decided games. Lead re-ran all 16 at `cd7b998`: all match PR #1340.
 - #1318 `simcli --orders FILE` (PR #1328): simcli tool only, no `simcore/src` change; all 15 runs hold. New 16th run `crossing, way round` plays `simcore/tests/plans/the_way_round.json` (seeds 1-40: ADC crossed on 40, W1 lost each time by design). Lead re-ran it at `c9eb928`: `bad4e5e97d4e5ff4`. It is not in the cross-platform CI list yet (a `.github/` change, lead).
@@ -69,7 +70,7 @@ re-runs them on the home server after hash-changing merges. Recent moves (each a
 - #306 map props: every map run.
 
 Saves (#265, PR #351): `simcli --snapshot-at TICK` saves and reloads mid-run and must end on the same hash; the
-`simcli_snapshot_*` ctests check this. Snapshot format version 35 (after #1255; read `kSnapshotVersion` in `simcore/include/simcore/snapshot.h`).
+`simcli_snapshot_*` ctests check this. Snapshot format version 36 (after #1335; read `kSnapshotVersion` in `simcore/include/simcore/snapshot.h`).
 
 `M` = `--seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario` (so
 `$M demo` is the workflow's `MAP` array).
@@ -77,18 +78,18 @@ Saves (#265, PR #351): `simcli --snapshot-at TICK` saves and reloads mid-run and
 | Run | Command | Hash | Since |
 | --- | --- | --- | --- |
 | movement | `simcli --seed 1 --squads 250 --size 8 --ticks 2400` | `dc884321ebf1f2ee` | #821 |
-| armed | `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `e36aff4bb2dc0860` | #1323 |
+| armed | `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `49ace34b0b9f8fb6` | #1335 |
 | pathbench | `pathbench --size 512 --queries 50 --seed 1` (result hash) | `19d95e23d212954e` | #156 |
-| demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `bed6718657ecc19a` | #1323 |
-| map 01 | `simcli $M demo --ticks 2400` | `84d779771b1baa8d` | #1323 |
-| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `c188b0d0bc3f77fe` | #1323 |
-| hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `a68fc65ee2be2fad` | #1323 |
-| mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `704765b76a587b1e` | #1323 |
-| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `ed560f3beb0e51a2` | #1323 |
-| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `c9e86b96736bd892` | #1323 |
-| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `e8cf0f605ff778e8` | #1323 |
-| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `55f9c2af49ba13be` | #1324 |
-| delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317; the flag came with PR #346) | `5d232fb578de846f` | #1323 |
-| breach | `simcli $M slice --breach 400,301 --ticks 4800` (#448, engineers.md 14.1; prints `breach dropped 0 placed 1 blasts 1 gaps 1 cells 3`) | `ae85426006d82b71` | #1323 |
-| crossing | `simcli $M crossing --ticks 18000` (#1255, crossing.md; prints `crossing won player 1 reason wounded_lost tick 7200 ...`) | `52f6ee8ba23852ba` | #1323 |
-| crossing, way round | `simcli $M crossing --ticks 18000 --orders simcore/tests/plans/the_way_round.json` (#1318; prints `crossing won player 0 reason crossed tick 3926 ...`; not yet in the cross-platform CI list) | `ca6d432a86ac33d3` | #1323 |
+| demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `ababe4571b22a5dc` | #1335 |
+| map 01 | `simcli $M demo --ticks 2400` | `00f65f7ae178205f` | #1335 |
+| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `9246503a90757f7c` | #1335 |
+| hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `65347864093588bf` | #1335 |
+| mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `d6c785d886c0822c` | #1335 |
+| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `9542d5b71a647a6c` | #1335 |
+| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `2a487fe9564ac6dc` | #1335 |
+| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `2f1318f3c52b5d33` | #1335 |
+| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `0babd124538e034d` | #1335 |
+| delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317; the flag came with PR #346) | `007b728a07af5389` | #1335 |
+| breach | `simcli $M slice --breach 400,301 --ticks 4800` (#448, engineers.md 14.1; prints `breach dropped 0 placed 1 blasts 1 gaps 1 cells 3`) | `000dfbc3cd203ba3` | #1335 |
+| crossing | `simcli $M crossing --ticks 18000` (#1255, crossing.md; prints `crossing won player 1 reason wounded_lost tick 7200 ...`) | `212b81ed0a90b658` | #1335 |
+| crossing, way round | `simcli $M crossing --ticks 18000 --orders simcore/tests/plans/the_way_round.json` (#1318; prints `crossing won player 0 reason crossed tick 3926 ...`; not yet in the cross-platform CI list) | `47c7aaced0e75b75` | #1335 |

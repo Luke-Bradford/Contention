@@ -1,7 +1,11 @@
-// The LOS overlay reads height in sight (#1325, U-HLOS; docs/design/height-sight.md 14 item 4 and 8.3): on map 01's
-// crossing, the overlay's ray from the Kordan tank on the ridge's south flank to the Bulwark at each metre of the main
-// road (x 513, between the hedge rows y 618-742) is relief-blocked where the sim's line of sight is, and never clear of
-// the ground where the approach cue (#1257, World::knownEnemySees) is red.
+// The LOS overlay reads height in sight (#1325, U-HLOS; docs/design/height-sight.md 14 item 4 and 8.3), on map 01's
+// crossing, along the main road (x 513, every metre of y 618-742, the road between the hedge rows). Two halves:
+// - from a fixed point, 8.3's worked example on the ridge's south flank (RidgeFlank below), with the Kordan tank's and
+//   the Bulwark's sight heights: the overlay's ray is the same from either end, is the 2D sum or exactly 1, and the ridge
+//   closes road that the 2D ray leaves clear. The point is fixed so that moving the scenario's tank cannot empty this
+//   check: its site is picked for a lane the ground leaves open (#1326, #1376);
+// - from the tank's own position, wherever the scenario puts it: the overlay's ray is clear wherever the approach cue
+//   (#1257, World::knownEnemySees) is red.
 
 #include "Contention.h"
 #include "ContentionOverlay.h"
@@ -18,6 +22,10 @@
 
 namespace
 {
+// height-sight.md 8.3's worked example: a point on the ridge's south flank from which the ridge's west end hides part of
+// the main road. A point of the map, not the crossing tank's position (see the top of the file).
+constexpr simcore::Vec2 RidgeFlank{900.f, 680.f};
+
 // "618-627, 640" for the rows of Ys whose flag is set: runs of consecutive metres joined.
 FString Stretches(const TArray<int32>& Ys, const TArray<bool>& Flags)
 {
@@ -56,7 +64,7 @@ bool FContentionOverlayLosReliefTest::RunTest(const FString&)
 	const simcore::World& World = *Subsystem->GetSim();
 	Subsystem->Tick(static_cast<float>(simcore::kTickSeconds)); // the scenario's squads spawn in the first step
 	const simcore::DataTables* Data = Subsystem->GetData();
-	const simcore::GameplayGrid* Grid = Subsystem->GetGrid();
+	const simcore::GameplayGrid* Grid = Subsystem->GetLiveGrid();
 	if (!TestTrue(TEXT("combat rules and a grid"), Data && Data->combat && Grid) || !TestTrue(TEXT("five squads"), World.squads().size() == 5))
 	{
 		return false;
@@ -83,6 +91,7 @@ bool FContentionOverlayLosReliefTest::RunTest(const FString&)
 		Ys.Add(Y);
 		Road.Add(simcore::Vec2{513.f, static_cast<float>(Y)});
 	}
+	// From the fixed point, at the tank's and the Bulwark's sight heights.
 	TArray<bool> OverlayClear;
 	TArray<bool> FlatClear;
 	bool bSymmetric = true;
@@ -90,9 +99,9 @@ bool FContentionOverlayLosReliefTest::RunTest(const FString&)
 	int32 Shut = 0; // clear in 2D, blocked by the ground
 	for (const simcore::Vec2& P : Road)
 	{
-		const float Ray = ContentionOverlay::LosRayOpacity(World, Grid, Rules, Tank, TankAt, V, P);
-		const float Back = ContentionOverlay::LosRayOpacity(World, Grid, Rules, V, P, Tank, TankAt);
-		const float Flat = simcore::losOpacity(Grid, Rules, simcore::cellOf(TankAt), simcore::cellOf(P));
+		const float Ray = ContentionOverlay::LosRayOpacity(World, Grid, Rules, Tank, RidgeFlank, V, P);
+		const float Back = ContentionOverlay::LosRayOpacity(World, Grid, Rules, V, P, Tank, RidgeFlank);
+		const float Flat = simcore::losOpacity(Grid, Rules, simcore::cellOf(RidgeFlank), simcore::cellOf(P));
 		bSymmetric &= Ray == Back;
 		// height-sight.md 2.3: a ray the ground does not block is the built sum, bit for bit; one it does is exactly 1.
 		bBuiltOrOne &= Ray == Flat || Ray == 1.f;
@@ -104,8 +113,8 @@ bool FContentionOverlayLosReliefTest::RunTest(const FString&)
 	TestTrue(TEXT("each ray is the 2D sum or relief-blocked (exactly 1)"), bBuiltOrOne);
 	TestTrue(TEXT("the ridge's west end closes road the 2D ray left clear (8.3)"), Shut > 0);
 
-	// The cue needs the tank spotted: stage it as ContentionApproachCueTests.cpp does (#1343), with one soldier of side 0
-	// spawned 10 m from the tank toward the Bulwark, and the sim's own spotting deciding.
+	// From here on the tank's own position. The cue needs the tank spotted: stage it as ContentionApproachCueTests.cpp does
+	// (#1343), with one soldier of side 0 spawned 10 m from the tank toward the Bulwark, and the sim's own spotting deciding.
 	const simcore::Vec2 Toward = World.soldierPosition(V) - TankAt;
 	const float TowardLen = simcore::length(Toward);
 	if (!TestTrue(TEXT("the tank and the Bulwark stand apart"), TowardLen > 10.f))
@@ -140,11 +149,14 @@ bool FContentionOverlayLosReliefTest::RunTest(const FString&)
 	TestTrue(TEXT("the cue is red somewhere on the road"), CueSeen.Contains(true));
 	TestTrue(TEXT("wherever the cue is red, the overlay's ray is clear"), bAgree);
 	// Evidence for the PR (AddInfo lines of a passing test do not reach the log).
-	UE_LOG(LogContention, Display, TEXT("LosRelief: tank (%.0f, %.0f) h %.2f m, Bulwark h %.2f m; road x 513 y 618-742:"),
-		TankAt.x, TankAt.y, World.sightHeight(Tank), World.sightHeight(V));
-	UE_LOG(LogContention, Display, TEXT("LosRelief:   2D clear: %s"), *Stretches(Ys, FlatClear));
-	UE_LOG(LogContention, Display, TEXT("LosRelief:   overlay clear: %s (%d m closed by the ground)"), *Stretches(Ys, OverlayClear), Shut);
-	UE_LOG(LogContention, Display, TEXT("LosRelief:   cue red (normal pace): %s"), *Stretches(Ys, CueSeen));
+	UE_LOG(LogContention, Display, TEXT("LosRelief: tank h %.2f m, Bulwark h %.2f m; road x 513 y 618-742:"),
+		World.sightHeight(Tank), World.sightHeight(V));
+	UE_LOG(LogContention, Display, TEXT("LosRelief:   from (%.0f, %.0f), 2D clear: %s"), RidgeFlank.x, RidgeFlank.y,
+		*Stretches(Ys, FlatClear));
+	UE_LOG(LogContention, Display, TEXT("LosRelief:   from (%.0f, %.0f), overlay clear: %s (%d m closed by the ground)"), RidgeFlank.x,
+		RidgeFlank.y, *Stretches(Ys, OverlayClear), Shut);
+	UE_LOG(LogContention, Display, TEXT("LosRelief:   from the tank (%.0f, %.0f), cue red (normal pace): %s"), TankAt.x, TankAt.y,
+		*Stretches(Ys, CueSeen));
 	return true;
 }
 
