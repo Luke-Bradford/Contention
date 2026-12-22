@@ -381,6 +381,12 @@
       "smoke": {"radius_m": 8, "build_s": 20, "fade_s": 30}
     }
   },
+  "cover_use": {
+    "doc": "docs/design/formations.md section 14 (#1346): squads use the cover around them. route: a squad on foot moving at the normal or careful pace pays open_penalty_pct more for every path cell that is not covered ground (a cell with a cover terrain, or within near_cells of a feature that gives cover); fast takes the shortest way. dash: a squad under fire with at least gain_men uncovered men runs together to one block of cover within radius_cells. run_to_cover: a man walking to a cover cell runs at the fast pace. Read by the sim from S-ROUTE and S-DASH; inert until then.",
+    "route": {"open_penalty_pct": 50, "near_cells": 2},
+    "dash": {"radius_cells": 8, "block_cells": 2, "gain_men": 2, "light_value": 0.5, "metres_per_man": 10, "forward_m": 12, "back_m": 4, "standoff_m": 20, "settle_s": 2},
+    "run_to_cover": true
+  },
   "destruction": {
     "doc": "Destruction (#610, PO direction 2026-12-10): every weapon against every scenery class. Rules, worked examples and tests: docs/design/destruction.md. Built: props (#612), cells (#613), buildings (#614) and lone trees (#617: the matrix column `tree`, classes.tree; its snapped and felled rows are the trunk, the one row that stops wheels on a passable cell). matrix = points per struck round (direct fire) or per impact (HE); splash_cells = how far round cell(I) an impact also gives half points.",
     "max_points": 10000,

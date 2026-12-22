@@ -1,4 +1,4 @@
-# Squad formation rules (v3: #9, #143, #76 and #159 built; #810 designed in §13)
+# Squad formation rules (v4: #9, #143, #76, #159 and #810 built; #1346 designed in §14)
 
 *Formation movement is built (#9, PR #77, `World::updateFormations()` in `simcore/src/world.cpp`), but its
 numbers are placeholders in `WorldConfig`. This page moves them into `data/formations.csv` (#76) and fixes
@@ -6,7 +6,7 @@ two behaviours found while writing it down (§3.4, §4.3). Moving along A* paths
 PR #156) and recorded in §10 (#145). Taking cover when a squad halts is designed in §11 (#159). Background
 and sources: `docs/research/11-formations.md`, `docs/research/17-taking-cover.md`; the model is Jurney's
 Company of Heroes squad formations (`docs/research/03-unit-ai-and-simulation.md` §3.2). Where a rule says
-"(built)" or "(#N)", that is its state.*
+"(built)" or "(#N)", that is its state. Walking along cover and running to it together is §14 (#1346, designed).*
 
 Design aim: **a squad reads as a squad, not a blob and not a crowd.** Spread out enough that one burst
 or shell does not take the whole squad, close enough to fit a street, a hedge line or a building's
@@ -299,7 +299,8 @@ building, and are recorded here as design. Only a World with a gameplay grid use
    `World::snapGoal`). No such cell, the leader off the
    grid, or an A* result of `NoPath` / `ExpansionLimit` → the squad halts where it stands and the
    `MoveFailed` event (squad) is emitted (`hud.md` toast).
-2. **Waiting.** The leader's path is an A* request (leader's cell → destination cell, leader's mobility).
+2. **Waiting.** The leader's path is an A* request (leader's cell → destination cell, leader's mobility; on foot
+   and not in a hurry it also asks for covered ground, §14.2, #1364).
    While it is queued or searching, the squad holds where it stands (goals = where each member comes to
    rest) and the move cannot end. A newer order or a Stop cancels a queued request; a request already
    being searched finishes and its result is dropped.
@@ -792,7 +793,10 @@ Every other part of §11.4 holds (reservations, no cell with a feature, a clear 
 feature cell). The squad's `coverThreat` becomes the new Q (the HUD's pip, §11.7, then judges against the
 real shooter).
 
-**The scramble.** A man walking to cover in a halted squad (`soldierWalkingToCover`, §11.7) **ignores his
+**The group dash comes first** (§14.3, #1365): a squad with two or more uncovered men tries to run together to one
+block of cover within 16 m; only when it finds none does the search above run.
+
+**The scramble** (from #1365 at a run, §14.4). A man walking to cover in a halted squad (`soldierWalkingToCover`, §11.7) **ignores his
 suppression state's `speed_mult`** until he arrives: he gets up and runs the few metres, as real men do,
 instead of crawling them at 0.44 m/s across the open. This applies to the walks the halt sends too
 (§11.4), not only to this rule. He is still `moving` for spotting (`combat.md` §2.1): getting up has a price.
@@ -910,3 +914,205 @@ shipped after the change, formations from the shipped `formations.csv`).
 4. **#824 U-MOVE** (role:unreal, after S-PACE for the speeds; the facing works today): §13.5.
 Each sim PR moves every reference hash that loads data (`docs/determinism-runs.md`) and soaks the slice
 (T-SLICE); the last of the three to merge records the combined split against §13.6.
+
+## 14. Using the cover around you: covered routes and the group dash (#1346, designed; build issues in §14.8)
+*The PO wants "squads moving in tight formations and making good use of available terrain and destroyed vehicles for
+cover" (ADR-0013). Two rules and one speed: a squad on foot walks along cover when it is not in a hurry; a squad
+caught in the open runs, together, to a wall that is close enough to be worth it; and men going to cover run.
+Research, the measurement and the prototype: `docs/research/55-using-cover.md`. The worked examples are computed by
+`docs/research/55-cover-use-examples.py`. Data: `data/combat_rules.json` → `cover_use` (§14.5).*
+
+### 14.1 What the slice shows today (measured, main 20be304e, AI vs AI, seeds 1–600)
+"Under fire" = suppressed in the last 5 s, on foot, outside buildings and carriers, sampled once a second; "open" =
+rank 0 (§11.1) against the man's own `lastThreat`.
+- **39.3 % of the man-seconds under fire are spent in the open**; 44.2 % of the infantry deaths happen there.
+- Moving squads account for 70 % of that open time. Of all the open time, 40.5 % is within 6 m of a usable cover
+  cell, 54.4 % within 12 m and 15.5 % has none within 24 m.
+- The largest piece, 45 %, is men suppressed by a **mortar** burst (up to 50 m from it), most of them walking: the
+  drills rightly do not stop them there (`drills.md` §14.1), so only a better **route** helps.
+- The film that started this (#1321, 5:55, the street by the churchyard) did **not** show a squad ignoring a wall.
+  Its sim replay has one living man in the street; the men lying there are 15 EDP casualties of a tank HE round at
+  5:39.6, a guided mortar round at 5:45.8 and a second HE round at 5:52.2. What went wrong is that three EDP squads
+  walked up the open street bunched together, and that casualties read as prone soldiers (#1363).
+
+### 14.2 Covered routes (sim follow-up S-ROUTE)
+A path request made for a leader on **foot** whose squad's pace is `normal` or `careful`, and who is neither broken
+nor falling back, is a **covered** request. For it, A* (`path.h`) charges more for a step into **open ground**:
+```
+step = cost(cell) × (10 straight | 14 diagonal)                       (built)
+step = step + step × open_penalty_pct / 100     when the cell entered is open ground (integer division)
+```
+A cell is **covered ground** when its terrain class's `cover` is not `none` (forest, urban), or a cell within
+Chebyshev `near_cells` (2, the 4 m of `cover_reach_cells`) of it, itself included, holds a feature whose sight row's
+`cover` is not `none` (hedge, wall, building, hulk, ruin, the props that give cover). Every other cell is open ground,
+craters and spilled rubble too: they give a man cover, but they are not a route.
+The penalty only adds cost, so the built heuristic stays admissible and the path is still the cheapest one.
+
+- **`fast`, falling back and broken** squads take the shortest way, as built. That is the player's switch: *Move*
+  uses the hedges, *Move fast* goes straight. Vehicles are unchanged.
+- It holds whether or not an enemy is known. The issue asked for "when an enemy is known"; a route that changes
+  when a contact appears would surprise the player, and infantry keeps to cover before contact too.
+- It does not ask *which side* of a wall the enemy is on. That would need a threat per request and a rank per cell.
+- `open_penalty_pct` 50 means: open ground counts as half as long again, so a squad accepts at most a 1.5 times
+  longer way to stay beside cover.
+- **The table** (one flag per cell) is a function of the grid and the rules. Rebuild it in `Pathfinder::scanCosts()`,
+  which the constructor, `refreshCosts()` and a resize in `begin()` all reach, so a wall that falls or a hulk that appears
+  counts from the next request. The finder takes the sight rows and `route` when it is made; without them no cell is
+  charged.
+- **State.** The request carries one more bool; it joins `PathQueue::hashInto()` and the snapshot (`kRequestBytes` + 1,
+  `kSnapshotVersion` + 1).
+- **Preview.** `World::previewRoute()` must draw the route the order will give, so it takes the pace the order would
+  carry (default: the squad's own pace). It judges the squad as the order will leave it: a fall-back
+  in progress is ignored (a *Move* ends it), and a broken squad previews as `fast` (`orders.md` §6.2). The comment in
+  `world.h` that a route does not depend on the pace goes.
+
+**Realism vs fun:** realistic; troops pick covered and concealed routes when they have the time. Fun: the player sees a
+squad file along a hedge by itself.
+
+**Worked example.** 64 × 64 cells, all open, a wall on row 26 from x = 16 to 48; from (12, 32) to (52, 32). Open ground
+costs 19 on foot. `fast`: straight, 40 steps × 190 = **7,600**, 80.0 m, never beside the wall. `normal`: **9,139**, 86.6 m,
+with 33 of its 41 cells beside the wall (straight on would cost 40 × 285 = 11,400).
+
+### 14.3 The group dash (sim follow-up S-DASH)
+**When.** In the two places a squad under fire searches for cover: §13.4 (halted) and `drills.md` §3 (the reaction of
+a squad on the move). Before that search, the squad tries the dash; if it dashes, that search does not run. The 6 m
+dive at the end of a bound (`drills.md` §4) is unchanged.
+
+**The men.** Living members outside buildings and carriers whose class uses cover, not dragging, not bearing. Fewer than
+2, a vehicle leader, or a breach placer: no dash. `C` = the mean of their positions, `at` = its cell. Q is §11.3's,
+**rules 1 and 2 only**: nobody dashes from a guess.
+
+**Is it needed?** A rank 2 cell counts 1, a rank 1 cell `light_value` (0.5), rank 0 nothing. `here` = the sum over the men
+where they stand. If `men − here < gain_men` (2): no dash.
+
+**Which block?** An **anchor** is a cell `a` within `radius_cells` (8, Euclidean: dx² + dy² ≤ 64) of `at` that is
+**usable**: in the grid, passable on foot, no feature, not reserved by a living man of another squad, rank ≥ 1 against Q.
+With `off` = the vector from `at`'s centre to `a`'s centre and `near = off · (Q − C) / |Q − C|` (0 when Q = C, which a
+mortar impact can give):
+- halted: `near ≤ forward_m` (12): no long run toward the enemy;
+- on the move: `|Q − C| − near ≥ standoff_m` (20), and `off · t / |t| ≥ −back_m` (4), where `t` = the current waypoint
+  (the destination without a path) − `C`: a dash never throws the advance away (skip this test when `|t|` = 0).
+
+Its **block** is the usable cells within Chebyshev `block_cells` (2) of it: 10 × 10 m, so the squad stays together. With
+`n₂` and `n₁` = the block's cells of rank 2 and 1, `x = min(n₂, men)`, `y = min(n₁, men − x)`:
+```
+score(a) = x + light_value × y − |off| / metres_per_man
+```
+Only anchors whose score reaches `here + gain_men` (less 1e-4 for rounding) and that pass `coverWalkClear(at, a)` (§11.4
+step 3) compete, and the highest score wins: a blocked anchor gives way to the next best. Visit them y outer, x inner,
+ascending; a later one must be strictly better. The three distance limits are the anchor's; a block cell can lie up to 2
+cells beyond them.
+No anchor: no dash, and the 6 m search runs as built.
+
+**Who goes where.** In member order, each man takes the usable cell of the block, not yet taken, with the highest rank,
+then the least squared distance from him to its centre, then the first in y, x order, that is his own cell or has a
+clear walk from it. None: §11.4's choice over `under_fire_radius_cells` from where he is, avoiding the taken cells. A new
+cell gives him its centre as goal; a man whose own cell is chosen holds where he stands. Each man's cell becomes his
+cover cell, and Q the squad's `coverThreat`.
+
+**A squad on the move** stays down until `reactUntil = tick + min(200, round(max(pause_s, far / run + settle_s) × 20))`,
+where `far` (m) is the longest of its men's straight distances to their goals and `run` (m/s) is `walk_mps ×
+pace.fast.speed_mult`, or `walk_mps` when `run_to_cover` is false. The cap of 200 ticks (10 s) is the most the snapshot
+reader accepts for `reactUntil`; a straggler who needs longer walks on with the move. Then the move goes on
+(`drills.md` §3 "After"). A halted squad stays halted; `coverRetryTick` is set as in §13.4.
+
+**Realism vs fun:** fun first in the 12 m and 16 m, which is where the dash stops paying in the game (§14.7). Realistic in
+shape: a section under fire makes for the nearest cover together.
+
+**Worked example.** §11.10's map (wall cells (x, 60), x = 40..60). Four halted men at (101, 113), (105, 111), (97, 111),
+(101, 109), all in the open, shot at from (101, 213). `C` = (101, 111), `at` = (50, 55). The anchor is (50, 58), 6 m ahead:
+4 men covered − 0.6 = **3.4**, against 0 + 2 needed. They run to (101, 117), (105, 117), (97, 117) and (99, 117). With the
+wall on row 64 instead, the nearest cells behind it are 14 m toward the enemy, over `forward_m`: nobody dashes.
+
+### 14.4 Men going to cover run
+With `run_to_cover`, a man for whom `soldierWalkingToCover` is true moves at `walk_mps × pace.fast.speed_mult` (3.3 m/s,
+0.165 m a tick), without his follower factor, his squad's pace or his suppression `speed_mult`. Not for rushers (they have
+their own rule at the same speed), broken or falling-back squads. A carry's cap on the leader (`crossing.md` §5.4)
+still applies. This replaces the scramble's speed in §13.4 and covers every walk to a cover cell: a halt's, §13.4's, a
+reaction's and the dash's.
+
+### 14.5 Data: `combat_rules.json` → `cover_use`
+| Key | Value | Meaning |
+| --- | --- | --- |
+| `route.open_penalty_pct` | 50 | §14.2; 0 = the shortest way for everyone |
+| `route.near_cells` | 2 | how close to a cover feature is covered ground |
+| `dash.radius_cells` | 8 | farthest anchor (16 m); 0 turns the dash off |
+| `dash.block_cells` | 2 | half-width of the block |
+| `dash.gain_men` | 2 | uncovered men needed to look, and the gain needed to go |
+| `dash.light_value` | 0.5 | a rank 1 cell against a rank 2 cell |
+| `dash.metres_per_man` | 10 | metres of run that cost one covered man |
+| `dash.forward_m` | 12 | halted: most metres nearer to the threat |
+| `dash.back_m` | 4 | on the move: most metres back along the route |
+| `dash.standoff_m` | 20 | on the move: least distance from the threat |
+| `dash.settle_s` | 2 | on the move: seconds down after the last man arrives |
+| `run_to_cover` | true | §14.4 |
+
+The block is optional (absent = all of §14 off) and **inert until the sim reads it**: the loader ignores unknown
+top-level keys, so no reference hash moves with this data. S-ROUTE writes the loader for the whole block (every key
+required, unknown keys refused, the schema's ranges checked) and adds it to the content hash.
+
+### 14.6 Edge cases
+| Case | Rule |
+| --- | --- |
+| Lone soldier, or one survivor | Never dashes; the 6 m search as built |
+| Q is a mortar burst (`lastThreat` = the impact) | A halted squad may dash to cover against the burst, by the same rule. A moving squad does not react to mortars (`drills.md` §14.1), so it walks on |
+| A burning hulk's heat zone (`wrecks.md` §5.4) | Rank 0 there, so no anchor and no block cell |
+| An anchor passes but a man's own walk is blocked | He uses the 6 m search; the others go |
+| Move order during a dash | §11.5: cover cells clear, he moves with the squad |
+| Shot at again during a dash | Halted: not before `coverRetryTick` (5 s). Moving: not a new contact (`drills.md` §3.1) |
+| Destination in the open | The route's last cells are open; the halt search (§11.4, 16 m) takes over |
+| No covered ground near the straight line | Every way pays the same penalty: the shortest way wins |
+| AI squads | The same rules; the commander changes nothing |
+
+### 14.7 Measured (prototype on main 20be304e; research 55 §4–§6)
+Slice, AI vs AI, seeds 1–1,800, no draws, ± = 95 %:
+
+| | Today | With §14 |
+| --- | --- | --- |
+| Man-seconds under fire spent in the open | 39.4 % | **32.5 %** |
+| … moving / halted | 40.2 / 37.8 % | 32.4 / 32.8 % |
+| Infantry deaths that happen in the open | 44.5 % | **34.8 %** |
+| ADC wins | 46.2 % (± 2.3) | **49.5 %** (± 2.3) |
+| Median end | 15.7 min | 15.9 min |
+| Dead a match, ADC / EDP | 53.7 / 51.3 | 54.1 / 50.4 |
+
+The balance stays inside the lead's 44–52 % band (`slice.md` §9.10) and moves toward even. **The battle is not less deadly:**
+as many men die, more of them fighting from cover. Almost all of the fall in the open share comes from the routes; the
+dash is rare in a slice match (8–15) and is worth its place in the moment it happens:
+
+**What the dash is worth** (a 9-man ADC rifle squad halted in the open; an EDP rifle squad 100 m and an MG team 150 m away;
+200 seeds, one minute): with a wall 8 m ahead 5.8 of 9 men live instead of 4.4, and 0.8 enemies instead of 1.9. With
+an end of wall 6 m or 10 m to the side, 5.9 instead of 5.0 and 5.5 instead of 5.0. Allowed to run 20 m at a wall
+16 m ahead, the squad does worse (4.0 instead of 4.8), hence `forward_m` 12 and `radius_cells` 8.
+
+### 14.8 Build order and tests
+1. **S-ROUTE** (role:sim, #1364): §14.2, the loader for the whole block, T-USE-1..3.
+2. **S-DASH** (role:sim, #1365, after S-ROUTE): §14.3–14.4, T-USE-4..9.
+
+No Unreal work is needed: the screen draws `previewRoute()` for vehicles only, and running men already animate by
+speed. That casualties read as prone soldiers is #1363 (Post-slice).
+
+- **T-USE-1 (route):** §14.2's example gives costs 7,600 (`fast`) and 9,139 (`normal`); with `open_penalty_pct` 0 both
+  give 7,600.
+- **T-USE-2 (who):** on that grid a foot squad's `normal` and `careful` moves pass beside the wall; its `fast` move, a
+  fall-back and a tracked vehicle's move do not. `previewRoute()` with the same pace equals the path the order gets.
+- **T-USE-3 (live grid):** the example's wall cells set to no feature and `refreshCosts()` run: the next `normal` request
+  goes straight, cost 11,400. A request saved in the queue loads back to the same hash.
+- **T-USE-4 (dash):** §14.3's example with members at those four points, halted, hp 1,000, one shooter at (101, 213): on
+  the first shot tick the goals are the four listed. `radius_cells` 0: the first three goals are the same (the 6 m search
+  finds them too), and the fourth man stays at (101, 109).
+- **T-USE-5 (limits):** the wall on row 64: no dash. `forward_m` 20: a dash.
+- **T-USE-6 (no guess):** the same squad suppressed by casualty points only, with no `lastThreat` and no spotted enemy:
+  no dash.
+- **T-USE-7 (on the move):** the four men at the same points with a `normal` move to (301, 111) whose path is already
+  found; the shooter at (101, 213) opens fire on that tick. The squad reacts and dashes to a block behind the wall;
+  the farthest man runs about 8.2 m, so `reactUntil` − tick = 90 (± 1); the move then goes on. With `settle_s` 10 in the
+  test's data the pause is 200 ticks, the cap.
+- **T-USE-8 (run):** a pinned man walking to a cover cell steps 0.165 m a tick; with `run_to_cover` false, 0.11 m.
+  (T-COV-21 and the moving squad's scramble test in
+  `test_takecover.cpp` pin 0.11: they set the key false or take the new value.)
+- **T-USE-9 (determinism):** a slice run twice gives one hash; a snapshot taken mid-dash loads back to the same hash,
+  including T-USE-7's dash whose pause hits the cap.
+- **T-SLICE (recorded):** each sim PR soaks slice seeds 1–1,800 and records the ADC share and `--move-stats`; outside
+  44–52 % goes to the lead before merging. `--drill react`'s "leader moved at most 10 m" (`drills.md` §9) holds only
+  with the dash off.
