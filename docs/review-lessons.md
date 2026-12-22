@@ -447,3 +447,12 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
      `Source/` tests for the scenario name), even with no `Source/` change (#1323, PR #1340, broke #1343).
 203. A ground-blocks-sight test on flat ground checks nothing (the flat-map shortcut skips the walk): turn the
      shortcut off in the test and assert the walk ran (#1324, PR #1349).
+204. A parallel build in CI names its job count: a bare `cmake --build --parallel` is an unlimited `make -j` with
+     Makefiles, and the runner is killed once there are enough files (#1375, PR #1379).
+205. Before moving a unit in a scenario, search `simcore/tests` and the `Source/` tests for its coordinates and for
+     checks on what is seen from there (#1326, PR #1377, needed #1374 and #1376 first).
+206. Before claiming a scripted plan beats the baseline, re-run it with several near-identical placements: one smoke
+     placement crossed on 171 of 200 seeds, its neighbours on 118-121 (#1326, PR #1377).
+207. A time stored by two code paths needs one stated origin (the sim's ruling or the round's arrival) (#1345, PR #1373).
+208. Check ground effects on "urban" cells as well as open ground and road: village grass counts as concrete (#1345,
+     PR #1373).
