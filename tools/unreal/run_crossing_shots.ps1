@@ -18,10 +18,12 @@
 #   log's "Cue: ..." lines list the red stretches; Contention.ApproachCue.Crossing checks the same scene in the sim alone.
 # -Set los: the LOS overlay with height in sight (#1325, height-sight.md 8.3). The local player is side 1 (an -ini
 #   override), so the Kordan tank (squad 4) can be selected; eight Bulwarks of side 0 are spawned along the main road at
-#   x 513 (y 625-730) and the overlay draws the tank's ray to each, green to yellow when clear, dark red when blocked: by
-#   the ridge's west end as well as by the hedges and copses now. Side 1's fog hides the Bulwarks it cannot see, so a red
-#   ray ends at an empty stretch of road. Views: the tank and the road at 480 m (north up), then the road at 200 m.
-#   Contention.Overlay.LosRelief logs the same road's clear and blocked metres from the sim alone.
+#   x 513 (y 625-730) and the overlay draws the tank's ray to each, green to yellow when clear, dark red when blocked.
+#   What blocks depends on the tank's site (crossing.md 2): from (900, 680) the ridge's west end as well as the hedges and
+#   copses; from (880, 616), where #1326 moves it, the lane is y 588-693, the ground closes none of it and the rays to the
+#   Bulwarks north of it (y 700-730) are the red ones. Side 1's fog hides the Bulwarks it cannot see, so a red ray ends at
+#   an empty stretch of road. Views: the tank and the road at 480 m (north up), then the road at 200 m.
+#   Contention.Overlay.LosRelief logs the road's clear and blocked metres from the fixed point (900, 680), sim alone.
 # -Set ridge: the move-drag ghosts by cover rank on the ridge (#1325's check of #1317 2.4: relief changes coverRank; blue
 #   = hidden). Rifle squad 1 previews a move onto the ridge's west end, first on its north (reverse) slope at (540, 790),
 #   where no hedge lies between it and the tank's start zone and only the crest hides it, then on its south slope at
