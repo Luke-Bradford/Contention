@@ -1109,8 +1109,8 @@ window.artNow=({template,data,revision})=>{
   const passage={
    title:'Brodek Vale · Tank tracks',file:passageFile,initial:'Tracks on',link:'Earlier gun test',open:h=>showVerge(gunnery,h),
    frames:{
-    'Tracks off':'The tank is in position. Look for standing grass beside the two old farm ruts. Turn on the tracks to see where the tank crossed.',
-    'Tracks on':'Follow the turn at lower left. The tank presses down the grass and leaves darker marks in the damp lane. Toggle the tracks to compare the same ground along a recorded route.'
+    'Tracks off':'The tank is in position. The farm ruts and long grass are still visible. At 150 m follow the unploughed edge of the hedge on the left.',
+    'Tracks on':'At 40 m follow the tank’s turn across the grass and onto the lane. At 150 m look for the grassy strip along the left hedge. The side hit clip uses the earlier terrain.'
    }
   };
   const alloy={
@@ -1185,7 +1185,7 @@ window.artNow=({template,data,revision})=>{
     };
    }
    function update(){
-    date.textContent='20 Dec 2026 · Unreal staging · '+height+' m';
+    date.textContent=(study===passage?'21':'20')+' Dec 2026 · Unreal staging · '+height+' m';
     caption.textContent=study.frames[key];
     photo.href=study.file(key,height);
     const img=photo.querySelector('img');

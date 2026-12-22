@@ -19,8 +19,8 @@ SOURCES = {
 }
 
 
-def inputs(folder):
-    pins = json.loads(Path(__file__).with_name("alder_release.json").read_bytes())
+def inputs(folder, *, release="alder_release.json"):
+    pins = json.loads(Path(__file__).with_name(release).read_bytes())
     manifest = (folder / "alder.json").read_bytes()
     if sha256(manifest).hexdigest() != pins["manifest"]:
         raise ValueError("Wrong foliage release")

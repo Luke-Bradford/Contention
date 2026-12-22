@@ -125,14 +125,14 @@ def readback(folder, row):
         raise ValueError("Lost leaf channels on " + row["name"])
 
 
-def export(folder):
+def export(folder, *, plants_fn=plants):
     import bpy
     from combat_export import array_mesh
     from court_fbx import save_json, write_fbx
 
     folder.mkdir()
     rows = []
-    for name, slot, arrays, mask in plants():
+    for name, slot, arrays, mask in plants_fn():
         bpy.ops.wm.read_factory_settings(use_empty=True)
         obj = array_mesh(name, [arrays], slot)
         colours = obj.data.color_attributes["Paint"].data

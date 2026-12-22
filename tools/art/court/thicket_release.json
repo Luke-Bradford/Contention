@@ -1,0 +1,38 @@
+{
+  "manifest": "a77d29db02ff2520d8168f7a243a739db8db3add7b62e43d5f6282c6f1ac0d83",
+  "meshes": {
+    "SM_tree_oak_0": [
+      80616,
+      69363
+    ],
+    "SM_tree_oak_0_down": [
+      80616,
+      69363
+    ],
+    "SM_tree_oak_1": [
+      72180,
+      60039
+    ],
+    "SM_tree_oak_1_down": [
+      72180,
+      60039
+    ],
+    "SM_tree_oak_0_far": [
+      31071,
+      19818
+    ],
+    "SM_tree_oak_0_far_down": [
+      31071,
+      19818
+    ],
+    "SM_tree_oak_1_far": [
+      29295,
+      17154
+    ],
+    "SM_tree_oak_1_far_down": [
+      29295,
+      17154
+    ]
+  },
+  "supports": "d10bef5b16a77717e640c2a0e95dfbae8383a3401a05623f3e0c235dba067ec1"
+}

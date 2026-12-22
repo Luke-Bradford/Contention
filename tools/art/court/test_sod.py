@@ -11,6 +11,7 @@ import unittest
 from alloy_surface import surface
 
 from sod_ground import CONTACT, LAID, PASTURE, laid_grass, patches
+from thicket_ground import LAID as STALKS, PASTURE as HEADLAND
 
 
 class Profile:
@@ -79,12 +80,13 @@ class Sod(unittest.TestCase):
         inputs = """
 float3 Prior, TrackData, Grass, GrassB, Lane, Mud, Mask, Field, Clay, Stones, Strip, Growth;
 float Dry, Amount, Press;
-float2 AreaUV;
+float2 AreaUV, Verge;
 float4 main() : SV_Target {
 """
         with TemporaryDirectory() as folder:
             root = Path(folder)
-            for name, code in (("parked", surface()), ("sod", surface(PASTURE, LAID)), ("tracks", CONTACT)):
+            for name, code in (("parked", surface()), ("sod", surface(PASTURE, LAID)),
+                               ("headland", surface(HEADLAND, STALKS)), ("tracks", CONTACT)):
                 with self.subTest(shader=name):
                     path = root / (name+".hlsl")
                     path.write_text(inputs + code + "\n}\n", encoding="utf8")
