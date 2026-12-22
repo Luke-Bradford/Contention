@@ -1162,7 +1162,9 @@ TEST_CASE("vpath snapshot: a save with manoeuvre state that cannot be is refused
     std::vector<std::uint8_t> blob = w.saveSnapshot();
     REQUIRE(blob.size() > 8);
     REQUIRE(blob[4] == kSnapshotVersion);
-    CHECK(kSnapshotVersion == 36);
+    CHECK(kSnapshotVersion == 37);
+    blob[4] = 36; // before a path request's `covered` (#1364)
+    CHECK_FALSE(World::loadSnapshot(blob, config).has_value());
     blob[4] = 35; // before the hulk list (#1335)
     CHECK_FALSE(World::loadSnapshot(blob, config).has_value());
     blob[4] = 34; // before the crossing objective (#1255)

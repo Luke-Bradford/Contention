@@ -374,7 +374,7 @@ World::World(const WorldConfig& config)
     initDestruction(); // the props' starting states change the grid's cells: before the path queue reads them
     initPropOwners();  // indirect-fire.md 1.1 (#1212): after initProps (propAt_ or this table, never both)
     initHulks();       // wrecks.md 8 (#1335): after the grid ownership; no hulk exists yet
-    if (config_.grid) paths_.emplace(*config_.grid);
+    if (config_.grid) paths_.emplace(*config_.grid, rules_);
     // indirect-fire.md 2: he.weapons rows by weapon index (ids resolved once; a row for an id the weapons
     // table does not have is the validator's error and is ignored here).
     if (rules_ && config.data) {
@@ -1612,7 +1612,16 @@ void World::orderMove(std::uint32_t squadIndex, Vec2 target, Formation formation
         break;
     }
     holdGoals(squadIndex);
-    s.pathTicket = paths_->submit(req.path);
+    PathRequest path = req.path;
+    path.covered = coveredRoute(path.mobility, s.pace, s.broken || s.fallingBack);
+    s.pathTicket = paths_->submit(path);
+}
+
+// formations.md 14.2 (#1364): a move on foot at the normal or careful pace, by a squad neither broken nor
+// falling back (`running`), keeps to covered ground. Without the cover_use block nobody's does.
+bool World::coveredRoute(Mobility mobility, MovePace pace, bool running) const {
+    return rules_ && rules_->coverUse.present && mobility == Mobility::Foot && pace != MovePace::Fast &&
+           !running;
 }
 
 World::MoveRequest World::moveRequest(std::uint32_t leader, Vec2 target) const {
@@ -1656,9 +1665,11 @@ std::vector<Vec2> World::routeWaypoints(const std::vector<GridCell>& cells, Vec2
     return path;
 }
 
-std::vector<Vec2> World::previewRoute(std::uint32_t squad, Vec2 target) const {
+std::vector<Vec2> World::previewRoute(std::uint32_t squad, Vec2 target, std::optional<MovePace> pace) const {
     if (!paths_ || squad >= squads_.size()) return {};
     const Squad& s = squads_[squad];
+    const MovePace asked = pace.value_or(s.pace);
+    if (static_cast<std::size_t>(asked) >= kMovePaceCount) return {}; // orders.md 7: the Move is ignored
     // apply()'s drops (#95, orders.md 6.2) and applyFiltered()'s other roads: an immobilised vehicle's Move
     // is dropped (vehicles.md 8.5); a squad inside, boarding, aboard or dismounting leaves first
     // (buildings.md 6.4, transport.md 4.3) and paths from the door or the ramp later. One still walking to a
@@ -1666,13 +1677,18 @@ std::vector<Vec2> World::previewRoute(std::uint32_t squad, Vec2 target) const {
     const bool leavesFirst =
         hasInside(s) || (s.mountState != MountState::None && s.mountState != MountState::Approaching);
     if (!moveTargetUsable(s, target) || hasImmobilised(s) || leavesFirst) return {};
-    const Command move{.player = s.owner, .type = CommandType::Move, .squad = squad, .target = target};
+    const Command move{
+        .player = s.owner, .type = CommandType::Move, .squad = squad, .target = target, .pace = asked};
     if (brokenFilter(move) == BrokenOrder::Drop) return {};
     const std::uint32_t leader = leaderFor(s);
     const MoveRequest req = moveRequest(leader, target);
     if (req.status != MoveRequest::Status::Ok) return {};
     Pathfinder finder = paths_->finder(); // the queue's heuristic floor; begin() starts a fresh search
-    const PathResult found = finder.find(req.path);
+    PathRequest path = req.path;
+    // The squad as the Move will leave it (formations.md 14.2): a fall-back in progress ends; a broken squad
+    // runs on.
+    path.covered = coveredRoute(path.mobility, asked, s.broken);
+    const PathResult found = finder.find(path);
     if (found.status != PathStatus::Found) return {};
     return routeWaypoints(found.cells, req.destination, leader);
 }

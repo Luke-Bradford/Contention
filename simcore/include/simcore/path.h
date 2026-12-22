@@ -13,6 +13,9 @@
 //   expansions, never wall-clock time, so splitting a search across ticks gives
 //   exactly the same path as running it at once.
 //
+// Covered routes (#1364, formations.md 14.2): a request with `covered` pays open_penalty_pct more, in integer
+// division, for each step into open ground. The penalty only adds cost, so the heuristic stays admissible.
+//
 // Movement is 8-connected. A diagonal step needs both orthogonal neighbours
 // passable (no cutting corners past walls or between two blocked cells).
 
@@ -21,6 +24,7 @@
 #include <deque>
 #include <vector>
 
+#include "simcore/data.h"
 #include "simcore/grid.h"
 #include "simcore/hash.h"
 #include "simcore/los.h"
@@ -52,6 +56,10 @@ struct PathRequest {
     // Hard cap on nodes expanded for this request, so an unreachable goal on a
     // big map cannot search the whole grid. 0 = no cap.
     std::uint32_t maxExpansions = 0;
+    // formations.md 14.2 (#1364): a step into a cell that is not covered ground costs
+    // cover_use.route.open_penalty_pct more. No effect in a finder made without those rules. Only a request
+    // on foot is covered (World::coveredRoute()); a save with any other is refused.
+    bool covered = false;
 };
 
 struct PathResult {
@@ -68,9 +76,13 @@ struct PathResult {
 // other dimensions), the next begin() resizes the scratch to match.
 class Pathfinder {
   public:
-    explicit Pathfinder(const GameplayGrid& grid);
+    // `rules` gives the sight rows and cover_use.route for covered requests (#1364); null, or rules without
+    // the cover_use block: `covered` changes nothing. They must outlive this and not change.
+    explicit Pathfinder(const GameplayGrid& grid, const CombatRules* rules = nullptr);
 
-    void refreshCosts(); // recompute the cheapest cell per mobility (heuristic)
+    // Recompute what is derived from the grid: the cheapest cell per mobility (heuristic) and the covered
+    // ground.
+    void refreshCosts();
 
     void begin(const PathRequest& request);
     // Expand at most `budget` nodes. Returns the number actually expanded;
@@ -114,10 +126,16 @@ class Pathfinder {
     void newGeneration();
     bool syncDimensions();
     void scanCosts();
+    void scanCovered();
 
     const GameplayGrid* grid_;
+    const CombatRules* rules_;
     std::uint32_t width_;
     std::array<Cost, kMobilityCount> minCost_{};
+    // formations.md 14.2: 1 = covered ground, by cell id; empty = no penalty (no rules, or a penalty of 0).
+    // A function of the grid and the rules, so it is neither hashed nor saved: a load rebuilds the World's
+    // grid and calls refreshCosts() before it reads the search in progress.
+    std::vector<std::uint8_t> coveredGround_;
 
     // Per-cell scratch, valid only where seen_[id] == gen_.
     std::vector<std::uint64_t> g_;
@@ -135,7 +153,8 @@ class Pathfinder {
 // in submission order; the budget may carry one search across many ticks.
 class PathQueue {
   public:
-    explicit PathQueue(const GameplayGrid& grid) : finder_(grid) {}
+    // `rules`: as Pathfinder's.
+    explicit PathQueue(const GameplayGrid& grid, const CombatRules* rules = nullptr) : finder_(grid, rules) {}
 
     // Returns a ticket; tickets count up from 1 in submission order.
     std::uint32_t submit(const PathRequest& request);

@@ -208,13 +208,14 @@ WorldConfig map01Config(std::uint64_t seed) {
 }
 
 // `tables()` with the rules of #816 switched off: no `man_target`, cover rows as before it (T-AI-12 only).
-// Also height in sight (#1323) off: see T-AI-12.
+// Also height in sight (#1323) and covered routes (#1364) off: see T-AI-12.
 const DataTables& preFireAtMenTables() {
     static const DataTables t = [] {
         DataTables out = tables();
         REQUIRE(out.combat);
         out.combat->manTarget = ManTargetRules{};
         out.combat->heightSight.enabled = false;
+        out.combat->coverUse = CoverUseRules{};
         out.combat->cover[std::size_t(CoverClass::Light)].hitMult = Scalar(0.7);
         out.combat->cover[std::size_t(CoverClass::Light)].suppMult = Scalar(0.8);
         out.combat->cover[std::size_t(CoverClass::Heavy)].hitMult = Scalar(0.6);
@@ -1668,6 +1669,10 @@ TEST_CASE("ai: T-AI-12 AI vs AI balance soak on map 01 (seeds 1-40)") {
         // off, in preFireAtMenTables) gives main's play exactly. The rule is tested by T-HLOS-1..9 and its
         // balance is judged on the slice (height-sight.md 9.3; seeds 1-1,800 in the PR body for #1323).
         // Tracked in #1026 with the pins above.
+        // #1364 (covered routes, formations.md 14.2): the same kind of pin. With the rule this skirmish is
+        // ADC 12 / EDP 28 / 0 draws on these 40 seeds (ADC 30 %, floor 35 %). The pin (no `cover_use`, in
+        // preFireAtMenTables) gives main's 18 / 19 / 3, seed for seed. The rule is tested by T-USE-1..3 and
+        // its balance is judged on the slice (seeds 1-1,800 in the PR body for #1364). Tracked in #1026 too.
         WorldConfig cfg = map01Config(seed);
         cfg.formations = &testFormations();
         cfg.data = &preFireAtMenTables();

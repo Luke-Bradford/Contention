@@ -411,7 +411,11 @@ TEST_CASE("T-BLD-9: a squad that breaks inside runs out through the door toward 
     auto r = rig();
     World& w = *r->world;
     w.submit(spawn(0, {111, 79}, 4));
-    w.submit(order(CommandType::Garrison, 0, {110, 106}, 1));
+    // Fast: the shortest way in, so the men take the windows this test is laid out for (a normal approach
+    // keeps beside the house and fills others, formations.md 14.2, #1364).
+    Command enter = order(CommandType::Garrison, 0, {110, 106}, 1);
+    enter.pace = MovePace::Fast;
+    w.submit(enter);
     runUntilGarrisoned(w, 0);
     w.stepN(20);
 
