@@ -168,6 +168,9 @@ void AContentionMapView::BeginPlay()
 	Pasture.Reset();
 	bPasture = false;
 	BuildStartZones();
+	// #1382: made now, empty: made at the first impact, the crater came a frame late and grey.
+	CraterBatch(false);
+	CraterBatch(true);
 	UE_LOG(LogContention, Display, TEXT("Map view: %hs drawn in %.0f ms"), Sim->GetMap()->id.c_str(),
 		(FPlatformTime::Seconds() - Start) * 1000.0);
 }

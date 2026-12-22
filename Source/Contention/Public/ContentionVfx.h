@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "Math/RandomStream.h"
 
+class UMaterialInterface;
+
 namespace simcore
 {
 class GameplayGrid;
@@ -249,6 +251,11 @@ private:
 CONTENTION_API bool ParseConfig(const FString& JsonText, FConfig& Out, FString& OutError);
 // <project>/data/vfx.json. False (and logged) if it does not load: callers then draw nothing new.
 CONTENTION_API bool LoadConfig(FConfig& Out);
+
+// Finishes a material's shaders now, at map start (#1382), and returns the seconds it took. An uncooked run otherwise asks for them at
+// the first draw and, until they arrive, draws the engine's default material (a decal: an opaque square) or nothing. Null is fine.
+CONTENTION_API double ReadyMaterial(UMaterialInterface* Material);
+
 // Every weapon in the data with no class in vfx.json (T-VFX-10): those draw as `none`.
 CONTENTION_API TArray<FString> UnmappedWeapons(const FConfig& Config, const simcore::DataTables& Data);
 

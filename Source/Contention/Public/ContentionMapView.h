@@ -348,6 +348,7 @@ private:
 	void ApplyPropState(int32 Index, int32 State);
 	void DrawDestructionDebug() const;           // Contention.DestructionDebug 1: prop states, cell states, craters
 	UStaticMesh* CraterMesh(bool bLarge);        // the imported crater meshes (small, large), loaded once; null if missing
+	UInstancedStaticMeshComponent* CraterBatch(bool bLarge); // what draws them, made once with its materials ready; null if no mesh
 	void SyncTrees();                            // redraws every lone tree whose sim state differs from the drawn one (#641)
 	void ApplyTree(int32 Index, int32 State, int32 Dir, int32 Cells, bool bCleared); // one tree, the frame its state changes
 	UStaticMesh* TreePieceMesh(FName Name, float& OutHeightCm); // dressing mesh (cached) and its height; null if missing

@@ -1,0 +1,4 @@
+{
+  "note": "#1382: a battle's first HE rounds on grass (488, 446) and on the road (511, 446) of greybox_01 (run_1382_first_rounds.ps1), from 40 m.",
+  "keys": [{"t": 0, "at": [500, 446], "height": 40, "pitch": "bands", "move": "cut"}]
+}

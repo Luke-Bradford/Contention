@@ -8,10 +8,12 @@
 #include "ContentionProps.h"
 #include "ContentionSimSubsystem.h"
 #include "ContentionTreeSwap.h"
+#include "ContentionVfx.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInterface.h"
 
 // Destruction presentation A (#615, docs/design/destruction.md 2, 4-7, 16): the rule swaps of every scenery class the sim
 // wears that has no swap of its own yet (cars are SyncProps, lone trees SyncTrees, buildings SyncBuildings): the other
@@ -91,6 +93,25 @@ UStaticMesh* AContentionMapView::CraterMesh(bool bLarge)
 		UE_LOG(LogContention, Display, TEXT("Map view: crater meshes small %s, large %s"), Which(CraterSmall, 0), Which(CraterLarge, 1));
 	}
 	return bLarge ? CraterLarge.Get() : CraterSmall.Get();
+}
+
+UInstancedStaticMeshComponent* AContentionMapView::CraterBatch(bool bLarge)
+{
+	TObjectPtr<UInstancedStaticMeshComponent>& Ism = bLarge ? CraterIsmLarge : CraterIsmSmall;
+	UStaticMesh* Mesh = Ism ? nullptr : CraterMesh(bLarge);
+	if (Mesh)
+	{
+		for (const FStaticMaterial& Slot : Mesh->GetStaticMaterials())
+		{
+			ContentionVfx::ReadyMaterial(Slot.MaterialInterface);
+		}
+		Ism = NewObject<UInstancedStaticMeshComponent>(this);
+		Ism->SetStaticMesh(Mesh);
+		Ism->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Ism->SetupAttachment(RootComponent);
+		Ism->RegisterComponent();
+	}
+	return Ism;
 }
 
 void AContentionMapView::SyncScenery()
@@ -319,18 +340,10 @@ bool AContentionMapView::ApplyCellState(FIntPoint Cell, simcore::DestructionClas
 		}
 		const bool bLarge = State >= 2;
 		UStaticMesh* Mesh = CraterMesh(bLarge);
-		if (!Mesh)
+		UInstancedStaticMeshComponent* Ism = CraterBatch(bLarge);
+		if (!Mesh || !Ism)
 		{
 			break;
-		}
-		TObjectPtr<UInstancedStaticMeshComponent>& Ism = bLarge ? CraterIsmLarge : CraterIsmSmall;
-		if (!Ism)
-		{
-			Ism = NewObject<UInstancedStaticMeshComponent>(this);
-			Ism->SetStaticMesh(Mesh);
-			Ism->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			Ism->SetupAttachment(RootComponent);
-			Ism->RegisterComponent();
 		}
 		const int32 Size = bLarge ? 1 : 0;
 		// One crater per shell: a crater nearby stands for this cell's (presentation only, the sim's cell keeps its state). Claimed

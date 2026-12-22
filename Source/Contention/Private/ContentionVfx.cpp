@@ -4,6 +4,9 @@
 #include "ContentionMapMesh.h"
 #include "Dom/JsonObject.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
@@ -430,6 +433,17 @@ bool ParseConfig(const FString& JsonText, FConfig& Out, FString& OutError)
 		Out.SmokeSpritesPerCloud = Int(*B, TEXT("smoke_sprites_per_cloud"), Out.SmokeSpritesPerCloud);
 	}
 	return true;
+}
+
+double ReadyMaterial(UMaterialInterface* Material)
+{
+	if (!Material || !FApp::CanEverRender()) // -nullrhi (the tests) has no shaders to finish
+	{
+		return 0.0;
+	}
+	const double Start = FPlatformTime::Seconds();
+	Material->EnsureIsComplete();
+	return FPlatformTime::Seconds() - Start;
 }
 
 bool LoadConfig(FConfig& Out)
