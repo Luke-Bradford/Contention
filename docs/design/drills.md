@@ -81,6 +81,8 @@ data change (#809's `man_target` precedent).
 **Then.**
 - `reactUntil = tick + round(pause_s × 20)` (60 ticks);
 - every living member's goal becomes his current position (he stops where he is), then the squad takes cover
+  (from #1365 by the group dash of `formations.md` §14.3 when it finds a block of cover, which also sets a longer
+  `reactUntil`; otherwise)
   exactly as the under-fire rule of `formations.md` §13.4 does: `formations.md` §11.3's Q (normally rule 1: a member was just
   shot at, so Q is the shooter; if the only man shot at fell, Q falls through to rules 2–4 as §13.4 says), the `under_fire_radius_cells` (3) candidate list, every other part of `formations.md` §11.4,
   and the scramble (a man walking to his cover cell ignores his suppression `speed_mult`). #823 builds the
@@ -362,7 +364,8 @@ line of numbers (read-only; the final hash is printed as usual). The sim PR reco
   `ContactReact` count, men who walked to a cover cell during the pause, the leader's distance moved during the
   pause, the tick the move resumed. **Must:** the first `ContactReact` on the first shot-at tick, `reactUntil`
   60 ticks later, the leader moved at most 10 m during the pause (the farthest cell centre of the 3-cell search from
-  any point of his own cell, (3 × 2 + 1) × √2 ≈ 9.9 m: a dive, not an advance); with `react.pause_s` 0, no `ContactReact`.
+  any point of his own cell, (3 × 2 + 1) × √2 ≈ 9.9 m: a dive, not an advance; from #1365 this holds with
+  `cover_use.dash.radius_cells` 0, because a group dash runs up to 16 m); with `react.pause_s` 0, no `ContactReact`.
 - **`--drill bound`**: the same set-up, `bound` on. Prints: bound phases started, mean phase length in ticks for
   A and for B, mean leader advance per A phase, `Shot` events fired by rushers, the tick the leader passes
   y = 600 with bounding on and with `bound.length_m` 0. **Must:** no rusher fires; A phases advance ≥ 15 m;
