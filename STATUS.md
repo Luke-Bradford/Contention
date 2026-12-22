@@ -18,9 +18,10 @@ instead of as a whole frame; every small visual change went through the full rev
 - `archive/*`: ten local branches that never merged under that name. Most are earlier copies of merged work.
 - PR #1289 (Vale field margins) and PR #509 (art lane role) are open and unmerged.
 
-**Not on GitHub:** `Content/` (the Unreal assets) and the art sources (`Saved/`, `D:/Contention`). Some of it is Epic or
-other licensed material that must not go in a public repo. The Perforce server never received it, so the local copy
-is the only one. Without it the Unreal project opens without its art; `simcore` builds and runs from this repo alone.
+**Gone:** the Unreal assets (`Content/`), the art sources, the captures and the playable builds. The PO had them deleted
+on 2026-12-22. They were never backed up, and some were Epic or other licensed material that could not go in a public
+repo. The Unreal project no longer opens with its art; `simcore` builds and runs from this repo alone. Paths such as
+`D:/Contention` in these docs no longer exist.
 
 **Notes kept:** `docs/log/lead-handoff-2026-12.md` (the lead's running notes) and `docs/art/claude-brief-lead-copy.md` (the
 lead's local copy of the art brief, which had diverged from `claude-brief.md`).
