@@ -913,6 +913,24 @@ struct HulkRules {
     const HulkFootprint& footprintOf(UnitClass c) const { return footprint[static_cast<std::size_t>(c)]; }
 };
 
+// Using the cover around you (combat_rules.json -> cover_use, docs/design/formations.md 14.5; #1364). The
+// block is optional: absent, `present` is false, all of section 14 is off and tables hash as before. The
+// whole block is loaded, checked and hashed now, so the data hash moves once; only the route keys are read so
+// far (path.h), the dash keys and run_to_cover are for S-DASH (#1365).
+struct CoverUseRules {
+    bool present = false;
+    std::int32_t openPenaltyPct = 0; // route (14.2): 0 = the shortest way for everyone
+    std::int32_t nearCells = 0;
+    std::int32_t dashRadiusCells = 0; // dash (14.3): 0 = off
+    std::int32_t dashBlockCells = 0;
+    std::int32_t dashGainMen = 0;
+    Scalar dashLightValue = 0;
+    Scalar dashMetresPerMan = 0;
+    Scalar dashForwardM = 0, dashBackM = 0, dashStandoffM = 0;
+    Scalar dashSettleS = 0;
+    bool runToCover = false; // 14.4
+};
+
 struct CombatRules {
     // los
     std::int32_t peekCells = 0;
@@ -967,6 +985,7 @@ struct CombatRules {
     DestructionV2Rules destructionV2;   // #848 (destruction-v2.md 3); not enabled = destruction v1 exactly
     BuildingFireRules buildingFire;     // #1036 (building-fire.md 3); not enabled = no building burns
     HulkRules hulks;                    // #1335 (wrecks.md 10); not enabled = no hulk is ever placed
+    CoverUseRules coverUse;             // #1364 (formations.md 14.5); not present = shortest routes
     // #207 (opponent-ai.md 8). Deliberately not in DataTables::contentHash(): the World never reads it, and
     // replays carry the AI's commands, not its settings. Commander::stateHash() covers the level's numbers.
     AiRules ai;

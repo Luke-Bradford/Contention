@@ -219,6 +219,7 @@ void writeRequest(SnapshotWriter& out, const PathRequest& r) {
     out.u32(r.goal.y);
     out.u8(static_cast<std::uint8_t>(r.mobility));
     out.u32(r.maxExpansions);
+    out.boolean(r.covered);
 }
 PathRequest readRequest(SnapshotReader& in) {
     PathRequest r;
@@ -228,9 +229,11 @@ PathRequest readRequest(SnapshotReader& in) {
     r.goal.y = in.u32();
     r.mobility = in.enumU8<Mobility>(static_cast<std::uint8_t>(kMobilityCount - 1));
     r.maxExpansions = in.u32();
+    r.covered = in.boolean();
+    in.require(!r.covered || r.mobility == Mobility::Foot); // formations.md 14.2 (#1364): only on foot
     return r;
 }
-constexpr std::size_t kRequestBytes = 4 * 4 + 1 + 4;
+constexpr std::size_t kRequestBytes = 4 * 4 + 1 + 4 + 1;
 // One MissileInFlight as saved: shooter, target, weapon, launch, elevated, hit chance, impact tick.
 constexpr std::size_t kMissileBytes = 4 + 4 + 4 + 8 + 1 + 4 + 4;
 // One SmokeReflex as saved: squad, toward, tick.

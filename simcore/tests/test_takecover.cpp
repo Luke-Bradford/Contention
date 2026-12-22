@@ -1226,6 +1226,9 @@ World drWorld(const GameplayGrid& g, const DataTables& d, Tick fireAt, MovePace 
 DataTables drTables(Scalar pauseS = Scalar(3), std::int32_t underFire = 3) {
     DataTables d = ufTables(8, underFire);
     d.combat->drills.reactPauseS = pauseS;
+    // drills.md 9 places these men on their straight row (y = 113); a covered route (#1364, formations.md
+    // 14.2) would bring them to the wall first. test_cover_use.cpp tests the routes.
+    d.combat->coverUse.openPenaltyPct = 0;
     return d;
 }
 

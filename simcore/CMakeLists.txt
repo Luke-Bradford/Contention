@@ -93,6 +93,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_combat.cpp
         tests/test_commander.cpp
         tests/test_cover.cpp
+        tests/test_cover_use.cpp
         tests/test_man_target.cpp
         tests/test_ram.cpp
         tests/test_sections.cpp
@@ -263,7 +264,7 @@ if(SIMCORE_BUILD_TESTS)
         # numbers, so update them together with the reference hashes.
         add_test(NAME simcli_showcase_stats COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_MAP01_ARGS}|--scenario|showcase|--ai|0,1|--ticks|12000"
-            "-DEXPECT=showcase hole 809 storey 967 ko 1809 fire 680 both_windows 25 cover 1980 cover2 2120 cover_squads 4 smoke 1101 wreck_men 19 attacker 0"
+            "-DEXPECT=showcase hole 938 storey 1915 ko -1 fire 780 both_windows 24 cover 2320 cover2 2360 cover_squads 4 smoke 1221 wreck_men 0 attacker 0"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/simcli_showcase_check.cmake)
         add_test(NAME simcli_showcase_stats_needs_scenario COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_MAP01_ARGS}|--ticks|1|--showcase-stats|1" -DEXPECT_EXIT=2
